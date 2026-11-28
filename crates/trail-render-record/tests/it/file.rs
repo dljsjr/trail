@@ -43,7 +43,7 @@ fn a_saved_record_loads_again() {
 }
 
 #[test]
-fn a_damaged_record_is_an_error_that_names_the_file() {
+fn a_damaged_record_is_an_error_that_names_the_file_and_the_repair() {
     let dir = tempfile::tempdir().unwrap();
     let file = file(&dir);
     file.save(&record()).unwrap();
@@ -52,4 +52,11 @@ fn a_damaged_record_is_an_error_that_names_the_file() {
     let error = file.load().unwrap_err();
 
     assert!(matches!(error, Error::Record { ref path, .. } if path == file.path()));
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "cannot use the render record {}. Save any edits to the rendered files, then delete the record file to render them again.",
+            file.path().display()
+        )
+    );
 }

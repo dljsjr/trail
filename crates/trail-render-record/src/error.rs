@@ -10,7 +10,9 @@ pub enum Error {
     },
     #[error("cannot save the render record")]
     Save(#[from] trail_atomic_write::Error),
-    #[error("cannot use the render record {path}")]
+    #[error(
+        "cannot use the render record {path}. Save any edits to the rendered files, then delete the record file to render them again."
+    )]
     Record {
         path: PathBuf,
         #[source]
