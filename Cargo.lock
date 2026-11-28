@@ -1730,6 +1730,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-bench-board"
+version = "0.0.0"
+dependencies = [
+ "trail-backend",
+ "trail-backend-gix",
+ "trail-board-git",
+ "trail-discover",
+ "trail-fsync",
+ "trail-git-config",
+ "trail-id",
+ "trail-jcs",
+ "trail-log",
+ "trail-op",
+ "trail-payload",
+ "trail-project",
+ "trail-render",
+ "trail-repo-check",
+ "trail-store",
+ "trail-task",
+ "trail-testkit",
+ "trail-vocab",
+]
+
+[[package]]
 name = "trail-board"
 version = "0.0.0"
 dependencies = [
