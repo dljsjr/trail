@@ -35,13 +35,12 @@ fn foreign(object: &Object) -> Result<Foreign, Error> {
         (false, None) => return Err(Error::MissingMember("entity")),
         _ => {}
     }
-    let entity_type = string(object, "type")?.to_owned();
-    if !is_type_name(&entity_type) {
-        return Err(Error::WrongForm {
+    let entity_type = string(object, "type")?
+        .parse()
+        .map_err(|_| Error::WrongForm {
             member: "type",
             expected: "a type name",
-        });
-    }
+        })?;
     let lamport = integer(object, "lamport")?;
     if lamport == 0 {
         return Err(Error::WrongForm {
@@ -64,7 +63,7 @@ fn understood(object: &Object, foreign: &Foreign) -> Result<Option<Operation>, E
         .iter()
         .any(|(name, _)| !KNOWN_MEMBERS.contains(&name));
     let (Some(entity_type), Some(kind)) = (
-        EntityType::from_name(&foreign.entity_type),
+        EntityType::from_name(foreign.entity_type.as_str()),
         OpKind::from_name(&foreign.op),
     ) else {
         return Ok(None);
@@ -112,13 +111,6 @@ fn understood(object: &Object, foreign: &Foreign) -> Result<Option<Operation>, E
 
 const AN_ID: &str = "an id";
 pub(crate) const SAFE_INTEGER: &str = "an integer from 0 to 2^53 - 1";
-
-fn is_type_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && name.len() <= 32
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
 
 fn required<'a>(object: &'a Object, member: &'static str) -> Result<&'a Value, Error> {
     object.get(member).ok_or(Error::MissingMember(member))

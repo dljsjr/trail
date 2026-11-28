@@ -1,11 +1,12 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize_object, parse_canonical};
+use trail_name::TypeName;
 use trail_op::{EntityType, OpKind, Operation};
 
 use crate::error::{Decode, Reject};
 use crate::{
     Assignment, Conflict, ConflictKind, Create, Decoded, Error, Part, Payload, Placement, Relation,
-    Resolution, Resolve, Target, members, names,
+    Resolution, Resolve, Target, members,
 };
 
 /// Decodes the payload of an operation whose envelope this reader understands.
@@ -119,14 +120,7 @@ fn placement(object: &Object) -> Decode<Placement> {
 }
 
 fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
-    let kind_name = members::string(object, "kind")?;
-    if !names::is_conflict_kind(kind_name) {
-        return Err(Error::WrongForm {
-            member: "kind",
-            expected: "a conflict kind",
-        }
-        .into());
-    }
+    let kind: TypeName = members::parsed(object, "kind", "a conflict kind")?;
     let parents = members::set::<OpId>(object, "parents", "a non-empty set of ids")?;
     if parents.is_empty() {
         return Err(Error::WrongForm {
@@ -137,7 +131,7 @@ fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
     }
     let targets = targets(object)?;
     let metadata = members::object(object, "metadata")?;
-    let kind = match kind_name {
+    let kind = match kind.as_str() {
         "concurrent" => {
             members::only(metadata, &["base"])?;
             let [target] = targets.as_slice() else {
@@ -155,8 +149,8 @@ fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
         "rule" => ConflictKind::Rule {
             rule: members::string(metadata, "rule")?.to_owned(),
         },
-        other => ConflictKind::Other {
-            kind: other.to_owned(),
+        _ => ConflictKind::Other {
+            kind,
             metadata: metadata.clone(),
         },
     };

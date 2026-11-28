@@ -149,7 +149,7 @@ fn a_conflict_of_another_kind_keeps_its_metadata_as_data() {
     assert_eq!(
         conflict.kind,
         ConflictKind::Other {
-            kind: "ordering".to_owned(),
+            kind: "ordering".parse().unwrap(),
             metadata
         }
     );

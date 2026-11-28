@@ -1,4 +1,5 @@
 use trail_id::{EntityId, OpId};
+use trail_name::TypeName;
 
 use crate::{Error, Operation, parse};
 
@@ -18,7 +19,7 @@ pub enum Form {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Foreign {
     pub v: u64,
-    pub entity_type: String,
+    pub entity_type: TypeName,
     pub op: String,
     pub entity: Option<EntityId>,
     pub lamport: u64,
@@ -57,7 +58,7 @@ impl Record {
     pub fn entity_type(&self) -> &str {
         match &self.form {
             Form::Understood(operation) => operation.entity_type.as_str(),
-            Form::NotUnderstood(foreign) => &foreign.entity_type,
+            Form::NotUnderstood(foreign) => foreign.entity_type.as_str(),
         }
     }
 

@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
+use trail_name::TypeName;
 use trail_op::{Form, Record};
 use trail_payload::{ConflictKind, Decoded, Payload, decode};
 
@@ -11,7 +12,7 @@ use crate::{Entry, Error};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Log {
     entity: EntityId,
-    entity_type: String,
+    entity_type: TypeName,
     entries: Vec<Entry>,
 }
 
@@ -19,7 +20,7 @@ impl Log {
     /// Orders `records` and checks them (storage spec 7.2). `entity_type` is
     /// the type of the tree directory that holds the log.
     pub fn new(
-        entity_type: &str,
+        entity_type: &TypeName,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
         let mut records: Vec<Record> = records.into_iter().collect();
@@ -41,7 +42,7 @@ impl Log {
             if record.entity() != entity {
                 return Err(Error::OtherEntity(record.id()));
             }
-            if record.entity_type() != entity_type {
+            if record.entity_type() != entity_type.as_str() {
                 return Err(Error::OtherType(record.id()));
             }
             entries.push(entry(record)?);
@@ -49,7 +50,7 @@ impl Log {
         check_references(&entries)?;
         Ok(Log {
             entity,
-            entity_type: entity_type.to_owned(),
+            entity_type: entity_type.clone(),
             entries,
         })
     }
@@ -58,7 +59,7 @@ impl Log {
         self.entity
     }
 
-    pub fn entity_type(&self) -> &str {
+    pub fn entity_type(&self) -> &TypeName {
         &self.entity_type
     }
 

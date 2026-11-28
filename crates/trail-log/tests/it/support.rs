@@ -1,5 +1,6 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
+use trail_name::TypeName;
 use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 
@@ -78,4 +79,8 @@ pub fn concurrent_conflict(entity: EntityId, lamport: u64, parent: OpId, base: O
             r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{parent}"],"targets":[{{"entity":"{entity}","part":"body"}}]}}"#
         ),
     ))
+}
+
+pub fn type_name(name: &str) -> TypeName {
+    name.parse().unwrap()
 }

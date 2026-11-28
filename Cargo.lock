@@ -1631,9 +1631,17 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
+ "trail-name",
  "trail-nonce",
  "trail-op",
  "trail-payload",
+]
+
+[[package]]
+name = "trail-name"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]
@@ -1653,6 +1661,7 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
+ "trail-name",
  "trail-nonce",
 ]
 
@@ -1672,6 +1681,7 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
+ "trail-name",
  "trail-op",
 ]
 

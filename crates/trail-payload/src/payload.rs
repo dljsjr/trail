@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value};
+use trail_name::TypeName;
 
 use crate::{FieldName, RelationType};
 
@@ -85,7 +86,7 @@ pub struct Conflict {
 pub enum ConflictKind {
     Concurrent { base: OpId },
     Rule { rule: String },
-    Other { kind: String, metadata: Object },
+    Other { kind: TypeName, metadata: Object },
 }
 
 /// The payload of a `resolve` (storage spec 4.10).

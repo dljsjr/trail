@@ -27,7 +27,7 @@ fn an_operation_with_an_unknown_v_is_kept_whatever_its_other_members_hold() {
     );
 
     assert_eq!(foreign.v, 2);
-    assert_eq!(foreign.entity_type, "task");
+    assert_eq!(foreign.entity_type.as_str(), "task");
     assert_eq!(foreign.op, "create");
     assert_eq!(foreign.entity, None);
     assert_eq!(foreign.lamport, 1);
@@ -37,12 +37,12 @@ fn an_operation_with_an_unknown_v_is_kept_whatever_its_other_members_hold() {
 #[test]
 fn an_operation_with_an_unknown_type_is_kept() {
     let (_, foreign) = not_understood(Members::task_create().set("type", r#""sprint""#));
-    assert_eq!(foreign.entity_type, "sprint");
+    assert_eq!(foreign.entity_type.as_str(), "sprint");
 
     let longest = format!("a{}", "b".repeat(31));
     let (_, foreign) =
         not_understood(Members::task_create().set("type", format!(r#""{longest}""#)));
-    assert_eq!(foreign.entity_type, longest);
+    assert_eq!(foreign.entity_type.as_str(), longest);
 }
 
 #[test]
