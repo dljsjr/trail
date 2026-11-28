@@ -102,6 +102,10 @@ pub(crate) fn swap(
                 if actual != expected {
                     return Ok(Swap::Stale { actual });
                 }
+                if actual == Some(new) {
+                    // gix discards the ref lock file when the target does not change.
+                    return Ok(Swap::Moved);
+                }
                 syncer.flush(&lock_path)?;
                 syncer
                     .rename(&path, || prepared.commit(None))

@@ -155,6 +155,26 @@ fn fast_forward_adoption_flushes_only_the_ref() {
 }
 
 #[test]
+fn a_compare_and_swap_to_the_current_tip_needs_no_ref_flush() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let (backend, observed) = observe(&path, Durability::Full);
+    let name = StoreRef::Entity(trail_op::EntityType::Task);
+    fixture.git(&path, &["update-ref", name.as_str(), "HEAD"]);
+    let guard = backend.lock(|_| unreachable!()).unwrap();
+    let current = backend.tip(name).unwrap();
+
+    assert_eq!(
+        backend
+            .compare_and_swap(&guard, name, current, current.unwrap())
+            .unwrap(),
+        Swap::Moved
+    );
+
+    assert!(observed.borrow().is_empty());
+}
+
+#[test]
 fn a_failed_object_sync_does_not_move_the_ref() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
