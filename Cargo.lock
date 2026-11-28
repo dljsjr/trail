@@ -1769,6 +1769,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-project"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-jcs",
+ "trail-keys",
+ "trail-payload",
+ "trail-vocab",
+]
+
+[[package]]
 name = "trail-projection"
 version = "0.0.0"
 dependencies = [
@@ -1822,6 +1833,17 @@ dependencies = [
  "trail-prolly",
  "trail-repo-check",
  "trail-testkit",
+]
+
+[[package]]
+name = "trail-task"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-id",
+ "trail-jcs",
+ "trail-payload",
+ "trail-vocab",
 ]
 
 [[package]]

@@ -1,0 +1,18 @@
+[package]
+name = "trail-project"
+description = "Project entities (storage spec 5.3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "domain"
+
+[dependencies]
+thiserror.workspace = true
+trail-jcs = { path = "../trail-jcs" }
+trail-keys = { path = "../trail-keys" }
+trail-payload = { path = "../trail-payload" }
+trail-vocab = { path = "../trail-vocab" }

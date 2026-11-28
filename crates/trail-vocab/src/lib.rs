@@ -63,7 +63,55 @@ fn words<T, const N: usize>(values: [&str; N], wrap: impl Fn(String) -> T) -> Ve
         .collect()
 }
 
+const INITIAL_STATUS: &str = "NOT STARTED";
+const IN_PROGRESS_STATUS: &str = "IN PROGRESS";
+const CLOSED_STATUS: &str = "COMPLETE";
+const TASK_KIND: &str = "TASK";
+const SUBTASK_KIND: &str = "SUBTASK";
+const DEFAULT_PRIORITY: &str = "MEDIUM";
+
 impl Vocabulary {
+    pub fn initial_status(&self) -> TaskStatus {
+        self.parse_task_status(INITIAL_STATUS)
+            .expect("built-in initial status")
+    }
+
+    pub fn in_progress_status(&self) -> TaskStatus {
+        self.parse_task_status(IN_PROGRESS_STATUS)
+            .expect("built-in active status")
+    }
+
+    pub fn closed_status(&self) -> TaskStatus {
+        self.parse_task_status(CLOSED_STATUS)
+            .expect("built-in closed status")
+    }
+
+    pub fn default_task_kind(&self, has_parent: bool) -> TaskKind {
+        self.parse_task_kind(if has_parent { SUBTASK_KIND } else { TASK_KIND })
+            .expect("built-in task kind")
+    }
+
+    pub fn is_subtask(&self, kind: &TaskKind) -> bool {
+        kind.as_str() == SUBTASK_KIND
+    }
+
+    pub fn is_parent_kind(&self, stored_kind: &str) -> bool {
+        self.task_kinds
+            .iter()
+            .any(|kind| kind.as_str() == stored_kind && !self.is_subtask(kind))
+    }
+
+    pub fn is_task_resolution(&self, stored_resolution: &str) -> bool {
+        self.task_resolutions
+            .iter()
+            .any(|word| word.as_str() == stored_resolution)
+    }
+
+    pub fn default_task_priority(&self) -> TaskPriority {
+        self.parse_task_priority(DEFAULT_PRIORITY)
+            .expect("built-in task priority")
+    }
+
     /// Tests the stored word without normalizing it as command input.
     pub fn is_closed(&self, stored_status: Option<&str>) -> bool {
         self.closed_task_statuses
@@ -72,15 +120,19 @@ impl Vocabulary {
     }
 
     pub fn format_1() -> Self {
-        const CLOSED: &str = "COMPLETE";
         Self {
             task_statuses: words(
-                ["NOT STARTED", "IN PROGRESS", "NEEDS REVIEW", CLOSED],
+                [
+                    INITIAL_STATUS,
+                    IN_PROGRESS_STATUS,
+                    "NEEDS REVIEW",
+                    CLOSED_STATUS,
+                ],
                 TaskStatus,
             ),
-            closed_task_statuses: words([CLOSED], TaskStatus),
-            task_kinds: words(["TASK", "BUG", "SUBTASK"], TaskKind),
-            task_priorities: words(["LOW", "MEDIUM", "HIGH"], TaskPriority),
+            closed_task_statuses: words([CLOSED_STATUS], TaskStatus),
+            task_kinds: words([TASK_KIND, "BUG", SUBTASK_KIND], TaskKind),
+            task_priorities: words(["LOW", DEFAULT_PRIORITY, "HIGH"], TaskPriority),
             task_resolutions: words(["DONE", "WONTFIX"], TaskResolution),
             project_statuses: words(["active", "paused", "archived"], ProjectStatus),
             relation_types: words(["blocked_by", "depends_on", "related"], RelationType),
