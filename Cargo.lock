@@ -1686,6 +1686,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-projection"
+version = "0.0.0"
+dependencies = [
+ "trail-id",
+ "trail-jcs",
+ "trail-log",
+ "trail-name",
+ "trail-nonce",
+ "trail-op",
+ "trail-payload",
+]
+
+[[package]]
 name = "trail-repo-check"
 version = "0.0.0"
 dependencies = [

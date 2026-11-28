@@ -1,0 +1,22 @@
+[package]
+name = "trail-projection"
+description = "The projection of an entity's log (storage spec 7.5, SDD 6.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "core"
+
+[dependencies]
+trail-id = { path = "../trail-id" }
+trail-jcs = { path = "../trail-jcs" }
+trail-log = { path = "../trail-log" }
+trail-name = { path = "../trail-name" }
+trail-payload = { path = "../trail-payload" }
+
+[dev-dependencies]
+trail-nonce = { path = "../trail-nonce" }
+trail-op = { path = "../trail-op" }
