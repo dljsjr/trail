@@ -11,11 +11,13 @@ use trail_identity::Identity;
 use trail_store::Store;
 use trail_vocab::Vocabulary;
 
+mod git;
 mod state;
 mod task;
 mod view;
 mod write;
 
+pub use git::GitBoard;
 pub use task::TaskFilter;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
 
@@ -34,6 +36,10 @@ pub enum Error {
         #[source]
         source: trail_log::Error,
     },
+    #[error("cannot read the Trail clone configuration")]
+    GitConfig(#[from] trail_git_config::Error),
+    #[error("cannot open the Trail Git backend")]
+    OpenGit(#[from] trail_backend_gix::Error),
     #[error("cannot use this clone's identity")]
     IdentityConfig(#[source] BoxError),
     #[error(

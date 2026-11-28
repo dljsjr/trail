@@ -1607,8 +1607,12 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-backend",
+ "trail-backend-gix",
  "trail-backend-mem",
  "trail-config",
+ "trail-discover",
+ "trail-fsync",
+ "trail-git-config",
  "trail-id",
  "trail-identity",
  "trail-jcs",
@@ -1619,8 +1623,10 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-projection",
+ "trail-repo-check",
  "trail-store",
  "trail-task",
+ "trail-testkit",
  "trail-vocab",
 ]
 

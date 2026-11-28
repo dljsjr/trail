@@ -13,7 +13,10 @@ layer = "domain"
 [dependencies]
 thiserror.workspace = true
 trail-backend = { path = "../trail-backend" }
+trail-backend-gix = { path = "../trail-backend-gix" }
 trail-config = { path = "../trail-config" }
+trail-fsync = { path = "../trail-fsync" }
+trail-git-config = { path = "../trail-git-config" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-jcs = { path = "../trail-jcs" }
@@ -23,10 +26,13 @@ trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-projection = { path = "../trail-projection" }
+trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-vocab = { path = "../trail-vocab" }
 
 [dev-dependencies]
 trail-backend-mem = { path = "../trail-backend-mem" }
+trail-discover = { path = "../trail-discover" }
 trail-layout = { path = "../trail-layout" }
+trail-testkit = { path = "../trail-testkit" }

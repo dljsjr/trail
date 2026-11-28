@@ -83,14 +83,23 @@ fn setting(config: &gix::config::Snapshot<'_>, key: &'static str) -> Result<Opti
         .transpose()
 }
 
+pub fn identity(repo: &Checked) -> Result<Option<EntityId>, Error> {
+    let repo = open(repo)?;
+    configured_identity(&repo.config_snapshot())
+}
+
+fn configured_identity(config: &gix::config::Snapshot<'_>) -> Result<Option<EntityId>, Error> {
+    Ok(setting(config, "trail.identity")?
+        .as_deref()
+        .map(str::parse)
+        .transpose()?)
+}
+
 pub fn read(repo: &Checked) -> Result<Settings, Error> {
     let repo = open(repo)?;
     let config = repo.config_snapshot();
     Ok(Settings {
-        identity: setting(&config, "trail.identity")?
-            .as_deref()
-            .map(str::parse)
-            .transpose()?,
+        identity: configured_identity(&config)?,
         remote: setting(&config, "trail.remote")?,
         durability: setting(&config, "trail.durability")?
             .as_deref()
