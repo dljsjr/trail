@@ -1,10 +1,11 @@
 //! The board's vocabulary for writes and rule checks (storage spec 5.5).
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown {vocabulary} {value:?}")]
+#[error("unknown {vocabulary} {value:?}. Use one of: {accepted}")]
 pub struct UnknownValue {
     vocabulary: &'static str,
     value: String,
+    accepted: String,
 }
 
 macro_rules! vocabulary {
@@ -20,7 +21,11 @@ macro_rules! vocabulary {
                 self.$values.iter()
                     .find(|value| same_word(value.as_str(), input))
                     .cloned()
-                    .ok_or_else(|| UnknownValue { vocabulary: $name, value: input.to_owned() })
+                    .ok_or_else(|| UnknownValue {
+                        vocabulary: $name,
+                        value: input.to_owned(),
+                        accepted: self.$values.iter().map($value::as_str).collect::<Vec<_>>().join(", "),
+                    })
             })*
         }
 

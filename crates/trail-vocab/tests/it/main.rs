@@ -9,7 +9,7 @@ fn parsers_reject_words_outside_the_requested_set() {
             .parse_task_status("Done")
             .unwrap_err()
             .to_string(),
-        "unknown task status \"Done\""
+        "unknown task status \"Done\". Use one of: NOT STARTED, IN PROGRESS, NEEDS REVIEW, COMPLETE"
     );
     assert!(vocabulary.parse_task_kind("issue").is_err());
     assert!(vocabulary.parse_task_priority("urgent").is_err());
