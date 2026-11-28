@@ -85,7 +85,8 @@ pub type RenderError = Box<dyn StdError + Send + Sync>;
 
 /// The board owns command ordering. Writes call `before_write` under the
 /// clone lock before moving any ref and `after_write` after all commits, still
-/// under that lock. Reads call `before_read` before showing stored state.
+/// under that lock. Reads call `before_read` before showing stored state,
+/// without the lock; when it fails, they take the lock and call it again.
 pub trait BoardRenderer {
     fn before_read(&mut self) -> Result<(), RenderError>;
     fn before_write(&mut self) -> Result<(), RenderError>;
@@ -153,7 +154,13 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     }
 
     pub(crate) fn read(&mut self) -> Result<State, Error> {
-        self.renderer.before_read().map_err(Error::CheckRender)?;
+        if self.renderer.before_read().is_err() {
+            // A write that is in progress replaces files before it saves the
+            // record. Under the lock none is, so this check is the one that
+            // counts (SDD 4.3).
+            let _lock = self.store.lock(&self.waiting)?;
+            self.renderer.before_read().map_err(Error::CheckRender)?;
+        }
         State::read(&self.store)
     }
 }
