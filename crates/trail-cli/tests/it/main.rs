@@ -1,3 +1,4 @@
+mod acceptance;
 mod errors;
 mod init;
 mod projects;
