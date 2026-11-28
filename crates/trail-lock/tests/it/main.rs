@@ -1,5 +1,7 @@
 use std::{
+    error::Error as _,
     fs::{self, File},
+    io,
     process::{self, Command},
     thread,
     time::{Duration, Instant},
@@ -39,6 +41,23 @@ fn a_holder_replaces_old_diagnostic_contents_with_its_pid_and_host() {
         fs::read_to_string(&path).unwrap(),
         format!("{} {}\n", process::id(), host.trim_end()),
     );
+}
+
+#[test]
+fn an_io_failure_reports_lock_context_and_retains_its_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing-parent/lock");
+
+    let error = Lock::default()
+        .acquire(&path, |_| unreachable!())
+        .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!("Cannot acquire the Trail lock at {}", path.display())
+    );
+    let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::NotFound);
 }
 
 #[test]

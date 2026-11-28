@@ -1,4 +1,4 @@
-use std::{cell::Cell, fs, path::Path};
+use std::{cell::Cell, error::Error as _, fs, io, path::Path};
 
 use trail_fsync::{Durability, Error, Event, Method, Syncer};
 
@@ -86,7 +86,7 @@ fn off_skips_syncs_without_even_opening_the_path() {
 }
 
 #[test]
-fn a_failed_sync_names_the_path_and_emits_no_event() {
+fn a_failed_sync_reports_path_context_and_retains_its_cause() {
     let directory = tempfile::tempdir().unwrap();
     let missing = directory.path().join("not-written");
     let syncer = Syncer::new(Durability::Full).with_observer(&|event| {
@@ -95,7 +95,12 @@ fn a_failed_sync_names_the_path_and_emits_no_event() {
 
     let error = syncer.flush(&missing).unwrap_err();
 
-    assert!(error.to_string().contains(missing.to_str().unwrap()));
+    assert_eq!(
+        error.to_string(),
+        format!("Cannot sync {}", missing.display())
+    );
+    let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(cause.kind(), io::ErrorKind::NotFound);
 }
 
 #[test]

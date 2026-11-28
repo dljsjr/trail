@@ -15,7 +15,7 @@ const HOSTNAME_CAPACITY: usize = 256;
 pub enum Error {
     #[error("Timed out waiting for the Trail lock at {path}. Run the command again.")]
     Busy { path: PathBuf },
-    #[error("Cannot acquire the Trail lock at {path}: {source}")]
+    #[error("Cannot acquire the Trail lock at {path}")]
     Io {
         path: PathBuf,
         #[source]

@@ -18,7 +18,7 @@ pub enum Durability {
 pub enum Error {
     #[error("Invalid trail.durability value {0:?}. Use full, ordered, or off.")]
     InvalidDurability(String),
-    #[error("Cannot sync {path}: {source}")]
+    #[error("Cannot sync {path}")]
     Sync {
         path: PathBuf,
         #[source]
