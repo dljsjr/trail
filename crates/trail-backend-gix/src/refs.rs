@@ -87,13 +87,22 @@ pub(crate) fn swap(
                 return Ok(Swap::Moved);
             }
             Err(source) => {
-                if source.is_conflict() || source.is_not_found() {
+                // gix also reports a missing expected tip as a failed CAS constraint.
+                let mismatch =
+                    source.is_conflict() || (expected.is_some() && source.is_not_found());
+                if mismatch {
                     let actual = tip(repo, name)?;
                     if actual != expected {
                         return Ok(Swap::Stale { actual });
                     }
                 }
-                if attempt == LAST_ATTEMPT || !(source.is_conflict() || source.is_retryable()) {
+                if attempt == LAST_ATTEMPT || !(mismatch || source.is_retryable()) {
+                    return Err(move_error(source));
+                }
+                if mismatch
+                    && let Err(source) = repo.refs.force_refresh_packed_buffer()
+                    && !source.is_not_found()
+                {
                     return Err(move_error(source));
                 }
                 thread::sleep(Duration::from_millis(5));
@@ -107,5 +116,42 @@ fn read_error(name: StoreRef, source: impl std::error::Error + Send + Sync + 'st
     Error::ReadRef {
         name,
         source: Box::new(source),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use trail_op::EntityType;
+    use trail_testkit::Fixture;
+
+    #[test]
+    fn retries_when_gix_cannot_see_the_ref_git_just_packed() {
+        let fixture = Fixture::new();
+        let path = fixture.git_repo("repo");
+        let mut repo = gix::open(&path).unwrap();
+        repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
+        let name = StoreRef::Entity(EntityType::Task);
+        let expected = repo.head_id().unwrap().detach();
+        fixture.git(&path, &["pack-refs", "--all"]);
+        let file = repo.refs.packed_refs_path();
+        let original_time = fs::metadata(&file).unwrap().modified().unwrap();
+        let packed = repo.refs.cached_packed_buffer().unwrap().unwrap();
+        assert!(packed.try_find(name.as_str()).unwrap().is_none());
+
+        fixture.git(&path, &["update-ref", name.as_str(), "HEAD"]);
+        fixture.git(&path, &["pack-refs", "--all"]);
+        fs::File::open(file)
+            .unwrap()
+            .set_modified(original_time)
+            .unwrap();
+        let packed = repo.refs.cached_packed_buffer().unwrap().unwrap();
+        assert!(packed.try_find(name.as_str()).unwrap().is_none());
+        assert_eq!(tip(&repo, name).unwrap(), Some(expected));
+
+        fixture.git(&path, &["commit", "--allow-empty", "-m", "Next commit"]);
+        let new = repo.head_id().unwrap().detach();
+        assert_eq!(swap(&repo, name, Some(expected), new).unwrap(), Swap::Moved);
+        assert_eq!(tip(&repo, name).unwrap(), Some(new));
     }
 }
