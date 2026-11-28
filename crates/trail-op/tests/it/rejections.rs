@@ -263,3 +263,13 @@ fn rejects_a_record_nested_deeper_than_128_levels() {
         Error::Json(JsonError::TooDeep)
     );
 }
+
+#[test]
+fn a_json_error_names_its_cause_only_as_its_source() {
+    use std::error::Error as _;
+
+    let error = Record::parse(b"[").unwrap_err();
+
+    assert_eq!(error.to_string(), "the record is not canonical I-JSON");
+    assert!(error.source().is_some());
+}

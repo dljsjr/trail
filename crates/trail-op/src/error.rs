@@ -1,6 +1,6 @@
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("the record is not canonical I-JSON: {0}")]
+    #[error("the record is not canonical I-JSON")]
     Json(#[from] trail_jcs::Error),
     #[error("the record is not a JSON object")]
     NotAnObject,

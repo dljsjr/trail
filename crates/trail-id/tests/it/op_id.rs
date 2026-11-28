@@ -38,3 +38,13 @@ fn parsing_rejects_a_text_that_is_not_a_stored_id() {
         assert!(text.parse::<OpId>().is_err(), "{text:?}");
     }
 }
+
+#[test]
+fn a_parse_error_names_its_cause_only_as_its_source() {
+    use std::error::Error;
+
+    let error = "k3x9".parse::<OpId>().unwrap_err();
+
+    assert_eq!(error.to_string(), "not an id");
+    assert!(error.source().is_some());
+}

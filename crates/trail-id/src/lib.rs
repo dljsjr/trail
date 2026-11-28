@@ -31,7 +31,7 @@ impl fmt::Debug for OpId {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("not an id: {0}")]
+#[error("not an id")]
 pub struct ParseIdError(#[from] trail_base32::DecodeError);
 
 impl FromStr for OpId {
