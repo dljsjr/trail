@@ -44,11 +44,7 @@ fn project(directory: &Path, format: Format, command: ProjectCommand) -> Result<
             let draft = trail_project::Draft::new(key, name, description, when_to_read, None);
             format.project(&open(directory)?.project_create(draft)?)
         }
-        ProjectCommand::List => {
-            let mut projects = open(directory)?.project_list()?;
-            projects.sort_by_key(|project| project.key.as_ref().map(ToString::to_string));
-            format.projects(&projects)
-        }
+        ProjectCommand::List => format.projects(&open(directory)?.project_list()?),
         ProjectCommand::Show { key } => format.project(&open(directory)?.project_show(&key)?),
     })
 }
@@ -77,15 +73,11 @@ fn task(directory: &Path, format: Format, command: TaskCommand) -> Result<String
             project,
             status,
             parent,
-        } => {
-            let mut tasks = board.task_list(TaskFilter {
-                project: project.as_ref(),
-                status: status.as_ref(),
-                parent: parent.as_ref(),
-            })?;
-            tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
-            format.tasks(&tasks)
-        }
+        } => format.tasks(&board.task_list(TaskFilter {
+            project: project.as_ref(),
+            status: status.as_ref(),
+            parent: parent.as_ref(),
+        })?),
         TaskCommand::Update {
             task,
             title,

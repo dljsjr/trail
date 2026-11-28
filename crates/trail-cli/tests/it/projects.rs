@@ -52,13 +52,12 @@ fn project_list_and_show_read_what_create_wrote() {
             .starts_with("BUG: Bugs\n")
     );
     let listed = trail.json(&["project", "list"]);
-    let mut keys: Vec<_> = listed
+    let keys: Vec<_> = listed
         .as_array()
         .unwrap()
         .iter()
         .map(|p| p["key"].clone())
         .collect();
-    keys.sort_by_key(|key| key.as_str().unwrap().to_owned());
     assert_eq!(keys, [json!("APP"), json!("BUG")]);
     assert_eq!(trail.json(&["project", "show", "APP"])["name"], "App");
 }

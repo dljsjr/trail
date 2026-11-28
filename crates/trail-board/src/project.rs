@@ -24,7 +24,14 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     }
 
     pub fn project_list(&mut self) -> Result<Vec<ProjectView>, Error> {
-        Ok(self.read()?.view().projects)
+        let mut projects = self.read()?.view().projects;
+        projects.sort_by(|a, b| {
+            a.key
+                .as_ref()
+                .map(ProjectKey::as_str)
+                .cmp(&b.key.as_ref().map(ProjectKey::as_str))
+        });
+        Ok(projects)
     }
 
     pub fn project_show(&mut self, key: &ProjectKey) -> Result<ProjectView, Error> {

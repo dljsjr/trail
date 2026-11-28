@@ -102,11 +102,14 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
         let status = "status".parse().expect("status is a valid field name");
-        Ok(state.view().tasks.into_iter().filter(|task| {
+        let mut tasks = state.view().tasks;
+        tasks.retain(|task| {
             filter.project.is_none_or(|key| task.project.as_ref().and_then(|project| state.project_keys.get(&project.id)) == Some(key))
                 && filter.status.is_none_or(|wanted| matches!(task.fields.get(&status), Some(Value::String(value)) if value == wanted.as_str()))
                 && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
-        }).collect())
+        });
+        tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
+        Ok(tasks)
     }
 }
 
