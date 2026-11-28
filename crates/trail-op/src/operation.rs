@@ -11,6 +11,8 @@ pub enum EntityType {
 }
 
 impl EntityType {
+    pub const ALL: [Self; 3] = [Self::Task, Self::Project, Self::Identity];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             EntityType::Task => "task",
@@ -20,7 +22,7 @@ impl EntityType {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [EntityType::Task, EntityType::Project, EntityType::Identity]
+        Self::ALL
             .into_iter()
             .find(|entity_type| entity_type.as_str() == name)
     }

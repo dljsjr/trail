@@ -1,0 +1,83 @@
+use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry};
+use trail_config::{Config, FILE_NAME, MinKeyLength};
+use trail_layout::StoreRef;
+use trail_nonce::Nonce;
+use trail_op::EntityType;
+
+use crate::{Error, RefObserver, move_ref};
+
+const REF: StoreRef = StoreRef::Config;
+
+pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
+    let id = backend
+        .tip(REF)
+        .map_err(Error::backend)?
+        .ok_or(Error::MissingConfig(REF))?;
+    let commit = backend.commit(id).map_err(Error::backend)?;
+    if !commit.parents.is_empty() {
+        return Err(Error::ConfigParents(id.to_string()));
+    }
+    let entries = backend.tree(commit.tree).map_err(Error::backend)?;
+    let [entry] = entries.as_slice() else {
+        return Err(Error::ConfigTree {
+            commit: id.to_string(),
+        });
+    };
+    if entry.name != FILE_NAME || entry.mode != BLOB_MODE {
+        return Err(Error::ConfigTree {
+            commit: id.to_string(),
+        });
+    }
+    let bytes = backend.blob(entry.id).map_err(Error::backend)?;
+    Config::parse(&bytes).map_err(|source| Error::ConfigBytes {
+        commit: id.to_string(),
+        source,
+    })
+}
+
+pub(crate) fn create<B: Backend>(
+    backend: &B,
+    guard: &B::Guard<'_>,
+    min_key_length: MinKeyLength,
+    meta: &CommitMeta<'_>,
+    observer: &mut dyn RefObserver<B::Id>,
+) -> Result<Config, Error> {
+    if backend.tip(REF).map_err(Error::backend)?.is_some() {
+        return Err(Error::AlreadyInitialized(REF));
+    }
+    let mut orphaned = Vec::new();
+    for ty in EntityType::ALL {
+        let name = StoreRef::Entity(ty);
+        if backend.tip(name).map_err(Error::backend)?.is_some() {
+            orphaned.push(name.as_str());
+        }
+    }
+    if !orphaned.is_empty() {
+        return Err(Error::OrphanedRefs(orphaned.join(", ")));
+    }
+    let config = Config {
+        min_key_length,
+        store: Nonce::generate(),
+    };
+    let id = backend
+        .write_blob(guard, &config.encode())
+        .map_err(Error::backend)?;
+    let entries = vec![Entry {
+        name: FILE_NAME.to_vec(),
+        mode: BLOB_MODE,
+        id,
+    }];
+    let tree = backend.write_tree(guard, entries).map_err(Error::backend)?;
+    let commit = backend
+        .write_commit(
+            guard,
+            Commit {
+                tree,
+                parents: Vec::new(),
+            },
+            meta,
+        )
+        .map_err(Error::backend)?;
+    move_ref(backend, guard, REF, None, commit, &[], observer)?;
+    Ok(config)
+}

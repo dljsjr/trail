@@ -1791,6 +1791,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-store"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-backend",
+ "trail-backend-gix",
+ "trail-backend-mem",
+ "trail-config",
+ "trail-discover",
+ "trail-layout",
+ "trail-nonce",
+ "trail-op",
+ "trail-repo-check",
+ "trail-testkit",
+]
+
+[[package]]
 name = "trail-testkit"
 version = "0.0.0"
 dependencies = [
