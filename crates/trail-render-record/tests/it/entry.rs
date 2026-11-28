@@ -31,6 +31,17 @@ fn a_hash_prints_and_parses_as_64_lowercase_hex_digits() {
 }
 
 #[test]
+fn the_hash_of_a_file_is_the_hash_of_its_bytes_and_a_missing_file_has_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("page.md");
+    assert_eq!(Hash::of_file(&path).unwrap(), None);
+
+    fs::write(&path, b"hello").unwrap();
+
+    assert_eq!(Hash::of_file(&path).unwrap(), Some(Hash::of(b"hello")));
+}
+
+#[test]
 fn text_that_is_not_a_hash_does_not_parse() {
     for text in ["", "abc", &"g".repeat(64), &"A".repeat(64), &"a".repeat(65)] {
         assert!(text.parse::<Hash>().is_err(), "{text}");

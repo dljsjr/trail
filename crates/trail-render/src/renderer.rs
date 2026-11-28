@@ -10,6 +10,9 @@ use trail_render_record::{FileEntry, Hash, Intent, Record, RecordFile, Tips};
 use crate::Error;
 use crate::pages::{Page, pages};
 
+/// Git and jj ignore every file in the directory, this file included.
+const IGNORE_FILE: &[u8] = b"*\n";
+
 /// Renders the board into the working tree that a command runs in. A bare
 /// repository has no working tree, so its renderer does nothing.
 pub struct Renderer {
@@ -60,16 +63,21 @@ impl Target {
         let Some(record) = self.record.load()? else {
             return Ok(());
         };
+        let intended = |path: &String| record.intent.as_ref()?.files.get(path);
         for (path, entry) in &record.files {
             let file = self.tasks_dir.join(path);
             let Some(hash) = entry.current_hash(&file)? else {
                 continue;
             };
-            let intended = record
-                .intent
-                .as_ref()
-                .and_then(|intent| intent.files.get(path));
-            if hash != entry.hash && Some(&hash) != intended {
+            if hash != entry.hash && Some(&hash) != intended(path) {
+                return Err(Error::HandEdited { path: file });
+            }
+        }
+        for (path, intended) in record.intent.iter().flat_map(|intent| &intent.files) {
+            let file = self.tasks_dir.join(path);
+            if !record.files.contains_key(path)
+                && Hash::of_file(&file)?.is_some_and(|hash| hash != *intended)
+            {
                 return Err(Error::HandEdited { path: file });
             }
         }
@@ -89,7 +97,7 @@ impl Target {
             to_write,
             removed,
         } = self.plan(&pages, &old.files)?;
-        trail_atomic_write::write(&self.tasks_dir.join(".gitignore"), b"*\n")?;
+        self.write_ignore_file()?;
         if to_write.is_empty() && removed.is_empty() && tips == old.tips {
             return Ok(());
         }
@@ -123,6 +131,14 @@ impl Target {
             intent: None,
             files,
         })?;
+        Ok(())
+    }
+
+    fn write_ignore_file(&self) -> Result<(), Error> {
+        let file = self.tasks_dir.join(".gitignore");
+        if Hash::of_file(&file)? != Some(Hash::of(IGNORE_FILE)) {
+            trail_atomic_write::write(&file, IGNORE_FILE)?;
+        }
         Ok(())
     }
 

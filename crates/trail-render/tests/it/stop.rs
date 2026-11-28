@@ -150,3 +150,42 @@ fn a_file_written_by_an_interrupted_render_is_not_a_hand_edit() {
     assert_eq!(record.intent, None);
     assert_eq!(record.files[PAGE].hash, written);
 }
+
+#[test]
+fn an_edit_of_a_file_that_only_an_interrupted_render_created_stops_a_command() {
+    let (mut checkout, _) = rendered_checkout();
+    let before = checkout.record().unwrap();
+    let new_page = "APP/APP-bcde.md";
+    checkout.render(&board(
+        vec![
+            task("APP-abcd", "abcd", "First"),
+            task("APP-bcde", "bcde", "Second"),
+        ],
+        vec![],
+    ));
+    let written = Hash::of(
+        fs::read(checkout.tasks_dir().join(new_page))
+            .unwrap()
+            .as_slice(),
+    );
+    checkout
+        .record_file()
+        .save(&Record {
+            intent: Some(Intent {
+                tips: before.tips.clone(),
+                files: [(new_page.to_owned(), written)].into(),
+            }),
+            ..before
+        })
+        .unwrap();
+    let edited = checkout.tasks_dir().join(new_page);
+    fs::write(&edited, "hand edit\n").unwrap();
+    checkout.restart();
+
+    let error = checkout.renderer.before_write().unwrap_err();
+
+    assert!(
+        error.to_string().contains(edited.to_str().unwrap()),
+        "{error}"
+    );
+}

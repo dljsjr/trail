@@ -14,6 +14,18 @@ impl Hash {
     pub fn of(bytes: &[u8]) -> Self {
         Hash(*blake3::hash(bytes).as_bytes())
     }
+
+    /// The hash of the bytes at `path`, or `None` if there is no file.
+    pub fn of_file(path: &Path) -> Result<Option<Self>, Error> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(Hash::of(&bytes))),
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(Error::Io {
+                path: path.to_owned(),
+                source,
+            }),
+        }
+    }
 }
 
 impl fmt::Display for Hash {
@@ -99,11 +111,7 @@ impl FileEntry {
         if !self.racy && size == self.size && mtime_ns == self.mtime_ns {
             return Ok(Some(self.hash));
         }
-        let bytes = std::fs::read(path).map_err(|source| Error::Io {
-            path: path.to_owned(),
-            source,
-        })?;
-        Ok(Some(Hash::of(&bytes)))
+        Hash::of_file(path)
     }
 }
 

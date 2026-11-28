@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use trail_testkit::Fixture;
 
-use crate::{Checkout, board, task};
+use crate::{Checkout, board, modified, set_modified, task};
 
 fn assert_ignore_file_hides_every_rendered_file(checkout: &mut Checkout, version_control: &str) {
     checkout.render(&board(vec![task("APP-abcd", "abcd", "First")], vec![]));
@@ -55,4 +56,31 @@ fn non_colocated_jj_ignores_the_rendered_files() {
     assert_ignore_file_hides_every_rendered_file(&mut checkout, "jj");
 
     assert_no_exclude_rules(&checkout.root.join(".jj/repo/store/git"));
+}
+
+#[test]
+fn a_render_that_changes_nothing_leaves_the_ignore_file_alone() {
+    let mut checkout = Checkout::plain_git();
+    let view = board(vec![task("APP-abcd", "abcd", "First")], vec![]);
+    checkout.render(&view);
+    let ignore = checkout.tasks_dir().join(".gitignore");
+    let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    set_modified(&ignore, long_ago);
+
+    checkout.render(&view);
+
+    assert_eq!(modified(&ignore), long_ago);
+}
+
+#[test]
+fn a_deleted_ignore_file_is_written_again() {
+    let mut checkout = Checkout::plain_git();
+    let view = board(vec![task("APP-abcd", "abcd", "First")], vec![]);
+    checkout.render(&view);
+    let ignore = checkout.tasks_dir().join(".gitignore");
+    fs::remove_file(&ignore).unwrap();
+
+    checkout.render(&view);
+
+    assert_eq!(fs::read_to_string(&ignore).unwrap(), "*\n");
 }
