@@ -1,11 +1,13 @@
 use std::path::Path;
 
-use trail_board::GitBoard;
+use trail_board_git::{init, open};
 use trail_repo_check::Checked;
 use trail_task::Draft;
 use trail_testkit::Fixture;
 
-use crate::project;
+fn project(key: &str) -> trail_project::Draft {
+    trail_project::Draft::new(key.parse().unwrap(), key.into(), None, None, None).unwrap()
+}
 
 fn checked(path: &Path) -> Checked {
     trail_repo_check::check(trail_discover::discover(path).unwrap()).unwrap()
@@ -16,8 +18,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
     const CHILD: &str = "TRAIL_TEST_GIT_BOARD_CHILD";
     if std::env::var_os(CHILD).is_some() {
         let path = Path::new(".");
-        let (mut board, warning) =
-            GitBoard::init_git(checked(path), Default::default(), (), |_| {}).unwrap();
+        let (mut board, warning) = init(checked(path), Default::default(), (), |_| {}).unwrap();
         assert!(warning.is_none());
         assert!(
             trail_git_config::read(&checked(path))
@@ -31,7 +32,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
             .unwrap()
             .identity
             .unwrap();
-        let (mut reopened, _) = GitBoard::open_git(checked(path), (), |_| {}).unwrap();
+        let (mut reopened, _) = open(checked(path), (), |_| {}).unwrap();
         let task = reopened
             .task_create(
                 &"APP".parse().unwrap(),
@@ -67,7 +68,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
         .command(std::env::current_exe().unwrap(), &path)
         .args([
             "--exact",
-            "git::bootstraps_and_reuses_a_durable_clone_identity_in_git",
+            "bootstraps_and_reuses_a_durable_clone_identity_in_git",
         ])
         .env(CHILD, "1")
         .output()
