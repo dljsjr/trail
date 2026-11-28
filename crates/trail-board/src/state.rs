@@ -4,7 +4,7 @@ use trail_backend::Backend;
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_keys::{BoardKeys, ProjectKey, TaskKeyEntry};
+use trail_keys::{BoardKeys, ProjectKey, TaskKeyEntry, unique_prefixes};
 use trail_log::Log;
 use trail_op::EntityType;
 use trail_projection::{Projection, project};
@@ -83,10 +83,11 @@ impl State {
 
     pub fn view(&self) -> BoardView {
         let keys = BoardKeys::new(&self.key_entries(), self.min_key_length()).display_keys();
+        let identities = self.identity_labels();
         let tasks = self
             .tasks
             .values()
-            .map(|task| self.task_view(&task.projection, &keys))
+            .map(|task| self.task_view(&task.projection, &keys, &identities))
             .collect();
         let projects = self
             .projects
@@ -101,19 +102,44 @@ impl State {
         }
     }
 
-    fn task_view(&self, task: &Projection, keys: &BTreeMap<EntityId, String>) -> TaskView {
+    /// The name of each identity that has one, with the shortest unique id
+    /// prefix added when other identities share the name (storage spec 13.4).
+    fn identity_labels(&self) -> BTreeMap<EntityId, String> {
+        let mut by_name: BTreeMap<&str, Vec<EntityId>> = BTreeMap::new();
+        for (&id, identity) in &self.identities {
+            if let Some(name) = text(&identity.projection, "name") {
+                by_name.entry(name).or_default().push(id);
+            }
+        }
+        let mut labels = BTreeMap::new();
+        for (name, ids) in by_name {
+            if let [id] = ids[..] {
+                labels.insert(id, name.to_owned());
+                continue;
+            }
+            for (id, prefix) in unique_prefixes(&ids, self.minimum) {
+                labels.insert(id, format!("{name} ({prefix})"));
+            }
+        }
+        labels
+    }
+
+    fn task_view(
+        &self,
+        task: &Projection,
+        keys: &BTreeMap<EntityId, String>,
+        identities: &BTreeMap<EntityId, String>,
+    ) -> TaskView {
         let task_label = |id| Label {
             id,
             name: keys.get(&id).cloned(),
         };
         let identity_label = |field| {
             let id = text(task, field)?.parse().ok()?;
-            let name = self
-                .identities
-                .get(&id)
-                .and_then(|identity| text(&identity.projection, "name"))
-                .map(str::to_owned);
-            Some(Label { id, name })
+            Some(Label {
+                id,
+                name: identities.get(&id).cloned(),
+            })
         };
         TaskView {
             id: task.entity,

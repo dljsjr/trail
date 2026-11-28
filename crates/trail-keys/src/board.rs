@@ -6,6 +6,7 @@ use std::{
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 
+use crate::prefix::shared_prefix;
 use crate::{ProjectKey, TaskRef};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -167,11 +168,4 @@ fn unique_candidate(
             candidates,
         }),
     }
-}
-
-fn shared_prefix(left: &str, right: &str) -> usize {
-    left.bytes()
-        .zip(right.bytes())
-        .take_while(|(a, b)| a == b)
-        .count()
 }

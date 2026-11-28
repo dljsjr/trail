@@ -167,3 +167,39 @@ fn filters_tasks_by_project_exact_status_and_resolved_parent() {
         2
     );
 }
+
+#[test]
+fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
+    let backend = Mem::default();
+    let mut first = Board::init(
+        backend.clone(),
+        CloneConfig::default(),
+        (),
+        Default::default(),
+        |_| {},
+    )
+    .unwrap();
+    let app: ProjectKey = "APP".parse().unwrap();
+    first.project_create(project("APP")).unwrap();
+    let by_first = first.task_create(&app, None, draft("First")).unwrap();
+    let store = trail_store::Store::open(backend).unwrap();
+    let mut second = Board::open(store, CloneConfig::default(), (), |_| {});
+    let by_second = second.task_create(&app, None, draft("Second")).unwrap();
+
+    let by_first = second.task_show(&by_first.key.parse().unwrap()).unwrap();
+
+    let labels: Vec<_> = [by_first, by_second]
+        .iter()
+        .map(|task| task.reporter.clone().unwrap())
+        .collect();
+    for label in &labels {
+        let id = label.id.to_string();
+        let name = label.full();
+        let prefix = name
+            .strip_prefix("Trail User (")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .unwrap_or_else(|| panic!("{name}"));
+        assert!(prefix.len() >= 4 && id.starts_with(prefix), "{name}");
+    }
+    assert_ne!(labels[0].full(), labels[1].full());
+}
