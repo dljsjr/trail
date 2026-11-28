@@ -1,15 +1,29 @@
+#[cfg(test)]
+mod durability_tests;
 mod refs;
 
-use std::{fmt::Display, fs, io, path::PathBuf};
+use std::{cell::RefCell, collections::BTreeSet, fmt::Display, fs, io, path::PathBuf};
 
 use gix::objs::{Kind, Write, WriteTo};
 use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap};
+use trail_fsync::{Durability, Syncer};
 use trail_layout::StoreRef;
 use trail_repo_check::Checked;
 
 pub struct Git {
     repo: gix::Repository,
+    durability: Durability,
+    #[cfg(test)]
+    observe: Option<Observer>,
 }
+
+pub struct Guard {
+    _lock: trail_lock::Guard,
+    written: RefCell<BTreeSet<gix::ObjectId>>,
+}
+
+#[cfg(test)]
+type Observer = Box<dyn Fn(trail_fsync::Event<'_>)>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -27,6 +41,8 @@ pub enum Error {
     },
     #[error("cannot take the Trail repository lock")]
     Lock(#[from] trail_lock::Error),
+    #[error("cannot make Trail storage durable")]
+    Durability(#[from] trail_fsync::Error),
     #[error("cannot read ref {name}")]
     ReadRef {
         name: StoreRef,
@@ -59,7 +75,7 @@ pub enum Error {
 }
 
 impl Git {
-    pub fn open(checked: &Checked) -> Result<Self, Error> {
+    pub fn open(checked: &Checked, durability: Durability) -> Result<Self, Error> {
         let path = checked.location().git_dir();
         let mut repo = gix::open::Options::default()
             .open_path_as_is(true)
@@ -69,10 +85,24 @@ impl Git {
                 source,
             })?;
         repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
-        Ok(Self { repo })
+        Ok(Self {
+            repo,
+            durability,
+            #[cfg(test)]
+            observe: None,
+        })
     }
 
-    fn write(&self, kind: Kind, bytes: &[u8]) -> Result<gix::ObjectId, Error> {
+    fn syncer(&self) -> Syncer<'_> {
+        let syncer = Syncer::new(self.durability);
+        #[cfg(test)]
+        if let Some(observe) = self.observe.as_deref() {
+            return syncer.with_observer(observe);
+        }
+        syncer
+    }
+
+    fn write(&self, guard: &Guard, kind: Kind, bytes: &[u8]) -> Result<gix::ObjectId, Error> {
         let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha1);
         hasher.update(&gix::objs::encode::loose_header(kind, bytes.len() as u64));
         hasher.update(bytes);
@@ -82,22 +112,47 @@ impl Git {
         self.repo
             .objects
             .write_buf_with_known_id(kind, bytes, id)
-            .map_err(|source| write_error(kind, source))
+            .map_err(|source| write_error(kind, source))?;
+        if self.durability != Durability::Off {
+            guard.written.borrow_mut().insert(id);
+        }
+        Ok(id)
     }
 
-    fn encode_and_write(&self, value: impl WriteTo) -> Result<gix::ObjectId, Error> {
+    fn encode_and_write(&self, guard: &Guard, value: impl WriteTo) -> Result<gix::ObjectId, Error> {
         let kind = value.kind();
         let mut bytes = Vec::new();
         value
             .write_to(&mut bytes)
             .map_err(|source| write_error(kind, source))?;
-        self.write(kind, &bytes)
+        self.write(guard, kind, &bytes)
+    }
+
+    fn sync_objects(&self, guard: &Guard, syncer: &Syncer<'_>) -> Result<(), Error> {
+        let mut written = guard.written.borrow_mut();
+        if written.is_empty() {
+            return Ok(());
+        }
+        let objects = self.repo.objects.store_ref().path();
+        let mut directories = BTreeSet::new();
+        for id in written.iter() {
+            let hex = id.to_string();
+            let directory = objects.join(&hex[..2]);
+            syncer.write_out_file(&directory.join(&hex[2..]))?;
+            directories.insert(directory);
+        }
+        for directory in directories {
+            syncer.write_out_directory(&directory)?;
+        }
+        syncer.write_out_directory(objects)?;
+        written.clear();
+        Ok(())
     }
 }
 
 impl Backend for Git {
     type Id = gix::ObjectId;
-    type Guard<'a> = trail_lock::Guard;
+    type Guard<'a> = Guard;
     type Error = Error;
 
     fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Error> {
@@ -106,7 +161,12 @@ impl Backend for Git {
             path: state.clone(),
             source,
         })?;
-        Ok(trail_lock::Lock::default().acquire(&state.join("lock"), |event| waiting(&event))?)
+        let lock =
+            trail_lock::Lock::default().acquire(&state.join("lock"), |event| waiting(&event))?;
+        Ok(Guard {
+            _lock: lock,
+            written: RefCell::default(),
+        })
     }
 
     fn tip(&self, name: StoreRef) -> Result<Option<Self::Id>, Error> {
@@ -160,13 +220,13 @@ impl Backend for Git {
         Ok(std::mem::take(&mut blob.data))
     }
 
-    fn write_blob(&self, _guard: &Self::Guard<'_>, bytes: &[u8]) -> Result<Self::Id, Error> {
-        self.write(Kind::Blob, bytes)
+    fn write_blob(&self, guard: &Self::Guard<'_>, bytes: &[u8]) -> Result<Self::Id, Error> {
+        self.write(guard, Kind::Blob, bytes)
     }
 
     fn write_tree(
         &self,
-        _guard: &Self::Guard<'_>,
+        guard: &Self::Guard<'_>,
         entries: Vec<Entry<Self::Id>>,
     ) -> Result<Self::Id, Error> {
         let mut entries = entries
@@ -181,12 +241,12 @@ impl Backend for Git {
             })
             .collect::<Result<Vec<_>, Error>>()?;
         entries.sort();
-        self.encode_and_write(gix::objs::Tree { entries })
+        self.encode_and_write(guard, gix::objs::Tree { entries })
     }
 
     fn write_commit(
         &self,
-        _guard: &Self::Guard<'_>,
+        guard: &Self::Guard<'_>,
         value: Commit<Self::Id>,
         meta: &CommitMeta<'_>,
     ) -> Result<Self::Id, Error> {
@@ -198,25 +258,30 @@ impl Backend for Git {
                 offset: 0,
             },
         };
-        self.encode_and_write(gix::objs::Commit {
-            tree: value.tree,
-            parents: value.parents.into_iter().collect(),
-            author: signature.clone(),
-            committer: signature,
-            encoding: None,
-            message: meta.message.into(),
-            extra_headers: Vec::new(),
-        })
+        self.encode_and_write(
+            guard,
+            gix::objs::Commit {
+                tree: value.tree,
+                parents: value.parents.into_iter().collect(),
+                author: signature.clone(),
+                committer: signature,
+                encoding: None,
+                message: meta.message.into(),
+                extra_headers: Vec::new(),
+            },
+        )
     }
 
     fn compare_and_swap(
         &self,
-        _guard: &Self::Guard<'_>,
+        guard: &Self::Guard<'_>,
         name: StoreRef,
         expected: Option<Self::Id>,
         new: Self::Id,
     ) -> Result<Swap<Self::Id>, Error> {
-        refs::swap(&self.repo, name, expected, new)
+        let syncer = self.syncer();
+        self.sync_objects(guard, &syncer)?;
+        refs::swap(&self.repo, name, expected, new, &syncer)
     }
 }
 

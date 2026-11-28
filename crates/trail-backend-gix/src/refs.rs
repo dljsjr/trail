@@ -10,6 +10,7 @@ use gix::{
     },
 };
 use trail_backend::Swap;
+use trail_fsync::Syncer;
 use trail_layout::StoreRef;
 
 use crate::Error;
@@ -52,6 +53,7 @@ pub(crate) fn swap(
     name: StoreRef,
     expected: Option<ObjectId>,
     new: ObjectId,
+    syncer: &Syncer<'_>,
 ) -> Result<Swap<ObjectId>, Error> {
     const LAST_ATTEMPT: usize = 20;
     let full_name: &gix::refs::FullNameRef = name.as_str().try_into().unwrap();
@@ -70,8 +72,25 @@ pub(crate) fn swap(
             new: Target::Object(new),
         },
     };
+    let common = repo.common_dir();
+    let path = common.join(name.as_str());
+    let directory = path.parent().expect("store refs have a parent directory");
+    let lock_path = path.with_added_extension("lock");
     let move_error = |source| Error::MoveRef { name, source };
     for attempt in 1.. {
+        let mut new_parents = Vec::new();
+        for dir in directory.ancestors().take_while(|dir| *dir != common) {
+            if dir
+                .try_exists()
+                .map_err(|source| read_error(name, source))?
+            {
+                break;
+            }
+            new_parents.push(
+                dir.parent()
+                    .expect("a ref directory is below the common directory"),
+            );
+        }
         match repo
             .refs
             .transaction()
@@ -83,7 +102,15 @@ pub(crate) fn swap(
                 if actual != expected {
                     return Ok(Swap::Stale { actual });
                 }
-                prepared.commit(None).map_err(move_error)?;
+                syncer.flush(&lock_path)?;
+                syncer
+                    .rename(&path, || prepared.commit(None))
+                    .map_err(move_error)?;
+                // gix may create the ref's directory while preparing the update.
+                for parent in new_parents {
+                    syncer.write_out_directory(parent)?;
+                }
+                syncer.flush(directory)?;
                 return Ok(Swap::Moved);
             }
             Err(source) => {
@@ -151,7 +178,17 @@ mod tests {
 
         fixture.git(&path, &["commit", "--allow-empty", "-m", "Next commit"]);
         let new = repo.head_id().unwrap().detach();
-        assert_eq!(swap(&repo, name, Some(expected), new).unwrap(), Swap::Moved);
+        assert_eq!(
+            swap(
+                &repo,
+                name,
+                Some(expected),
+                new,
+                &Syncer::new(trail_fsync::Durability::Full)
+            )
+            .unwrap(),
+            Swap::Moved
+        );
         assert_eq!(tip(&repo, name).unwrap(), Some(new));
     }
 }

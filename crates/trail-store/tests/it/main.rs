@@ -33,7 +33,11 @@ impl<I> RefObserver<I> for Observer<I> {
 
 fn open_git(path: &Path) -> Git {
     let checked = trail_repo_check::check(trail_discover::discover(path).unwrap()).unwrap();
-    Git::open(&checked).unwrap()
+    Git::open(
+        &checked,
+        trail_git_config::read(&checked).unwrap().durability,
+    )
+    .unwrap()
 }
 
 fn creates_only_the_immutable_config_ref<B: Backend>(fresh: impl Fn() -> B) {
