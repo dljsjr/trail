@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 use trail_jcs::{Number, Object, Value};
-use trail_page::{Entry, Key, Page, TaskPage, parse};
+use trail_page::{Entry, Page, TaskPage, parse};
+use trail_payload::{FieldName, RelationType};
 
 use crate::RELATIONS;
 
@@ -86,10 +87,10 @@ fn page_with(title: &str, field: Value, peers: Vec<String>) -> TaskPage {
         project: "APP".to_owned(),
         kind: "TASK".to_owned(),
         parent: None,
-        fields: vec![(Key::new("note").unwrap(), field)],
+        fields: vec![("note".parse::<FieldName>().unwrap(), field)],
         created_at_ms: 0,
         updated_at_ms: 0,
-        relations: vec![(Key::new("related").unwrap(), peers)],
+        relations: vec![("related".parse::<RelationType>().unwrap(), peers)],
         body: String::new(),
     }
 }
@@ -197,10 +198,10 @@ proptest! {
             project: "APP".to_owned(),
             kind: "TASK".to_owned(),
             parent: Some("APP-k3x9".to_owned()),
-            fields: fields.iter().map(|(k, v)| (Key::new(k).unwrap(), v.clone())).collect(),
+            fields: fields.iter().map(|(k, v)| (k.parse::<FieldName>().unwrap(), v.clone())).collect(),
             created_at_ms: 1,
             updated_at_ms: 2,
-            relations: vec![(Key::new("depends_on").unwrap(), peers.iter().cloned().collect())],
+            relations: vec![("depends_on".parse::<RelationType>().unwrap(), peers.iter().cloned().collect())],
             body: body.clone(),
         };
 

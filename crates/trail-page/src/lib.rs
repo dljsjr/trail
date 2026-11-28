@@ -9,6 +9,6 @@ mod scalar;
 mod time;
 
 pub use error::{Error, ValueError};
-pub use model::{Entry, Frontmatter, Key, Page};
+pub use model::{Entry, Frontmatter, Page};
 pub use parse::parse;
 pub use render::{ProjectPage, TaskPage};

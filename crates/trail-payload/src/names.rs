@@ -27,6 +27,12 @@ impl FieldName {
     }
 }
 
+impl AsRef<Name> for FieldName {
+    fn as_ref(&self) -> &Name {
+        &self.0
+    }
+}
+
 impl FromStr for FieldName {
     type Err = InvalidName;
 
@@ -52,6 +58,12 @@ pub struct RelationType(Name);
 impl RelationType {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
+    }
+}
+
+impl AsRef<Name> for RelationType {
+    fn as_ref(&self) -> &Name {
+        &self.0
     }
 }
 

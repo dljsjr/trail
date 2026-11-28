@@ -1,6 +1,9 @@
 use trail_jcs::Value;
 
-use crate::{Entry, Error, Frontmatter, Key, scalar, time};
+use trail_name::Name;
+use trail_payload::{FieldName, RelationType};
+
+use crate::{Entry, Error, Frontmatter, scalar, time};
 
 /// What a task's page shows. The caller replaces tokens (storage spec 6.4),
 /// writes references as display keys or ids, and writes identities as labels
@@ -11,10 +14,10 @@ pub struct TaskPage {
     pub project: String,
     pub kind: String,
     pub parent: Option<String>,
-    pub fields: Vec<(Key, Value)>,
+    pub fields: Vec<(FieldName, Value)>,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
-    pub relations: Vec<(Key, Vec<String>)>,
+    pub relations: Vec<(RelationType, Vec<String>)>,
     pub body: String,
 }
 
@@ -22,12 +25,12 @@ impl TaskPage {
     pub fn render(&self) -> Result<String, Error> {
         let string = |text: &String| Entry::Value(Value::String(text.clone()));
         let mut entries = vec![
-            (Key::fixed("title"), string(&self.title)),
-            (Key::fixed("project"), string(&self.project)),
-            (Key::fixed("kind"), string(&self.kind)),
+            (fixed("title"), string(&self.title)),
+            (fixed("project"), string(&self.project)),
+            (fixed("kind"), string(&self.kind)),
         ];
         if let Some(parent) = &self.parent {
-            entries.push((Key::fixed("parent"), string(parent)));
+            entries.push((fixed("parent"), string(parent)));
         }
         entries.extend(sorted_fields(&self.fields));
         entries.extend(times(self.created_at_ms, self.updated_at_ms));
@@ -38,7 +41,7 @@ impl TaskPage {
             .map(|(key, peers)| {
                 let mut peers = peers.clone();
                 peers.sort();
-                (key.clone(), Entry::List(peers))
+                (key.as_ref().clone(), Entry::List(peers))
             })
             .collect();
         relations.sort_by(|(a, _), (b, _)| a.cmp(b));
@@ -49,7 +52,7 @@ impl TaskPage {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectPage {
-    pub fields: Vec<(Key, Value)>,
+    pub fields: Vec<(FieldName, Value)>,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub body: String,
@@ -63,20 +66,24 @@ impl ProjectPage {
     }
 }
 
-fn sorted_fields(fields: &[(Key, Value)]) -> Vec<(Key, Entry)> {
+fn fixed(name: &str) -> Name {
+    name.parse().expect("a fixed key is a valid name")
+}
+
+fn sorted_fields(fields: &[(FieldName, Value)]) -> Vec<(Name, Entry)> {
     let mut fields: Vec<_> = fields
         .iter()
-        .map(|(key, value)| (key.clone(), Entry::Value(value.clone())))
+        .map(|(key, value)| (key.as_ref().clone(), Entry::Value(value.clone())))
         .collect();
     fields.sort_by(|(a, _), (b, _)| a.cmp(b));
     fields
 }
 
-fn times(created_at_ms: u64, updated_at_ms: u64) -> [(Key, Entry); 2] {
+fn times(created_at_ms: u64, updated_at_ms: u64) -> [(Name, Entry); 2] {
     let time = |ms| Entry::Value(Value::String(time::utc(ms)));
     [
-        (Key::fixed("created_at"), time(created_at_ms)),
-        (Key::fixed("updated_at"), time(updated_at_ms)),
+        (fixed("created_at"), time(created_at_ms)),
+        (fixed("updated_at"), time(updated_at_ms)),
     ]
 }
 

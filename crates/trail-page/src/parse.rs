@@ -1,4 +1,6 @@
-use crate::{Entry, Error, Frontmatter, Key, Page, ValueError, scalar};
+use trail_name::Name;
+
+use crate::{Entry, Error, Frontmatter, Page, ValueError, scalar};
 
 /// Reads a page. `relation_types` names the keys whose values are lists of
 /// task references.
@@ -35,7 +37,7 @@ fn parse_body(rest: &str) -> Result<String, Error> {
 }
 
 fn parse_frontmatter(front: &str, relation_types: &[&str]) -> Result<Frontmatter, Error> {
-    let mut entries: Vec<(Key, Entry)> = Vec::new();
+    let mut entries: Vec<(Name, Entry)> = Vec::new();
     let mut list_is_open = false;
     for (index, line) in front.lines().enumerate() {
         let line_number = index + 2;
@@ -57,7 +59,9 @@ fn parse_frontmatter(front: &str, relation_types: &[&str]) -> Result<Frontmatter
             .split_once(':')
             .filter(|(_, value)| value.is_empty() || value.starts_with(' '))
             .ok_or(Error::InvalidLine { line: line_number })?;
-        let key = Key::new(name)?;
+        let key: Name = name
+            .parse()
+            .map_err(|_| Error::InvalidKey(name.to_owned()))?;
         let invalid_value = invalid_value(line_number, name);
         let entry = if relation_types.contains(&name) {
             match scalar::list(value).map_err(invalid_value)? {

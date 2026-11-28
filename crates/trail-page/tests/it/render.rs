@@ -1,8 +1,13 @@
 use trail_jcs::Value;
-use trail_page::{Error, Key, ProjectPage, TaskPage};
+use trail_page::{Error, ProjectPage, TaskPage};
+use trail_payload::{FieldName, RelationType};
 
-fn key(name: &str) -> Key {
-    Key::new(name).unwrap()
+fn field(name: &str) -> FieldName {
+    name.parse().unwrap()
+}
+
+fn relation(name: &str) -> RelationType {
+    name.parse().unwrap()
 }
 
 fn text(value: &str) -> Value {
@@ -30,12 +35,12 @@ fn task() -> TaskPage {
 fn a_task_renders_as_the_page_of_the_spec_example() {
     let page = TaskPage {
         fields: vec![
-            (key("status"), text("IN PROGRESS")),
-            (key("reporter"), text("Doug Stephen")),
-            (key("priority"), text("MEDIUM")),
-            (key("assignee"), text("Doug Stephen")),
+            (field("status"), text("IN PROGRESS")),
+            (field("reporter"), text("Doug Stephen")),
+            (field("priority"), text("MEDIUM")),
+            (field("assignee"), text("Doug Stephen")),
         ],
-        relations: vec![(key("depends_on"), vec!["APP-7hd2".to_owned()])],
+        relations: vec![(relation("depends_on"), vec!["APP-7hd2".to_owned()])],
         body: "Show progress while large files import. See APP-q8w5 for the parser.".to_owned(),
         ..task()
     };
@@ -80,9 +85,12 @@ fn a_subtask_shows_its_parent_after_its_kind() {
 fn relations_are_sorted_by_type_and_peer_and_empty_ones_are_left_out() {
     let page = TaskPage {
         relations: vec![
-            (key("related"), vec!["APP-b".to_owned(), "APP-a".to_owned()]),
-            (key("blocked_by"), vec![]),
-            (key("depends_on"), vec!["APP-z".to_owned()]),
+            (
+                relation("related"),
+                vec!["APP-b".to_owned(), "APP-a".to_owned()],
+            ),
+            (relation("blocked_by"), vec![]),
+            (relation("depends_on"), vec!["APP-z".to_owned()]),
         ],
         ..task()
     };
@@ -133,9 +141,9 @@ fn times_are_written_in_utc_to_the_millisecond() {
 fn a_project_renders_its_fields_sorted_then_its_times() {
     let page = ProjectPage {
         fields: vec![
-            (key("name"), text("Application")),
-            (key("key"), text("APP")),
-            (key("status"), text("active")),
+            (field("name"), text("Application")),
+            (field("key"), text("APP")),
+            (field("status"), text("active")),
         ],
         created_at_ms: NOVEMBER_27,
         updated_at_ms: NOVEMBER_28_NOON,
@@ -160,7 +168,7 @@ About the app.
 #[test]
 fn a_field_that_repeats_a_fixed_key_is_refused() {
     let page = TaskPage {
-        fields: vec![(key("title"), text("again"))],
+        fields: vec![(field("title"), text("again"))],
         ..task()
     };
 
@@ -172,7 +180,7 @@ fn a_value_nested_too_deep_is_refused() {
     let deep =
         (0..trail_jcs::MAX_DEPTH + 1).fold(Value::Null, |inner, _| Value::Array(vec![inner]));
     let page = TaskPage {
-        fields: vec![(key("deep"), deep)],
+        fields: vec![(field("deep"), deep)],
         ..task()
     };
 
@@ -184,7 +192,7 @@ fn a_value_nested_too_deep_is_refused() {
 
 fn field_line(value: Value) -> String {
     let page = TaskPage {
-        fields: vec![(key("note"), value)],
+        fields: vec![(field("note"), value)],
         ..task()
     };
     page.render()

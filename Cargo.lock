@@ -1672,6 +1672,8 @@ dependencies = [
  "proptest",
  "thiserror",
  "trail-jcs",
+ "trail-name",
+ "trail-payload",
 ]
 
 [[package]]
