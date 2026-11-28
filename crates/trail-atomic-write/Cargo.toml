@@ -1,0 +1,17 @@
+[package]
+name = "trail-atomic-write"
+description = "Writing a file whole by a temporary file and a rename, without a sync."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

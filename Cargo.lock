@@ -1560,6 +1560,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-atomic-write"
+version = "0.0.0"
+dependencies = [
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "trail-backend"
 version = "0.0.0"
 dependencies = [
@@ -1849,6 +1857,18 @@ dependencies = [
  "trail-chunking",
  "trail-id",
  "trail-op",
+]
+
+[[package]]
+name = "trail-render-record"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "tempfile",
+ "thiserror",
+ "trail-atomic-write",
+ "trail-id",
+ "trail-jcs",
 ]
 
 [[package]]

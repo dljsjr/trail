@@ -1,0 +1,213 @@
+use std::collections::BTreeMap;
+
+use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
+
+use crate::{DecodeError, FileEntry, Intent, Record, Tips};
+
+const MAGIC: &str = "trail-render-record";
+const FORMAT: u64 = 1;
+
+impl Record {
+    pub fn encode(&self) -> Vec<u8> {
+        let object = object([
+            ("files", Value::Array(self.files.iter().map(file).collect())),
+            ("intent", self.intent.as_ref().map_or(Value::Null, intent)),
+            ("tips", tips(&self.tips)),
+        ]);
+        let mut bytes = format!("{MAGIC} {FORMAT}\n").into_bytes();
+        bytes.extend(canonicalize(&object).expect("a record is not nested deeply"));
+        bytes.push(b'\n');
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        let (header, body) = split_header(bytes)?;
+        let version = header
+            .strip_prefix(MAGIC)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .and_then(|version| version.parse::<u64>().ok())
+            .ok_or(DecodeError::NoHeader)?;
+        if version > FORMAT {
+            return Err(DecodeError::NewerVersion(version));
+        }
+        let body = body.strip_suffix(b"\n").unwrap_or(body);
+        let Value::Object(record) = parse_canonical(body).map_err(DecodeError::NotCanonical)?
+        else {
+            return Err(DecodeError::Member("record"));
+        };
+        let record = Value::Object(record);
+        let record_members = members(&record, "record", ["files", "intent", "tips"])?;
+        Ok(Record {
+            tips: read_tips(member(record_members, "tips")?)?,
+            intent: match member(record_members, "intent")? {
+                Value::Null => None,
+                value => Some(read_intent(value)?),
+            },
+            files: read_files(member(record_members, "files")?)?,
+        })
+    }
+}
+
+fn split_header(bytes: &[u8]) -> Result<(&str, &[u8]), DecodeError> {
+    let end = bytes
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .ok_or(DecodeError::NoHeader)?;
+    let header = std::str::from_utf8(&bytes[..end]).map_err(|_| DecodeError::NoHeader)?;
+    Ok((header, &bytes[end + 1..]))
+}
+
+fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
+    let members = members.map(|(name, value)| (name.to_owned(), value));
+    Value::Object(Object::new(members).expect("member names are distinct"))
+}
+
+fn text(value: impl ToString) -> Value {
+    Value::String(value.to_string())
+}
+
+fn optional_text(value: &Option<String>) -> Value {
+    value.as_ref().map_or(Value::Null, text)
+}
+
+fn tips(tips: &Tips) -> Value {
+    object([
+        ("projects", optional_text(&tips.projects)),
+        ("tasks", optional_text(&tips.tasks)),
+    ])
+}
+
+fn intent(intent: &Intent) -> Value {
+    let files = intent
+        .files
+        .iter()
+        .map(|(path, hash)| object([("hash", text(hash)), ("path", text(path))]))
+        .collect();
+    object([("files", Value::Array(files)), ("tips", tips(&intent.tips))])
+}
+
+fn file((path, entry): (&String, &FileEntry)) -> Value {
+    object([
+        ("entity", text(entry.entity)),
+        ("hash", text(entry.hash)),
+        ("mtime_ns", text(entry.mtime_ns)),
+        ("path", text(path)),
+        ("racy", Value::Bool(entry.racy)),
+        (
+            "size",
+            Value::Number(
+                Number::from_safe_integer(entry.size).expect("a file size is below 2^53"),
+            ),
+        ),
+    ])
+}
+
+/// The object that `value` is, if it has exactly the members `names`.
+fn members<'a, const N: usize>(
+    value: &'a Value,
+    what: &'static str,
+    names: [&'static str; N],
+) -> Result<&'a Object, DecodeError> {
+    let Value::Object(object) = value else {
+        return Err(DecodeError::Member(what));
+    };
+    for name in names {
+        member(object, name)?;
+    }
+    if object.iter().count() != N {
+        return Err(DecodeError::Member(what));
+    }
+    Ok(object)
+}
+
+fn member<'a>(object: &'a Object, name: &'static str) -> Result<&'a Value, DecodeError> {
+    object.get(name).ok_or(DecodeError::Member(name))
+}
+
+fn string<'a>(object: &'a Object, name: &'static str) -> Result<&'a str, DecodeError> {
+    match member(object, name)? {
+        Value::String(text) => Ok(text),
+        _ => Err(DecodeError::Member(name)),
+    }
+}
+
+fn parsed<T: std::str::FromStr>(object: &Object, name: &'static str) -> Result<T, DecodeError> {
+    string(object, name)?
+        .parse()
+        .map_err(|_| DecodeError::Member(name))
+}
+
+fn optional_string(object: &Object, name: &'static str) -> Result<Option<String>, DecodeError> {
+    match member(object, name)? {
+        Value::Null => Ok(None),
+        Value::String(text) => Ok(Some(text.clone())),
+        _ => Err(DecodeError::Member(name)),
+    }
+}
+
+fn read_tips(value: &Value) -> Result<Tips, DecodeError> {
+    let tips = members(value, "tips", ["projects", "tasks"])?;
+    Ok(Tips {
+        projects: optional_string(tips, "projects")?,
+        tasks: optional_string(tips, "tasks")?,
+    })
+}
+
+fn array<'a>(object: &'a Object, name: &'static str) -> Result<&'a [Value], DecodeError> {
+    match member(object, name)? {
+        Value::Array(items) => Ok(items),
+        _ => Err(DecodeError::Member(name)),
+    }
+}
+
+fn read_intent(value: &Value) -> Result<Intent, DecodeError> {
+    let intent = members(value, "intent", ["files", "tips"])?;
+    let mut files = BTreeMap::new();
+    for item in array(intent, "files")? {
+        let file = members(item, "files", ["hash", "path"])?;
+        let path = string(file, "path")?.to_owned();
+        if files.insert(path, parsed(file, "hash")?).is_some() {
+            return Err(DecodeError::Member("files"));
+        }
+    }
+    Ok(Intent {
+        tips: read_tips(member(intent, "tips")?)?,
+        files,
+    })
+}
+
+fn read_files(items: &Value) -> Result<BTreeMap<String, FileEntry>, DecodeError> {
+    let Value::Array(items) = items else {
+        return Err(DecodeError::Member("files"));
+    };
+    let mut files = BTreeMap::new();
+    for item in items {
+        let file = members(
+            item,
+            "files",
+            ["entity", "hash", "mtime_ns", "path", "racy", "size"],
+        )?;
+        let entry = FileEntry {
+            entity: parsed(file, "entity")?,
+            hash: parsed(file, "hash")?,
+            size: match member(file, "size")? {
+                Value::Number(number) => number
+                    .as_safe_integer()
+                    .ok_or(DecodeError::Member("size"))?,
+                _ => return Err(DecodeError::Member("size")),
+            },
+            mtime_ns: parsed(file, "mtime_ns")?,
+            racy: match member(file, "racy")? {
+                Value::Bool(racy) => *racy,
+                _ => return Err(DecodeError::Member("racy")),
+            },
+        };
+        if files
+            .insert(string(file, "path")?.to_owned(), entry)
+            .is_some()
+        {
+            return Err(DecodeError::Member("files"));
+        }
+    }
+    Ok(files)
+}
