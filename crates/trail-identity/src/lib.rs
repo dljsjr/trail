@@ -1,24 +1,28 @@
 use trail_jcs::Value;
 use trail_payload::Create;
+use trail_text::{Multiline, OneLine};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("missing or invalid Git {0}. Configure it as one nonempty line.")]
     GitUser(&'static str),
+    #[error("invalid Git {0}")]
+    UserLine(&'static str, #[source] Multiline),
 }
 
 #[derive(Debug)]
 pub struct Identity {
-    name: String,
-    email: String,
+    name: OneLine,
+    email: OneLine,
 }
 
 impl Identity {
     pub fn from_git_user(name: Option<String>, email: Option<String>) -> Result<Self, Error> {
-        fn line(value: Option<String>, key: &'static str) -> Result<String, Error> {
-            value
-                .filter(|text| !text.is_empty() && !text.contains(['\r', '\n']))
-                .ok_or(Error::GitUser(key))
+        fn line(value: Option<String>, key: &'static str) -> Result<OneLine, Error> {
+            let value = value
+                .filter(|text| !text.is_empty())
+                .ok_or(Error::GitUser(key))?;
+            OneLine::try_from(value).map_err(|source| Error::UserLine(key, source))
         }
         Ok(Self {
             name: line(name, "user.name")?,
@@ -27,18 +31,18 @@ impl Identity {
     }
 
     pub fn name(&self) -> &str {
-        &self.name
+        self.name.as_str()
     }
 
     pub fn email(&self) -> &str {
-        &self.email
+        self.email.as_str()
     }
 
     pub fn create(&self) -> Create {
         Create {
             fields: [
-                (field("name"), Value::String(self.name.clone())),
-                (field("email"), Value::String(self.email.clone())),
+                (field("name"), Value::String(self.name().into())),
+                (field("email"), Value::String(self.email().into())),
             ]
             .into(),
             body: String::new(),

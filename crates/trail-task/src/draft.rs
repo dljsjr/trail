@@ -38,7 +38,7 @@ impl Draft {
             .priority
             .unwrap_or_else(|| vocabulary.default_task_priority());
         let fields = [
-            ("title", self.title.0),
+            ("title", self.title.0.into()),
             ("status", vocabulary.initial_status().as_str().to_owned()),
             ("priority", priority.as_str().to_owned()),
             ("reporter", reporter.to_string()),

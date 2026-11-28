@@ -1,4 +1,5 @@
 mod draft;
+mod edit;
 
 use trail_task::{Body, Error, Title};
 
@@ -14,6 +15,6 @@ fn body_preserves_empty_and_multiline_text_but_refuses_cr() {
 fn task_title_preserves_text_and_requires_one_nonempty_line() {
     assert_eq!("Café".parse::<Title>().unwrap().as_str(), "Café");
     for invalid in ["", "two\nlines", "carriage\rreturn"] {
-        assert_eq!(invalid.parse::<Title>(), Err(Error::Title));
+        assert!(invalid.parse::<Title>().is_err());
     }
 }

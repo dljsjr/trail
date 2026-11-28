@@ -1,18 +1,19 @@
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_payload::Create;
+use trail_text::OneLine;
 use trail_vocab::ProjectStatus;
 
 #[derive(Debug, thiserror::Error)]
-#[error("project {0} must fit on one line")]
-pub struct Multiline(&'static str);
+#[error("invalid project {0}")]
+pub struct Multiline(&'static str, #[source] trail_text::Multiline);
 
 #[derive(Debug)]
 pub struct Draft {
     key: ProjectKey,
-    name: String,
-    description: Option<String>,
-    when_to_read: Option<String>,
+    name: OneLine,
+    description: Option<OneLine>,
+    when_to_read: Option<OneLine>,
     status: Option<ProjectStatus>,
 }
 
@@ -24,20 +25,17 @@ impl Draft {
         when_to_read: Option<String>,
         status: Option<ProjectStatus>,
     ) -> Result<Self, Multiline> {
-        for (field, value) in [
-            ("name", Some(name.as_str())),
-            ("description", description.as_deref()),
-            ("when_to_read", when_to_read.as_deref()),
-        ] {
-            if value.is_some_and(|line| line.contains(['\r', '\n'])) {
-                return Err(Multiline(field));
-            }
-        }
+        let line =
+            |field, value| OneLine::try_from(value).map_err(|source| Multiline(field, source));
         Ok(Self {
             key,
-            name,
-            description,
-            when_to_read,
+            name: line("name", name)?,
+            description: description
+                .map(|value| line("description", value))
+                .transpose()?,
+            when_to_read: when_to_read
+                .map(|value| line("when_to_read", value))
+                .transpose()?,
             status,
         })
     }
@@ -49,9 +47,9 @@ impl Draft {
     pub fn create(self) -> Create {
         let fields = [
             ("key", Some(self.key.to_string())),
-            ("name", Some(self.name)),
-            ("description", self.description),
-            ("when_to_read", self.when_to_read),
+            ("name", Some(self.name.into())),
+            ("description", self.description.map(Into::into)),
+            ("when_to_read", self.when_to_read.map(Into::into)),
             (
                 "status",
                 self.status.map(|status| status.as_str().to_owned()),

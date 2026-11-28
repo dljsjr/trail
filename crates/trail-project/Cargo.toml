@@ -15,4 +15,5 @@ thiserror.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-payload = { path = "../trail-payload" }
+trail-text = { path = "../trail-text" }
 trail-vocab = { path = "../trail-vocab" }

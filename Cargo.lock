@@ -1667,6 +1667,7 @@ dependencies = [
  "thiserror",
  "trail-jcs",
  "trail-payload",
+ "trail-text",
 ]
 
 [[package]]
@@ -1776,6 +1777,7 @@ dependencies = [
  "trail-jcs",
  "trail-keys",
  "trail-payload",
+ "trail-text",
  "trail-vocab",
 ]
 
@@ -1843,6 +1845,7 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-payload",
+ "trail-text",
  "trail-vocab",
 ]
 
@@ -1851,6 +1854,13 @@ name = "trail-testkit"
 version = "0.0.0"
 dependencies = [
  "tempfile",
+]
+
+[[package]]
+name = "trail-text"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]
