@@ -27,7 +27,10 @@ fn a_unique_legacy_key_wins_over_id_prefixes() {
     ];
     let keys = BoardKeys::new(&tasks, 1.try_into().unwrap());
 
-    assert_eq!(keys.resolve("TRAIL-1"), Ok(legacy_owner));
+    assert_eq!(
+        keys.resolve_task(&"TRAIL-1".parse().unwrap()),
+        Ok(legacy_owner)
+    );
     assert_eq!(keys.resolve_mention("TRAIL-1"), Ok(legacy_owner));
 }
 
@@ -49,11 +52,12 @@ fn a_task_matching_via_prefix_and_legacy_key_is_only_one_candidate() {
 
     let reference = "APP-a";
     assert_eq!(
-        BoardKeys::new(&tasks[..1], 4.try_into().unwrap()).resolve(reference),
+        BoardKeys::new(&tasks[..1], 4.try_into().unwrap())
+            .resolve_task(&reference.parse().unwrap()),
         Ok(tasks[0].id)
     );
     assert_eq!(
-        BoardKeys::new(&tasks, 4.try_into().unwrap()).resolve(reference),
+        BoardKeys::new(&tasks, 4.try_into().unwrap()).resolve_task(&reference.parse().unwrap()),
         Err(ResolveError::Ambiguous {
             reference: reference.into(),
             candidates: vec![tasks[0].id, tasks[1].id],
@@ -82,12 +86,12 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
     let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
 
     assert_eq!(keys.display_keys()[&first], first_key);
-    assert_eq!(keys.resolve(&first_key), Ok(first));
+    assert_eq!(keys.resolve_task(&first_key.parse().unwrap()), Ok(first));
     assert_eq!(keys.resolve_mention(&first_key), Ok(first));
 }
 
 #[test]
-fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve() {
+fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve_as_mentions() {
     let invalid = [
         "A-1", "1A-1", "app-1", "APP-", "APP-İ", "APP-i", "APP-u", "APP-12-3",
     ];
@@ -98,7 +102,7 @@ fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve() {
             legacy_key: Some(key),
         }];
         assert_eq!(
-            BoardKeys::new(&tasks, 4.try_into().unwrap()).resolve(key),
+            BoardKeys::new(&tasks, 4.try_into().unwrap()).resolve_mention(key),
             Err(ResolveError::NotFound(key.into()))
         );
     }
@@ -114,10 +118,13 @@ fn legacy_keys_follow_the_task_after_a_project_change_and_ignore_the_minimum() {
     }];
     let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
 
-    assert_eq!(keys.resolve("OLD-1"), Ok(tasks[0].id));
+    assert_eq!(
+        keys.resolve_task(&"OLD-1".parse().unwrap()),
+        Ok(tasks[0].id)
+    );
     assert_eq!(keys.resolve_mention("OLD-1"), Ok(tasks[0].id));
     assert_eq!(
-        keys.resolve("OLD-10"),
+        keys.resolve_task(&"OLD-10".parse().unwrap()),
         Err(ResolveError::NotFound("OLD-10".into()))
     );
 }
@@ -162,10 +169,16 @@ fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
     let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
 
     let displays = keys.display_keys();
-    assert_eq!(keys.resolve(&displays[&tasks[0].id]), Ok(tasks[0].id));
-    assert_eq!(keys.resolve("APP-a"), Ok(tasks[0].id));
     assert_eq!(
-        keys.resolve("APP-ab2"),
+        keys.resolve_task(&displays[&tasks[0].id].parse().unwrap()),
+        Ok(tasks[0].id)
+    );
+    assert_eq!(
+        keys.resolve_task(&"APP-a".parse().unwrap()),
+        Ok(tasks[0].id)
+    );
+    assert_eq!(
+        keys.resolve_task(&"APP-ab2".parse().unwrap()),
         Err(ResolveError::NotFound("APP-ab2".into()))
     );
 }
@@ -191,7 +204,7 @@ fn ambiguous_prefix_lists_every_candidate() {
     ];
     let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
 
-    let error = keys.resolve("a").unwrap_err();
+    let error = keys.resolve_task(&"a".parse().unwrap()).unwrap_err();
     assert_eq!(
         error,
         ResolveError::Ambiguous {
@@ -224,6 +237,9 @@ fn command_resolves_a_unique_bare_prefix_or_full_id() {
     ];
     let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
 
-    assert_eq!(keys.resolve("a"), Ok(tasks[0].id));
-    assert_eq!(keys.resolve(&tasks[1].id.to_string()), Ok(tasks[1].id));
+    assert_eq!(keys.resolve_task(&"a".parse().unwrap()), Ok(tasks[0].id));
+    assert_eq!(
+        keys.resolve_task(&tasks[1].id.to_string().parse().unwrap()),
+        Ok(tasks[1].id)
+    );
 }

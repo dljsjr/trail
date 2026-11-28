@@ -59,13 +59,6 @@ impl<'a> BoardKeys<'a> {
         }
     }
 
-    pub fn resolve(&self, input: &str) -> Result<EntityId, ResolveError> {
-        let reference = input
-            .parse()
-            .map_err(|_| ResolveError::NotFound(input.to_owned()))?;
-        self.resolve_task(&reference)
-    }
-
     pub fn resolve_task(&self, reference: &TaskRef) -> Result<EntityId, ResolveError> {
         let (project, prefix) = reference.parts();
         self.resolve_prefix(reference.as_str(), project, prefix, 1)

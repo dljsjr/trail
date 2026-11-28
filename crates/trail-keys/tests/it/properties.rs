@@ -56,7 +56,7 @@ proptest! {
         let mut seen_keys = BTreeSet::new();
         for (task, key) in &keys {
             prop_assert!(seen_keys.insert(key.as_str()), "two tasks show {}", key);
-            prop_assert_eq!(board.resolve(key), Ok(*task), "command input {}", key);
+            prop_assert_eq!(board.resolve_task(&key.parse().unwrap()), Ok(*task), "command input {}", key);
             // Bare ids appear in command input but not in mentions (spec 6.3).
             if key.contains('-') {
                 prop_assert_eq!(board.resolve_mention(key), Ok(*task), "mention {}", key);
