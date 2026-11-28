@@ -1,10 +1,10 @@
 use trail_jcs::Value;
 use trail_page::{Entry, Error, ValueError, parse};
 
-use crate::RELATIONS;
+use crate::relation_types;
 
 fn refused(text: &str) -> Error {
-    parse(text, RELATIONS).unwrap_err()
+    parse(text, &relation_types()).unwrap_err()
 }
 
 #[test]
@@ -12,25 +12,40 @@ fn crlf_line_ends_read_as_line_feeds() {
     let lf = "---\ntitle: a\ndepends_on:\n  - b\n---\n\nline 1\nline 2\n";
     let crlf = lf.replace('\n', "\r\n");
 
-    assert_eq!(parse(&crlf, RELATIONS), parse(lf, RELATIONS));
+    assert_eq!(
+        parse(&crlf, &relation_types()),
+        parse(lf, &relation_types())
+    );
 }
 
 #[test]
 fn blank_lines_and_full_line_comments_in_the_frontmatter_are_ignored() {
-    let page = parse("---\n# a note\n\ntitle: a\n  # indented\n---\n", RELATIONS).unwrap();
+    let page = parse(
+        "---\n# a note\n\ntitle: a\n  # indented\n---\n",
+        &relation_types(),
+    )
+    .unwrap();
 
     assert_eq!(page.frontmatter.iter().count(), 1);
 }
 
 #[test]
 fn a_page_without_a_body_part_has_an_empty_body() {
-    assert_eq!(parse("---\ntitle: a\n---\n", RELATIONS).unwrap().body, "");
-    assert_eq!(parse("---\ntitle: a\n---", RELATIONS).unwrap().body, "");
+    assert_eq!(
+        parse("---\ntitle: a\n---\n", &relation_types())
+            .unwrap()
+            .body,
+        ""
+    );
+    assert_eq!(
+        parse("---\ntitle: a\n---", &relation_types()).unwrap().body,
+        ""
+    );
 }
 
 #[test]
 fn the_parser_removes_one_line_feed_after_the_body_and_no_more() {
-    let body = |text: &str| parse(text, RELATIONS).unwrap().body;
+    let body = |text: &str| parse(text, &relation_types()).unwrap().body;
 
     assert_eq!(body("---\ntitle: a\n---\n\ntext\n"), "text");
     assert_eq!(body("---\ntitle: a\n---\n\ntext\n\n"), "text\n");
@@ -42,7 +57,7 @@ fn the_parser_removes_one_line_feed_after_the_body_and_no_more() {
 fn the_body_is_read_verbatim_whatever_lines_it_holds() {
     let page = parse(
         "---\ntitle: a\n---\n\n---\ntitle: b\n<<<<<<< conflict body\n",
-        RELATIONS,
+        &relation_types(),
     )
     .unwrap();
 
@@ -83,7 +98,7 @@ fn a_line_that_is_not_a_key_and_value_is_refused() {
         "title: a\n  nested: b",
         ": a",
     ] {
-        let result = parse(&format!("---\n{text}\n---\n"), RELATIONS);
+        let result = parse(&format!("---\n{text}\n---\n"), &relation_types());
         assert!(
             matches!(
                 result,
@@ -127,7 +142,7 @@ fn values_that_are_empty_or_followed_by_text_are_refused() {
 
 #[test]
 fn a_hand_written_line_after_a_value_does_not_change_it() {
-    let page = parse("---\nfield: \"a\" # b\n---\n", RELATIONS).unwrap();
+    let page = parse("---\nfield: \"a\" # b\n---\n", &relation_types()).unwrap();
 
     assert_eq!(
         page.frontmatter.get("field"),

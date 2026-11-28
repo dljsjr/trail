@@ -19,7 +19,7 @@ const NOVEMBER_28_NOON: u64 = 1_795_867_200_000;
 
 fn task() -> TaskPage {
     TaskPage {
-        title: "Import progress indicator".to_owned(),
+        title: text("Import progress indicator"),
         project: "APP".to_owned(),
         kind: "TASK".to_owned(),
         parent: None,
@@ -267,4 +267,14 @@ fn other_values_are_written_as_one_line_of_canonical_json() {
     assert_eq!(field_line(Value::Bool(true)), "true");
     assert_eq!(field_line(Value::Null), "null");
     assert_eq!(field_line(object), r#"{"a":"x","b":[1,null]}"#);
+}
+
+#[test]
+fn a_title_that_is_not_a_string_is_shown_as_it_is() {
+    let page = TaskPage {
+        title: Value::Null,
+        ..task()
+    };
+
+    assert!(page.render().unwrap().starts_with("---\ntitle: null\n"));
 }

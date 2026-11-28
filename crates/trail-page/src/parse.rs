@@ -1,10 +1,11 @@
 use trail_name::Name;
+use trail_payload::RelationType;
 
 use crate::{Entry, Error, Frontmatter, Page, ValueError, scalar};
 
 /// Reads a page. `relation_types` names the keys whose values are lists of
 /// task references.
-pub fn parse(text: &str, relation_types: &[&str]) -> Result<Page, Error> {
+pub fn parse(text: &str, relation_types: &[RelationType]) -> Result<Page, Error> {
     let text = text.replace("\r\n", "\n");
     let after_opening = text.strip_prefix("---\n").ok_or(Error::NoOpeningRule)?;
     let (front, rest) = split_at_closing_rule(after_opening)?;
@@ -36,7 +37,7 @@ fn parse_body(rest: &str) -> Result<String, Error> {
     Ok(body.strip_suffix('\n').unwrap_or(body).to_owned())
 }
 
-fn parse_frontmatter(front: &str, relation_types: &[&str]) -> Result<Frontmatter, Error> {
+fn parse_frontmatter(front: &str, relation_types: &[RelationType]) -> Result<Frontmatter, Error> {
     let mut entries: Vec<(Name, Entry)> = Vec::new();
     let mut list_is_open = false;
     for (index, line) in front.lines().enumerate() {
@@ -63,7 +64,10 @@ fn parse_frontmatter(front: &str, relation_types: &[&str]) -> Result<Frontmatter
             .parse()
             .map_err(|_| Error::InvalidKey(name.to_owned()))?;
         let invalid_value = invalid_value(line_number, name);
-        let entry = if relation_types.contains(&name) {
+        let entry = if relation_types
+            .iter()
+            .any(|relation| relation.as_str() == name)
+        {
             match scalar::list(value).map_err(invalid_value)? {
                 scalar::List::Block => {
                     list_is_open = true;

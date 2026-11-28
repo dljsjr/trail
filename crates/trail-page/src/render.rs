@@ -10,7 +10,7 @@ use crate::{Entry, Error, Frontmatter, scalar, time};
 /// that resolve to them (13.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskPage {
-    pub title: String,
+    pub title: Value,
     pub project: String,
     pub kind: String,
     pub parent: Option<String>,
@@ -25,7 +25,7 @@ impl TaskPage {
     pub fn render(&self) -> Result<String, Error> {
         let string = |text: &String| Entry::Value(Value::String(text.clone()));
         let mut entries = vec![
-            (fixed("title"), string(&self.title)),
+            (fixed("title"), Entry::Value(self.title.clone())),
             (fixed("project"), string(&self.project)),
             (fixed("kind"), string(&self.kind)),
         ];

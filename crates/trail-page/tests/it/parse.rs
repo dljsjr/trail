@@ -1,7 +1,7 @@
 use trail_jcs::Value;
 use trail_page::{Entry, parse};
 
-use crate::RELATIONS;
+use crate::relation_types;
 
 fn string(text: &str) -> Entry {
     Entry::Value(Value::String(text.to_owned()))
@@ -27,7 +27,7 @@ Show progress while large files import. See APP-q8w5 for the parser.
 
 #[test]
 fn the_page_of_the_spec_example_reads_as_its_entries_and_body() {
-    let page = parse(SPEC_PAGE, RELATIONS).unwrap();
+    let page = parse(SPEC_PAGE, &relation_types()).unwrap();
 
     let entries: Vec<_> = page
         .frontmatter
@@ -56,7 +56,7 @@ fn the_page_of_the_spec_example_reads_as_its_entries_and_body() {
 }
 
 fn value_of(line: &str) -> Entry {
-    let page = parse(&format!("---\nfield: {line}\n---\n"), RELATIONS).unwrap();
+    let page = parse(&format!("---\nfield: {line}\n---\n"), &relation_types()).unwrap();
     page.frontmatter.get("field").unwrap().clone()
 }
 

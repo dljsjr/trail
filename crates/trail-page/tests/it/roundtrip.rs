@@ -3,7 +3,7 @@ use trail_jcs::{Number, Object, Value};
 use trail_page::{Entry, Page, TaskPage, parse};
 use trail_payload::{FieldName, RelationType};
 
-use crate::RELATIONS;
+use crate::relation_types;
 
 const AWKWARD: &[&str] = &[
     "",
@@ -83,7 +83,7 @@ const AWKWARD: &[&str] = &[
 
 fn page_with(title: &str, field: Value, peers: Vec<String>) -> TaskPage {
     TaskPage {
-        title: title.to_owned(),
+        title: string(title),
         project: "APP".to_owned(),
         kind: "TASK".to_owned(),
         parent: None,
@@ -97,7 +97,7 @@ fn page_with(title: &str, field: Value, peers: Vec<String>) -> TaskPage {
 
 fn read_back(page: &TaskPage) -> Page {
     let text = page.render().unwrap();
-    parse(&text, RELATIONS).unwrap_or_else(|error| panic!("{error}\n{text}"))
+    parse(&text, &relation_types()).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
 fn string(text: &str) -> Value {
@@ -194,7 +194,7 @@ proptest! {
         body in "[^\r]*",
     ) {
         let page = TaskPage {
-            title: title.clone(),
+            title: string(&title),
             project: "APP".to_owned(),
             kind: "TASK".to_owned(),
             parent: Some("APP-k3x9".to_owned()),

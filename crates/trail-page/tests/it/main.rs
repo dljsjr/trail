@@ -4,4 +4,8 @@ mod render;
 mod roundtrip;
 mod structure;
 
-const RELATIONS: &[&str] = &["blocked_by", "depends_on", "related"];
+fn relation_types() -> Vec<trail_payload::RelationType> {
+    ["blocked_by", "depends_on", "related"]
+        .map(|name| name.parse().unwrap())
+        .to_vec()
+}

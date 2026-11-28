@@ -1,9 +1,9 @@
 use trail_page::{Entry, Error, ValueError, parse};
 
-use crate::RELATIONS;
+use crate::relation_types;
 
 fn list_of(frontmatter: &str) -> Vec<String> {
-    let page = parse(&format!("---\n{frontmatter}\n---\n"), RELATIONS).unwrap();
+    let page = parse(&format!("---\n{frontmatter}\n---\n"), &relation_types()).unwrap();
     let Some(Entry::List(items)) = page.frontmatter.get("depends_on") else {
         panic!("no list");
     };
@@ -47,7 +47,7 @@ fn a_flow_list_holds_items_between_brackets() {
 
 #[test]
 fn a_relation_key_with_a_scalar_is_refused() {
-    let error = parse("---\ndepends_on: APP-k3x9\n---\n", RELATIONS).unwrap_err();
+    let error = parse("---\ndepends_on: APP-k3x9\n---\n", &relation_types()).unwrap_err();
 
     assert_eq!(
         error,
@@ -62,7 +62,10 @@ fn a_relation_key_with_a_scalar_is_refused() {
 #[test]
 fn a_flow_list_with_an_empty_item_or_no_end_is_refused() {
     for text in ["[a,,b]", "[a, b", "[a, b] c", "[a b c"] {
-        let result = parse(&format!("---\ndepends_on: {text}\n---\n"), RELATIONS);
+        let result = parse(
+            &format!("---\ndepends_on: {text}\n---\n"),
+            &relation_types(),
+        );
         assert!(
             matches!(result, Err(Error::InvalidValue { .. })),
             "{text}: {result:?}"
@@ -73,11 +76,11 @@ fn a_flow_list_with_an_empty_item_or_no_end_is_refused() {
 #[test]
 fn a_list_item_outside_a_list_is_refused() {
     assert_eq!(
-        parse("---\ntitle: x\n  - a\n---\n", RELATIONS).unwrap_err(),
+        parse("---\ntitle: x\n  - a\n---\n", &relation_types()).unwrap_err(),
         Error::ItemOutsideList { line: 3 }
     );
     assert_eq!(
-        parse("---\n- a\n---\n", RELATIONS).unwrap_err(),
+        parse("---\n- a\n---\n", &relation_types()).unwrap_err(),
         Error::ItemOutsideList { line: 2 }
     );
 }
