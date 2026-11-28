@@ -117,6 +117,30 @@ fn git_reads_objects_and_moves_only_the_expected_ref() {
 }
 
 #[test]
+fn a_linked_worktree_reports_the_canonical_common_directory_when_waiting_for_the_lock() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    let worktree = fixture.git_worktree(&repo, "linked");
+    let holder = open(&repo);
+    let guard = holder.lock(|_| unreachable!()).unwrap();
+    let backend = open(&worktree);
+
+    let mut notice = String::new();
+    let _guard = backend
+        .lock(|waiting| {
+            notice = waiting.to_string();
+            drop(guard);
+        })
+        .unwrap();
+
+    let expected = format!(
+        "Waiting for the Trail lock at {} (holder:",
+        repo.join(".git/trail/lock").display()
+    );
+    assert!(notice.starts_with(&expected), "{notice:?}");
+}
+
+#[test]
 fn reads_loose_before_a_fresh_packed_ref_snapshot() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");

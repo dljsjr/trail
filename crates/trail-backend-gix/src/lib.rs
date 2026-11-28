@@ -12,6 +12,7 @@ use trail_repo_check::Checked;
 
 pub struct Git {
     repo: gix::Repository,
+    state_dir: PathBuf,
     durability: Durability,
     #[cfg(test)]
     observe: Option<Observer>,
@@ -89,6 +90,7 @@ impl Git {
         repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
         Ok(Self {
             repo,
+            state_dir: checked.location().common_dir().join("trail"),
             durability,
             #[cfg(test)]
             observe: None,
@@ -158,13 +160,12 @@ impl Backend for Git {
     type Error = Error;
 
     fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Error> {
-        let state = self.repo.common_dir().join("trail");
-        fs::create_dir_all(&state).map_err(|source| Error::LockDirectory {
-            path: state.clone(),
+        fs::create_dir_all(&self.state_dir).map_err(|source| Error::LockDirectory {
+            path: self.state_dir.clone(),
             source,
         })?;
-        let lock =
-            trail_lock::Lock::default().acquire(&state.join("lock"), |event| waiting(&event))?;
+        let lock = trail_lock::Lock::default()
+            .acquire(&self.state_dir.join("lock"), |event| waiting(&event))?;
         Ok(Guard {
             _lock: lock,
             written: RefCell::default(),
