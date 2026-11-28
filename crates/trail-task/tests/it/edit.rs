@@ -65,6 +65,37 @@ fn reopening_or_changing_to_an_open_status_clears_resolution() {
 }
 
 #[test]
+fn close_by_update_keeps_a_valid_stored_resolution() {
+    let vocabulary = Vocabulary::format_1();
+    let current = fields(&[("status", "COMPLETE"), ("resolution", "DONE")]);
+    let edit = Edit::Update(Changes {
+        status: Some(vocabulary.parse_task_status("COMPLETE").unwrap()),
+        ..Changes::default()
+    });
+
+    let patch = edit.plan(&vocabulary, &current).unwrap();
+    assert_eq!(
+        patch.fields.into_iter().collect::<BTreeMap<_, _>>(),
+        fields(&[("status", "COMPLETE")])
+    );
+}
+
+#[test]
+fn close_by_update_refuses_an_unknown_stored_resolution() {
+    let vocabulary = Vocabulary::format_1();
+    let current = fields(&[("status", "COMPLETE"), ("resolution", "CANCELLED")]);
+    let edit = Edit::Update(Changes {
+        status: Some(vocabulary.parse_task_status("COMPLETE").unwrap()),
+        ..Changes::default()
+    });
+
+    assert_eq!(
+        edit.plan(&vocabulary, &current),
+        Err(Error::ResolutionRequired)
+    );
+}
+
+#[test]
 fn an_ordinary_update_cannot_close_without_a_resolution() {
     let vocabulary = Vocabulary::format_1();
     let current = fields(&[("status", "NOT STARTED")]);

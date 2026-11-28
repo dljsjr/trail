@@ -27,3 +27,18 @@ impl From<OneLine> for String {
         line.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_cr_and_lf_split_a_line() {
+        for line in ["", " café ", "a\u{2028}b"] {
+            assert_eq!(OneLine::try_from(line.to_owned()).unwrap().as_str(), line);
+        }
+        for line in ["a\rb", "a\nb", "a\r\nb"] {
+            assert_eq!(OneLine::try_from(line.to_owned()), Err(Multiline));
+        }
+    }
+}

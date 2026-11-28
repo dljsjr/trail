@@ -1,6 +1,7 @@
 mod assignment;
 mod conflict;
 mod create;
+mod encode;
 mod placement;
 mod relation;
 mod resolve;
