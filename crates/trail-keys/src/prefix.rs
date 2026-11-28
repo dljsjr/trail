@@ -25,7 +25,7 @@ pub fn unique_prefixes(ids: &[EntityId], minimum: MinKeyLength) -> BTreeMap<Enti
         .collect()
 }
 
-pub(crate) fn shared_prefix(left: &str, right: &str) -> usize {
+fn shared_prefix(left: &str, right: &str) -> usize {
     left.bytes()
         .zip(right.bytes())
         .take_while(|(a, b)| a == b)

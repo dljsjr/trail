@@ -94,4 +94,5 @@ fn creates_and_renders_a_project_on_a_new_board() {
     assert_eq!(renderer.0.len(), 1);
     assert_eq!(renderer.0[0].projects[0].id, project.id);
     assert!(renderer.0[0].tips.projects.is_some());
+    assert!(renderer.0[0].tips.identities.is_some());
 }

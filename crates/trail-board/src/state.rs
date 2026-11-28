@@ -28,13 +28,15 @@ pub(crate) struct State {
 
 impl State {
     pub fn read<B: Backend>(store: &Store<B>) -> Result<Self, Error> {
-        let identities = load(EntityType::Identity, &store.snapshot(EntityType::Identity)?)?;
+        let identities = store.snapshot(EntityType::Identity)?;
         let projects = store.snapshot(EntityType::Project)?;
         let tasks = store.snapshot(EntityType::Task)?;
         let tips = BoardTips {
+            identities: identities.tip().map(|tip| tip.to_string()),
             tasks: tasks.tip().map(|tip| tip.to_string()),
             projects: projects.tip().map(|tip| tip.to_string()),
         };
+        let identities = load(EntityType::Identity, &identities)?;
         let projects = load(EntityType::Project, &projects)?;
         let project_keys = projects
             .iter()

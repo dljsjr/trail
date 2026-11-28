@@ -6,6 +6,7 @@ use crate::{FileEntry, Hash};
 /// prints them. `None` means the ref does not exist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tips {
+    pub identities: Option<String>,
     pub tasks: Option<String>,
     pub projects: Option<String>,
 }

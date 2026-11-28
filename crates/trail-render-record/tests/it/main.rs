@@ -22,11 +22,13 @@ fn entry(entity: &str, content: &[u8]) -> FileEntry {
 fn record() -> Record {
     Record {
         tips: Tips {
+            identities: Some("d".repeat(40)),
             tasks: Some("a".repeat(40)),
             projects: None,
         },
         intent: Some(Intent {
             tips: Tips {
+                identities: None,
                 tasks: Some("b".repeat(40)),
                 projects: Some("c".repeat(40)),
             },

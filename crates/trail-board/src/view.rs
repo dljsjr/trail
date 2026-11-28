@@ -54,6 +54,7 @@ pub struct ProjectView {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardTips {
+    pub identities: Option<String>,
     pub tasks: Option<String>,
     pub projects: Option<String>,
 }

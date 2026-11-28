@@ -72,6 +72,7 @@ fn optional_text(value: &Option<String>) -> Value {
 
 fn tips(tips: &Tips) -> Value {
     object([
+        ("identities", optional_text(&tips.identities)),
         ("projects", optional_text(&tips.projects)),
         ("tasks", optional_text(&tips.tasks)),
     ])
@@ -146,8 +147,9 @@ fn optional_string(object: &Object, name: &'static str) -> Result<Option<String>
 }
 
 fn read_tips(value: &Value) -> Result<Tips, DecodeError> {
-    let tips = members(value, "tips", ["projects", "tasks"])?;
+    let tips = members(value, "tips", ["identities", "projects", "tasks"])?;
     Ok(Tips {
+        identities: optional_string(tips, "identities")?,
         projects: optional_string(tips, "projects")?,
         tasks: optional_string(tips, "tasks")?,
     })

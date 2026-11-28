@@ -6,7 +6,7 @@ use std::{
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 
-use crate::prefix::shared_prefix;
+use crate::prefix::unique_prefixes;
 use crate::{ProjectKey, TaskRef};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub struct TaskKeyEntry<'a> {
 
 pub struct BoardKeys<'a> {
     tasks: &'a [TaskKeyEntry<'a>],
-    min_key_length: usize,
+    min_key_length: MinKeyLength,
 }
 
 impl<'a> BoardKeys<'a> {
@@ -56,7 +56,7 @@ impl<'a> BoardKeys<'a> {
     pub fn new(tasks: &'a [TaskKeyEntry<'a>], min_key_length: MinKeyLength) -> Self {
         Self {
             tasks,
-            min_key_length: usize::from(min_key_length.get()),
+            min_key_length,
         }
     }
 
@@ -75,7 +75,7 @@ impl<'a> BoardKeys<'a> {
             reference.as_str(),
             Some(project),
             prefix,
-            self.min_key_length,
+            usize::from(self.min_key_length.get()),
         )
     }
 
@@ -128,19 +128,11 @@ impl<'a> BoardKeys<'a> {
                 legacy_owners.entry(key).or_default().push(task.id);
             }
         }
-        for (project, mut group) in projects {
-            group.sort_unstable_by_key(|(id, _)| *id);
-            for (index, (id, encoded)) in group.iter().enumerate() {
-                let neighbors = [
-                    index.checked_sub(1).map(|i| &group[i]),
-                    group.get(index + 1),
-                ];
-                let shortest = neighbors
-                    .into_iter()
-                    .flatten()
-                    .map(|(_, other)| 1 + shared_prefix(encoded, other))
-                    .fold(self.min_key_length, usize::max);
-                let key = (shortest..encoded.len())
+        for (project, group) in projects {
+            let ids: Vec<_> = group.iter().map(|(id, _)| *id).collect();
+            let shortest = unique_prefixes(&ids, self.min_key_length);
+            for (id, encoded) in &group {
+                let key = (shortest[id].len()..encoded.len())
                     .map(|length| format!("{project}-{}", &encoded[..length]))
                     .find(|key| {
                         legacy_owners
