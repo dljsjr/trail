@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, error::Error, fmt::Display};
+use std::{error::Error, fmt::Display};
 
 use trail_layout::StoreRef;
 use trail_op::EntityType;
@@ -56,20 +56,6 @@ pub trait Backend {
             }
         }
         Ok(tips)
-    }
-
-    fn is_ancestor(&self, ancestor: Self::Id, descendant: Self::Id) -> Result<bool, Self::Error> {
-        let mut pending = vec![descendant];
-        let mut seen = BTreeSet::new();
-        while let Some(id) = pending.pop() {
-            if id == ancestor {
-                return Ok(true);
-            }
-            if seen.insert(id) {
-                pending.extend(self.commit(id)?.parents);
-            }
-        }
-        Ok(false)
     }
 
     fn write_blob(&self, guard: &Self::Guard<'_>, bytes: &[u8]) -> Result<Self::Id, Self::Error>;

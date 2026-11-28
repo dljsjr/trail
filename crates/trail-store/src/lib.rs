@@ -98,6 +98,8 @@ pub enum Error {
         entity: Option<EntityId>,
         kind: OpKind,
     },
+    #[error("cannot append merge-made operations outside a merge")]
+    MergeAppend,
     #[error("cannot encode the new operation")]
     Encode(#[from] trail_op::Error),
     #[error("log node {0} mixes chunks and index trees")]

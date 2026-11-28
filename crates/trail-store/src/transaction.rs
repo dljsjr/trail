@@ -115,13 +115,16 @@ impl<B: Backend> Txn<'_, '_, B> {
                     kind: op.kind,
                 });
             }
+            if op.source.as_str() == Source::Merge.as_str() {
+                return Err(Error::MergeAppend);
+            }
             let record = Operation {
                 entity_type: op.entity_type,
                 kind: op.kind,
                 entity: target,
                 lamport: last + index as u64 + 1,
                 author: op.author,
-                nonce: (op.source != Source::Merge).then(Nonce::generate),
+                nonce: Some(Nonce::generate()),
                 ts: op.ts,
                 source: op.source,
                 resolves: op.resolves,

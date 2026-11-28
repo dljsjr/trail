@@ -4,7 +4,7 @@ use trail_backend::Backend;
 use trail_backend_mem::Mem;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
-use trail_op::{CanonicalObject, EntityType, Form, OpKind, Record, Source};
+use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_store::{Error, NewOperation, Store};
 use trail_testkit::Fixture;
 
@@ -62,7 +62,7 @@ fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
 }
 
 #[test]
-fn records_with_source_merge_have_no_nonce() {
+fn ordinary_appends_refuse_merge_operations() {
     let store = Store::init(
         Mem::default(),
         MinKeyLength::default(),
@@ -79,11 +79,10 @@ fn records_with_source_merge_have_no_nonce() {
         source: Source::Merge,
         ..operation(OpKind::Resolve, br#"{"parents":[],"targets":[]}"#)
     };
-    let records = txn.append(Some(entity), vec![change]).unwrap();
-    let Form::Understood(op) = records[0].form() else {
-        panic!("encoded an unknown envelope")
-    };
-    assert_eq!(op.nonce, None);
+    assert!(matches!(
+        txn.append(Some(entity), vec![change]),
+        Err(Error::MergeAppend)
+    ));
 }
 
 fn append<B: Backend>(backend: B) {

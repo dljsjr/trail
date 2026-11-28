@@ -80,9 +80,6 @@ fn exercise_cas<B: Backend>(backend: &B) -> B::Id {
     );
     assert_eq!(backend.tip(TASKS).unwrap(), Some(second));
     assert_eq!(backend.entity_tips().unwrap(), [(TASKS, second)]);
-    assert!(backend.is_ancestor(first, second).unwrap());
-    assert!(!backend.is_ancestor(second, first).unwrap());
-    assert!(backend.is_ancestor(first, first).unwrap());
     second
 }
 
