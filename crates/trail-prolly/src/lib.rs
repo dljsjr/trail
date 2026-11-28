@@ -3,7 +3,7 @@
 mod append;
 mod index;
 
-pub use append::{Append, Tail, append};
+pub use append::{Append, ChunkWrite, Tail, append};
 
 pub use trail_chunking::{ChunkName, NameError};
 use trail_id::OpId;
@@ -35,6 +35,8 @@ impl Entry {
 pub enum Error {
     #[error("log is empty")]
     EmptyLog,
+    #[error("append requires at least one record")]
+    EmptyAppend,
     #[error("log has a non-canonical chunk or index arrangement")]
     NonCanonical,
     #[error("log has an invalid right spine")]
@@ -109,12 +111,7 @@ fn chunks(records: &[Record]) -> Vec<Entry> {
     while let Some(first) = remaining.peek() {
         let name = name_of(first);
         let mut bytes = Vec::new();
-        for record in remaining.by_ref() {
-            push_line(&mut bytes, record);
-            if trail_chunking::ends_after(record.id(), bytes.len()) {
-                break;
-            }
-        }
+        fill_chunk(&mut bytes, &mut remaining);
         chunks.push(Entry::Chunk { name, bytes });
     }
     chunks
@@ -148,7 +145,12 @@ fn read_chunk(name: &ChunkName, bytes: &[u8]) -> Result<Vec<Record>, Error> {
         .collect()
 }
 
-fn push_line(bytes: &mut Vec<u8>, record: &Record) {
-    bytes.extend_from_slice(record.as_bytes());
-    bytes.push(b'\n');
+fn fill_chunk<'a>(bytes: &mut Vec<u8>, records: &mut impl Iterator<Item = &'a Record>) {
+    for record in records {
+        bytes.extend_from_slice(record.as_bytes());
+        bytes.push(b'\n');
+        if trail_chunking::ends_after(record.id(), bytes.len()) {
+            break;
+        }
+    }
 }

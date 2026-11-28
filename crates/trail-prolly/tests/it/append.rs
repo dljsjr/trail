@@ -2,19 +2,25 @@ use std::sync::LazyLock;
 
 use proptest::prelude::*;
 use trail_op::Record;
-use trail_prolly::{Append, ChunkName, Entry, Error, Log, Tail, append};
+use trail_prolly::{Append, ChunkName, ChunkWrite, Entry, Error, Log, Tail, append};
 
 use super::record;
+
+fn append_one(tail: Option<&Tail>, record: &Record) -> Result<Append, Error> {
+    append(tail, std::slice::from_ref(record))
+}
 
 #[test]
 fn the_first_append_writes_the_chunk_directly_under_the_root() {
     let first = record(1, 1, 0);
 
     assert_eq!(
-        append(None, &first).unwrap(),
+        append_one(None, &first).unwrap(),
         Append {
-            path: vec![ChunkName::new(first.lamport(), first.id())],
-            bytes: [first.as_bytes(), b"\n"].concat(),
+            chunks: vec![ChunkWrite {
+                path: vec![ChunkName::new(first.lamport(), first.id())],
+                bytes: [first.as_bytes(), b"\n"].concat(),
+            }],
             graft_root_under: None,
         }
     );
@@ -31,10 +37,12 @@ fn appending_to_an_open_chunk_replaces_only_that_chunk() {
     let tail = Tail::read(vec![vec![name.clone()]], bytes.clone()).unwrap();
 
     assert_eq!(
-        append(Some(&tail), &second).unwrap(),
+        append_one(Some(&tail), &second).unwrap(),
         Append {
-            path: vec![name.clone()],
-            bytes: [first.as_bytes(), b"\n", second.as_bytes(), b"\n"].concat(),
+            chunks: vec![ChunkWrite {
+                path: vec![name.clone()],
+                bytes: [first.as_bytes(), b"\n", second.as_bytes(), b"\n"].concat(),
+            }],
             graft_root_under: None,
         }
     );
@@ -51,10 +59,12 @@ fn appending_after_a_closed_chunk_keeps_the_old_blob() {
     let tail = Tail::read(vec![vec![name.clone()]], bytes.clone()).unwrap();
 
     assert_eq!(
-        append(Some(&tail), &second).unwrap(),
+        append_one(Some(&tail), &second).unwrap(),
         Append {
-            path: vec![ChunkName::new(second.lamport(), second.id())],
-            bytes: [second.as_bytes(), b"\n"].concat(),
+            chunks: vec![ChunkWrite {
+                path: vec![ChunkName::new(second.lamport(), second.id())],
+                bytes: [second.as_bytes(), b"\n"].concat(),
+            }],
             graft_root_under: None,
         }
     );
@@ -69,7 +79,7 @@ fn an_append_cannot_insert_a_record_before_or_at_the_tip() {
 
     for out_of_order in [first, record(1, 1, 0)] {
         assert!(matches!(
-            append(Some(&tail), &out_of_order),
+            append_one(Some(&tail), &out_of_order),
             Err(Error::OutOfOrder(_))
         ));
     }
@@ -105,63 +115,141 @@ fn tail_read_rejects_a_spine_that_cannot_be_canonical() {
 
 #[test]
 fn incremental_append_matches_rechunking_at_draw_sensitive_sizes() {
-    // The first chunk has 8,193 bytes and a draw of 75,432: still open at
-    // 8,193, closed at 8,194. The separate 20,000-byte record has draw 174,889,839.
+    // At 8,193 bytes the threshold is 74,898: the first fixture draws
+    // 75,432 (closes at 8,194), the second 8,834 (closes at 8,193).
     let barely_open = record(1, 15_422, 8_043);
-    let closed_by_draw = record(1, 1, 19_854);
+    let barely_closed = record(1, 3_954, 8_044);
     assert_eq!(barely_open.as_bytes().len() + 1, 8_193);
-    assert_eq!(closed_by_draw.as_bytes().len() + 1, 20_000);
+    assert_eq!(barely_closed.as_bytes().len() + 1, 8_193);
 
     let middle: Vec<_> = (2..20)
         .map(|n| record(n, 1, 2_000 + n as usize * 211))
         .collect();
-    for first in [barely_open, closed_by_draw] {
+    for first in [barely_open, barely_closed] {
         let records = [
             vec![first],
             middle.clone(),
             vec![record(20, 1, 65_536), record(21, 1, 0)],
         ]
         .concat();
-        let mut entries = Vec::new();
-        for (i, record) in records.iter().enumerate() {
-            let tail = (!entries.is_empty()).then(|| {
-                let (spine, last) = right_spine(&entries);
-                Tail::read(spine, last.to_owned()).unwrap()
-            });
-            let edit = append(tail.as_ref(), record).unwrap();
-            apply(&mut entries, edit);
-            let expected = Log::build(records[..=i].to_vec()).unwrap();
-            assert!(
-                entries == expected.entries(),
-                "append differs from rebuild at record {i}"
-            );
+        for batch_size in [1, 3] {
+            let batches = std::iter::once(&records[..1]).chain(records[1..].chunks(batch_size));
+            let mut entries = Vec::new();
+            let mut end = 0;
+            for batch in batches {
+                let tail = (!entries.is_empty()).then(|| {
+                    let (spine, last) = right_spine(&entries);
+                    Tail::read(spine, last.to_owned()).unwrap()
+                });
+                let edit = append(tail.as_ref(), batch).unwrap();
+                apply(&mut entries, edit);
+                end += batch.len();
+                let expected = Log::build(records[..end].to_vec()).unwrap();
+                assert!(
+                    entries == expected.entries(),
+                    "batch size {batch_size} differs from rebuild at {end} records"
+                );
+            }
         }
     }
 }
 
 #[test]
-fn a_node_does_not_close_one_child_early() {
-    let mut prefix = LARGE_RECORDS[..31].to_vec();
-    // The 32nd child's draw is 34,192,635, below the threshold at 33,
-    // but at 32 the threshold is zero.
-    prefix.push(record(32, 44, 65_536));
-    let before = Log::build(prefix.clone()).unwrap();
-    let (spine, last) = right_spine(before.entries());
-    assert_eq!(spine.len(), 1);
-    let tail = Tail::read(spine, last.to_owned()).unwrap();
-    let next = record(33, 1, 0);
+fn node_completion_uses_the_exact_number_of_children() {
+    // At 32 children the threshold is zero; at 33 it is 44,739,242.
+    // The 32nd child draws 34,192,635 and the 33rd draws 7,803,541.
+    for (count, salt, closed) in [(32, 44, false), (33, 124, true)] {
+        let mut prefix = LARGE_RECORDS[..count - 1].to_vec();
+        prefix.push(record(count as u64, salt, 65_536));
+        let before = Log::build(prefix.clone()).unwrap();
+        let (spine, last) = right_spine(before.entries());
+        assert_eq!(spine.len(), 1);
+        let tail = Tail::read(spine, last.to_owned()).unwrap();
+        let next = record(count as u64 + 1, 1, 0);
 
-    let edit = append(Some(&tail), &next).unwrap();
+        let edit = append_one(Some(&tail), &next).unwrap();
 
-    assert!(edit.graft_root_under.is_none());
-    let mut actual = before.entries().to_vec();
-    apply(&mut actual, edit);
-    prefix.push(next);
-    assert!(actual == Log::build(prefix).unwrap().entries());
+        assert_eq!(edit.graft_root_under.is_some(), closed);
+        let mut actual = before.entries().to_vec();
+        apply(&mut actual, edit);
+        prefix.push(next);
+        assert!(actual == Log::build(prefix).unwrap().entries());
+    }
 }
 
 static LARGE_RECORDS: LazyLock<Vec<Record>> =
     LazyLock::new(|| (1..=130).map(|i| record(i, 1, 65_536)).collect());
+
+static GROUP_ENDS: LazyLock<(usize, usize)> = LazyLock::new(|| {
+    let log = Log::build(LARGE_RECORDS.clone()).unwrap();
+    let [
+        Entry::Index { entries: first, .. },
+        Entry::Index {
+            entries: second, ..
+        },
+        ..,
+    ] = log.entries()
+    else {
+        panic!("130 large records must produce index nodes")
+    };
+    (first.len(), first.len() + second.len())
+});
+
+#[test]
+fn a_batch_spanning_root_growth_matches_three_single_appends_and_rebuild() {
+    let at = GROUP_ENDS.0 - 1;
+    let before = &LARGE_RECORDS[..at];
+    let batch = [
+        LARGE_RECORDS[at].clone(),
+        record(at as u64 + 2, 1, 0),
+        record(at as u64 + 3, 1, 0),
+    ];
+    let old = Log::build(before.to_vec()).unwrap();
+    let expected = Log::build([before, &batch].concat()).unwrap();
+    let (spine, last) = right_spine(old.entries());
+    let tail = Tail::read(spine, last.to_owned()).unwrap();
+
+    let edit = append(Some(&tail), &batch).unwrap();
+
+    assert_eq!(edit.chunks.len(), 2);
+    assert_eq!(
+        edit.graft_root_under,
+        Some(vec![old.entries()[0].name().clone()])
+    );
+    let mut batched = old.entries().to_vec();
+    apply(&mut batched, edit);
+    let mut sequential = old.entries().to_vec();
+    for record in &batch {
+        let (spine, last) = right_spine(&sequential);
+        let tail = Tail::read(spine, last.to_owned()).unwrap();
+        apply(&mut sequential, append_one(Some(&tail), record).unwrap());
+    }
+    assert!(batched == sequential);
+    assert!(batched == expected.entries());
+
+    let initial = append(None, &[before, &batch].concat()).unwrap();
+    assert!(initial.graft_root_under.is_none());
+    let mut from_empty = Vec::new();
+    apply(&mut from_empty, initial);
+    assert!(from_empty == expected.entries());
+}
+
+#[test]
+fn an_empty_batch_is_rejected() {
+    assert!(matches!(append(None, &[]), Err(Error::EmptyAppend)));
+}
+
+#[test]
+fn an_append_batch_must_be_strictly_ordered() {
+    let first = record(2, 1, 0);
+    let earlier = record(1, 1, 0);
+
+    for records in [[first.clone(), earlier], [first.clone(), first.clone()]] {
+        assert!(
+            matches!(append(None, &records), Err(Error::OutOfOrder(id)) if id == records[1].id())
+        );
+    }
+}
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(12))]
@@ -172,13 +260,6 @@ proptest! {
         salt in any::<u16>(),
         finish_last_chunk in any::<bool>(),
     ) {
-        static GROUP_ENDS: LazyLock<(usize, usize)> = LazyLock::new(|| {
-            let log = Log::build(LARGE_RECORDS.clone()).unwrap();
-            let [Entry::Index { entries: first, .. }, Entry::Index { entries: second, .. }, ..] = log.entries() else {
-                panic!("130 large records must produce index nodes")
-            };
-            (first.len(), first.len() + second.len())
-        });
         let (first_end, second_end) = *GROUP_ENDS;
 
         for (count, closed) in [(first_end, true), (second_end, true), (count, finish_last_chunk)] {
@@ -193,7 +274,8 @@ proptest! {
             let (spine, last) = right_spine(old.entries());
             let tail = Tail::read(spine, last.to_owned()).unwrap();
 
-            let edit = append(Some(&tail), &next).unwrap();
+            let edit = append_one(Some(&tail), &next).unwrap();
+            prop_assert_eq!(edit.chunks.len(), 1);
 
             let mut actual = old.entries().to_vec();
             let written = apply(&mut actual, edit);
@@ -205,13 +287,18 @@ proptest! {
 }
 
 fn apply(entries: &mut Vec<Entry>, edit: Append) -> usize {
-    if let Some(name) = edit.graft_root_under {
-        *entries = vec![Entry::Index {
-            name,
-            entries: std::mem::take(entries),
-        }];
+    if let Some(path) = edit.graft_root_under {
+        for name in path.into_iter().rev() {
+            *entries = vec![Entry::Index {
+                name,
+                entries: std::mem::take(entries),
+            }];
+        }
     }
-    write_one_blob(entries, &edit.path, edit.bytes)
+    edit.chunks
+        .into_iter()
+        .map(|chunk| write_one_blob(entries, &chunk.path, chunk.bytes))
+        .sum()
 }
 
 fn right_spine(mut entries: &[Entry]) -> (Vec<Vec<ChunkName>>, &[u8]) {
