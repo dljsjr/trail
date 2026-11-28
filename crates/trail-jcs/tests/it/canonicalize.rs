@@ -1,8 +1,8 @@
-use trail_jcs::{Number, Value, canonicalize, parse};
+use trail_jcs::{Number, Value, canonicalize, canonicalize_object, parse};
 
 fn canonical_text(input: &str) -> String {
     let value = parse(input.as_bytes()).unwrap();
-    String::from_utf8(canonicalize(&value)).unwrap()
+    String::from_utf8(canonicalize(&value).unwrap()).unwrap()
 }
 
 #[test]
@@ -37,7 +37,11 @@ fn writes_numbers_as_ecmascript_does() {
     for (bits, expected) in samples {
         let value = Value::Number(Number::new(f64::from_bits(bits)).unwrap());
 
-        assert_eq!(canonicalize(&value), expected.as_bytes(), "{bits:016x}");
+        assert_eq!(
+            canonicalize(&value).unwrap(),
+            expected.as_bytes(),
+            "{bits:016x}"
+        );
     }
 }
 
@@ -46,7 +50,7 @@ fn escapes_only_what_rfc_8785_requires() {
     let value = Value::String("\"\\\u{8}\u{c}\n\r\t\u{0}\u{1f}\u{7f}/é€😂\u{2028}".to_owned());
 
     assert_eq!(
-        String::from_utf8(canonicalize(&value)).unwrap(),
+        String::from_utf8(canonicalize(&value).unwrap()).unwrap(),
         "\"\\\"\\\\\\b\\f\\n\\r\\t\\u0000\\u001f\u{7f}/é€😂\u{2028}\""
     );
 }
@@ -66,5 +70,17 @@ fn sorts_member_names_by_utf16_code_units_not_utf8_bytes() {
     assert_eq!(
         canonical_text(r#"{"\ufb33":1,"\ud83d\ude02":2,"\uffff":3}"#),
         "{\"😂\":2,\"\u{fb33}\":1,\"\u{ffff}\":3}"
+    );
+}
+
+#[test]
+fn canonicalizes_an_object_without_wrapping_it_in_a_value() {
+    let Value::Object(object) = parse(br#"{"b":[1],"a":"x"}"#).unwrap() else {
+        panic!("not an object");
+    };
+
+    assert_eq!(
+        canonicalize_object(&object).unwrap(),
+        br#"{"a":"x","b":[1]}"#
     );
 }

@@ -13,7 +13,7 @@ pub enum Error {
     NumberOutOfRange { offset: usize },
     #[error("the member name {name:?} occurs twice in one object")]
     DuplicateMember { name: String },
-    #[error("nested deeper than {} levels", crate::parse::MAX_DEPTH)]
+    #[error("nested deeper than {} levels", crate::MAX_DEPTH)]
     TooDeep,
     #[error("not the canonical serialization of the value it holds")]
     NotCanonical,

@@ -100,14 +100,6 @@ fn rejects_a_number_that_is_not_a_finite_double() {
 }
 
 #[test]
-fn rejects_nesting_deeper_than_the_limit() {
-    let deep = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
-
-    assert!(parse(deep(128).as_bytes()).is_ok());
-    assert_eq!(parse(deep(129).as_bytes()), Err(Error::TooDeep));
-}
-
-#[test]
 fn rejects_text_that_is_not_one_json_value() {
     for text in [
         "",

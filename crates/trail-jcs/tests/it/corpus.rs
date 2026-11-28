@@ -28,6 +28,10 @@ fn canonicalizing_each_input_gives_the_published_output() {
     for name in NAMES {
         let value = parse(&fixture("input", name)).unwrap();
 
-        assert_eq!(canonicalize(&value), fixture("output", name), "{name}");
+        assert_eq!(
+            canonicalize(&value).unwrap(),
+            fixture("output", name),
+            "{name}"
+        );
     }
 }

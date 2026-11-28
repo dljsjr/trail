@@ -1,18 +1,17 @@
+use crate::depth::enter;
 use crate::{Error, Number, Object, Value, canonicalize};
-
-/// Parses `input` as one JSON text (RFC 8259) that is also I-JSON (RFC 7493).
-pub(crate) const MAX_DEPTH: usize = 128;
 
 /// Parses `input` like [`parse`] and requires it to be the canonical
 /// serialization of the value it holds (storage spec 3.2).
 pub fn parse_canonical(input: &[u8]) -> Result<Value, Error> {
     let value = parse(input)?;
-    if canonicalize(&value) != input {
+    if canonicalize(&value)? != input {
         return Err(Error::NotCanonical);
     }
     Ok(value)
 }
 
+/// Parses `input` as one JSON text (RFC 8259) that is also I-JSON (RFC 7493).
 pub fn parse(input: &[u8]) -> Result<Value, Error> {
     let text = std::str::from_utf8(input).map_err(|_| Error::InvalidUtf8)?;
     let mut parser = Parser {
@@ -92,12 +91,10 @@ impl Parser<'_> {
     }
 
     fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T, Error>) -> Result<T, Error> {
-        if self.depth == MAX_DEPTH {
-            return Err(Error::TooDeep);
-        }
-        self.depth += 1;
+        let outer = self.depth;
+        self.depth = enter(outer)?;
         let parsed = parse(self);
-        self.depth -= 1;
+        self.depth = outer;
         parsed
     }
 

@@ -23,20 +23,20 @@ fn value() -> impl Strategy<Value = Value> {
 proptest! {
     #[test]
     fn parsing_canonical_bytes_gives_back_the_value(value in value()) {
-        let bytes = canonicalize(&value);
+        let bytes = canonicalize(&value).unwrap();
 
         prop_assert_eq!(parse_canonical(&bytes), Ok(value));
     }
 
     #[test]
     fn canonical_bytes_are_stable_under_parse_and_canonicalize(value in value()) {
-        let bytes = canonicalize(&value);
+        let bytes = canonicalize(&value).unwrap();
 
-        prop_assert_eq!(canonicalize(&parse(&bytes).unwrap()), bytes);
+        prop_assert_eq!(canonicalize(&parse(&bytes).unwrap()).unwrap(), bytes);
     }
 
     #[test]
     fn canonical_bytes_hold_no_line_feed(value in value()) {
-        prop_assert!(!canonicalize(&value).contains(&b'\n'));
+        prop_assert!(!canonicalize(&value).unwrap().contains(&b'\n'));
     }
 }
