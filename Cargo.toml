@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+cargo_metadata = "0.23.1"
+syn = { version = "3.0.10", features = ["full", "visit"] }
+tempfile = "3.27.0"
+walkdir = "2.5.1"

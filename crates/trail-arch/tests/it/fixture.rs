@@ -1,0 +1,104 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use cargo_metadata::{Metadata, MetadataCommand};
+use tempfile::TempDir;
+
+pub fn trail_workspace() -> Metadata {
+    load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml"))
+}
+
+pub fn load(manifest_path: &Path) -> Metadata {
+    MetadataCommand::new()
+        .manifest_path(manifest_path)
+        .no_deps()
+        .exec()
+        .unwrap_or_else(|e| panic!("cargo metadata for {}: {e}", manifest_path.display()))
+}
+
+/// A throwaway Cargo workspace laid out like Trail's: `crates/*` members.
+pub struct Fixture {
+    dir: TempDir,
+}
+
+impl Fixture {
+    pub fn new() -> Self {
+        let fixture = Fixture {
+            dir: TempDir::new().expect("create fixture directory"),
+        };
+        fixture.write(
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n",
+        );
+        fixture
+    }
+
+    pub fn write(&self, relative: &str, contents: &str) -> PathBuf {
+        let path = self.dir.path().join(relative);
+        fs::create_dir_all(path.parent().expect("fixture paths have a parent"))
+            .expect("create fixture directory");
+        fs::write(&path, contents).expect("write fixture file");
+        path
+    }
+
+    /// Adds `crates/<name>` with an empty `src/lib.rs`. `layer` is the raw
+    /// value of `[package.metadata.trail] layer`, or `None` to declare none.
+    pub fn add_crate(&self, name: &str, layer: Option<&str>) -> CrateBuilder<'_> {
+        CrateBuilder {
+            fixture: self,
+            name: name.to_owned(),
+            layer: layer.map(str::to_owned),
+            dependencies: Vec::new(),
+            dev_dependencies: Vec::new(),
+        }
+    }
+
+    pub fn metadata(&self) -> Metadata {
+        load(&self.dir.path().join("Cargo.toml"))
+    }
+}
+
+pub struct CrateBuilder<'a> {
+    fixture: &'a Fixture,
+    name: String,
+    layer: Option<String>,
+    dependencies: Vec<String>,
+    dev_dependencies: Vec<String>,
+}
+
+impl CrateBuilder<'_> {
+    pub fn depends_on(mut self, other: &str) -> Self {
+        self.dependencies.push(other.to_owned());
+        self
+    }
+
+    pub fn dev_depends_on(mut self, other: &str) -> Self {
+        self.dev_dependencies.push(other.to_owned());
+        self
+    }
+
+    pub fn create(self) {
+        let mut manifest = format!(
+            "[package]\nname = \"{}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+            self.name
+        );
+        if let Some(layer) = &self.layer {
+            manifest.push_str(&format!(
+                "\n[package.metadata.trail]\nlayer = \"{layer}\"\n"
+            ));
+        }
+        for (table, names) in [
+            ("dependencies", &self.dependencies),
+            ("dev-dependencies", &self.dev_dependencies),
+        ] {
+            manifest.push_str(&format!("\n[{table}]\n"));
+            for other in names {
+                manifest.push_str(&format!("{other} = {{ path = \"../{other}\" }}\n"));
+            }
+        }
+        self.fixture
+            .write(&format!("crates/{}/Cargo.toml", self.name), &manifest);
+        self.fixture
+            .write(&format!("crates/{}/src/lib.rs", self.name), "");
+    }
+}
