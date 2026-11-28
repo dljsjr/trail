@@ -1642,6 +1642,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-layout"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-id",
+ "trail-name",
+ "trail-op",
+]
+
+[[package]]
 name = "trail-lock"
 version = "0.0.0"
 dependencies = [

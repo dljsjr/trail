@@ -1,4 +1,5 @@
 [package]
+description = "The canonical shared Trail store configuration"
 name = "trail-config"
 version.workspace = true
 edition.workspace = true

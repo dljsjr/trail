@@ -3,7 +3,7 @@ use trail_nonce::Nonce;
 
 use crate::CanonicalObject;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityType {
     Task,
     Project,
@@ -19,7 +19,7 @@ impl EntityType {
         }
     }
 
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
+    pub fn from_name(name: &str) -> Option<Self> {
         [EntityType::Task, EntityType::Project, EntityType::Identity]
             .into_iter()
             .find(|entity_type| entity_type.as_str() == name)
