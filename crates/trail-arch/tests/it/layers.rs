@@ -83,6 +83,32 @@ fn layer_violations(workspace: &Metadata) -> Vec<String> {
     violations
 }
 
+/// The process check and the layer check skip layer-none crates, so the crate
+/// that builds the shipped binary must declare a real layer.
+fn binary_violations(workspace: &Metadata) -> Vec<String> {
+    workspace
+        .packages
+        .iter()
+        .filter(|package| builds_shipped_binary(package))
+        .filter(|package| matches!(declared_layer(package), Ok(Declared::Unlayered)))
+        .map(|package| {
+            format!(
+                "{} builds the {SHIPPED_BINARY} binary but declares layer none (SDD 3.2, 3.4)",
+                package.name
+            )
+        })
+        .collect()
+}
+
+const SHIPPED_BINARY: &str = "trail";
+
+fn builds_shipped_binary(package: &Package) -> bool {
+    package
+        .targets
+        .iter()
+        .any(|target| target.is_bin() && target.name == SHIPPED_BINARY)
+}
+
 #[test]
 fn a_crate_that_depends_on_a_higher_layer_is_a_violation() {
     let fixture = Fixture::new();
@@ -207,5 +233,51 @@ fn layer_none_crates_may_be_dev_dependencies_and_may_depend_on_any_layer() {
 fn the_trail_workspace_respects_its_layers() {
     let violations = layer_violations(&trail_workspace());
 
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn the_crate_that_builds_the_trail_binary_may_not_be_layer_none() {
+    let fixture = Fixture::new();
+    fixture
+        .add_crate("shell", Some("none"))
+        .builds_binary("trail")
+        .create();
+
+    let violations = binary_violations(&fixture.metadata());
+
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(violations[0].contains("shell"), "{violations:?}");
+}
+
+#[test]
+fn a_layered_binary_crate_and_a_layer_none_crate_with_another_binary_are_fine() {
+    let fixture = Fixture::new();
+    fixture
+        .add_crate("shell", Some("cli"))
+        .builds_binary("trail")
+        .create();
+    fixture
+        .add_crate("tool", Some("none"))
+        .builds_binary("generate")
+        .create();
+
+    let violations = binary_violations(&fixture.metadata());
+
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
+#[test]
+fn the_trail_workspace_builds_the_trail_binary_from_a_layered_crate() {
+    let workspace = trail_workspace();
+
+    let builders = workspace
+        .packages
+        .iter()
+        .filter(|package| builds_shipped_binary(package))
+        .count();
+
+    assert_eq!(builders, 1);
+    let violations = binary_violations(&workspace);
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }

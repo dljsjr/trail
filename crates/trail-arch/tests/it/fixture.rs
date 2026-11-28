@@ -47,6 +47,7 @@ impl Fixture {
         CrateBuilder {
             fixture: self,
             name: name.to_owned(),
+            binary: None,
             layer: layer.map(str::to_owned),
             dependencies: Vec::new(),
             dev_dependencies: Vec::new(),
@@ -61,12 +62,19 @@ impl Fixture {
 pub struct CrateBuilder<'a> {
     fixture: &'a Fixture,
     name: String,
+    binary: Option<String>,
     layer: Option<String>,
     dependencies: Vec<String>,
     dev_dependencies: Vec<String>,
 }
 
 impl CrateBuilder<'_> {
+    /// Makes the crate build a binary with this name from `src/main.rs`.
+    pub fn builds_binary(mut self, name: &str) -> Self {
+        self.binary = Some(name.to_owned());
+        self
+    }
+
     pub fn depends_on(mut self, other: &str) -> Self {
         self.dependencies.push(other.to_owned());
         self
@@ -86,6 +94,13 @@ impl CrateBuilder<'_> {
             manifest.push_str(&format!(
                 "\n[package.metadata.trail]\nlayer = \"{layer}\"\n"
             ));
+        }
+        if let Some(binary) = &self.binary {
+            manifest.push_str(&format!(
+                "\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n"
+            ));
+            self.fixture
+                .write(&format!("crates/{}/src/main.rs", self.name), "fn main() {}");
         }
         for (table, names) in [
             ("dependencies", &self.dependencies),
