@@ -34,6 +34,18 @@ fn only_stored_members_of_the_closed_set_are_closed() {
 }
 
 #[test]
+fn accepts_the_same_unicode_case_variants_as_the_legacy_cli() {
+    let vocabulary = Vocabulary::format_1();
+    assert_eq!(
+        vocabulary
+            .parse_task_status("needſ_review")
+            .unwrap()
+            .as_str(),
+        "NEEDS REVIEW"
+    );
+}
+
+#[test]
 fn parsers_accept_case_and_space_variants_and_return_canonical_words() {
     let vocabulary = Vocabulary::format_1();
 

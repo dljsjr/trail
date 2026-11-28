@@ -18,8 +18,9 @@ macro_rules! vocabulary {
 
         impl Vocabulary {
             $(pub fn $parse(&self, input: &str) -> Result<$value, UnknownValue> {
+                let spelling = normalize(input);
                 self.$values.iter()
-                    .find(|value| same_word(value.as_str(), input))
+                    .find(|value| normalize(value.as_str()) == spelling)
                     .cloned()
                     .ok_or_else(|| UnknownValue {
                         vocabulary: $name,
@@ -51,16 +52,8 @@ vocabulary! {
     RelationType, parse_relation_type, relation_types, "relation type";
 }
 
-fn same_word(canonical: &str, input: &str) -> bool {
-    fn fold(byte: u8) -> u8 {
-        if byte == b'_' {
-            b' '
-        } else {
-            byte.to_ascii_lowercase()
-        }
-    }
-
-    canonical.bytes().map(fold).eq(input.bytes().map(fold))
+fn normalize(word: &str) -> String {
+    word.to_uppercase().replace('_', " ")
 }
 
 fn words<T, const N: usize>(values: [&str; N], wrap: impl Fn(String) -> T) -> Vec<T> {
