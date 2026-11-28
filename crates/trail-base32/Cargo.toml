@@ -1,0 +1,17 @@
+[package]
+name = "trail-base32"
+description = "The lowercase Crockford base32 text form of ids and nonces (storage spec 2.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

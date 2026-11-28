@@ -1,0 +1,19 @@
+[package]
+name = "trail-id"
+description = "Operation ids and entity ids (storage spec 2.2, 2.3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+blake3.workspace = true
+thiserror.workspace = true
+trail-base32.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
