@@ -1616,6 +1616,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-op"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "thiserror",
+ "trail-id",
+ "trail-jcs",
+ "trail-nonce",
+]
+
+[[package]]
 name = "trail-repo-check"
 version = "0.0.0"
 dependencies = [

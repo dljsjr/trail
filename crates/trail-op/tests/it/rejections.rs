@@ -1,0 +1,265 @@
+use trail_jcs::Error as JsonError;
+use trail_op::{Error, Record};
+
+use crate::support::{Members, id};
+
+fn wrong_form(member: &'static str, expected: &'static str) -> Error {
+    Error::WrongForm { member, expected }
+}
+
+const INTEGER: &str = "an integer from 0 to 2^53 - 1";
+const AN_ID: &str = "an id";
+const IDS: &str = "an array of ids";
+
+#[track_caller]
+fn assert_rejects(members: Members, expected: Error) {
+    assert_eq!(Record::parse(&members.bytes()).unwrap_err(), expected);
+}
+
+fn set_field(members: Members) -> Members {
+    members
+        .without("author")
+        .set("author", format!(r#""{}""#, id(1)))
+        .set("op", r#""set_field""#)
+        .set("entity", format!(r#""{}""#, id(3)))
+        .set("payload", r#"{"field":"title","value":"x"}"#)
+}
+
+fn merge_made(members: Members) -> Members {
+    set_field(members)
+        .without("author")
+        .without("nonce")
+        .set("source", r#""merge""#)
+}
+
+#[test]
+fn rejects_a_record_that_is_not_an_object() {
+    for text in ["[]", "1", "null", r#""x""#] {
+        assert_eq!(
+            Record::parse(text.as_bytes()),
+            Err(Error::NotAnObject),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn rejects_a_record_that_is_not_canonical_i_json() {
+    let canonical = Members::task_create().bytes();
+    let with_line_feed = [canonical.as_slice(), b"\n"].concat();
+    let with_space = String::from_utf8(canonical.clone())
+        .unwrap()
+        .replacen(",", ", ", 1);
+    let reordered = br#"{"v":1,"type":"task"}"#;
+    let duplicate = br#"{"v":1,"v":1}"#;
+
+    for bytes in [with_line_feed.as_slice(), with_space.as_bytes(), reordered] {
+        assert_eq!(
+            Record::parse(bytes).unwrap_err(),
+            Error::Json(JsonError::NotCanonical)
+        );
+    }
+    assert_eq!(
+        Record::parse(duplicate).unwrap_err(),
+        Error::Json(JsonError::DuplicateMember {
+            name: "v".to_owned()
+        })
+    );
+    assert_eq!(
+        Record::parse(b"{\"v\":\xff}").unwrap_err(),
+        Error::Json(JsonError::InvalidUtf8)
+    );
+}
+
+#[test]
+fn rejects_an_understood_operation_that_lacks_a_required_member() {
+    for member in [
+        "v", "type", "op", "lamport", "payload", "ts", "source", "nonce", "author",
+    ] {
+        assert_rejects(
+            Members::task_create().without(member),
+            Error::MissingMember(member),
+        );
+    }
+}
+
+#[test]
+fn rejects_an_integer_member_outside_0_to_2_to_the_53_minus_1() {
+    for (member, raw) in [
+        ("v", "-1"),
+        ("v", "1.5"),
+        ("v", r#""1""#),
+        ("lamport", "-1"),
+        ("lamport", "9007199254740992"),
+        ("ts", "-1"),
+        ("ts", "9007199254740992"),
+        ("ts", "1.5"),
+        ("ts", "null"),
+    ] {
+        assert_rejects(
+            Members::task_create().set(member, raw),
+            wrong_form(member, INTEGER),
+        );
+    }
+}
+
+#[test]
+fn rejects_a_lamport_time_of_zero() {
+    assert_rejects(
+        Members::task_create().set("lamport", "0"),
+        wrong_form("lamport", "an integer from 1 to 2^53 - 1"),
+    );
+}
+
+#[test]
+fn rejects_a_type_that_does_not_match_the_name_pattern() {
+    for raw in [
+        r#""Task""#,
+        r#""1x""#,
+        r#""""#,
+        r#""a-b""#,
+        &format!(r#""a{}""#, "b".repeat(32)),
+    ] {
+        assert_rejects(
+            Members::task_create().set("type", raw),
+            wrong_form("type", "a type name"),
+        );
+    }
+}
+
+#[test]
+fn rejects_a_payload_that_is_not_an_object() {
+    for raw in ["[]", "null", r#""x""#, "1"] {
+        assert_rejects(
+            Members::task_create().set("payload", raw),
+            wrong_form("payload", "an object"),
+        );
+    }
+}
+
+#[test]
+fn rejects_a_type_an_op_or_a_source_that_is_not_a_string() {
+    for member in ["type", "op", "source"] {
+        assert_rejects(
+            Members::task_create().set(member, "1"),
+            wrong_form(member, "a string"),
+        );
+    }
+}
+
+#[test]
+fn rejects_an_id_valued_member_that_is_not_a_52_symbol_id() {
+    for raw in [
+        r#""k3x9""#,
+        "1",
+        "null",
+        &format!(r#""{}""#, id(1).to_uppercase()),
+    ] {
+        assert_rejects(
+            Members::task_create().set("author", raw),
+            wrong_form("author", AN_ID),
+        );
+        assert_rejects(
+            set_field(Members::task_create()).set("entity", raw),
+            wrong_form("entity", AN_ID),
+        );
+    }
+}
+
+#[test]
+fn rejects_a_nonce_that_is_not_a_26_symbol_nonce() {
+    for raw in [r#""abc""#, "1", &format!(r#""{}""#, id(1))] {
+        assert_rejects(
+            Members::task_create().set("nonce", raw),
+            wrong_form("nonce", "a nonce"),
+        );
+    }
+}
+
+#[test]
+fn a_create_has_no_entity_member_and_every_other_operation_has_one() {
+    assert_rejects(
+        Members::task_create().set("entity", format!(r#""{}""#, id(3))),
+        Error::ForbiddenMember("entity"),
+    );
+    assert_rejects(
+        set_field(Members::task_create()).without("entity"),
+        Error::MissingMember("entity"),
+    );
+}
+
+#[test]
+fn rejects_resolves_that_is_not_a_sorted_set_of_ids() {
+    let (low, high) = {
+        let mut ids = [id(10), id(11)];
+        ids.sort();
+        (ids[0].clone(), ids[1].clone())
+    };
+    for raw in [
+        "[]".to_owned(),
+        "1".to_owned(),
+        r#"["k3x9"]"#.to_owned(),
+        format!(r#"["{high}","{low}"]"#),
+        format!(r#"["{low}","{low}"]"#),
+    ] {
+        assert_rejects(
+            Members::task_create().set("resolves", raw),
+            wrong_form("resolves", IDS),
+        );
+    }
+}
+
+#[test]
+fn rejects_an_empty_meta_and_a_meta_that_is_not_an_object() {
+    for raw in ["{}", "[]", "null", "1"] {
+        assert_rejects(
+            Members::task_create().set("meta", raw),
+            wrong_form("meta", "a non-empty object"),
+        );
+    }
+}
+
+#[test]
+fn a_merge_made_operation_has_no_nonce_and_no_author() {
+    assert!(Record::parse(&merge_made(Members::task_create()).bytes()).is_ok());
+    assert_rejects(
+        merge_made(Members::task_create())
+            .set("nonce", format!(r#""{}""#, crate::support::nonce_text())),
+        Error::ForbiddenMember("nonce"),
+    );
+    assert_rejects(
+        merge_made(Members::task_create()).set("author", format!(r#""{}""#, id(1))),
+        Error::ForbiddenMember("author"),
+    );
+}
+
+#[test]
+fn only_the_create_of_an_identity_may_omit_the_author() {
+    let identity_create = Members::task_create()
+        .set("type", r#""identity""#)
+        .without("author");
+    assert!(Record::parse(&identity_create.bytes()).is_ok());
+    assert_rejects(
+        identity_create.clone().set("type", r#""project""#),
+        Error::MissingMember("author"),
+    );
+    assert_rejects(
+        set_field(identity_create.set("type", r#""identity""#)).without("author"),
+        Error::MissingMember("author"),
+    );
+}
+
+#[test]
+fn rejects_a_record_nested_deeper_than_128_levels() {
+    let record_with_payload_depth = |arrays: usize| {
+        // The record is depth 1, the payload 2, and each array adds 1.
+        let nested = format!(r#"{}{}"#, "[".repeat(arrays), "]".repeat(arrays));
+        Members::task_create().set("payload", format!(r#"{{"x":{nested}}}"#))
+    };
+
+    assert!(Record::parse(&record_with_payload_depth(126).bytes()).is_ok());
+    assert_eq!(
+        Record::parse(record_with_payload_depth(127).text().as_bytes()).unwrap_err(),
+        Error::Json(JsonError::TooDeep)
+    );
+}
