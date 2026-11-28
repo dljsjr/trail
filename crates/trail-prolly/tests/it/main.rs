@@ -1,3 +1,5 @@
+mod read;
+
 use proptest::prelude::*;
 use trail_op::Record;
 use trail_prolly::{ChunkName, Entry, Log};
@@ -51,14 +53,16 @@ fn a_chunk_can_overshoot_the_maximum_but_does_not_split_a_record() {
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig::with_cases(12))]
+
     #[test]
-    fn input_order_and_duplicates_do_not_change_the_layout(
-        inputs in prop::collection::vec((0u8..12, any::<u16>(), any::<u32>()), 15..35),
+    fn input_order_and_duplicates_do_not_change_blobs_or_index_nodes(
+        order in prop::collection::vec(any::<u32>(), 130),
     ) {
-        let records: Vec<_> = inputs.iter().map(|&(time, salt, _)| {
-            record(u64::from(time) + 1, salt, 4_096)
+        let records: Vec<_> = (0..130u16).map(|i| {
+            record(u64::from(i / 2) + 1, i, 65_536)
         }).collect();
-        let mut permuted: Vec<_> = records.iter().cloned().zip(inputs.iter().map(|&(_, _, key)| key)).collect();
+        let mut permuted: Vec<_> = records.iter().cloned().zip(order).collect();
         permuted.sort_unstable_by_key(|(_, key)| *key);
         let mut permuted: Vec<_> = permuted.into_iter().map(|(record, _)| record).collect();
         permuted.push(records[0].clone());
@@ -66,6 +70,7 @@ proptest! {
         let first = Log::build(records).unwrap();
         let second = Log::build(permuted).unwrap();
 
+        prop_assert!(matches!(first.entries()[0], Entry::Index { .. }), "fixture did not build index nodes");
         prop_assert!(first.entries() == second.entries());
         let in_order = first.records().windows(2).all(|pair| {
             (pair[0].lamport(), pair[0].id()) < (pair[1].lamport(), pair[1].id())

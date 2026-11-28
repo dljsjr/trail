@@ -1,7 +1,16 @@
 use proptest::prelude::*;
-use trail_base32::{decode, encode};
+use trail_base32::{decode, decode_u64, encode, encode_u64};
 
 proptest! {
+    #[test]
+    fn padded_numerals_round_trip_and_sort_by_value(a in any::<u64>(), b in any::<u64>()) {
+        let left = encode_u64(a);
+        let right = encode_u64(b);
+        prop_assert_eq!(left.len(), 13);
+        prop_assert_eq!(decode_u64(&left), Ok(a));
+        prop_assert_eq!(left.cmp(&right), a.cmp(&b));
+    }
+
     #[test]
     fn decode_inverts_encode_for_a_hash(bytes in any::<[u8; 32]>()) {
         let text = encode(&bytes);

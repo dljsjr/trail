@@ -30,8 +30,19 @@ impl Entry {
 pub enum Error {
     #[error("log is empty")]
     EmptyLog,
+    #[error("log has a non-canonical chunk or index arrangement")]
+    NonCanonical,
     #[error("more than one chunk is named {0}")]
     NameCollision(ChunkName),
+    #[error("chunk {0} does not end with a line feed")]
+    MissingLineFeed(ChunkName),
+    #[error("cannot read line {line} of chunk {chunk}")]
+    Record {
+        chunk: ChunkName,
+        line: usize,
+        #[source]
+        source: trail_op::Error,
+    },
 }
 
 #[derive(Debug)]
@@ -49,6 +60,22 @@ impl Log {
         records.dedup_by_key(|record| order(record));
         let entries = index::arrange(chunks(&records))?;
         Ok(Self { entries, records })
+    }
+
+    pub fn read(entries: &[Entry]) -> Result<Self, Error> {
+        let mut records = Vec::new();
+        let mut pending: Vec<_> = entries.iter().rev().collect();
+        while let Some(entry) = pending.pop() {
+            match entry {
+                Entry::Index { entries, .. } => pending.extend(entries.iter().rev()),
+                Entry::Chunk { name, bytes } => records.extend(read_chunk(name, bytes)?),
+            }
+        }
+        let canonical = Self::build(records)?;
+        if canonical.entries != entries {
+            return Err(Error::NonCanonical);
+        }
+        Ok(canonical)
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -83,6 +110,23 @@ fn chunks(records: &[Record]) -> Vec<Entry> {
 
 fn name_of(record: &Record) -> ChunkName {
     ChunkName::new(record.lamport(), record.id())
+}
+
+fn read_chunk(name: &ChunkName, bytes: &[u8]) -> Result<Vec<Record>, Error> {
+    let lines = bytes
+        .strip_suffix(b"\n")
+        .ok_or_else(|| Error::MissingLineFeed(name.clone()))?;
+    lines
+        .split(|&byte| byte == b'\n')
+        .enumerate()
+        .map(|(i, line)| {
+            Record::parse(line).map_err(|source| Error::Record {
+                chunk: name.clone(),
+                line: i + 1,
+                source,
+            })
+        })
+        .collect()
 }
 
 fn push_line(bytes: &mut Vec<u8>, record: &Record) {
