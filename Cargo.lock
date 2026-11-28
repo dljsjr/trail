@@ -1577,6 +1577,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-config"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-jcs",
+ "trail-nonce",
+]
+
+[[package]]
 name = "trail-discover"
 version = "0.0.0"
 dependencies = [
