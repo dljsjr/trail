@@ -13,6 +13,7 @@ type Locations<I> = BTreeMap<(TypeName, EntityId), I>;
 pub struct Snapshot<'a, B: Backend> {
     pub(crate) backend: &'a B,
     pub(crate) tip: Option<B::Id>,
+    pub(crate) root: Option<B::Id>,
     pub(crate) locations: Locations<B::Id>,
 }
 
@@ -45,6 +46,7 @@ impl<B: Backend> Store<B> {
         Ok(Snapshot {
             backend: &self.backend,
             tip,
+            root,
             locations,
         })
     }

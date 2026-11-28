@@ -1,4 +1,5 @@
 mod snapshot;
+mod transaction;
 
 use std::path::Path;
 

@@ -1,7 +1,7 @@
 use trail_backend::{BLOB_MODE, Backend, TREE_MODE};
 use trail_id::EntityId;
 use trail_name::TypeName;
-use trail_prolly::{ChunkName, Entry, Log};
+use trail_prolly::{ChunkName, Entry, Log, Tail};
 
 use crate::{Error, StoredLog};
 
@@ -60,7 +60,35 @@ fn read_entries<B: Backend>(backend: &B, tree: B::Id) -> Result<Vec<Entry>, Erro
         .collect()
 }
 
-pub(crate) fn read_node<B: Backend>(backend: &B, tree: B::Id) -> Result<Vec<Child<B::Id>>, Error> {
+pub(crate) fn tail<B: Backend>(backend: &B, entity: EntityId, root: B::Id) -> Result<Tail, Error> {
+    let read = || -> Result<_, Error> {
+        let mut spine = Vec::new();
+        let mut at = root;
+        loop {
+            let children = read_node(backend, at)?;
+            let last = children
+                .last()
+                .ok_or_else(|| Error::EmptyTree(at.to_string()))?;
+            let (id, kind) = (last.id, last.kind);
+            if children.iter().any(|child| child.kind != kind) {
+                return Err(Error::MixedNode(at.to_string()));
+            }
+            spine.push(children.into_iter().map(|child| child.name).collect());
+            if kind == Kind::Chunk {
+                let bytes = backend.blob(id).map_err(Error::backend)?;
+                return Ok(Tail::read(spine, bytes)?);
+            }
+            at = id;
+        }
+    };
+    read().map_err(|source| Error::InvalidLog {
+        entity,
+        tree: root.to_string(),
+        source: Box::new(source),
+    })
+}
+
+fn read_node<B: Backend>(backend: &B, tree: B::Id) -> Result<Vec<Child<B::Id>>, Error> {
     backend
         .tree(tree)
         .map_err(Error::backend)?

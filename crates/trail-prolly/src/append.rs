@@ -17,6 +17,10 @@ pub struct Tail {
 }
 
 impl Tail {
+    pub fn last_lamport(&self) -> u64 {
+        self.tip.0
+    }
+
     /// Reads the right edge of an existing log. The spine contains each
     /// directory's ordered child names, from the root to the last chunk's
     /// parent. The rest of the log must already be known to be canonical.
