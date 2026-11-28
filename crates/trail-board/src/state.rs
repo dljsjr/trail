@@ -52,6 +52,14 @@ impl State {
         })
     }
 
+    pub fn writable_task(&self, id: EntityId) -> Result<&Entity, Error> {
+        let task = &self.tasks[&id];
+        if task.log.holds_operations_not_understood() {
+            return Err(Error::NewerData(id));
+        }
+        Ok(task)
+    }
+
     pub fn min_key_length(&self) -> MinKeyLength {
         self.minimum
     }

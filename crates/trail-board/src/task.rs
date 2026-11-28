@@ -71,10 +71,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, vocabulary, author| {
             let id = resolve_task(state, task)?;
-            let task = &state.tasks[&id];
-            if task.log.holds_operations_not_understood() {
-                return Err(Error::NewerData(id));
-            }
+            let task = state.writable_task(id)?;
             let edit = edit(author);
             if let Edit::Update(changes) = &edit
                 && let Some(Some(assignee)) = changes.assignee
@@ -82,7 +79,11 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
             {
                 return Err(Error::IdentityNotFound(assignee));
             }
-            task_command(id, edit.plan(vocabulary, &task.projection.fields)?, message)
+            task_command(
+                &task.log,
+                edit.plan(vocabulary, &task.projection.fields)?,
+                message,
+            )
         })?;
         Ok(take_task(view, id))
     }
@@ -101,7 +102,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
             .transpose()?;
         let status = "status".parse().expect("status is a valid field name");
         Ok(state.view().tasks.into_iter().filter(|task| {
-            filter.project.is_none_or(|key| task.project.as_ref().and_then(|project| project.name.as_deref()) == Some(key.as_str()))
+            filter.project.is_none_or(|key| task.project.as_ref().and_then(|project| state.project_keys.get(&project.id)) == Some(key))
                 && filter.status.is_none_or(|wanted| matches!(task.fields.get(&status), Some(Value::String(value)) if value == wanted.as_str()))
                 && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         }).collect())
@@ -138,7 +139,11 @@ fn take_task(view: BoardView, id: EntityId) -> TaskView {
         .expect("resolved task is in the view")
 }
 
-fn task_command(id: EntityId, patch: Patch, message: &'static str) -> Result<Command, Error> {
+fn task_command<'a>(
+    previous: &'a trail_log::Log,
+    patch: Patch,
+    message: &'static str,
+) -> Result<Command<'a>, Error> {
     let mut ops = patch
         .fields
         .into_iter()
@@ -157,7 +162,7 @@ fn task_command(id: EntityId, patch: Patch, message: &'static str) -> Result<Com
     }
     Ok(Command {
         ty: EntityType::Task,
-        existing: Some(id),
+        previous: Some(previous),
         ops,
         message,
     })

@@ -36,7 +36,9 @@ pub enum Error {
     },
     #[error("cannot use this clone's identity")]
     IdentityConfig(#[source] BoxError),
-    #[error("configured identity {0} has no usable name in this clone")]
+    #[error(
+        "trail.identity names {0}, which this store does not hold. Unset trail.identity or sync the missing identity."
+    )]
     MissingIdentity(EntityId),
     #[error(
         "cannot change entity {0} because it contains operations this version does not understand. Update Trail."

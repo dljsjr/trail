@@ -1,14 +1,18 @@
 use std::{
     collections::HashMap,
     fmt::Display,
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TREE_MODE};
 use trail_layout::StoreRef;
 
+/// Clones share objects, refs, and the writer lock.
+#[derive(Clone, Default)]
+pub struct Mem(Arc<Repository>);
+
 #[derive(Default)]
-pub struct Mem {
+struct Repository {
     lock: Mutex<()>,
     data: Mutex<Data>,
 }
@@ -40,7 +44,7 @@ pub struct Error(u64, &'static str);
 
 impl Mem {
     fn write(&self, object: Object) -> u64 {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.0.data.lock().unwrap();
         if let Some(index) = data.objects.iter().position(|old| *old == object) {
             index as u64
         } else {
@@ -57,7 +61,7 @@ impl Backend for Mem {
     type Error = Error;
 
     fn lock(&self, _waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Error> {
-        Ok(self.lock.lock().unwrap())
+        Ok(self.0.lock.lock().unwrap())
     }
 
     fn tracking_ref(&self) -> Result<Option<String>, Error> {
@@ -65,25 +69,25 @@ impl Backend for Mem {
     }
 
     fn tip(&self, name: StoreRef) -> Result<Option<u64>, Error> {
-        Ok(self.data.lock().unwrap().refs.get(name.as_str()).copied())
+        Ok(self.0.data.lock().unwrap().refs.get(name.as_str()).copied())
     }
 
     fn commit(&self, id: u64) -> Result<Commit<u64>, Error> {
-        match self.data.lock().unwrap().objects.get(id as usize) {
+        match self.0.data.lock().unwrap().objects.get(id as usize) {
             Some(Object::Commit(commit, _)) => Ok(commit.clone()),
             _ => Err(Error(id, "commit")),
         }
     }
 
     fn tree(&self, id: u64) -> Result<Vec<Entry<u64>>, Error> {
-        match self.data.lock().unwrap().objects.get(id as usize) {
+        match self.0.data.lock().unwrap().objects.get(id as usize) {
             Some(Object::Tree(entries)) => Ok(entries.clone()),
             _ => Err(Error(id, "tree")),
         }
     }
 
     fn blob(&self, id: u64) -> Result<Vec<u8>, Error> {
-        match self.data.lock().unwrap().objects.get(id as usize) {
+        match self.0.data.lock().unwrap().objects.get(id as usize) {
             Some(Object::Blob(bytes)) => Ok(bytes.clone()),
             _ => Err(Error(id, "blob")),
         }
@@ -132,7 +136,7 @@ impl Backend for Mem {
         expected: Option<u64>,
         new: u64,
     ) -> Result<Swap<u64>, Error> {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.0.data.lock().unwrap();
         let actual = data.refs.get(name.as_str()).copied();
         if actual != expected {
             return Ok(Swap::Stale { actual });

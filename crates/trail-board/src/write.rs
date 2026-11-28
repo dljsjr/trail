@@ -10,14 +10,14 @@ use crate::{
     state::{State, text},
 };
 
-pub(crate) struct Command {
+pub(crate) struct Command<'a> {
     pub ty: EntityType,
-    pub existing: Option<EntityId>,
+    pub previous: Option<&'a Log>,
     pub ops: Vec<(OpKind, CanonicalObject)>,
     pub message: &'static str,
 }
 
-impl Command {
+impl Command<'_> {
     pub fn create(
         ty: EntityType,
         create: Create,
@@ -25,7 +25,7 @@ impl Command {
     ) -> Result<Self, trail_op::Error> {
         Ok(Self {
             ty,
-            existing: None,
+            previous: None,
             ops: vec![(OpKind::Create, trail_payload::encode_create(create)?)],
             message,
         })
@@ -34,7 +34,6 @@ impl Command {
     fn stage<B: Backend>(
         self,
         txn: &mut Txn<'_, '_, B>,
-        previous: Option<&Log>,
         author: Option<EntityId>,
         ts: u64,
     ) -> Result<EntityId, Error> {
@@ -52,8 +51,8 @@ impl Command {
                 meta: None,
             })
             .collect();
-        let staged = txn.append(self.existing, ops)?;
-        validate(self.ty, previous, staged)
+        let staged = txn.append(self.previous.map(Log::entity), ops)?;
+        validate(self.ty, self.previous, staged)
     }
 }
 
@@ -67,10 +66,7 @@ fn validate(ty: EntityType, previous: Option<&Log>, staged: &[Record]) -> Result
         .into_iter()
         .flat_map(|log| log.entries().iter().map(|entry| entry.record()));
     let records = old.chain(staged).cloned();
-    let log = Log::new(&ty, records).map_err(|source| Error::Log { entity, source })?;
-    if log.holds_operations_not_understood() {
-        return Err(Error::NewerData(entity));
-    }
+    Log::new(&ty, records).map_err(|source| Error::Log { entity, source })?;
     Ok(entity)
 }
 
@@ -93,10 +89,16 @@ fn author<'a, 'store, B: Backend>(
             .get(&id)
             .ok_or(Error::MissingIdentity(id))?
             .projection;
-        let name = text(projection, "name")
-            .ok_or(Error::MissingIdentity(id))?
-            .to_owned();
-        let email = text(projection, "email").unwrap_or_default().to_owned();
+        let (name, email) = match text(projection, "name") {
+            Some(name) => (
+                name.to_owned(),
+                text(projection, "email").unwrap_or_default().to_owned(),
+            ),
+            None => {
+                let user = config.user().map_err(Error::IdentityConfig)?;
+                (user.name().to_owned(), user.email().to_owned())
+            }
+        };
         return Ok(Author {
             id,
             name,
@@ -107,7 +109,7 @@ fn author<'a, 'store, B: Backend>(
     let user = config.user().map_err(Error::IdentityConfig)?;
     let command = Command::create(EntityType::Identity, user.create(), "Create clone identity")?;
     let mut txn = lock.txn(EntityType::Identity)?;
-    let id = command.stage(&mut txn, None, None, ts)?;
+    let id = command.stage(&mut txn, None, ts)?;
     Ok(Author {
         id,
         name: user.name().into(),
@@ -119,7 +121,11 @@ fn author<'a, 'store, B: Backend>(
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     pub(crate) fn write(
         &mut self,
-        prepare: impl FnOnce(&State, &trail_vocab::Vocabulary, EntityId) -> Result<Command, Error>,
+        prepare: impl for<'a> FnOnce(
+            &'a State,
+            &trail_vocab::Vocabulary,
+            EntityId,
+        ) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, BoardView), Error> {
         let lock = self.store.lock(&self.waiting)?;
         self.renderer.before_write().map_err(Error::CheckRender)?;
@@ -127,10 +133,9 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         let state = State::read(&self.store)?;
         let author = author(&self.clone_config, &state, &lock, ts)?;
         let command = prepare(&state, &self.vocabulary, author.id)?;
-        let previous = command.existing.map(|id| &state.tasks[&id].log);
         let mut txn = lock.txn(command.ty)?;
         let message = command.message;
-        let id = command.stage(&mut txn, previous, Some(author.id), ts)?;
+        let id = command.stage(&mut txn, Some(author.id), ts)?;
 
         if let Some(pending) = author.pending {
             let meta = commit_meta(&author.name, &author.email, ts, "Create clone identity");
