@@ -15,6 +15,7 @@ gix = { version = "0.91", default-features = false, features = ["sha1"] }
 gix-discover = { version = "0.58", default-features = false, features = ["sha1"] }
 libc = "0.2.191"
 proc-macro2 = "1.0.107"
+rustix = "1.1.6"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 walkdir = "2.5.1"

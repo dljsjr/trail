@@ -3,13 +3,25 @@ use std::{
     fs::{File, TryLockError},
     io,
     os::unix::fs::FileExt,
-    path::Path,
+    path::{Path, PathBuf},
     process, thread,
     time::{Duration, Instant},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const HOSTNAME_CAPACITY: usize = 256;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Timed out waiting for the Trail lock at {path}. Run the command again.")]
+    Busy { path: PathBuf },
+    #[error("Cannot acquire the Trail lock at {path}: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+}
 
 pub struct Lock {
     warning_after: Duration,
@@ -51,17 +63,27 @@ impl Lock {
     }
 
     /// The parent directory must exist. The file stays on disk so all contenders lock the same inode.
-    pub fn acquire(&self, path: &Path, waiting: impl FnOnce(Waiting<'_>)) -> io::Result<Guard> {
+    pub fn acquire(&self, path: &Path, waiting: impl FnOnce(Waiting<'_>)) -> Result<Guard, Error> {
+        let wrap_io = |source| Error::Io {
+            path: path.to_owned(),
+            source,
+        };
         let file = File::options()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
-            .open(path)?;
-        self.wait_for_flock(&file, path, waiting)?;
-        let metadata = format!("{} {}\n", process::id(), hostname()?);
-        file.write_all_at(metadata.as_bytes(), 0)?;
-        file.set_len(metadata.len() as u64)?;
+            .open(path)
+            .map_err(wrap_io)?;
+        if !self.wait_for_flock(&file, path, waiting).map_err(wrap_io)? {
+            return Err(Error::Busy {
+                path: path.to_owned(),
+            });
+        }
+        let host = rustix::system::uname();
+        let metadata = format!("{} {}\n", process::id(), host.nodename().to_string_lossy());
+        file.write_all_at(metadata.as_bytes(), 0).map_err(wrap_io)?;
+        file.set_len(metadata.len() as u64).map_err(wrap_io)?;
         Ok(Guard { _file: file })
     }
 
@@ -70,7 +92,7 @@ impl Lock {
         file: &File,
         path: &Path,
         waiting: impl FnOnce(Waiting<'_>),
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         let start = Instant::now();
         let mut attempt = file.try_lock();
         let mut waiting = Some(waiting);
@@ -88,14 +110,12 @@ impl Lock {
                 thread::sleep(sleep);
             }
             if start.elapsed() >= self.timeout {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    format!("Timed out waiting for the Trail lock at {}", path.display()),
-                ));
+                return Ok(false);
             }
             attempt = file.try_lock();
         }
-        attempt.map_err(io::Error::from)
+        attempt?;
+        Ok(true)
     }
 }
 
@@ -106,16 +126,6 @@ fn report_wait(file: &File, path: &Path, waiting: impl FnOnce(Waiting<'_>)) -> i
     let holder = record.lines().next().unwrap_or_default();
     waiting(Waiting { path, holder });
     Ok(())
-}
-
-fn hostname() -> io::Result<String> {
-    let mut bytes = [0; HOSTNAME_CAPACITY];
-    // SAFETY: the buffer is writable for the length passed to gethostname.
-    if unsafe { libc::gethostname(bytes.as_mut_ptr().cast(), bytes.len()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let name = bytes.split(|byte| *byte == 0).next().unwrap();
-    Ok(String::from_utf8_lossy(name).into_owned())
 }
 
 #[cfg(test)]

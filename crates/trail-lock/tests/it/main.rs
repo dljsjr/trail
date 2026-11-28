@@ -1,11 +1,11 @@
 use std::{
     fs::{self, File},
-    io::ErrorKind,
     process::{self, Command},
+    thread,
     time::{Duration, Instant},
 };
 
-use trail_lock::Lock;
+use trail_lock::{Error, Lock};
 
 #[test]
 fn a_guard_holds_flock_until_it_is_dropped() {
@@ -52,7 +52,10 @@ fn acquisition_times_out_when_the_holder_does_not_release_the_lock() {
     let start = Instant::now();
     let error = lock.acquire(&path, |_| unreachable!()).unwrap_err();
 
-    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    assert!(
+        matches!(error, Error::Busy { path: ref locked } if *locked == path),
+        "{error}"
+    );
     assert!(start.elapsed() >= timeout);
     assert!(error.to_string().contains(path.to_str().unwrap()));
 }
@@ -62,7 +65,7 @@ fn a_waiter_reports_the_holder_once_after_the_warning_interval() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lock");
     let warning_after = Duration::from_millis(10);
-    let lock = Lock::new(warning_after, Duration::from_millis(100));
+    let lock = Lock::new(warning_after, Duration::from_millis(250));
     let _holder = lock.acquire(&path, |_| unreachable!()).unwrap();
     let holder = fs::read_to_string(&path).unwrap();
     let start = Instant::now();
@@ -81,6 +84,24 @@ fn a_waiter_reports_the_holder_once_after_the_warning_interval() {
 }
 
 #[test]
+fn a_waiter_acquires_the_lock_once_the_holder_releases_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lock");
+    let lock = Lock::new(Duration::from_millis(10), Duration::from_millis(250));
+    let holder = lock.acquire(&path, |_| unreachable!()).unwrap();
+
+    let waiter = lock.acquire(&path, |_| drop(holder)).unwrap();
+
+    let peer = File::options().read(true).write(true).open(&path).unwrap();
+    assert!(matches!(
+        peer.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    drop(waiter);
+    peer.try_lock().unwrap();
+}
+
+#[test]
 fn a_waiter_does_not_acquire_a_lock_released_after_its_deadline() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lock");
@@ -90,10 +111,10 @@ fn a_waiter_does_not_acquire_a_lock_released_after_its_deadline() {
 
     let error = lock
         .acquire(&path, |_| {
-            std::thread::sleep(timeout);
+            thread::sleep(timeout);
             drop(holder);
         })
         .unwrap_err();
 
-    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    assert!(matches!(error, Error::Busy { .. }), "{error}");
 }
