@@ -1309,6 +1309,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-lock"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "trail-repo-check"
 version = "0.0.0"
 dependencies = [
