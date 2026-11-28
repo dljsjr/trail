@@ -13,14 +13,14 @@ use crate::{META, Observer, open_git};
 const TASKS: StoreRef = StoreRef::Entity(EntityType::Task);
 const ZERO: &str = "0000000000000000000000000000000000000000000000000000";
 
-fn create() -> NewOperation {
+pub(super) fn create() -> NewOperation {
     let bytes = format!(
         r#"{{"fields":{{"title":"New task"}},"placement":{{"kind":"task","parent":null,"project":"{ZERO}"}}}}"#
     );
     operation(OpKind::Create, bytes.as_bytes())
 }
 
-fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
+pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
     NewOperation {
         entity_type: EntityType::Task,
         kind,
