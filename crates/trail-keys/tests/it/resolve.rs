@@ -52,7 +52,7 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
     ];
     let keys = BoardKeys::new(&tasks, 4);
 
-    assert_eq!(keys.display_key(first).as_deref(), Some(first_key.as_str()));
+    assert_eq!(keys.display_keys()[&first], first_key);
     assert_eq!(keys.resolve(&first_key), Ok(first));
     assert_eq!(keys.resolve_mention(&first_key), Ok(first));
 }
@@ -132,8 +132,8 @@ fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
     ];
     let keys = BoardKeys::new(&tasks, 4);
 
-    let key = keys.display_key(tasks[0].id).unwrap();
-    assert_eq!(keys.resolve(&key), Ok(tasks[0].id));
+    let displays = keys.display_keys();
+    assert_eq!(keys.resolve(&displays[&tasks[0].id]), Ok(tasks[0].id));
     assert_eq!(keys.resolve("APP-a"), Ok(tasks[0].id));
     assert_eq!(
         keys.resolve("APP-ab2"),

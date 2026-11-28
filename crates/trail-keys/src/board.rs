@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fmt,
+};
 
 use trail_id::{EntityId, has_only_id_symbols};
 
@@ -34,6 +37,7 @@ impl fmt::Display for ResolveError {
 
 impl std::error::Error for ResolveError {}
 
+/// A projected task. Its project key can be absent in a partial clone.
 pub struct TaskKeyEntry<'a> {
     pub id: EntityId,
     pub project_key: Option<&'a ProjectKey>,
@@ -101,28 +105,48 @@ impl<'a> BoardKeys<'a> {
         unique_candidate(reference, candidates)
     }
 
-    pub fn display_key(&self, id: EntityId) -> Option<String> {
-        let task = self.tasks.iter().find(|task| task.id == id)?;
-        let encoded = id.to_string();
-        let Some(project) = task.project_key else {
-            return Some(encoded);
-        };
-        let shortest = self
-            .tasks
-            .iter()
-            .filter(|other| other.id != id && other.project_key == Some(project))
-            .map(|other| 1 + shared_prefix(&encoded, &other.id.to_string()))
-            .fold(self.min_key_length, usize::max);
-        let key = (shortest..encoded.len())
-            .map(|length| format!("{project}-{}", &encoded[..length]))
-            .find(|key| {
-                !self
-                    .tasks
-                    .iter()
-                    .any(|other| other.id != id && other.legacy_key == Some(key.as_str()))
-            })
-            .unwrap_or_else(|| format!("{project}-{encoded}"));
-        Some(key)
+    pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
+        let mut keys = BTreeMap::new();
+        let mut projects: BTreeMap<&str, Vec<(EntityId, String)>> = BTreeMap::new();
+        let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
+        for task in self.tasks {
+            let encoded = task.id.to_string();
+            if let Some(project) = task.project_key {
+                projects
+                    .entry(project.as_str())
+                    .or_default()
+                    .push((task.id, encoded));
+            } else {
+                keys.insert(task.id, encoded);
+            }
+            if let Some(key) = task.legacy_key {
+                legacy_owners.entry(key).or_default().push(task.id);
+            }
+        }
+        for (project, mut group) in projects {
+            group.sort_unstable_by_key(|(id, _)| *id);
+            for (index, (id, encoded)) in group.iter().enumerate() {
+                let neighbors = [
+                    index.checked_sub(1).map(|i| &group[i]),
+                    group.get(index + 1),
+                ];
+                let shortest = neighbors
+                    .into_iter()
+                    .flatten()
+                    .map(|(_, other)| 1 + shared_prefix(encoded, other))
+                    .fold(self.min_key_length, usize::max);
+                let key = (shortest..encoded.len())
+                    .map(|length| format!("{project}-{}", &encoded[..length]))
+                    .find(|key| {
+                        legacy_owners
+                            .get(key.as_str())
+                            .is_none_or(|owners| owners.iter().all(|owner| owner == id))
+                    })
+                    .unwrap_or_else(|| format!("{project}-{encoded}"));
+                keys.insert(*id, key);
+            }
+        }
+        keys
     }
 }
 

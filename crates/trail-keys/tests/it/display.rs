@@ -1,6 +1,32 @@
+use std::time::{Duration, Instant};
+
+use trail_id::{EntityId, OpId};
 use trail_keys::{BoardKeys, ProjectKey, TaskKeyEntry};
 
 use crate::id;
+
+#[test]
+fn keys_ten_thousand_tasks_in_under_a_second() {
+    let project = "APP".parse().unwrap();
+    let tasks: Vec<_> = (0..10_000_u32)
+        .map(|n| TaskKeyEntry {
+            id: EntityId::from(OpId::of(&n.to_le_bytes())),
+            project_key: Some(&project),
+            legacy_key: None,
+        })
+        .collect();
+    let board = BoardKeys::new(&tasks, 4);
+
+    let start = Instant::now();
+    let keys = board.display_keys();
+    let elapsed = start.elapsed();
+
+    assert_eq!(keys.len(), tasks.len());
+    assert!(
+        elapsed < Duration::from_millis(800),
+        "keying took {elapsed:?}"
+    );
+}
 
 #[test]
 fn skips_prefixes_another_tasks_legacy_key_reserves() {
@@ -24,14 +50,12 @@ fn skips_prefixes_another_tasks_legacy_key_reserves() {
         },
     ];
     assert_eq!(
-        BoardKeys::new(&tasks[..1], 3)
-            .display_key(first_id)
-            .as_deref(),
-        Some("APP-abc")
+        BoardKeys::new(&tasks[..1], 3).display_keys()[&first_id],
+        "APP-abc"
     );
     assert_eq!(
-        BoardKeys::new(&tasks, 3).display_key(first_id).as_deref(),
-        Some("APP-abcdx")
+        BoardKeys::new(&tasks, 3).display_keys()[&first_id],
+        "APP-abcdx"
     );
 }
 
@@ -45,8 +69,8 @@ fn shows_the_full_id_when_the_project_is_missing() {
     let task = tasks[0].id;
 
     assert_eq!(
-        BoardKeys::new(&tasks, 3).display_key(task),
-        Some(task.to_string())
+        BoardKeys::new(&tasks, 3).display_keys()[&task],
+        task.to_string()
     );
 }
 
@@ -65,17 +89,19 @@ fn shows_the_shortest_unique_prefix_among_tasks_with_the_same_project_key() {
     let unrelated_project = "BUG".parse().unwrap();
     let tasks = [
         task("abcdx1", &first_project),
+        task("q", &first_project),
         task("abcdx2", &other_project_with_same_key),
         task("abcdx13", &unrelated_project),
     ];
     let first = tasks[0].id;
 
     assert_eq!(
-        BoardKeys::new(&tasks[..1], 3).display_key(first).as_deref(),
-        Some("APP-abc")
+        BoardKeys::new(&tasks[..1], 3).display_keys()[&first],
+        "APP-abc"
     );
-    let keys = BoardKeys::new(&tasks, 3);
-    assert_eq!(keys.display_key(first).as_deref(), Some("APP-abcdx1"));
-    assert_eq!(keys.display_key(tasks[1].id).as_deref(), Some("APP-abcdx2"));
-    assert_eq!(keys.display_key(tasks[2].id).as_deref(), Some("BUG-abc"));
+    let keys = BoardKeys::new(&tasks, 3).display_keys();
+    assert_eq!(keys[&first], "APP-abcdx1");
+    assert_eq!(keys[&tasks[1].id], "APP-q00");
+    assert_eq!(keys[&tasks[2].id], "APP-abcdx2");
+    assert_eq!(keys[&tasks[3].id], "BUG-abc");
 }
