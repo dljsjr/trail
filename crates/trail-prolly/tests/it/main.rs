@@ -1,4 +1,7 @@
+mod append;
 mod read;
+
+use std::sync::LazyLock;
 
 use proptest::prelude::*;
 use trail_op::Record;
@@ -59,15 +62,15 @@ proptest! {
     fn input_order_and_duplicates_do_not_change_blobs_or_index_nodes(
         order in prop::collection::vec(any::<u32>(), 130),
     ) {
-        let records: Vec<_> = (0..130u16).map(|i| {
-            record(u64::from(i / 2) + 1, i, 65_536)
-        }).collect();
-        let mut permuted: Vec<_> = records.iter().cloned().zip(order).collect();
+        static RECORDS: LazyLock<Vec<Record>> = LazyLock::new(|| {
+            (0..130u16).map(|i| record(u64::from(i / 2) + 1, i, 65_536)).collect()
+        });
+        let mut permuted: Vec<_> = RECORDS.iter().cloned().zip(order).collect();
         permuted.sort_unstable_by_key(|(_, key)| *key);
         let mut permuted: Vec<_> = permuted.into_iter().map(|(record, _)| record).collect();
-        permuted.push(records[0].clone());
+        permuted.push(RECORDS[0].clone());
 
-        let first = Log::build(records).unwrap();
+        let first = Log::build(RECORDS.clone()).unwrap();
         let second = Log::build(permuted).unwrap();
 
         prop_assert!(matches!(first.entries()[0], Entry::Index { .. }), "fixture did not build index nodes");

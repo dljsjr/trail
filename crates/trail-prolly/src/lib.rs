@@ -1,6 +1,9 @@
 //! Canonical storage of a log (storage spec §8).
 
+mod append;
 mod index;
+
+pub use append::{Append, Tail, append};
 
 pub use trail_chunking::ChunkName;
 use trail_id::OpId;
@@ -32,6 +35,10 @@ pub enum Error {
     EmptyLog,
     #[error("log has a non-canonical chunk or index arrangement")]
     NonCanonical,
+    #[error("log has an invalid right spine")]
+    InvalidSpine,
+    #[error("operation {0} does not follow the last record")]
+    OutOfOrder(OpId),
     #[error("more than one chunk is named {0}")]
     NameCollision(ChunkName),
     #[error("chunk {0} does not end with a line feed")]
@@ -106,6 +113,13 @@ fn chunks(records: &[Record]) -> Vec<Entry> {
         chunks.push(Entry::Chunk { name, bytes });
     }
     chunks
+}
+
+fn check_distinct(previous: &ChunkName, next: &ChunkName) -> Result<(), Error> {
+    if previous == next {
+        return Err(Error::NameCollision(next.clone()));
+    }
+    Ok(())
 }
 
 fn name_of(record: &Record) -> ChunkName {

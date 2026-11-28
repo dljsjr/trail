@@ -1,11 +1,8 @@
-use crate::{ChunkName, Entry, Error};
+use crate::{ChunkName, Entry, Error, check_distinct};
 
 pub(crate) fn arrange(mut entries: Vec<Entry>) -> Result<Vec<Entry>, Error> {
-    if let Some(pair) = entries
-        .windows(2)
-        .find(|pair| pair[0].name() == pair[1].name())
-    {
-        return Err(Error::NameCollision(pair[0].name().clone()));
+    for pair in entries.windows(2) {
+        check_distinct(pair[0].name(), pair[1].name())?;
     }
     let mut height = 1;
     loop {
