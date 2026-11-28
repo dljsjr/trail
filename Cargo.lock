@@ -1602,6 +1602,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-board"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-backend",
+ "trail-backend-mem",
+ "trail-config",
+ "trail-id",
+ "trail-identity",
+ "trail-jcs",
+ "trail-keys",
+ "trail-layout",
+ "trail-log",
+ "trail-op",
+ "trail-payload",
+ "trail-project",
+ "trail-projection",
+ "trail-store",
+ "trail-vocab",
+]
+
+[[package]]
 name = "trail-chunking"
 version = "0.0.0"
 dependencies = [
