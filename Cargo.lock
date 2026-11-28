@@ -1860,6 +1860,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-render"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-atomic-write",
+ "trail-board",
+ "trail-board-git",
+ "trail-config",
+ "trail-discover",
+ "trail-id",
+ "trail-jcs",
+ "trail-keys",
+ "trail-page",
+ "trail-payload",
+ "trail-project",
+ "trail-render-record",
+ "trail-repo-check",
+ "trail-task",
+ "trail-testkit",
+]
+
+[[package]]
 name = "trail-render-record"
 version = "0.0.0"
 dependencies = [
