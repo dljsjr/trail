@@ -11,7 +11,7 @@ pub enum Decoded {
     NotUnderstood,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Payload {
     Create(Create),
     SetField { field: FieldName, value: Value },

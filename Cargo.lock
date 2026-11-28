@@ -1625,6 +1625,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-log"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-id",
+ "trail-jcs",
+ "trail-nonce",
+ "trail-op",
+ "trail-payload",
+]
+
+[[package]]
 name = "trail-nonce"
 version = "0.0.0"
 dependencies = [
