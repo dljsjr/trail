@@ -10,6 +10,8 @@ license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 cargo_metadata = "0.23.1"
+gix-discover = { version = "0.58", default-features = false, features = ["sha1"] }
 proc-macro2 = "1.0.107"
 tempfile = "3.27.0"
+thiserror = "2.0.21"
 walkdir = "2.5.1"

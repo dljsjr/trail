@@ -19,6 +19,12 @@ allow = [
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+skip = [
+    { crate = "lock_api@0.4.14", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
+    { crate = "parking_lot@0.12.5", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
+    { crate = "parking_lot_core@0.9.12", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
+    { crate = "redox_syscall@0.5.18", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
+]
 deny = [
     { crate = "jj-lib", reason = "SDD invariant 1: jj-lib writes show in `jj log` and record jj operations (E1)" },
     { crate = "git2", reason = "SDD invariant 1: a second Git implementation goes around the lock and the Git-order ref reads (E2)" },
