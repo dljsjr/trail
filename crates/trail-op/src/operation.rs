@@ -101,8 +101,11 @@ impl Source {
     }
 }
 
-/// An operation of format 1 that this reader understands: its `v` is 1, its
+/// An operation whose envelope this reader understands: its `v` is 1, its
 /// `type` and `op` are known, and it holds no other members than spec 3.1 lists.
+/// The payload is still bytes: the payload layer decides whether it understands
+/// it (storage spec 15.2), and an operation it does not understand must not be
+/// applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Operation {
     pub entity_type: EntityType,
