@@ -5,10 +5,12 @@ mod index;
 
 pub use append::{Append, Tail, append};
 
-pub use trail_chunking::ChunkName;
+pub use trail_chunking::{ChunkName, NameError};
 use trail_id::OpId;
 use trail_op::Record;
 
+/// A log tree entry. A Git reader must map only `100644` blobs to chunks and
+/// `040000` trees to index nodes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
     Chunk {
@@ -59,6 +61,8 @@ pub struct Log {
 }
 
 impl Log {
+    /// Builds the canonical arrangement of a record set. The caller checks
+    /// that the records form a valid entity log (storage spec §7.2).
     pub fn build(mut records: Vec<Record>) -> Result<Self, Error> {
         if records.is_empty() {
             return Err(Error::EmptyLog);
@@ -69,6 +73,7 @@ impl Log {
         Ok(Self { entries, records })
     }
 
+    /// Reads a tree in entry order and rejects any non-canonical arrangement.
     pub fn read(entries: &[Entry]) -> Result<Self, Error> {
         let mut records = Vec::new();
         let mut pending: Vec<_> = entries.iter().rev().collect();

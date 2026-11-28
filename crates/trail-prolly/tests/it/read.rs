@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 use trail_prolly::{ChunkName, Entry, Error, Log};
 
-use super::record;
+use super::{indexed_records, record};
 
 #[test]
 fn reading_a_canonical_log_preserves_future_records_verbatim() {
@@ -16,6 +16,17 @@ fn reading_a_canonical_log_preserves_future_records_verbatim() {
 }
 
 #[test]
+fn reading_a_canonical_indexed_log_returns_its_records_and_tree() {
+    let built = Log::build(indexed_records().to_vec()).unwrap();
+    assert!(matches!(built.entries()[0], Entry::Index { .. }));
+
+    let read = Log::read(built.entries()).unwrap();
+
+    assert!(read.records() == built.records());
+    assert!(read.entries() == built.entries());
+}
+
+#[test]
 fn a_chunk_requires_a_line_feed_after_its_last_record() {
     let record = record(1, 81, 0);
     let entries = [Entry::Chunk {
@@ -23,7 +34,10 @@ fn a_chunk_requires_a_line_feed_after_its_last_record() {
         bytes: record.as_bytes().to_owned(),
     }];
 
-    assert!(Log::read(&entries).is_err());
+    assert!(matches!(
+        Log::read(&entries),
+        Err(Error::MissingLineFeed(_)),
+    ));
 }
 
 proptest! {

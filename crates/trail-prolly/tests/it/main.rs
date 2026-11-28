@@ -55,25 +55,40 @@ fn a_chunk_can_overshoot_the_maximum_but_does_not_split_a_record() {
     );
 }
 
+const WIDE_COUNT: u16 = 154;
+
+fn indexed_records() -> &'static [Record] {
+    static RECORDS: LazyLock<Vec<Record>> = LazyLock::new(|| {
+        (0..WIDE_COUNT)
+            .map(|i| record(u64::from(i / 2) + 1, i, if i < 24 { 4_096 } else { 65_536 }))
+            .collect()
+    });
+    &RECORDS
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(12))]
 
     #[test]
     fn input_order_and_duplicates_do_not_change_blobs_or_index_nodes(
-        order in prop::collection::vec(any::<u32>(), 130),
+        order in prop::collection::vec(any::<u32>(), usize::from(WIDE_COUNT)),
     ) {
-        static RECORDS: LazyLock<Vec<Record>> = LazyLock::new(|| {
-            (0..130u16).map(|i| record(u64::from(i / 2) + 1, i, 65_536)).collect()
-        });
-        let mut permuted: Vec<_> = RECORDS.iter().cloned().zip(order).collect();
+        let records = indexed_records();
+        let mut permuted: Vec<_> = records.iter().cloned().zip(order).collect();
         permuted.sort_unstable_by_key(|(_, key)| *key);
         let mut permuted: Vec<_> = permuted.into_iter().map(|(record, _)| record).collect();
-        permuted.push(RECORDS[0].clone());
+        permuted.push(records[0].clone());
 
-        let first = Log::build(RECORDS.clone()).unwrap();
+        let first = Log::build(records.to_vec()).unwrap();
         let second = Log::build(permuted).unwrap();
 
-        prop_assert!(matches!(first.entries()[0], Entry::Index { .. }), "fixture did not build index nodes");
+        let Entry::Index { entries: children, .. } = &first.entries()[0] else {
+            panic!("fixture did not build index nodes");
+        };
+        let Entry::Chunk { bytes, .. } = &children[0] else {
+            panic!("fixture has more than one index level");
+        };
+        prop_assert!((8_192..65_536).contains(&bytes.len()), "fixture did not use the draw to cut a chunk");
         prop_assert!(first.entries() == second.entries());
         let in_order = first.records().windows(2).all(|pair| {
             (pair[0].lamport(), pair[0].id()) < (pair[1].lamport(), pair[1].id())
