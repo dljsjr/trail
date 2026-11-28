@@ -1718,6 +1718,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-prolly"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "proptest",
+ "thiserror",
+ "trail-chunking",
+ "trail-id",
+ "trail-op",
+]
+
+[[package]]
 name = "trail-repo-check"
 version = "0.0.0"
 dependencies = [

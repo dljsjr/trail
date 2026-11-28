@@ -49,6 +49,7 @@ impl FromStr for ChunkName {
 const MIN_BYTES: usize = 8_192;
 const MAX_BYTES: usize = 65_536;
 
+/// `size` counts the chunk's bytes after adding the record of `id`.
 pub fn ends_after(id: OpId, size: usize) -> bool {
     if size < MIN_BYTES {
         return false;

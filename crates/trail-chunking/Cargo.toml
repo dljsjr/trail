@@ -1,5 +1,6 @@
 [package]
 name = "trail-chunking"
+description = "Chunk boundaries and names for Trail logs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
