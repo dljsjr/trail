@@ -1,0 +1,220 @@
+use proptest::prelude::*;
+use trail_jcs::{Number, Object, Value};
+use trail_page::{Entry, Key, Page, TaskPage, parse};
+
+use crate::RELATIONS;
+
+const AWKWARD: &[&str] = &[
+    "",
+    " ",
+    "a ",
+    " a",
+    "a:",
+    "a: b",
+    "a #b",
+    "a # b",
+    "#",
+    "-",
+    "- a",
+    "[a]",
+    "{a}",
+    "true",
+    "True",
+    "NULL",
+    "null",
+    "false",
+    "42",
+    "042",
+    "0x1F",
+    "0o17",
+    "1e5",
+    "1E+5",
+    "1.",
+    "1.5",
+    ".5",
+    "-1",
+    "+1",
+    "'",
+    "\"",
+    "\\",
+    "a\nb",
+    "a\tb",
+    "a\rb",
+    "\r\n",
+    "\u{0}",
+    "\u{7f}",
+    "é",
+    "日本",
+    "😀",
+    "\u{2028}",
+    "\u{85}",
+    "---",
+    "<<<<<<< x",
+    "a'b",
+    "a\"b",
+    "~",
+    "yes",
+    "key: value",
+    "a,b",
+    "a, b",
+    "(x)",
+    "x@y.z",
+    "2026-11-27T00:00:00.000Z",
+    "a::b",
+    "a:b",
+    "1e",
+    "1e+",
+    "0x",
+    "e5",
+    "5e",
+    "TRUE",
+    "fAlSe",
+    "*a",
+    "&a",
+    "!a",
+    "|",
+    ">",
+    "%a",
+    "@a",
+    "`a",
+    "a\\nb",
+];
+
+fn page_with(title: &str, field: Value, peers: Vec<String>) -> TaskPage {
+    TaskPage {
+        title: title.to_owned(),
+        project: "APP".to_owned(),
+        kind: "TASK".to_owned(),
+        parent: None,
+        fields: vec![(Key::new("note").unwrap(), field)],
+        created_at_ms: 0,
+        updated_at_ms: 0,
+        relations: vec![(Key::new("related").unwrap(), peers)],
+        body: String::new(),
+    }
+}
+
+fn read_back(page: &TaskPage) -> Page {
+    let text = page.render().unwrap();
+    parse(&text, RELATIONS).unwrap_or_else(|error| panic!("{error}\n{text}"))
+}
+
+fn string(text: &str) -> Value {
+    Value::String(text.to_owned())
+}
+
+#[test]
+fn an_awkward_string_reads_back_unchanged_as_a_title_a_field_or_a_list_item() {
+    for text in AWKWARD {
+        let page = read_back(&page_with(text, string(text), vec![(*text).to_owned()]));
+
+        assert_eq!(
+            page.frontmatter.get("title"),
+            Some(&Entry::Value(string(text))),
+            "title {text:?}"
+        );
+        assert_eq!(
+            page.frontmatter.get("note"),
+            Some(&Entry::Value(string(text))),
+            "field {text:?}"
+        );
+        assert_eq!(
+            page.frontmatter.get("related"),
+            Some(&Entry::List(vec![(*text).to_owned()])),
+            "peer {text:?}"
+        );
+    }
+}
+
+#[test]
+fn json_values_read_back_unchanged() {
+    let number = |n| Value::Number(Number::new(n).unwrap());
+    let object = Value::Object(
+        Object::new([
+            ("b".to_owned(), Value::Array(vec![number(1.5), Value::Null])),
+            ("a".to_owned(), string("x: y # z")),
+        ])
+        .unwrap(),
+    );
+    for value in [
+        number(0.0),
+        number(-12.0),
+        number(1e30),
+        number(0.000001),
+        Value::Bool(true),
+        Value::Bool(false),
+        Value::Null,
+        Value::Array(vec![]),
+        Value::Object(Object::new([]).unwrap()),
+        object,
+    ] {
+        let page = read_back(&page_with("t", value.clone(), vec![]));
+
+        assert_eq!(
+            page.frontmatter.get("note"),
+            Some(&Entry::Value(value.clone())),
+            "{value:?}"
+        );
+    }
+}
+
+#[test]
+fn a_page_that_is_rendered_twice_has_the_same_bytes() {
+    let page = page_with("a", string("b"), vec!["x".to_owned(), "y".to_owned()]);
+
+    assert_eq!(page.render().unwrap(), page.render().unwrap());
+}
+
+fn value() -> impl Strategy<Value = Value> {
+    let leaf = prop_oneof![
+        Just(Value::Null),
+        any::<bool>().prop_map(Value::Bool),
+        any::<f64>()
+            .prop_filter_map("finite", Number::new)
+            .prop_map(Value::Number),
+        any::<String>().prop_map(Value::String),
+        "[ -~]{0,6}".prop_map(Value::String),
+    ];
+    leaf.prop_recursive(3, 24, 4, |inner| {
+        prop_oneof![
+            prop::collection::vec(inner.clone(), 0..4).prop_map(Value::Array),
+            prop::collection::btree_map(any::<String>(), inner, 0..4)
+                .prop_map(|members| Value::Object(Object::new(members).unwrap())),
+        ]
+    })
+}
+
+proptest! {
+    #[test]
+    fn any_page_reads_back_unchanged(
+        title in any::<String>(),
+        fields in prop::collection::btree_map("f_[a-z0-9_]{0,10}", value(), 0..5),
+        peers in prop::collection::btree_set("[ -~]{0,8}", 0..4),
+        body in "[^\r]*",
+    ) {
+        let page = TaskPage {
+            title: title.clone(),
+            project: "APP".to_owned(),
+            kind: "TASK".to_owned(),
+            parent: Some("APP-k3x9".to_owned()),
+            fields: fields.iter().map(|(k, v)| (Key::new(k).unwrap(), v.clone())).collect(),
+            created_at_ms: 1,
+            updated_at_ms: 2,
+            relations: vec![(Key::new("depends_on").unwrap(), peers.iter().cloned().collect())],
+            body: body.clone(),
+        };
+
+        let read = read_back(&page);
+
+        prop_assert_eq!(read.body, body);
+        prop_assert_eq!(read.frontmatter.get("title"), Some(&Entry::Value(Value::String(title))));
+        for (name, value) in &fields {
+            prop_assert_eq!(read.frontmatter.get(name), Some(&Entry::Value(value.clone())));
+        }
+        if peers.is_empty() {
+            prop_assert_eq!(read.frontmatter.get("depends_on"), None);
+        } else {
+            prop_assert_eq!(read.frontmatter.get("depends_on"), Some(&Entry::List(peers.into_iter().collect())));
+        }
+    }
+}

@@ -1645,6 +1645,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-page"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "thiserror",
+ "trail-jcs",
+]
+
+[[package]]
 name = "trail-repo-check"
 version = "0.0.0"
 dependencies = [
