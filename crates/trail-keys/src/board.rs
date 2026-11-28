@@ -87,6 +87,7 @@ impl<'a> BoardKeys<'a> {
         }
 
         let mut candidates = BTreeSet::new();
+        let mut legacy_matches = Vec::new();
         for task in self.tasks {
             if project.is_none_or(|key| task.project_key.map(ProjectKey::as_str) == Some(key)) {
                 let encoded = task.id.to_string();
@@ -99,9 +100,13 @@ impl<'a> BoardKeys<'a> {
                 }
             }
             if project.is_some() && task.legacy_key == Some(reference) {
-                candidates.insert(task.id);
+                legacy_matches.push(task.id);
             }
         }
+        if let [id] = legacy_matches.as_slice() {
+            return Ok(*id);
+        }
+        candidates.extend(legacy_matches);
         unique_candidate(reference, candidates)
     }
 

@@ -3,6 +3,35 @@ use trail_keys::{BoardKeys, ResolveError, TaskKeyEntry};
 use crate::id;
 
 #[test]
+fn a_unique_legacy_key_wins_over_id_prefixes() {
+    let project = "TRAIL".parse().unwrap();
+    let first = id("10");
+    let second = id("11");
+    let legacy_owner = id("20");
+    let tasks = [
+        TaskKeyEntry {
+            id: first,
+            project_key: Some(&project),
+            legacy_key: None,
+        },
+        TaskKeyEntry {
+            id: second,
+            project_key: Some(&project),
+            legacy_key: None,
+        },
+        TaskKeyEntry {
+            id: legacy_owner,
+            project_key: Some(&project),
+            legacy_key: Some("TRAIL-1"),
+        },
+    ];
+    let keys = BoardKeys::new(&tasks, 1);
+
+    assert_eq!(keys.resolve("TRAIL-1"), Ok(legacy_owner));
+    assert_eq!(keys.resolve_mention("TRAIL-1"), Ok(legacy_owner));
+}
+
+#[test]
 fn a_task_matching_via_prefix_and_legacy_key_is_only_one_candidate() {
     let app = "APP".parse().unwrap();
     let tasks = [
