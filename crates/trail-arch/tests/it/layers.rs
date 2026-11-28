@@ -5,7 +5,7 @@ use cargo_metadata::{DependencyKind, Metadata, Package};
 use crate::fixture::{Fixture, trail_workspace};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Layer {
+pub enum Layer {
     Storage,
     Core,
     Domain,
@@ -16,7 +16,7 @@ enum Layer {
 /// depend on any layer, and only as a dev-dependency may a layered crate
 /// depend on them.
 #[derive(Clone, Copy)]
-enum Declared {
+pub enum Declared {
     Layered(Layer),
     Unlayered,
 }
@@ -29,7 +29,7 @@ const DECLARABLE: [(&str, Declared); 5] = [
     ("none", Declared::Unlayered),
 ];
 
-fn declared_layer(package: &Package) -> Result<Declared, String> {
+pub fn declared_layer(package: &Package) -> Result<Declared, String> {
     let Some(name) = package.metadata["trail"]["layer"].as_str() else {
         return Err(format!(
             "{} declares no layer: add [package.metadata.trail] layer (SDD 3.2, 3.4)",

@@ -252,7 +252,7 @@ name = "trail-arch"
 version = "0.0.0"
 dependencies = [
  "cargo_metadata",
- "syn",
+ "proc-macro2",
  "tempfile",
  "walkdir",
 ]

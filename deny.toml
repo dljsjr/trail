@@ -1,0 +1,30 @@
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+unused-allowed-license = "allow"
+# Trail's own license, and licenses of dependencies that fit an AGPL-3.0-only project.
+allow = [
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "jj-lib", reason = "SDD invariant 1: jj-lib writes show in `jj log` and record jj operations (E1)" },
+    { crate = "git2", reason = "SDD invariant 1: a second Git implementation goes around the lock and the Git-order ref reads (E2)" },
+    { crate = "libgit2-sys", reason = "SDD invariant 1: libgit2 is a second Git implementation that goes around the lock and the Git-order ref reads (E2)" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

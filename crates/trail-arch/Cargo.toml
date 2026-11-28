@@ -12,6 +12,6 @@ layer = "none"
 
 [dev-dependencies]
 cargo_metadata.workspace = true
-syn.workspace = true
+proc-macro2.workspace = true
 tempfile.workspace = true
 walkdir.workspace = true
