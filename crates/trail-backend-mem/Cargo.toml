@@ -1,0 +1,16 @@
+[package]
+name = "trail-backend-mem"
+description = "In-memory Trail repository backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+thiserror.workspace = true
+trail-backend = { path = "../trail-backend" }
+trail-layout = { path = "../trail-layout" }

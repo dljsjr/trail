@@ -1560,6 +1560,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-backend"
+version = "0.0.0"
+dependencies = [
+ "trail-layout",
+]
+
+[[package]]
+name = "trail-backend-gix"
+version = "0.0.0"
+dependencies = [
+ "gix",
+ "thiserror",
+ "trail-backend",
+ "trail-backend-mem",
+ "trail-discover",
+ "trail-layout",
+ "trail-lock",
+ "trail-op",
+ "trail-repo-check",
+ "trail-testkit",
+]
+
+[[package]]
+name = "trail-backend-mem"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-backend",
+ "trail-layout",
+]
+
+[[package]]
 name = "trail-base32"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,25 @@
+[package]
+name = "trail-backend-gix"
+description = "Trail repository backend built on gix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+gix.workspace = true
+thiserror.workspace = true
+trail-backend = { path = "../trail-backend" }
+trail-layout = { path = "../trail-layout" }
+trail-lock = { path = "../trail-lock" }
+trail-repo-check = { path = "../trail-repo-check" }
+
+[dev-dependencies]
+trail-backend-mem = { path = "../trail-backend-mem" }
+trail-discover = { path = "../trail-discover" }
+trail-op = { path = "../trail-op" }
+trail-testkit = { path = "../trail-testkit" }

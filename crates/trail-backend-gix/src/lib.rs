@@ -1,0 +1,240 @@
+mod refs;
+
+use std::{fmt::Display, fs, io, path::PathBuf};
+
+use gix::objs::{Kind, Write, WriteTo};
+use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap};
+use trail_layout::StoreRef;
+use trail_repo_check::Checked;
+
+pub struct Git {
+    repo: gix::Repository,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("cannot open Git repository at {path}")]
+    Open {
+        path: PathBuf,
+        #[source]
+        source: gix::Error,
+    },
+    #[error("cannot prepare the Trail lock at {path}")]
+    LockDirectory {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("cannot take the Trail repository lock")]
+    Lock(#[from] trail_lock::Error),
+    #[error("cannot read ref {name}")]
+    ReadRef {
+        name: StoreRef,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("{0} is a symbolic ref; Trail requires a direct ref")]
+    SymbolicRef(StoreRef),
+    #[error("cannot move ref {name}")]
+    MoveRef {
+        name: StoreRef,
+        #[source]
+        source: gix::Error,
+    },
+    #[error("cannot read {kind} {id}")]
+    ReadObject {
+        kind: Kind,
+        id: gix::ObjectId,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("cannot write {kind} object")]
+    WriteObject {
+        kind: Kind,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("cannot write a tree entry with mode {0:o}")]
+    Mode(u16),
+}
+
+impl Git {
+    pub fn open(checked: &Checked) -> Result<Self, Error> {
+        let path = checked.location().git_dir();
+        let mut repo = gix::open::Options::default()
+            .open_path_as_is(true)
+            .open(path)
+            .map_err(|source| Error::Open {
+                path: path.to_owned(),
+                source,
+            })?;
+        repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
+        Ok(Self { repo })
+    }
+
+    fn write(&self, kind: Kind, bytes: &[u8]) -> Result<gix::ObjectId, Error> {
+        let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha1);
+        hasher.update(&gix::objs::encode::loose_header(kind, bytes.len() as u64));
+        hasher.update(bytes);
+        let id = hasher
+            .try_finalize()
+            .map_err(|source| write_error(kind, source))?;
+        self.repo
+            .objects
+            .write_buf_with_known_id(kind, bytes, id)
+            .map_err(|source| write_error(kind, source))
+    }
+
+    fn encode_and_write(&self, value: impl WriteTo) -> Result<gix::ObjectId, Error> {
+        let kind = value.kind();
+        let mut bytes = Vec::new();
+        value
+            .write_to(&mut bytes)
+            .map_err(|source| write_error(kind, source))?;
+        self.write(kind, &bytes)
+    }
+}
+
+impl Backend for Git {
+    type Id = gix::ObjectId;
+    type Guard<'a> = trail_lock::Guard;
+    type Error = Error;
+
+    fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Error> {
+        let state = self.repo.common_dir().join("trail");
+        fs::create_dir_all(&state).map_err(|source| Error::LockDirectory {
+            path: state.clone(),
+            source,
+        })?;
+        Ok(trail_lock::Lock::default().acquire(&state.join("lock"), |event| waiting(&event))?)
+    }
+
+    fn tip(&self, name: StoreRef) -> Result<Option<Self::Id>, Error> {
+        refs::tip(&self.repo, name)
+    }
+
+    fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Error> {
+        let commit = self
+            .repo
+            .find_commit(id)
+            .map_err(|source| read_error(Kind::Commit, id, source))?;
+        let tree = commit
+            .iter()
+            .tree_id()
+            .map_err(|source| read_error(Kind::Commit, id, source))?;
+        // Do not parse the author, committer, or any other metadata.
+        let parents = commit
+            .data
+            .split(|&byte| byte == b'\n')
+            .skip(1)
+            .map_while(|line| line.strip_prefix(b"parent "))
+            .map(|hex| {
+                gix::ObjectId::from_hex(hex).map_err(|source| read_error(Kind::Commit, id, source))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Commit { tree, parents })
+    }
+
+    fn tree(&self, id: Self::Id) -> Result<Vec<Entry<Self::Id>>, Error> {
+        let tree = self
+            .repo
+            .find_tree(id)
+            .map_err(|source| read_error(Kind::Tree, id, source))?;
+        tree.iter()
+            .map(|entry| {
+                let entry = entry.map_err(|source| read_error(Kind::Tree, id, source))?;
+                Ok(Entry {
+                    name: entry.filename().to_vec(),
+                    mode: entry.mode().value(),
+                    id: entry.object_id(),
+                })
+            })
+            .collect()
+    }
+
+    fn blob(&self, id: Self::Id) -> Result<Vec<u8>, Error> {
+        let mut blob = self
+            .repo
+            .find_blob(id)
+            .map_err(|source| read_error(Kind::Blob, id, source))?;
+        Ok(std::mem::take(&mut blob.data))
+    }
+
+    fn write_blob(&self, _guard: &Self::Guard<'_>, bytes: &[u8]) -> Result<Self::Id, Error> {
+        self.write(Kind::Blob, bytes)
+    }
+
+    fn write_tree(
+        &self,
+        _guard: &Self::Guard<'_>,
+        entries: Vec<Entry<Self::Id>>,
+    ) -> Result<Self::Id, Error> {
+        let mut entries = entries
+            .into_iter()
+            .map(|entry| {
+                Ok(gix::objs::tree::Entry {
+                    mode: gix::objs::tree::EntryMode::try_from(u32::from(entry.mode))
+                        .map_err(|_| Error::Mode(entry.mode))?,
+                    filename: entry.name.into(),
+                    oid: entry.id,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        entries.sort();
+        self.encode_and_write(gix::objs::Tree { entries })
+    }
+
+    fn write_commit(
+        &self,
+        _guard: &Self::Guard<'_>,
+        value: Commit<Self::Id>,
+        meta: &CommitMeta<'_>,
+    ) -> Result<Self::Id, Error> {
+        let signature = gix::actor::Signature {
+            name: meta.name.into(),
+            email: meta.email.into(),
+            time: gix::date::Time {
+                seconds: meta.seconds,
+                offset: 0,
+            },
+        };
+        self.encode_and_write(gix::objs::Commit {
+            tree: value.tree,
+            parents: value.parents.into_iter().collect(),
+            author: signature.clone(),
+            committer: signature,
+            encoding: None,
+            message: meta.message.into(),
+            extra_headers: Vec::new(),
+        })
+    }
+
+    fn compare_and_swap(
+        &self,
+        _guard: &Self::Guard<'_>,
+        name: StoreRef,
+        expected: Option<Self::Id>,
+        new: Self::Id,
+    ) -> Result<Swap<Self::Id>, Error> {
+        refs::swap(&self.repo, name, expected, new)
+    }
+}
+
+fn read_error(
+    kind: Kind,
+    id: gix::ObjectId,
+    source: impl std::error::Error + Send + Sync + 'static,
+) -> Error {
+    Error::ReadObject {
+        kind,
+        id,
+        source: Box::new(source),
+    }
+}
+
+fn write_error(kind: Kind, source: impl std::error::Error + Send + Sync + 'static) -> Error {
+    Error::WriteObject {
+        kind,
+        source: Box::new(source),
+    }
+}
