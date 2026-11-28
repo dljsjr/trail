@@ -29,11 +29,12 @@ fn sprint_01_script_passes_in_every_repository_kind() {
         .output()
         .unwrap();
 
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success(),
+        output.status.success() && stdout.ends_with("sprint 1 acceptance: ok\n"),
         "{}\nstdout:\n{}\nstderr:\n{}",
         output.status,
-        String::from_utf8_lossy(&output.stdout),
+        stdout,
         String::from_utf8_lossy(&output.stderr)
     );
 }
