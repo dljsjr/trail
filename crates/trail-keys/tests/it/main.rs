@@ -3,7 +3,17 @@ mod properties;
 mod resolve;
 
 use trail_id::EntityId;
-use trail_keys::ProjectKey;
+use trail_keys::{ProjectKey, TaskRef};
+
+#[test]
+fn parses_command_references_before_the_board_is_read() {
+    for value in ["APP-ab", "APP-12", "ab", &id("a").to_string()] {
+        assert_eq!(value.parse::<TaskRef>().unwrap().as_str(), value);
+    }
+    for value in ["", "APP-", "A-12", "APP-o", "APP-a-b", "A"] {
+        assert!(value.parse::<TaskRef>().is_err());
+    }
+}
 
 fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()

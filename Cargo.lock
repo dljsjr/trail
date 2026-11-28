@@ -1684,6 +1684,8 @@ name = "trail-keys"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "thiserror",
+ "trail-config",
  "trail-id",
 ]
 

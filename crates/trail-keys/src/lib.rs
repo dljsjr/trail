@@ -2,7 +2,9 @@
 
 mod board;
 mod project;
+mod reference;
 
 pub use board::{BoardKeys, ResolveError, TaskKeyEntry};
 
 pub use project::{InvalidProjectKey, ProjectKey};
+pub use reference::{InvalidTaskRef, TaskRef};

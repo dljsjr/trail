@@ -15,7 +15,7 @@ fn keys_ten_thousand_tasks_in_under_a_second() {
             legacy_key: None,
         })
         .collect();
-    let board = BoardKeys::new(&tasks, 4);
+    let board = BoardKeys::new(&tasks, 4.try_into().unwrap());
 
     let start = Instant::now();
     let keys = board.display_keys();
@@ -50,11 +50,11 @@ fn skips_prefixes_another_tasks_legacy_key_reserves() {
         },
     ];
     assert_eq!(
-        BoardKeys::new(&tasks[..1], 3).display_keys()[&first_id],
+        BoardKeys::new(&tasks[..1], 3.try_into().unwrap()).display_keys()[&first_id],
         "APP-abc"
     );
     assert_eq!(
-        BoardKeys::new(&tasks, 3).display_keys()[&first_id],
+        BoardKeys::new(&tasks, 3.try_into().unwrap()).display_keys()[&first_id],
         "APP-abcdx"
     );
 }
@@ -69,7 +69,7 @@ fn shows_the_full_id_when_the_project_is_missing() {
     let task = tasks[0].id;
 
     assert_eq!(
-        BoardKeys::new(&tasks, 3).display_keys()[&task],
+        BoardKeys::new(&tasks, 3.try_into().unwrap()).display_keys()[&task],
         task.to_string()
     );
 }
@@ -96,10 +96,10 @@ fn shows_the_shortest_unique_prefix_among_tasks_with_the_same_project_key() {
     let first = tasks[0].id;
 
     assert_eq!(
-        BoardKeys::new(&tasks[..1], 3).display_keys()[&first],
+        BoardKeys::new(&tasks[..1], 3.try_into().unwrap()).display_keys()[&first],
         "APP-abc"
     );
-    let keys = BoardKeys::new(&tasks, 3).display_keys();
+    let keys = BoardKeys::new(&tasks, 3.try_into().unwrap()).display_keys();
     assert_eq!(keys[&first], "APP-abcdx1");
     assert_eq!(keys[&tasks[1].id], "APP-q00");
     assert_eq!(keys[&tasks[2].id], "APP-abcdx2");

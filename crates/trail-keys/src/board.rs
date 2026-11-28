@@ -3,9 +3,10 @@ use std::{
     fmt,
 };
 
-use trail_id::{EntityId, has_only_id_symbols};
+use trail_config::MinKeyLength;
+use trail_id::EntityId;
 
-use crate::{ProjectKey, project::is_project_key};
+use crate::{ProjectKey, TaskRef};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolveError {
@@ -51,26 +52,37 @@ pub struct BoardKeys<'a> {
 
 impl<'a> BoardKeys<'a> {
     /// Takes the minimum key length from the already parsed store config.
-    pub fn new(tasks: &'a [TaskKeyEntry<'a>], min_key_length: usize) -> Self {
+    pub fn new(tasks: &'a [TaskKeyEntry<'a>], min_key_length: MinKeyLength) -> Self {
         Self {
             tasks,
-            min_key_length,
+            min_key_length: usize::from(min_key_length.get()),
         }
     }
 
-    pub fn resolve(&self, reference: &str) -> Result<EntityId, ResolveError> {
-        let (project, prefix) = match reference.split_once('-') {
-            Some((project, prefix)) => (Some(project), prefix),
-            None => (None, reference),
-        };
-        self.resolve_prefix(reference, project, prefix, 1)
+    pub fn resolve(&self, input: &str) -> Result<EntityId, ResolveError> {
+        let reference = input
+            .parse()
+            .map_err(|_| ResolveError::NotFound(input.to_owned()))?;
+        self.resolve_task(&reference)
     }
 
-    pub fn resolve_mention(&self, reference: &str) -> Result<EntityId, ResolveError> {
-        let (project, prefix) = reference
-            .split_once('-')
-            .ok_or_else(|| ResolveError::NotFound(reference.to_owned()))?;
-        self.resolve_prefix(reference, Some(project), prefix, self.min_key_length)
+    pub fn resolve_task(&self, reference: &TaskRef) -> Result<EntityId, ResolveError> {
+        let (project, prefix) = reference.parts();
+        self.resolve_prefix(reference.as_str(), project, prefix, 1)
+    }
+
+    pub fn resolve_mention(&self, input: &str) -> Result<EntityId, ResolveError> {
+        let reference: TaskRef = input
+            .parse()
+            .map_err(|_| ResolveError::NotFound(input.to_owned()))?;
+        let (project, prefix) = reference.parts();
+        let project = project.ok_or_else(|| ResolveError::NotFound(input.to_owned()))?;
+        self.resolve_prefix(
+            reference.as_str(),
+            Some(project),
+            prefix,
+            self.min_key_length,
+        )
     }
 
     fn resolve_prefix(
@@ -80,12 +92,6 @@ impl<'a> BoardKeys<'a> {
         prefix: &str,
         minimum: usize,
     ) -> Result<EntityId, ResolveError> {
-        if project.is_some_and(|key| {
-            !is_project_key(key) || prefix.is_empty() || !has_only_id_symbols(prefix)
-        }) {
-            return Err(ResolveError::NotFound(reference.to_owned()));
-        }
-
         let mut candidates = BTreeSet::new();
         let mut legacy_matches = Vec::new();
         for task in self.tasks {

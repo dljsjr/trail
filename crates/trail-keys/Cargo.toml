@@ -11,6 +11,8 @@ publish.workspace = true
 layer = "domain"
 
 [dependencies]
+thiserror.workspace = true
+trail-config = { path = "../trail-config" }
 trail-id = { path = "../trail-id" }
 
 [dev-dependencies]

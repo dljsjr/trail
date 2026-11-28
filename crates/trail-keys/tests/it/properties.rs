@@ -7,7 +7,7 @@ use crate::id;
 
 type TaskSpec = (String, usize, Option<(usize, usize, usize)>);
 
-fn board() -> impl Strategy<Value = (Vec<TaskSpec>, usize)> {
+fn board() -> impl Strategy<Value = (Vec<TaskSpec>, u8)> {
     (
         prop::collection::vec(
             (
@@ -17,7 +17,7 @@ fn board() -> impl Strategy<Value = (Vec<TaskSpec>, usize)> {
             ),
             1..12,
         ),
-        1usize..6,
+        1u8..6,
     )
 }
 
@@ -48,7 +48,7 @@ proptest! {
                 legacy_key: legacy_key.as_deref(),
             })
             .collect();
-        let board = BoardKeys::new(&tasks, min_key_length);
+        let board = BoardKeys::new(&tasks, min_key_length.try_into().unwrap());
 
         let keys = board.display_keys();
 
