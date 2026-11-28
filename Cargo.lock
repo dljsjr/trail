@@ -1596,7 +1596,6 @@ name = "trail-nonce"
 version = "0.0.0"
 dependencies = [
  "getrandom",
- "proptest",
  "thiserror",
  "trail-base32",
 ]

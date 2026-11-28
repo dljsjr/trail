@@ -14,6 +14,3 @@ layer = "storage"
 getrandom.workspace = true
 thiserror.workspace = true
 trail-base32.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true
