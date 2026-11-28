@@ -57,27 +57,40 @@ impl BoardRenderer for Renderer {
 
 impl Target {
     /// Stops at the first rendered file that holds bytes that neither the
-    /// record nor an interrupted render's intent accounts for. A deleted file
-    /// is not an edit: the next render writes it again.
+    /// record nor an interrupted render's intent accounts for.
     fn stop_on_hand_edit(&self) -> Result<(), Error> {
         let Some(record) = self.record.load()? else {
             return Ok(());
         };
-        let intended = |path: &String| record.intent.as_ref()?.files.get(path);
-        for (path, entry) in &record.files {
+        let intended = record.intent.iter().flat_map(|intent| intent.files.keys());
+        self.refuse_hand_edits(&record, record.files.keys().chain(intended))
+    }
+
+    /// A file that holds an unimported value is never replaced or removed
+    /// (SDD 4.6, E3 rule 4). A deleted file is not an edit: the next render
+    /// writes it again.
+    fn refuse_hand_edits<'a>(
+        &self,
+        record: &Record,
+        paths: impl IntoIterator<Item = &'a String>,
+    ) -> Result<(), Error> {
+        for path in paths {
             let file = self.tasks_dir.join(path);
-            let Some(hash) = entry.current_hash(&file)? else {
+            let entry = record.files.get(path);
+            let intended = record
+                .intent
+                .as_ref()
+                .and_then(|intent| intent.files.get(path));
+            if entry.is_none() && intended.is_none() {
                 continue;
-            };
-            if hash != entry.hash && Some(&hash) != intended(path) {
-                return Err(Error::HandEdited { path: file });
             }
-        }
-        for (path, intended) in record.intent.iter().flat_map(|intent| &intent.files) {
-            let file = self.tasks_dir.join(path);
-            if !record.files.contains_key(path)
-                && Hash::of_file(&file)?.is_some_and(|hash| hash != *intended)
-            {
+            let current = match entry {
+                Some(entry) => entry.current_hash(&file)?,
+                None => Hash::of_file(&file)?,
+            };
+            if current.is_some_and(|hash| {
+                entry.is_none_or(|entry| hash != entry.hash) && Some(&hash) != intended
+            }) {
                 return Err(Error::HandEdited { path: file });
             }
         }
@@ -97,6 +110,7 @@ impl Target {
             to_write,
             removed,
         } = self.plan(&pages, &old.files)?;
+        self.refuse_hand_edits(&old, to_write.keys().chain(removed.iter().copied()))?;
         self.write_ignore_file()?;
         if to_write.is_empty() && removed.is_empty() && tips == old.tips {
             return Ok(());

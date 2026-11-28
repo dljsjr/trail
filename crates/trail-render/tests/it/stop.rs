@@ -189,3 +189,81 @@ fn an_edit_of_a_file_that_only_an_interrupted_render_created_stops_a_command() {
         "{error}"
     );
 }
+
+const OTHER_PAGE: &str = "APP/APP-bcde.md";
+
+fn two_tasks(first_title: &str) -> trail_board::BoardView {
+    let mut first = task("APP-abcd", "abcd", "First");
+    first
+        .fields
+        .insert("title".parse().unwrap(), text(first_title));
+    board(vec![first, task("APP-bcde", "bcde", "Second")], vec![])
+}
+
+fn checkout_with_two_pages() -> Checkout {
+    let mut checkout = Checkout::plain_git();
+    checkout.render(&two_tasks("First"));
+    checkout
+}
+
+#[test]
+fn a_page_edited_during_a_write_is_not_replaced_when_another_page_changes() {
+    let mut checkout = checkout_with_two_pages();
+    checkout.renderer.before_write().unwrap();
+    let other = checkout.tasks_dir().join(OTHER_PAGE);
+    let edited = format!("{}hand edit\n", fs::read_to_string(&other).unwrap());
+    fs::write(&other, &edited).unwrap();
+    let recorded = checkout.record().unwrap();
+
+    let error = checkout
+        .renderer
+        .after_write(&two_tasks("Moved"))
+        .unwrap_err();
+
+    assert!(
+        error.to_string().contains(other.to_str().unwrap()),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&other).unwrap(), edited);
+    assert!(checkout.page(PAGE).contains("title: First"));
+    assert_eq!(checkout.record().unwrap(), recorded);
+}
+
+#[test]
+fn a_page_edited_during_a_write_is_not_removed() {
+    let mut checkout = checkout_with_two_pages();
+    checkout.renderer.before_write().unwrap();
+    let other = checkout.tasks_dir().join(OTHER_PAGE);
+    fs::write(&other, "hand edit\n").unwrap();
+
+    let error = checkout
+        .renderer
+        .after_write(&board(vec![task("APP-abcd", "abcd", "First")], vec![]))
+        .unwrap_err();
+
+    assert!(
+        error.to_string().contains(other.to_str().unwrap()),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&other).unwrap(), "hand edit\n");
+}
+
+#[test]
+fn the_next_command_stops_on_a_page_edited_during_a_write() {
+    let mut checkout = checkout_with_two_pages();
+    checkout.renderer.before_write().unwrap();
+    let other = checkout.tasks_dir().join(OTHER_PAGE);
+    fs::write(&other, "hand edit\n").unwrap();
+    checkout
+        .renderer
+        .after_write(&two_tasks("Moved"))
+        .unwrap_err();
+    checkout.restart();
+
+    let error = checkout.renderer.before_write().unwrap_err();
+
+    assert!(
+        error.to_string().contains(other.to_str().unwrap()),
+        "{error}"
+    );
+}
