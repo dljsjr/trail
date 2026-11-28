@@ -14,6 +14,7 @@ layer = "storage"
 gix.workspace = true
 thiserror.workspace = true
 trail-fsync = { path = "../trail-fsync" }
+trail-id = { path = "../trail-id" }
 trail-repo-check = { path = "../trail-repo-check" }
 
 [dev-dependencies]

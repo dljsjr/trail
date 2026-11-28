@@ -1645,6 +1645,7 @@ dependencies = [
  "thiserror",
  "trail-discover",
  "trail-fsync",
+ "trail-id",
  "trail-repo-check",
  "trail-testkit",
 ]
@@ -1664,7 +1665,6 @@ name = "trail-identity"
 version = "0.0.0"
 dependencies = [
  "thiserror",
- "trail-id",
  "trail-jcs",
  "trail-payload",
 ]

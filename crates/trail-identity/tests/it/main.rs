@@ -1,4 +1,4 @@
-use trail_identity::{Identity, configured_id};
+use trail_identity::Identity;
 use trail_jcs::Value;
 
 #[test]
@@ -36,17 +36,4 @@ fn rejects_missing_or_multiline_git_user_values() {
         )
         .is_err()
     );
-}
-
-#[test]
-fn configured_identity_is_a_strict_full_entity_id() {
-    let identity = format!("{:0<52}", "ab12");
-    assert_eq!(
-        configured_id(Some(&identity)).unwrap(),
-        Some(identity.parse().unwrap())
-    );
-    assert_eq!(configured_id(None).unwrap(), None);
-    for invalid in ["ab12", &identity.to_uppercase(), ""] {
-        assert!(configured_id(Some(invalid)).is_err(), "{invalid:?}");
-    }
 }

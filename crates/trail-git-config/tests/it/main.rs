@@ -9,6 +9,8 @@ use trail_git_config::{PruneExpireWarning, Settings, read, set_identity};
 use trail_repo_check::{Checked, check};
 use trail_testkit::Fixture;
 
+const ID: &str = "abcd000000000000000000000000000000000000000000000000";
+
 fn checked(cwd: &Path) -> Checked {
     check(discover(cwd).unwrap()).unwrap()
 }
@@ -54,13 +56,39 @@ fn reads_git_user_from_effective_config() {
 }
 
 #[test]
+fn rejects_noncanonical_trail_identity() {
+    const CHILD: &str = "TRAIL_TEST_BAD_IDENTITY";
+    if std::env::var_os(CHILD).is_some() {
+        let error = read(&checked(Path::new("."))).unwrap_err();
+        assert!(error.to_string().contains("trail.identity"));
+        assert!(std::error::Error::source(&error).is_some());
+        return;
+    }
+
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    let uppercase = format!("{:0<52}", "AB12");
+    for bad in ["ab12", &uppercase, ""] {
+        fixture.git(&repo, &["config", "--local", "trail.identity", bad]);
+        run_child(
+            &fixture,
+            &repo,
+            "rejects_noncanonical_trail_identity",
+            |child| {
+                child.env(CHILD, "1");
+            },
+        );
+    }
+}
+
+#[test]
 fn reads_per_clone_settings() {
     const CHILD: &str = "TRAIL_TEST_READ_CLONE_SETTINGS";
     if std::env::var_os(CHILD).is_some() {
         assert_eq!(
             read(&checked(Path::new("."))).unwrap(),
             Settings {
-                identity: Some("id-for-this-clone".into()),
+                identity: Some(ID.parse().unwrap()),
                 remote: Some("upstream".into()),
                 durability: Durability::Full,
                 prune_expire_warning: None,
@@ -71,10 +99,7 @@ fn reads_per_clone_settings() {
 
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
-    fixture.git(
-        &repo,
-        &["config", "--local", "trail.identity", "id-for-this-clone"],
-    );
+    fixture.git(&repo, &["config", "--local", "trail.identity", ID]);
     fixture.git(&repo, &["config", "--local", "trail.remote", "upstream"]);
     run_child(&fixture, &repo, "reads_per_clone_settings", |child| {
         child.env(CHILD, "1");
@@ -201,10 +226,11 @@ fn writes_identity_only_to_the_local_config_shared_by_worktrees() {
         &["config", "--worktree", "trail.identity", "worktree-id"],
     );
 
-    set_identity(&checked(&worktree), "new-id", Durability::Full).unwrap();
+    set_identity(&checked(&worktree), ID.parse().unwrap(), Durability::Full).unwrap();
+    let expected_local = format!("{ID}\n");
 
     for (scope, key, expected) in [
-        ("--local", "trail.identity", "new-id\n"),
+        ("--local", "trail.identity", expected_local.as_str()),
         ("--local", "trail.remote", "upstream\n"),
         ("--worktree", "trail.identity", "worktree-id\n"),
         ("--global", "trail.identity", "global-id\n"),
@@ -224,7 +250,7 @@ fn writes_new_identity_to_non_colocated_jj_git_config() {
     let repo = fixture.jj_repo("internal", false);
     let git_dir = repo.join(".jj/repo/store/git");
 
-    set_identity(&checked(&repo), "jj-id", Durability::Full).unwrap();
+    set_identity(&checked(&repo), ID.parse().unwrap(), Durability::Full).unwrap();
 
     let output = fixture.git(
         &repo,
@@ -237,7 +263,7 @@ fn writes_new_identity_to_non_colocated_jj_git_config() {
             "trail.identity",
         ],
     );
-    assert_eq!(output.stdout, b"jj-id\n");
+    assert_eq!(output.stdout, format!("{ID}\n").as_bytes());
     assert!(!repo.join(".git").exists());
 }
 
@@ -295,7 +321,7 @@ fn identity_write_preserves_private_config_permissions() {
     let config = repo.join(".git/config");
     set_permissions(&config, Permissions::from_mode(0o600)).unwrap();
 
-    set_identity(&checked(&repo), "local-id", Durability::Full).unwrap();
+    set_identity(&checked(&repo), ID.parse().unwrap(), Durability::Full).unwrap();
 
     assert_eq!(
         metadata(config).unwrap().permissions().mode() & 0o777,

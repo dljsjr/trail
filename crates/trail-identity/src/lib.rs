@@ -1,17 +1,10 @@
-use trail_id::{EntityId, ParseIdError};
 use trail_jcs::Value;
 use trail_payload::Create;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("invalid trail.identity. Set it to a Trail identity ID.")]
-    Configured(#[from] ParseIdError),
     #[error("missing or invalid Git {0}. Configure it as one nonempty line.")]
     GitUser(&'static str),
-}
-
-pub fn configured_id(value: Option<&str>) -> Result<Option<EntityId>, Error> {
-    Ok(value.map(str::parse).transpose()?)
 }
 
 #[derive(Debug)]
