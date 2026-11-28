@@ -3,6 +3,7 @@ use std::{fmt::Display, path::Path};
 use trail_board_git::GitBoard;
 use trail_config::MinKeyLength;
 use trail_output::Format;
+use trail_render::Renderer;
 use trail_repo_check::Checked;
 
 use trail_board::TaskFilter;
@@ -22,9 +23,10 @@ pub fn run(cli: Cli) -> Result<String, Error> {
     } = cli;
     match command {
         Command::Init => {
-            let checked = check(&directory)?;
+            let (checked, renderer) = prepare(&directory)?;
             let repository = checked.location().common_dir().to_owned();
-            let (_, warning) = trail_board_git::init(checked, MinKeyLength::default(), (), notify)?;
+            let (_, warning) =
+                trail_board_git::init(checked, MinKeyLength::default(), renderer, notify)?;
             warn(warning);
             Ok(format.initialized(&repository))
         }
@@ -103,14 +105,15 @@ fn task(directory: &Path, format: Format, command: TaskCommand) -> Result<String
     })
 }
 
-fn check(directory: &Path) -> Result<Checked, Error> {
-    Ok(trail_repo_check::check(trail_discover::discover(
-        directory,
-    )?)?)
+fn prepare(directory: &Path) -> Result<(Checked, Renderer), Error> {
+    let checked = trail_repo_check::check(trail_discover::discover(directory)?)?;
+    let renderer = Renderer::for_working_tree(checked.location());
+    Ok((checked, renderer))
 }
 
-fn open(directory: &Path) -> Result<GitBoard<()>, Error> {
-    let (board, warning) = trail_board_git::open(check(directory)?, (), notify)?;
+fn open(directory: &Path) -> Result<GitBoard<Renderer>, Error> {
+    let (checked, renderer) = prepare(directory)?;
+    let (board, warning) = trail_board_git::open(checked, renderer, notify)?;
     warn(warning);
     Ok(board)
 }

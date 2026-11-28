@@ -1,6 +1,7 @@
 mod errors;
 mod init;
 mod projects;
+mod render;
 mod tasks;
 
 use std::path::{Path, PathBuf};

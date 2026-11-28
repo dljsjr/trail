@@ -25,6 +25,7 @@ trail-id = { path = "../trail-id" }
 trail-keys = { path = "../trail-keys" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
+trail-render = { path = "../trail-render" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-task = { path = "../trail-task" }
 trail-text = { path = "../trail-text" }

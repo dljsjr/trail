@@ -1796,6 +1796,7 @@ dependencies = [
  "trail-keys",
  "trail-output",
  "trail-project",
+ "trail-render",
  "trail-repo-check",
  "trail-task",
  "trail-testkit",
