@@ -1,0 +1,64 @@
+use crate::Error;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(Number),
+    String(String),
+    Array(Vec<Value>),
+    Object(Object),
+}
+
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+/// A finite IEEE 754 double, the only kind of number that I-JSON and JCS allow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Number(f64);
+
+impl Number {
+    pub fn new(value: f64) -> Option<Self> {
+        value.is_finite().then_some(Number(value))
+    }
+
+    pub fn from_safe_integer(integer: u64) -> Option<Self> {
+        (integer <= MAX_SAFE_INTEGER).then_some(Number(integer as f64))
+    }
+
+    /// The value, if it is a whole number from 0 to 2^53 − 1: the integers
+    /// that every I-JSON implementation reads exactly.
+    pub fn as_safe_integer(self) -> Option<u64> {
+        let whole = self.0.fract() == 0.0 && (0.0..=MAX_SAFE_INTEGER as f64).contains(&self.0);
+        whole.then_some(self.0 as u64)
+    }
+
+    pub fn as_f64(self) -> f64 {
+        self.0
+    }
+}
+
+/// An object whose members are unique and kept in canonical order: sorted by
+/// name as UTF-16 code units (RFC 8785, 3.2.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Object(Vec<(String, Value)>);
+
+impl Object {
+    pub fn new(members: impl IntoIterator<Item = (String, Value)>) -> Result<Self, Error> {
+        let mut members: Vec<_> = members.into_iter().collect();
+        members.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+        if let Some(pair) = members.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+            return Err(Error::DuplicateMember {
+                name: pair[0].0.clone(),
+            });
+        }
+        Ok(Object(members))
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.0.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.0.iter().map(|(name, value)| (name.as_str(), value))
+    }
+}

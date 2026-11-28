@@ -1,0 +1,16 @@
+[package]
+name = "trail-nonce"
+description = "Nonces from a secure random source (storage spec 2.4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+getrandom.workspace = true
+thiserror.workspace = true
+trail-base32 = { path = "../trail-base32" }
