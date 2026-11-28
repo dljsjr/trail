@@ -1,4 +1,5 @@
 mod display;
+mod properties;
 mod resolve;
 
 use trail_id::EntityId;

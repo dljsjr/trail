@@ -1,0 +1,66 @@
+use std::collections::BTreeSet;
+
+use proptest::prelude::*;
+use trail_keys::{BoardKeys, ProjectKey, TaskKeyEntry};
+
+use crate::id;
+
+type TaskSpec = (String, usize, Option<(usize, usize, usize)>);
+
+fn board() -> impl Strategy<Value = (Vec<TaskSpec>, usize)> {
+    (
+        prop::collection::vec(
+            (
+                "[01ab]{0,6}",
+                0usize..3,
+                prop::option::of((0usize..3, 0usize..12, 1usize..13)),
+            ),
+            1..12,
+        ),
+        1usize..6,
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    #[test]
+    fn every_display_key_is_unique_and_resolves_to_its_task((specs, min_key_length) in board()) {
+        let projects: [ProjectKey; 2] = ["AA".parse().unwrap(), "BB".parse().unwrap()];
+        let mut seen_ids = BTreeSet::new();
+        let specs: Vec<_> = specs
+            .into_iter()
+            .filter_map(|(prefix, project, legacy)| {
+                let id = id(&prefix);
+                seen_ids.insert(id).then_some((id, project, legacy))
+            })
+            .collect();
+        let legacy: Vec<_> = specs.iter().map(|&(_, _, legacy)| {
+            legacy.map(|(project, target, length)| {
+                let target = specs[target % specs.len()].0.to_string();
+                format!("{}-{}", ["AA", "BB", "CC"][project], &target[..length])
+            })
+        }).collect();
+        let tasks: Vec<_> = specs.iter().zip(&legacy)
+            .map(|(&(id, project, _), legacy_key)| TaskKeyEntry {
+                id,
+                project_key: projects.get(project),
+                legacy_key: legacy_key.as_deref(),
+            })
+            .collect();
+        let board = BoardKeys::new(&tasks, min_key_length);
+
+        let keys = board.display_keys();
+
+        prop_assert_eq!(keys.len(), tasks.len());
+        let mut seen_keys = BTreeSet::new();
+        for (task, key) in &keys {
+            prop_assert!(seen_keys.insert(key.as_str()), "two tasks show {}", key);
+            prop_assert_eq!(board.resolve(key), Ok(*task), "command input {}", key);
+            // Bare ids appear in command input but not in mentions (spec 6.3).
+            if key.contains('-') {
+                prop_assert_eq!(board.resolve_mention(key), Ok(*task), "mention {}", key);
+            }
+        }
+    }
+}
