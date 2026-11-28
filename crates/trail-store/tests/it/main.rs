@@ -1,3 +1,5 @@
+mod snapshot;
+
 use std::path::Path;
 
 use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap};
@@ -8,6 +10,9 @@ use trail_layout::StoreRef;
 use trail_op::EntityType;
 use trail_store::{Error, RefObserver, Store};
 use trail_testkit::Fixture;
+
+const GOOD_CONFIG: &[u8] =
+    b"{\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n";
 
 const META: CommitMeta<'static> = CommitMeta {
     name: "Store Writer",

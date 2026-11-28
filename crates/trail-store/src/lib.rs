@@ -2,10 +2,15 @@ use std::{error::Error as StdError, fmt::Display};
 
 use trail_backend::{Backend, CommitMeta, Swap};
 use trail_config::{Config, MinKeyLength};
+use trail_id::{EntityId, OpId};
 use trail_layout::StoreRef;
 use trail_op::Record;
 
 mod shared;
+mod snapshot;
+mod stored_log;
+
+pub use snapshot::{Snapshot, StoredLog};
 
 pub struct Store<B> {
     backend: B,
@@ -37,6 +42,40 @@ pub enum Error {
         commit: String,
         #[source]
         source: trail_config::Error,
+    },
+    #[error("invalid layout in tree {tree}")]
+    Layout {
+        tree: String,
+        #[source]
+        source: trail_layout::Error,
+    },
+    #[error("tree {0} must not be empty")]
+    EmptyTree(String),
+    #[error("directory entries in tree {0} are not strictly ordered")]
+    TreeOrder(String),
+    #[error("entry {entry:?} in tree {tree} has unexpected mode {mode:o}")]
+    TreeMode {
+        tree: String,
+        entry: String,
+        mode: u16,
+    },
+    #[error("invalid log entry name {name:?} in tree {tree}")]
+    ChunkName {
+        tree: String,
+        name: String,
+        #[source]
+        source: trail_prolly::NameError,
+    },
+    #[error("invalid prolly log")]
+    Prolly(#[from] trail_prolly::Error),
+    #[error("operation {0} names an entity or type other than its log's")]
+    WrongRecord(OpId),
+    #[error("invalid log for entity {entity} in tree {tree}")]
+    InvalidLog {
+        entity: EntityId,
+        tree: String,
+        #[source]
+        source: Box<Error>,
     },
     #[error("cannot access the Trail repository")]
     Backend(#[source] Box<dyn StdError + Send + Sync>),

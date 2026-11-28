@@ -14,9 +14,12 @@ layer = "storage"
 thiserror.workspace = true
 trail-backend = { path = "../trail-backend" }
 trail-config = { path = "../trail-config" }
+trail-id = { path = "../trail-id" }
 trail-layout = { path = "../trail-layout" }
+trail-name = { path = "../trail-name" }
 trail-nonce = { path = "../trail-nonce" }
 trail-op = { path = "../trail-op" }
+trail-prolly = { path = "../trail-prolly" }
 
 [dev-dependencies]
 trail-backend-gix = { path = "../trail-backend-gix" }
