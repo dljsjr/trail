@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
+publish.workspace = true
 
 [package.metadata.trail]
 layer = "storage"
@@ -13,4 +13,4 @@ layer = "storage"
 [dependencies]
 getrandom.workspace = true
 thiserror.workspace = true
-trail-base32.workspace = true
+trail-base32 = { path = "../trail-base32" }
