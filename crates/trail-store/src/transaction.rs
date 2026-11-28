@@ -1,10 +1,11 @@
 use std::{collections::BTreeMap, fmt::Display};
 
 use trail_backend::{Backend, Commit, CommitMeta};
-use trail_id::EntityId;
+use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
 use trail_name::TypeName;
-use trail_op::{EntityType, Form, OpKind, Record};
+use trail_nonce::Nonce;
+use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_prolly::Tail;
 
 use crate::{Error, RefObserver, Snapshot, Store, move_ref, stored_log, tree_edits::TreeEdits};
@@ -18,7 +19,26 @@ pub struct Txn<'a, 'store, B: Backend> {
     lock: &'a Locked<'store, B>,
     snapshot: Snapshot<'store, B>,
     entity_type: EntityType,
-    pending: BTreeMap<EntityId, Vec<Record>>,
+    type_name: TypeName,
+    pending: BTreeMap<EntityId, Pending<B::Id>>,
+}
+
+struct Pending<I> {
+    existing: Option<I>,
+    tail: Option<Tail>,
+    records: Vec<Record>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewOperation {
+    pub entity_type: EntityType,
+    pub kind: OpKind,
+    pub payload: CanonicalObject,
+    pub author: Option<EntityId>,
+    pub source: Source,
+    pub ts: u64,
+    pub resolves: Vec<OpId>,
+    pub meta: Option<CanonicalObject>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,29 +62,94 @@ impl<'store, B: Backend> Locked<'store, B> {
             lock: self,
             snapshot,
             entity_type: ty,
+            type_name: ty.as_str().parse().expect("known type names are valid"),
             pending: BTreeMap::new(),
         })
     }
 }
 
 impl<B: Backend> Txn<'_, '_, B> {
-    /// Stage an ordered batch for one entity. The board validates payloads and
-    /// checks that existing operations are understood before it appends.
-    pub fn append(&mut self, records: &[Record]) -> Result<(), Error> {
-        let entity = records.first().ok_or(Error::EmptyAppend)?.entity();
-        for record in records {
-            if !matches!(record.form(), Form::Understood(_)) {
-                return Err(Error::UnknownRecord(record.id()));
-            }
-            if record.entity() != entity || record.entity_type() != self.entity_type.as_str() {
-                return Err(Error::WrongRecord(record.id()));
-            }
+    /// Stage operations for one entity. `None` starts a new log with a create.
+    /// Validate the returned records against payload and board rules before commit.
+    pub fn append(
+        &mut self,
+        entity: Option<EntityId>,
+        ops: Vec<NewOperation>,
+    ) -> Result<&[Record], Error> {
+        if ops.is_empty() {
+            return Err(Error::EmptyAppend);
         }
-        self.pending
-            .entry(entity)
-            .or_default()
-            .extend_from_slice(records);
-        Ok(())
+        let staged = entity.and_then(|id| self.pending.get(&id));
+        let (existing, tail) = match (entity, staged) {
+            (Some(id), None) => {
+                let tree = *self
+                    .snapshot
+                    .locations
+                    .get(&(self.type_name.clone(), id))
+                    .ok_or(Error::MissingEntity(id))?;
+                (
+                    Some(tree),
+                    Some(stored_log::tail(self.snapshot.backend, id, tree)?),
+                )
+            }
+            _ => (None, None),
+        };
+        let last = staged
+            .and_then(|pending| pending.records.last())
+            .map_or_else(
+                || tail.as_ref().map_or(0, Tail::last_lamport),
+                Record::lamport,
+            );
+        let mut target = entity;
+        let mut records = Vec::with_capacity(ops.len());
+        for (index, op) in ops.into_iter().enumerate() {
+            if op.entity_type != self.entity_type {
+                return Err(Error::WrongType {
+                    expected: self.entity_type,
+                    actual: op.entity_type,
+                });
+            }
+            if (op.kind == OpKind::Create) != target.is_none() {
+                return Err(Error::CreateOrder {
+                    entity: target,
+                    kind: op.kind,
+                });
+            }
+            let record = Operation {
+                entity_type: op.entity_type,
+                kind: op.kind,
+                entity: target,
+                lamport: last + index as u64 + 1,
+                author: op.author,
+                nonce: (op.source != Source::Merge).then(Nonce::generate),
+                ts: op.ts,
+                source: op.source,
+                resolves: op.resolves,
+                meta: op.meta,
+                payload: op.payload,
+            }
+            .encode()?;
+            target = Some(record.entity());
+            records.push(record);
+        }
+        let id = target.expect("a non-empty append has an entity");
+        if entity.is_none()
+            && (self.pending.contains_key(&id)
+                || self
+                    .snapshot
+                    .locations
+                    .contains_key(&(self.type_name.clone(), id)))
+        {
+            return Err(Error::EntityExists(id));
+        }
+        let pending = self.pending.entry(id).or_insert_with(|| Pending {
+            existing,
+            tail,
+            records: Vec::new(),
+        });
+        let start = pending.records.len();
+        pending.records.extend(records);
+        Ok(&pending.records[start..])
     }
 
     pub fn commit(
@@ -75,25 +160,15 @@ impl<B: Backend> Txn<'_, '_, B> {
         if self.pending.is_empty() {
             return Err(Error::EmptyTransaction);
         }
-        let ty: TypeName = self
-            .entity_type
-            .as_str()
-            .parse()
-            .expect("known type names are valid");
         let mut edits = TreeEdits::new();
-        for (&entity, records) in &self.pending {
-            let existing = self.snapshot.locations.get(&(ty.clone(), entity)).copied();
-            let tail = existing
-                .map(|tree| stored_log::tail(self.snapshot.backend, entity, tree))
-                .transpose()?;
-            check_append(tail.as_ref(), records)?;
-            let append = trail_prolly::append(tail.as_ref(), records)?;
-            let entity_path = entity_path(&ty, entity);
+        for (&entity, pending) in &self.pending {
+            let append = trail_prolly::append(pending.tail.as_ref(), &pending.records)?;
+            let entity_path = entity_path(&self.type_name, entity);
             let target = edits.descend(entity_path.each_ref().map(String::as_bytes));
             if let Some(graft) = append.graft_root_under {
                 target.graft(
                     graft.iter().map(|name| name.as_str().as_bytes()),
-                    existing.expect("only existing logs are grafted"),
+                    pending.existing.expect("only existing logs are grafted"),
                 );
             }
             for chunk in append.chunks {
@@ -118,29 +193,12 @@ impl<B: Backend> Txn<'_, '_, B> {
             )
             .map_err(Error::backend)?;
         let name = StoreRef::Entity(self.entity_type);
-        let appended: Vec<Record> = self.pending.into_values().flatten().collect();
+        let appended: Vec<Record> = self
+            .pending
+            .into_values()
+            .flat_map(|pending| pending.records)
+            .collect();
         move_ref(backend, guard, name, old, new, &appended, observer)?;
         Ok(Receipt { name, old, new })
     }
-}
-
-fn check_append(tail: Option<&Tail>, records: &[Record]) -> Result<(), Error> {
-    let last = tail.map_or(0, Tail::last_lamport);
-    for (i, record) in records.iter().enumerate() {
-        let Form::Understood(op) = record.form() else {
-            unreachable!("an append stages only understood records");
-        };
-        if (op.kind == OpKind::Create) != (tail.is_none() && i == 0) {
-            return Err(Error::UnexpectedCreate(record.id()));
-        }
-        let expected = last + i as u64 + 1;
-        if record.lamport() != expected {
-            return Err(Error::Lamport {
-                record: record.id(),
-                expected,
-                actual: record.lamport(),
-            });
-        }
-    }
-    Ok(())
 }

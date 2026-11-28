@@ -38,18 +38,18 @@ pub fn entity_path(entity_type: &TypeName, id: EntityId) -> [String; 4] {
 }
 
 pub fn type_directory(expected: EntityType, name: &[u8]) -> Result<TypeName, Error> {
-    let name = std::str::from_utf8(name).map_err(|_| Error::TypeDirectory(name.to_vec()))?;
+    let name = String::from_utf8_lossy(name);
     let ty = name
         .parse()
-        .map_err(|_| Error::TypeDirectory(name.as_bytes().to_vec()))?;
-    if EntityType::from_name(name).is_some_and(|known| known != expected) {
+        .map_err(|_| Error::TypeDirectory(name.to_string()))?;
+    if EntityType::from_name(&name).is_some_and(|known| known != expected) {
         return Err(Error::WrongType(ty));
     }
     Ok(ty)
 }
 
 pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityId, Error> {
-    let invalid = || Error::EntityDirectory(name.to_vec());
+    let invalid = || Error::EntityDirectory(String::from_utf8_lossy(name).into_owned());
     let id: EntityId = std::str::from_utf8(name)
         .map_err(|_| invalid())?
         .parse()
@@ -63,9 +63,9 @@ pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityI
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid entity type directory {0:?}")]
-    TypeDirectory(Vec<u8>),
+    TypeDirectory(String),
     #[error("the {0} directory belongs on another entity ref")]
     WrongType(TypeName),
     #[error("invalid or misplaced entity directory {0:?}")]
-    EntityDirectory(Vec<u8>),
+    EntityDirectory(String),
 }

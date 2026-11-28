@@ -1,6 +1,7 @@
-use std::{error::Error, fmt::Display};
+use std::{collections::BTreeSet, error::Error, fmt::Display};
 
 use trail_layout::StoreRef;
+use trail_op::EntityType;
 
 pub const BLOB_MODE: u16 = 0o100644;
 pub const TREE_MODE: u16 = 0o040000;
@@ -45,6 +46,31 @@ pub trait Backend {
     fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Self::Error>;
     fn tree(&self, id: Self::Id) -> Result<Vec<Entry<Self::Id>>, Self::Error>;
     fn blob(&self, id: Self::Id) -> Result<Vec<u8>, Self::Error>;
+
+    fn entity_tips(&self) -> Result<Vec<(StoreRef, Self::Id)>, Self::Error> {
+        let mut tips = Vec::new();
+        for ty in EntityType::ALL {
+            let name = StoreRef::Entity(ty);
+            if let Some(id) = self.tip(name)? {
+                tips.push((name, id));
+            }
+        }
+        Ok(tips)
+    }
+
+    fn is_ancestor(&self, ancestor: Self::Id, descendant: Self::Id) -> Result<bool, Self::Error> {
+        let mut pending = vec![descendant];
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if id == ancestor {
+                return Ok(true);
+            }
+            if seen.insert(id) {
+                pending.extend(self.commit(id)?.parents);
+            }
+        }
+        Ok(false)
+    }
 
     fn write_blob(&self, guard: &Self::Guard<'_>, bytes: &[u8]) -> Result<Self::Id, Self::Error>;
     fn write_tree(

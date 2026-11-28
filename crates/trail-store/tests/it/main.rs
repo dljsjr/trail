@@ -125,11 +125,11 @@ fn git_refuses_to_claim_orphaned_entity_refs() {
 }
 
 fn refuses_invalid_config_commits<B: Backend>(fresh: impl Fn() -> B) {
-    let good = b"{\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n";
+    let good = GOOD_CONFIG;
     for (bytes, mode, extra) in [
-        (&good[..], 0o100755, false),
-        (&good[..], 0o100664, false),
-        (&good[..], BLOB_MODE, true),
+        (good, 0o100755, false),
+        (good, 0o100664, false),
+        (good, BLOB_MODE, true),
         (&good[..good.len() - 1], BLOB_MODE, false),
         (&b"{\"format\":2,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n"[..], BLOB_MODE, false),
         (&b"{\"extra\":true,\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n"[..], BLOB_MODE, false),
@@ -178,6 +178,57 @@ fn git_refuses_invalid_config_commits() {
         count.set(i + 1);
         open_git(&fixture.bare_repo(&format!("bad-config-{i}")))
     });
+}
+
+fn refuses_reinitialization<B: Backend>(backend: B) -> B::Id {
+    let tip = raw_ref(
+        &backend,
+        StoreRef::Config,
+        GOOD_CONFIG,
+        BLOB_MODE,
+        false,
+        vec![],
+    );
+    let mut observer = Observer(Vec::new());
+    assert!(matches!(
+        Store::init(
+            backend,
+            12.try_into().unwrap(),
+            &META,
+            |_| {},
+            &mut observer
+        ),
+        Err(Error::AlreadyInitialized(StoreRef::Config))
+    ));
+    assert!(observer.0.is_empty());
+    tip
+}
+
+#[test]
+fn mem_refuses_to_reinitialize_the_store() {
+    refuses_reinitialization(Mem::default());
+}
+
+#[test]
+fn git_refuses_to_reinitialize_the_store() {
+    let fixture = Fixture::new();
+    let path = fixture.bare_repo("repo");
+    let tip = refuses_reinitialization(open_git(&path));
+    let store = Store::open(open_git(&path)).unwrap();
+    assert_eq!(store.tip(StoreRef::Config).unwrap(), Some(tip));
+    assert_eq!(store.config().encode(), GOOD_CONFIG);
+}
+
+#[test]
+fn git_ignores_a_reserved_ref_during_init_and_open() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let name = "refs/trail/reserved";
+    fixture.git(&path, &["update-ref", name, "HEAD"]);
+    let old = fixture.git(&path, &["rev-parse", name]).stdout;
+    creates_only_the_immutable_config_ref(|| open_git(&path));
+    assert!(Store::open(open_git(&path)).is_ok());
+    assert_eq!(fixture.git(&path, &["rev-parse", name]).stdout, old);
 }
 
 #[test]

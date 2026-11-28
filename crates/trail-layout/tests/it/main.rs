@@ -23,6 +23,7 @@ fn a_well_formed_unknown_type_is_allowed_but_a_misplaced_known_type_is_not() {
     );
     assert!(type_directory(EntityType::Task, b"project").is_err());
     assert!(type_directory(EntityType::Task, b"not-a-type").is_err());
+    assert!(type_directory(EntityType::Task, &[0xff]).is_err());
 }
 
 #[test]
@@ -30,6 +31,9 @@ fn refuses_an_id_in_the_wrong_shard() {
     let id = b"k3x9000000000000000000000000000000000000000000000000";
     assert!(parse_entity_directory([b"k", b"3"], id).is_ok());
     assert!(parse_entity_directory([b"3", b"k"], id).is_err());
+    for invalid in [&id[..51], id.to_ascii_uppercase().as_slice(), &[0xff]] {
+        assert!(parse_entity_directory([b"k", b"3"], invalid).is_err());
+    }
 }
 
 #[test]

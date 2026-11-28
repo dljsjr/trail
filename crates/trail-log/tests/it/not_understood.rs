@@ -50,7 +50,6 @@ fn operations_of_a_later_revision_stay_in_the_log_in_order_unread() {
     assert_eq!(log.entries()[1].record().as_bytes(), newer.as_bytes());
     assert!(log.entries()[1].understood().is_none());
     assert!(log.entries()[2].understood().is_some());
-    assert_eq!(log.next_lamport(), 4);
 }
 
 #[test]

@@ -1564,6 +1564,7 @@ name = "trail-backend"
 version = "0.0.0"
 dependencies = [
  "trail-layout",
+ "trail-op",
 ]
 
 [[package]]

@@ -4,7 +4,7 @@ use trail_backend::{Backend, CommitMeta, Swap};
 use trail_config::{Config, MinKeyLength};
 use trail_id::{EntityId, OpId};
 use trail_layout::StoreRef;
-use trail_op::Record;
+use trail_op::{EntityType, OpKind, Record};
 
 mod shared;
 mod snapshot;
@@ -13,7 +13,7 @@ mod transaction;
 mod tree_edits;
 
 pub use snapshot::{Snapshot, StoredLog};
-pub use transaction::{Locked, Receipt, Txn};
+pub use transaction::{Locked, NewOperation, Receipt, Txn};
 
 pub struct Store<B> {
     backend: B,
@@ -84,16 +84,22 @@ pub enum Error {
     EmptyTransaction,
     #[error("cannot append an empty batch")]
     EmptyAppend,
-    #[error("cannot write unrecognized operation {0}")]
-    UnknownRecord(OpId),
-    #[error("operation {0} is not a create for a new entity or a change to an existing entity")]
-    UnexpectedCreate(OpId),
-    #[error("operation {record} has Lamport time {actual}; expected {expected}")]
-    Lamport {
-        record: OpId,
-        expected: u64,
-        actual: u64,
+    #[error("cannot append an operation of type {actual:?} to the {expected:?} ref")]
+    WrongType {
+        expected: EntityType,
+        actual: EntityType,
     },
+    #[error("entity {0} does not exist at the transaction's starting tip")]
+    MissingEntity(EntityId),
+    #[error("entity {0} already exists")]
+    EntityExists(EntityId),
+    #[error("operation {kind:?} cannot target entity {entity:?}: create must start a new log")]
+    CreateOrder {
+        entity: Option<EntityId>,
+        kind: OpKind,
+    },
+    #[error("cannot encode the new operation")]
+    Encode(#[from] trail_op::Error),
     #[error("log node {0} mixes chunks and index trees")]
     MixedNode(String),
     #[error("cannot access the Trail repository")]

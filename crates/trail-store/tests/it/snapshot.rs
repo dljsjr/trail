@@ -4,7 +4,7 @@ use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
 use trail_op::{EntityType, Record};
 use trail_prolly::ChunkName;
-use trail_store::Store;
+use trail_store::{Error, Store};
 use trail_testkit::Fixture;
 
 use crate::{GOOD_CONFIG, META, open_git, raw_ref};
@@ -98,43 +98,45 @@ fn refuses_invalid_tree<B: Backend>(fresh: impl Fn() -> B) {
     let id_text = record.entity().to_string();
     let (first, second) = (&id_text[..1], &id_text[1..2]);
     let other = id.to_string();
-    let cases = [
-        (vec![], BLOB_MODE, Some(&record)),                // file at root
-        (vec!["future"], BLOB_MODE, Some(&record)),        // file inside type directory
-        (vec!["future", first], BLOB_MODE, Some(&record)), // file inside first shard
-        (vec!["future", first, second], BLOB_MODE, Some(&record)), // file where entity tree should be
-        (
-            vec!["future", "bad", second, &id_text],
-            BLOB_MODE,
-            Some(&record),
-        ), // misplaced entity
-        (vec!["future", "0", "0", &other], BLOB_MODE, Some(&record)), // record names another entity
-        (
-            vec!["project", first, second, &id_text],
-            BLOB_MODE,
-            Some(&record),
-        ), // type belongs on another ref
-        (
-            vec!["task", first, second, &id_text],
-            BLOB_MODE,
-            Some(&record),
-        ), // record names another type
-        (
-            vec!["future", first, second, &id_text],
-            0o100755,
-            Some(&record),
-        ), // wrong chunk mode
-        (vec!["future", first, second], BLOB_MODE, None),          // empty shard
+    let cases: &[(&[&str], &str)] = &[
+        (&[], "tree mode"),
+        (&["future"], "tree mode"),
+        (&["future", first], "tree mode"),
+        (&["future", first, second], "tree mode"),
+        (&["future", "bad", second, &id_text], "layout"),
+        (&["not-a-type", first, second, &id_text], "layout"),
+        (&["future", "0", "0", &other], "record placement"),
+        (&["project", first, second, &id_text], "layout"),
+        (&["task", first, second, &id_text], "record placement"),
+        (&["future", first, second, &id_text], "chunk mode"),
+        (&["future", first, second], "empty"),
+        (&["future", first, second, &id_text], "prolly"),
     ];
-    for (path, mode, chunk) in cases {
-        let store = stored(fresh(), &path, mode, chunk);
-        let result = store
+    for &(path, expected) in cases {
+        let mode = if expected == "chunk mode" {
+            0o100755
+        } else {
+            BLOB_MODE
+        };
+        let chunk = (!matches!(expected, "empty" | "prolly")).then_some(&record);
+        let store = stored(fresh(), path, mode, chunk);
+        let err = store
             .snapshot(EntityType::Task)
-            .and_then(|snap| snap.logs());
-        assert!(
-            result.is_err(),
-            "accepted {path:?} with mode {mode:o}: {result:?}"
-        );
+            .and_then(|snap| snap.logs())
+            .unwrap_err();
+        let actual = match &err {
+            Error::TreeMode { .. } => "tree mode",
+            Error::Layout { .. } => "layout",
+            Error::EmptyTree(_) => "empty",
+            Error::InvalidLog { source, .. } => match source.as_ref() {
+                Error::WrongRecord(_) => "record placement",
+                Error::TreeMode { .. } => "chunk mode",
+                Error::Prolly(_) => "prolly",
+                _ => panic!("unexpected log error for {path:?}: {err:?}"),
+            },
+            _ => panic!("unexpected tree error for {path:?}: {err:?}"),
+        };
+        assert_eq!(actual, expected, "{path:?}: {err:?}");
     }
 }
 

@@ -75,13 +75,6 @@ impl Log {
             .iter()
             .any(|entry| entry.understood().is_none())
     }
-
-    /// The Lamport time of the next operation appended to this log: one more
-    /// than the highest in it (storage spec 7.3 rule 1).
-    pub fn next_lamport(&self) -> u64 {
-        let last = self.entries.last().expect("a valid log is not empty");
-        last.record().lamport() + 1
-    }
 }
 
 fn op_name(record: &Record) -> &str {

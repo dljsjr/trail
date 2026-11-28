@@ -2,7 +2,6 @@ use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry};
 use trail_config::{Config, FILE_NAME, MinKeyLength};
 use trail_layout::StoreRef;
 use trail_nonce::Nonce;
-use trail_op::EntityType;
 
 use crate::{Error, RefObserver, move_ref};
 
@@ -45,15 +44,10 @@ pub(crate) fn create<B: Backend>(
     if backend.tip(REF).map_err(Error::backend)?.is_some() {
         return Err(Error::AlreadyInitialized(REF));
     }
-    let mut orphaned = Vec::new();
-    for ty in EntityType::ALL {
-        let name = StoreRef::Entity(ty);
-        if backend.tip(name).map_err(Error::backend)?.is_some() {
-            orphaned.push(name.as_str());
-        }
-    }
+    let orphaned = backend.entity_tips().map_err(Error::backend)?;
     if !orphaned.is_empty() {
-        return Err(Error::OrphanedRefs(orphaned.join(", ")));
+        let names: Vec<_> = orphaned.iter().map(|(name, _)| name.as_str()).collect();
+        return Err(Error::OrphanedRefs(names.join(", ")));
     }
     let config = Config {
         min_key_length,
