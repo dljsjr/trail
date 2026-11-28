@@ -66,6 +66,11 @@ pub fn discover(start: &Path) -> Result<Location, Error> {
             let target = required_link(&repo.join("store/git_target"))?;
             return location(&target, Some(dir.to_owned()));
         }
+        if dir.file_name().is_some_and(|name| name == ".git") {
+            // The Git directory of a repository that has a working tree looks
+            // like a bare repository; the parent's `.git` finds the tree.
+            continue;
+        }
         if metadata(&dir.join("HEAD"))?.is_some_and(|m| m.is_file())
             && is_dir(&dir.join("objects"))?
             && is_dir(&dir.join("refs"))?

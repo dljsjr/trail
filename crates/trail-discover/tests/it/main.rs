@@ -46,6 +46,18 @@ fn bare_git_from_a_subdirectory_has_no_working_tree() {
 }
 
 #[test]
+fn a_path_inside_the_git_directory_of_a_plain_repository_finds_its_working_tree() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("plain");
+    for start in [repo.join(".git"), repo.join(".git/refs/heads")] {
+        let location = discover(&start).unwrap();
+        assert_eq!(location.git_dir(), repo.join(".git"));
+        assert_eq!(location.common_dir(), repo.join(".git"));
+        assert_eq!(location.work_tree(), Some(repo.as_path()));
+    }
+}
+
+#[test]
 fn non_colocated_jj_from_a_subdirectory() {
     let fixture = Fixture::new();
     let repo = fixture.jj_repo("internal", false);
