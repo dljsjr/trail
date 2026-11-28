@@ -3,6 +3,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+pub use trail_base32::has_only_symbols as has_only_id_symbols;
+
 const TAG: &[u8] = b"trail-op/1\n";
 
 /// The id of an operation: BLAKE3-256 of the tag and the canonical bytes.

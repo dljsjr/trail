@@ -1,4 +1,5 @@
 mod display;
+mod resolve;
 
 use trail_id::EntityId;
 use trail_keys::ProjectKey;

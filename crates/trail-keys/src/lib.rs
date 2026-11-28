@@ -3,6 +3,6 @@
 mod board;
 mod project;
 
-pub use board::{BoardKeys, TaskKeyEntry};
+pub use board::{BoardKeys, ResolveError, TaskKeyEntry};
 
 pub use project::{InvalidProjectKey, ProjectKey};

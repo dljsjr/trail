@@ -1,0 +1,200 @@
+use trail_keys::{BoardKeys, ResolveError, TaskKeyEntry};
+
+use crate::id;
+
+#[test]
+fn a_task_matching_via_prefix_and_legacy_key_is_only_one_candidate() {
+    let app = "APP".parse().unwrap();
+    let tasks = [
+        TaskKeyEntry {
+            id: id("a"),
+            project_key: Some(&app),
+            legacy_key: Some("APP-a"),
+        },
+        TaskKeyEntry {
+            id: id("b"),
+            project_key: None,
+            legacy_key: Some("APP-a"),
+        },
+    ];
+
+    let reference = "APP-a";
+    assert_eq!(
+        BoardKeys::new(&tasks[..1], 4).resolve(reference),
+        Ok(tasks[0].id)
+    );
+    assert_eq!(
+        BoardKeys::new(&tasks, 4).resolve(reference),
+        Err(ResolveError::Ambiguous {
+            reference: reference.into(),
+            candidates: vec![tasks[0].id, tasks[1].id],
+        })
+    );
+}
+
+#[test]
+fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
+    let app = "APP".parse().unwrap();
+    let first = id("a");
+    let first_key = format!("APP-{first}");
+    let last = id(&format!("{}g", &first.to_string()[..51]));
+    let tasks = [
+        TaskKeyEntry {
+            id: first,
+            project_key: Some(&app),
+            legacy_key: None,
+        },
+        TaskKeyEntry {
+            id: last,
+            project_key: Some(&app),
+            legacy_key: Some(&first_key),
+        },
+    ];
+    let keys = BoardKeys::new(&tasks, 4);
+
+    assert_eq!(keys.display_key(first).as_deref(), Some(first_key.as_str()));
+    assert_eq!(keys.resolve(&first_key), Ok(first));
+    assert_eq!(keys.resolve_mention(&first_key), Ok(first));
+}
+
+#[test]
+fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve() {
+    let invalid = [
+        "A-1", "1A-1", "app-1", "APP-", "APP-İ", "APP-i", "APP-u", "APP-12-3",
+    ];
+    for key in invalid {
+        let tasks = [TaskKeyEntry {
+            id: id("a"),
+            project_key: None,
+            legacy_key: Some(key),
+        }];
+        assert_eq!(
+            BoardKeys::new(&tasks, 4).resolve(key),
+            Err(ResolveError::NotFound(key.into()))
+        );
+    }
+}
+
+#[test]
+fn legacy_keys_follow_the_task_after_a_project_change_and_ignore_the_minimum() {
+    let app = "APP".parse().unwrap();
+    let tasks = [TaskKeyEntry {
+        id: id("ab12"),
+        project_key: Some(&app),
+        legacy_key: Some("OLD-1"),
+    }];
+    let keys = BoardKeys::new(&tasks, 4);
+
+    assert_eq!(keys.resolve("OLD-1"), Ok(tasks[0].id));
+    assert_eq!(keys.resolve_mention("OLD-1"), Ok(tasks[0].id));
+    assert_eq!(
+        keys.resolve("OLD-10"),
+        Err(ResolveError::NotFound("OLD-10".into()))
+    );
+}
+
+#[test]
+fn mentions_only_resolve_qualified_prefixes_at_the_configured_minimum() {
+    let app = "APP".parse().unwrap();
+    let tasks = [TaskKeyEntry {
+        id: id("ab12"),
+        project_key: Some(&app),
+        legacy_key: None,
+    }];
+    let keys = BoardKeys::new(&tasks, 4);
+
+    assert_eq!(
+        keys.resolve_mention("APP-ab1"),
+        Err(ResolveError::NotFound("APP-ab1".into()))
+    );
+    assert_eq!(
+        keys.resolve_mention("ab12"),
+        Err(ResolveError::NotFound("ab12".into()))
+    );
+    assert_eq!(keys.resolve_mention("APP-ab12"), Ok(tasks[0].id));
+}
+
+#[test]
+fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
+    let app = "APP".parse().unwrap();
+    let bug = "BUG".parse().unwrap();
+    let tasks = [
+        TaskKeyEntry {
+            id: id("ab1"),
+            project_key: Some(&app),
+            legacy_key: None,
+        },
+        TaskKeyEntry {
+            id: id("ab2"),
+            project_key: Some(&bug),
+            legacy_key: None,
+        },
+    ];
+    let keys = BoardKeys::new(&tasks, 4);
+
+    let key = keys.display_key(tasks[0].id).unwrap();
+    assert_eq!(keys.resolve(&key), Ok(tasks[0].id));
+    assert_eq!(keys.resolve("APP-a"), Ok(tasks[0].id));
+    assert_eq!(
+        keys.resolve("APP-ab2"),
+        Err(ResolveError::NotFound("APP-ab2".into()))
+    );
+}
+
+#[test]
+fn ambiguous_prefix_lists_every_candidate() {
+    let tasks = [
+        TaskKeyEntry {
+            id: id("a1"),
+            project_key: None,
+            legacy_key: None,
+        },
+        TaskKeyEntry {
+            id: id("a0"),
+            project_key: None,
+            legacy_key: None,
+        },
+        TaskKeyEntry {
+            id: id("b"),
+            project_key: None,
+            legacy_key: None,
+        },
+    ];
+    let keys = BoardKeys::new(&tasks, 4);
+
+    let error = keys.resolve("a").unwrap_err();
+    assert_eq!(
+        error,
+        ResolveError::Ambiguous {
+            reference: "a".into(),
+            candidates: vec![tasks[1].id, tasks[0].id]
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "ambiguous task reference \"a\": {}, {}",
+            tasks[1].id, tasks[0].id
+        )
+    );
+}
+
+#[test]
+fn command_resolves_a_unique_bare_prefix_or_full_id() {
+    let tasks = [
+        TaskKeyEntry {
+            id: id("a"),
+            project_key: None,
+            legacy_key: None,
+        },
+        TaskKeyEntry {
+            id: id("b"),
+            project_key: None,
+            legacy_key: None,
+        },
+    ];
+    let keys = BoardKeys::new(&tasks, 4);
+
+    assert_eq!(keys.resolve("a"), Ok(tasks[0].id));
+    assert_eq!(keys.resolve(&tasks[1].id.to_string()), Ok(tasks[1].id));
+}

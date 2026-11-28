@@ -4,6 +4,11 @@
 /// order of their bytes.
 const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
+/// Checks the alphabet only; unlike decoding, this accepts an incomplete final byte.
+pub fn has_only_symbols(text: &str) -> bool {
+    text.bytes().all(|byte| ALPHABET.contains(&byte))
+}
+
 /// Writes `bytes` as base32 symbols: groups of 5 bits from the most
 /// significant bit, the last group padded with zero bits, no padding characters.
 pub fn encode(bytes: &[u8]) -> String {
