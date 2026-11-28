@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use trail_discover::{Location, discover};
+use trail_discover::discover;
 use trail_testkit::Fixture;
 
 fn subdir(repo: &Path) -> std::path::PathBuf {
@@ -11,18 +11,18 @@ fn subdir(repo: &Path) -> std::path::PathBuf {
     start
 }
 
+fn assert_location(start: &Path, git_dir: &Path, common_dir: &Path, work_tree: Option<&Path>) {
+    let location = discover(&subdir(start)).unwrap();
+    assert_eq!(location.git_dir(), git_dir);
+    assert_eq!(location.common_dir(), common_dir);
+    assert_eq!(location.work_tree(), work_tree);
+}
+
 #[test]
 fn plain_git_from_a_subdirectory() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("plain");
-    assert_eq!(
-        discover(&subdir(&repo)).unwrap(),
-        Location {
-            git_dir: repo.join(".git"),
-            common_dir: repo.join(".git"),
-            work_tree: Some(repo),
-        }
-    );
+    assert_location(&repo, &repo.join(".git"), &repo.join(".git"), Some(&repo));
 }
 
 #[test]
@@ -30,13 +30,11 @@ fn git_worktree_from_a_subdirectory() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("main");
     let worktree = fixture.git_worktree(&repo, "linked");
-    assert_eq!(
-        discover(&subdir(&worktree)).unwrap(),
-        Location {
-            git_dir: repo.join(".git/worktrees/linked"),
-            common_dir: repo.join(".git"),
-            work_tree: Some(worktree),
-        }
+    assert_location(
+        &worktree,
+        &repo.join(".git/worktrees/linked"),
+        &repo.join(".git"),
+        Some(&worktree),
     );
 }
 
@@ -44,14 +42,7 @@ fn git_worktree_from_a_subdirectory() {
 fn bare_git_from_a_subdirectory_has_no_working_tree() {
     let fixture = Fixture::new();
     let repo = fixture.bare_repo("bare.git");
-    assert_eq!(
-        discover(&subdir(&repo)).unwrap(),
-        Location {
-            git_dir: repo.clone(),
-            common_dir: repo,
-            work_tree: None,
-        }
-    );
+    assert_location(&repo, &repo, &repo, None);
 }
 
 #[test]
@@ -59,14 +50,7 @@ fn non_colocated_jj_from_a_subdirectory() {
     let fixture = Fixture::new();
     let repo = fixture.jj_repo("internal", false);
     let store = repo.join(".jj/repo/store/git");
-    assert_eq!(
-        discover(&subdir(&repo)).unwrap(),
-        Location {
-            git_dir: store.clone(),
-            common_dir: store,
-            work_tree: Some(repo),
-        }
-    );
+    assert_location(&repo, &store, &store, Some(&repo));
 }
 
 #[test]
@@ -75,28 +59,14 @@ fn secondary_jj_workspace_uses_shared_git_and_its_own_working_tree() {
     let repo = fixture.jj_repo("internal", false);
     let secondary = fixture.jj_workspace(&repo, "second");
     let store = repo.join(".jj/repo/store/git");
-    assert_eq!(
-        discover(&subdir(&secondary)).unwrap(),
-        Location {
-            git_dir: store.clone(),
-            common_dir: store,
-            work_tree: Some(secondary),
-        }
-    );
+    assert_location(&secondary, &store, &store, Some(&secondary));
 }
 
 #[test]
 fn colocated_jj_from_a_subdirectory() {
     let fixture = Fixture::new();
     let repo = fixture.jj_repo("colocated", true);
-    assert_eq!(
-        discover(&subdir(&repo)).unwrap(),
-        Location {
-            git_dir: repo.join(".git"),
-            common_dir: repo.join(".git"),
-            work_tree: Some(repo),
-        }
-    );
+    assert_location(&repo, &repo.join(".git"), &repo.join(".git"), Some(&repo));
 }
 
 #[test]
@@ -104,13 +74,11 @@ fn secondary_colocated_jj_workspace_uses_its_git_worktree() {
     let fixture = Fixture::new();
     let repo = fixture.jj_repo("colocated", true);
     let worktree = fixture.jj_workspace(&repo, "second");
-    assert_eq!(
-        discover(&subdir(&worktree)).unwrap(),
-        Location {
-            git_dir: repo.join(".git/worktrees/second"),
-            common_dir: repo.join(".git"),
-            work_tree: Some(worktree),
-        }
+    assert_location(
+        &worktree,
+        &repo.join(".git/worktrees/second"),
+        &repo.join(".git"),
+        Some(&worktree),
     );
 }
 

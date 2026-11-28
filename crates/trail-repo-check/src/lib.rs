@@ -29,7 +29,7 @@ pub enum Refusal {
 }
 
 pub fn check(location: Location) -> Result<Checked, Refusal> {
-    let path = location.common_dir.join("config");
+    let path = location.common_dir().join("config");
     // Inspect the format before gix tries to interpret the object store or refs.
     let config = gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)
         .map_err(|source| Refusal::Config {
@@ -40,13 +40,13 @@ pub fn check(location: Location) -> Result<Checked, Refusal> {
         .string("extensions.refStorage")
         .is_some_and(|value| value.eq_ignore_ascii_case(b"reftable"))
     {
-        return Err(Refusal::Reftable(location.common_dir));
+        return Err(Refusal::Reftable(location.common_dir().to_owned()));
     }
     if let Some(format) = config.string("extensions.objectFormat")
         && format.as_slice() != b"sha1"
     {
         return Err(Refusal::ObjectFormat {
-            path: location.common_dir,
+            path: location.common_dir().to_owned(),
             format: format.to_string(),
         });
     }

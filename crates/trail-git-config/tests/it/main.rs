@@ -1,14 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::path::Path;
+use std::process::Command;
 
 use trail_discover::discover;
-use trail_git_config::{Durability, Settings, read};
+use trail_git_config::{PruneExpireWarning, Settings, read, set_identity};
 use trail_repo_check::{Checked, check};
 use trail_testkit::Fixture;
 
 fn checked(cwd: &Path) -> Checked {
     check(discover(cwd).unwrap()).unwrap()
+}
+
+fn run_child(fixture: &Fixture, dir: &Path, test: &str, configure: impl FnOnce(&mut Command)) {
+    let mut child = fixture.command(std::env::current_exe().unwrap(), dir);
+    child.args(["--exact", test]);
+    configure(&mut child);
+    let result = child.output().unwrap();
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }
 
 #[test]
@@ -20,7 +34,7 @@ fn reads_per_clone_settings() {
             Settings {
                 identity: Some("id-for-this-clone".into()),
                 remote: Some("upstream".into()),
-                durability: Durability::Ordered,
+                prune_expire_warning: None,
             }
         );
         return;
@@ -33,18 +47,9 @@ fn reads_per_clone_settings() {
         &["config", "--local", "trail.identity", "id-for-this-clone"],
     );
     fixture.git(&repo, &["config", "--local", "trail.remote", "upstream"]);
-    fixture.git(&repo, &["config", "--local", "trail.durability", "ordered"]);
-    let result = fixture
-        .command(std::env::current_exe().unwrap(), &repo)
-        .env(CHILD, "1")
-        .args(["--exact", "reads_per_clone_settings"])
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stdout)
-    );
+    run_child(&fixture, &repo, "reads_per_clone_settings", |child| {
+        child.env(CHILD, "1");
+    });
 }
 
 #[test]
@@ -64,23 +69,22 @@ fn reads_git_scopes_in_precedence_order() {
     let system = fixture.root().join("system-config");
     std::fs::write(&system, "[trail]\n\tremote = system-scope\n").unwrap();
     let run = |expected: &str| {
-        let mut child = fixture.command(std::env::current_exe().unwrap(), &worktree);
-        child
-            .env_remove("GIT_CONFIG_NOSYSTEM")
-            .env("GIT_CONFIG_SYSTEM", &system)
-            .env(EXPECTED_REMOTE, expected)
-            .args(["--exact", "reads_git_scopes_in_precedence_order"]);
-        if expected == "env-scope" {
-            child
-                .env("GIT_CONFIG_COUNT", "1")
-                .env("GIT_CONFIG_KEY_0", "trail.remote")
-                .env("GIT_CONFIG_VALUE_0", expected);
-        }
-        let result = child.output().unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stdout)
+        run_child(
+            &fixture,
+            &worktree,
+            "reads_git_scopes_in_precedence_order",
+            |child| {
+                child
+                    .env_remove("GIT_CONFIG_NOSYSTEM")
+                    .env("GIT_CONFIG_SYSTEM", &system)
+                    .env(EXPECTED_REMOTE, expected);
+                if expected == "env-scope" {
+                    child
+                        .env("GIT_CONFIG_COUNT", "1")
+                        .env("GIT_CONFIG_KEY_0", "trail.remote")
+                        .env("GIT_CONFIG_VALUE_0", expected);
+                }
+            },
         );
     };
 
@@ -99,4 +103,123 @@ fn reads_git_scopes_in_precedence_order() {
     );
     run("worktree-scope");
     run("env-scope");
+}
+
+#[test]
+fn writes_identity_only_to_the_local_config_shared_by_worktrees() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("main");
+    let worktree = fixture.git_worktree(&repo, "linked");
+    fixture.git(
+        &repo,
+        &["config", "--global", "trail.identity", "global-id"],
+    );
+    fixture.git(&repo, &["config", "--local", "trail.identity", "local-id"]);
+    fixture.git(&repo, &["config", "--local", "trail.remote", "upstream"]);
+    fixture.git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+    fixture.git(
+        &worktree,
+        &["config", "--worktree", "trail.identity", "worktree-id"],
+    );
+
+    set_identity(&checked(&worktree), "new-id").unwrap();
+
+    for (scope, key, expected) in [
+        ("--local", "trail.identity", "new-id\n"),
+        ("--local", "trail.remote", "upstream\n"),
+        ("--worktree", "trail.identity", "worktree-id\n"),
+        ("--global", "trail.identity", "global-id\n"),
+    ] {
+        assert_eq!(
+            fixture
+                .git(&worktree, &["config", scope, "--get", key])
+                .stdout,
+            expected.as_bytes()
+        );
+    }
+}
+
+#[test]
+fn writes_new_identity_to_non_colocated_jj_git_config() {
+    let fixture = Fixture::new();
+    let repo = fixture.jj_repo("internal", false);
+    let git_dir = repo.join(".jj/repo/store/git");
+
+    set_identity(&checked(&repo), "jj-id").unwrap();
+
+    let output = fixture.git(
+        &repo,
+        &[
+            "--git-dir",
+            git_dir.to_str().unwrap(),
+            "config",
+            "--local",
+            "--get",
+            "trail.identity",
+        ],
+    );
+    assert_eq!(output.stdout, b"jj-id\n");
+    assert!(!repo.join(".git").exists());
+}
+
+#[test]
+fn warns_about_short_and_uninterpretable_prune_expiration() {
+    use PruneExpireWarning::{UnderOneHour, Unreadable};
+
+    const CASE: &str = "TRAIL_TEST_PRUNE_CASE";
+    let cases = [
+        ("now", Some(UnderOneHour("now".into()))),
+        ("all", Some(UnderOneHour("all".into()))),
+        (
+            "59.minutes.ago",
+            Some(UnderOneHour("59.minutes.ago".into())),
+        ),
+        ("1.hour.ago", None),
+        ("61.minutes.ago", None),
+        ("never", None),
+        ("not a date", Some(Unreadable("not a date".into()))),
+        ("", Some(Unreadable(String::new()))),
+    ];
+    if let Ok(index) = std::env::var(CASE) {
+        let (value, warning) = &cases[index.parse::<usize>().unwrap()];
+        assert_eq!(
+            &read(&checked(Path::new("."))).unwrap().prune_expire_warning,
+            warning,
+            "{value:?}"
+        );
+        return;
+    }
+
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    for (index, (value, _)) in cases.iter().enumerate() {
+        fixture.git(&repo, &["config", "--local", "gc.pruneExpire", value]);
+        run_child(
+            &fixture,
+            &repo,
+            "warns_about_short_and_uninterpretable_prune_expiration",
+            |child| {
+                child.env(CASE, index.to_string());
+            },
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn identity_write_preserves_private_config_permissions() {
+    use std::fs::{Permissions, metadata, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    let config = repo.join(".git/config");
+    set_permissions(&config, Permissions::from_mode(0o600)).unwrap();
+
+    set_identity(&checked(&repo), "local-id").unwrap();
+
+    assert_eq!(
+        metadata(config).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }

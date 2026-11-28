@@ -1,5 +1,6 @@
 [package]
 name = "trail-discover"
+description = "Find the Git directory and working tree of a Trail repository"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

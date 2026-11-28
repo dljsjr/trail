@@ -1,5 +1,6 @@
 [package]
 name = "trail-git-config"
+description = "Read and update Trail's settings in Git configuration"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
