@@ -29,6 +29,7 @@ fn a_task_in_json_has_one_member_per_fact() {
             "body": "Body text\nsecond line\n",
             "created_at": "2026-11-30T00:53:20.123Z",
             "updated_at": "2026-11-30T00:54:20.000Z",
+            "holds_newer_data": false,
         })
     );
     assert!(!output.contains('\n'));
@@ -55,6 +56,31 @@ fn a_task_in_json_shows_values_of_another_type_as_stored() {
     assert_eq!(output["resolution"], json!([null]));
     assert_eq!(output["assignee"], json!(null));
     assert_eq!(output["parent"], json!("APP-ef01"));
+}
+
+#[test]
+fn a_task_with_newer_data_is_marked_in_show_and_list() {
+    let mut task = task();
+    task.holds_newer_data = true;
+
+    let text = Format::Text.task(&task);
+    let text_list = Format::Text.tasks(std::slice::from_ref(&task));
+    assert_eq!(
+        text.lines().next().unwrap(),
+        "APP-abcd: First task [newer data]"
+    );
+    assert!(
+        text_list.ends_with("First task [newer data]"),
+        "{text_list}"
+    );
+    assert_eq!(
+        parse(&Format::Json.task(&task))["holds_newer_data"],
+        json!(true)
+    );
+    assert_eq!(
+        parse(&Format::Json.tasks(&[task]))[0]["holds_newer_data"],
+        json!(true)
+    );
 }
 
 #[test]

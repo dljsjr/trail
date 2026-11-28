@@ -27,6 +27,7 @@ pub fn task(task: &TaskView) -> Json {
         "body": task.body,
         "created_at": task.created_at.map(rfc3339),
         "updated_at": task.updated_at.map(rfc3339),
+        "holds_newer_data": task.holds_newer_data,
     })
 }
 
@@ -41,6 +42,7 @@ pub fn project(project: &ProjectView) -> Json {
         "body": project.body,
         "created_at": project.created_at.map(rfc3339),
         "updated_at": project.updated_at.map(rfc3339),
+        "holds_newer_data": project.holds_newer_data,
     })
 }
 

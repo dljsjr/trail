@@ -6,7 +6,11 @@ use crate::{field, json, time::rfc3339};
 pub fn task(task: &TaskView) -> String {
     let stored = |name| field(&task.fields, name).map(shown);
     page(
-        format!("{}: {}", task.key, stored("title").unwrap_or_default()),
+        format!(
+            "{}: {}",
+            task.key,
+            mark_newer_data(stored("title").unwrap_or_default(), task.holds_newer_data)
+        ),
         [
             ("Status", stored("status")),
             ("Priority", stored("priority")),
@@ -33,7 +37,7 @@ pub fn tasks(tasks: &[TaskView]) -> String {
                 task.kind.clone().unwrap_or_default(),
                 stored("status"),
                 stored("priority"),
-                stored("title"),
+                mark_newer_data(stored("title"), task.holds_newer_data),
             ]
         })
         .collect();
@@ -46,7 +50,7 @@ pub fn project(project: &ProjectView) -> String {
         format!(
             "{}: {}",
             project_key(project),
-            stored("name").unwrap_or_default()
+            mark_newer_data(stored("name").unwrap_or_default(), project.holds_newer_data)
         ),
         [
             ("Description", stored("description")),
@@ -69,10 +73,20 @@ pub fn projects(projects: &[ProjectView]) -> String {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" - ");
-            vec![project_key(project), summary]
+            vec![
+                project_key(project),
+                mark_newer_data(summary, project.holds_newer_data),
+            ]
         })
         .collect();
     table(rows, "No projects found.")
+}
+
+fn mark_newer_data(mut label: String, holds_newer_data: bool) -> String {
+    if holds_newer_data {
+        label.push_str(" [newer data]");
+    }
+    label
 }
 
 fn project_key(project: &ProjectView) -> String {
