@@ -2,12 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
+use trail_fsync::{Durability, Syncer};
 use trail_repo_check::Checked;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     pub identity: Option<String>,
     pub remote: Option<String>,
+    pub durability: Durability,
     pub prune_expire_warning: Option<PruneExpireWarning>,
 }
 
@@ -33,6 +35,8 @@ pub enum Error {
         #[source]
         source: std::string::FromUtf8Error,
     },
+    #[error("cannot read the Trail durability setting")]
+    Durability(#[from] trail_fsync::Error),
     #[error("cannot write trail.identity to {path}")]
     WriteIdentity {
         path: PathBuf,
@@ -63,6 +67,11 @@ pub fn read(repo: &Checked) -> Result<Settings, Error> {
     Ok(Settings {
         identity: setting("trail.identity")?,
         remote: setting("trail.remote")?,
+        durability: setting("trail.durability")?
+            .as_deref()
+            .map(str::parse)
+            .transpose()?
+            .unwrap_or_default(),
         prune_expire_warning: config
             .string("gc.pruneExpire")
             .and_then(prune_expire_warning),
@@ -88,27 +97,98 @@ fn prune_expire_warning(value: gix::bstr::BString) -> Option<PruneExpireWarning>
     }
 }
 
-pub fn set_identity(repo: &Checked, identity: &str) -> Result<(), Error> {
-    let path = repo.location().common_dir().join("config");
-    update_identity(&path, identity).map_err(|source| Error::WriteIdentity { path, source })
+pub fn set_identity(repo: &Checked, identity: &str, durability: Durability) -> Result<(), Error> {
+    let dir = repo.location().common_dir();
+    update_identity(dir, identity, &Syncer::new(durability)).map_err(|source| {
+        Error::WriteIdentity {
+            path: dir.join("config"),
+            source,
+        }
+    })
 }
 
 fn update_identity(
-    path: &Path,
+    dir: &Path,
     identity: &str,
+    syncer: &Syncer<'_>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let path = dir.join("config");
     let mut lock = gix::lock::File::acquire_to_update_resource(
-        path,
+        &path,
         gix::lock::acquire::Fail::Immediately,
         None,
         Default::default(),
     )?;
     let mut config =
-        gix::config::File::from_path_no_includes(path.to_owned(), gix::config::Source::Local)?;
+        gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)?;
     config.set_raw_value("trail.identity", identity)?;
     let permissions = path.metadata()?.permissions();
     lock.with_mut(|file| file.set_permissions(permissions))?;
     config.write_to(&mut lock)?;
-    lock.commit()?;
+    syncer.flush(lock.lock_path())?;
+    syncer.rename(&path, || lock.commit())?;
+    syncer.flush(dir)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, fs};
+
+    use trail_fsync::{Event, Method};
+    use trail_testkit::Fixture;
+
+    use super::*;
+
+    #[test]
+    fn identity_config_flushes_the_lock_before_rename_then_flushes_its_directory() {
+        let fixture = Fixture::new();
+        let repo = fixture.git_repo("repo");
+        let dir = repo.join(".git");
+        let path = dir.join("config");
+        let lock = dir.join("config.lock");
+        #[cfg(target_os = "linux")]
+        let modes = [
+            (Durability::Full, Some(Method::Fsync)),
+            (Durability::Ordered, Some(Method::Fsync)),
+        ];
+        #[cfg(target_os = "macos")]
+        let modes = [
+            (Durability::Full, Some(Method::FullFsync)),
+            (Durability::Ordered, Some(Method::BarrierFsync)),
+        ];
+        for (mode, method) in modes.into_iter().chain([(Durability::Off, None)]) {
+            fixture.git(&repo, &["config", "--local", "trail.identity", "old-id"]);
+            let events = RefCell::new(Vec::new());
+            let observe = |event: Event<'_>| {
+                let event = match event {
+                    Event::Sync {
+                        path: synced,
+                        method,
+                    } => {
+                        if synced == lock {
+                            assert!(fs::read_to_string(&path).unwrap().contains("old-id"));
+                            assert!(fs::read_to_string(&lock).unwrap().contains("new-id"));
+                        }
+                        (synced.to_owned(), Some(method))
+                    }
+                    Event::Renamed { destination } => {
+                        assert!(!lock.exists());
+                        assert!(fs::read_to_string(&path).unwrap().contains("new-id"));
+                        (destination.to_owned(), None)
+                    }
+                };
+                events.borrow_mut().push(event);
+            };
+
+            update_identity(&dir, "new-id", &Syncer::new(mode).with_observer(&observe)).unwrap();
+
+            let mut expected = vec![(path.clone(), None)];
+            if method.is_some() {
+                expected.insert(0, (lock.clone(), method));
+                expected.push((dir.clone(), method));
+            }
+            assert_eq!(events.into_inner(), expected, "{mode:?}");
+        }
+    }
 }

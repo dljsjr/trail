@@ -1643,6 +1643,7 @@ dependencies = [
  "gix",
  "thiserror",
  "trail-discover",
+ "trail-fsync",
  "trail-repo-check",
  "trail-testkit",
 ]

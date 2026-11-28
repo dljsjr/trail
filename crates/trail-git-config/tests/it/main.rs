@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::Command;
 
 use trail_discover::discover;
+use trail_fsync::Durability;
 use trail_git_config::{PruneExpireWarning, Settings, read, set_identity};
 use trail_repo_check::{Checked, check};
 use trail_testkit::Fixture;
@@ -34,6 +35,7 @@ fn reads_per_clone_settings() {
             Settings {
                 identity: Some("id-for-this-clone".into()),
                 remote: Some("upstream".into()),
+                durability: Durability::Full,
                 prune_expire_warning: None,
             }
         );
@@ -50,6 +52,56 @@ fn reads_per_clone_settings() {
     run_child(&fixture, &repo, "reads_per_clone_settings", |child| {
         child.env(CHILD, "1");
     });
+}
+
+#[test]
+fn reads_durability_from_git_and_rejects_invalid_values() {
+    const CHILD: &str = "TRAIL_TEST_DURABILITY";
+    if let Ok(value) = std::env::var(CHILD) {
+        let result = read(&checked(Path::new(".")));
+        match value.as_str() {
+            "full" => assert_eq!(result.unwrap().durability, Durability::Full),
+            "ordered" => assert_eq!(result.unwrap().durability, Durability::Ordered),
+            "off" => assert_eq!(result.unwrap().durability, Durability::Off),
+            _ => {
+                let error = result.unwrap_err();
+                let cause = std::error::Error::source(&error).unwrap();
+                assert!(
+                    matches!(cause.downcast_ref::<trail_fsync::Error>(), Some(trail_fsync::Error::InvalidDurability(received)) if *received == value)
+                );
+            }
+        }
+        return;
+    }
+
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    fixture.git(
+        &repo,
+        &["config", "--global", "trail.durability", "ordered"],
+    );
+    let run = |value: &str| {
+        run_child(
+            &fixture,
+            &repo,
+            "reads_durability_from_git_and_rejects_invalid_values",
+            |child| {
+                child.env(CHILD, value);
+                if value == "off" {
+                    child
+                        .env("GIT_CONFIG_COUNT", "1")
+                        .env("GIT_CONFIG_KEY_0", "trail.durability")
+                        .env("GIT_CONFIG_VALUE_0", "off");
+                }
+            },
+        );
+    };
+    run("ordered");
+    fixture.git(&repo, &["config", "--local", "trail.durability", "full"]);
+    run("full");
+    run("off");
+    fixture.git(&repo, &["config", "--local", "trail.durability", "on"]);
+    run("on");
 }
 
 #[test]
@@ -122,7 +174,7 @@ fn writes_identity_only_to_the_local_config_shared_by_worktrees() {
         &["config", "--worktree", "trail.identity", "worktree-id"],
     );
 
-    set_identity(&checked(&worktree), "new-id").unwrap();
+    set_identity(&checked(&worktree), "new-id", Durability::Full).unwrap();
 
     for (scope, key, expected) in [
         ("--local", "trail.identity", "new-id\n"),
@@ -145,7 +197,7 @@ fn writes_new_identity_to_non_colocated_jj_git_config() {
     let repo = fixture.jj_repo("internal", false);
     let git_dir = repo.join(".jj/repo/store/git");
 
-    set_identity(&checked(&repo), "jj-id").unwrap();
+    set_identity(&checked(&repo), "jj-id", Durability::Full).unwrap();
 
     let output = fixture.git(
         &repo,
@@ -216,7 +268,7 @@ fn identity_write_preserves_private_config_permissions() {
     let config = repo.join(".git/config");
     set_permissions(&config, Permissions::from_mode(0o600)).unwrap();
 
-    set_identity(&checked(&repo), "local-id").unwrap();
+    set_identity(&checked(&repo), "local-id", Durability::Full).unwrap();
 
     assert_eq!(
         metadata(config).unwrap().permissions().mode() & 0o777,
