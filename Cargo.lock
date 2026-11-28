@@ -1568,6 +1568,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-chunking"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-base32",
+ "trail-id",
+]
+
+[[package]]
 name = "trail-discover"
 version = "0.0.0"
 dependencies = [

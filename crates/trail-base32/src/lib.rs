@@ -29,6 +29,41 @@ pub fn encode(bytes: &[u8]) -> String {
     text
 }
 
+const U64_DIGITS: usize = 13;
+
+/// Writes a number in base 32, padded on the left to 13 digits.
+pub fn encode_u64(number: u64) -> String {
+    (0..U64_DIGITS)
+        .rev()
+        .map(|i| symbol(((number >> (i * 5)) & 31) as u16))
+        .collect()
+}
+
+/// Reads a number written by `encode_u64`.
+pub fn decode_u64(text: &str) -> Result<u64, DecodeError> {
+    if text.len() != U64_DIGITS {
+        return Err(DecodeError::WrongLength {
+            expected: U64_DIGITS,
+            found: text.len(),
+        });
+    }
+    text.chars().try_fold(0_u64, |number, digit| {
+        let digit = digit_value(digit)?;
+        if number > u64::MAX >> 5 {
+            return Err(DecodeError::NumberOverflow);
+        }
+        Ok((number << 5) | digit as u64)
+    })
+}
+
+fn digit_value(symbol: char) -> Result<u16, DecodeError> {
+    ALPHABET
+        .iter()
+        .position(|&s| char::from(s) == symbol)
+        .map(|value| value as u16)
+        .ok_or(DecodeError::InvalidSymbol { symbol })
+}
+
 fn symbol(value: u16) -> char {
     char::from(ALPHABET[usize::from(value)])
 }
@@ -41,6 +76,8 @@ pub enum DecodeError {
     WrongLength { expected: usize, found: usize },
     #[error("the padding bits are not zero")]
     NonZeroPadding,
+    #[error("the number exceeds 64 bits")]
+    NumberOverflow,
 }
 
 /// Reads exactly `N` bytes from their text form, strictly: only symbols of the
@@ -58,11 +95,7 @@ pub fn decode<const N: usize>(text: &str) -> Result<[u8; N], DecodeError> {
     let mut buffer: u16 = 0;
     let mut buffered_bits = 0;
     for symbol in text.chars() {
-        let value = ALPHABET
-            .iter()
-            .position(|&s| char::from(s) == symbol)
-            .ok_or(DecodeError::InvalidSymbol { symbol })?;
-        buffer = (buffer << 5) | value as u16;
+        buffer = (buffer << 5) | digit_value(symbol)?;
         buffered_bits += 5;
         if buffered_bits >= 8 {
             buffered_bits -= 8;

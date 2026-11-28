@@ -18,6 +18,10 @@ impl OpId {
         hasher.update(canonical_bytes);
         OpId(*hasher.finalize().as_bytes())
     }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 impl fmt::Display for OpId {
