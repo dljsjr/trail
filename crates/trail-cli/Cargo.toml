@@ -19,6 +19,7 @@ clap.workspace = true
 thiserror.workspace = true
 trail-board = { path = "../trail-board" }
 trail-board-git = { path = "../trail-board-git" }
+trail-config = { path = "../trail-config" }
 trail-discover = { path = "../trail-discover" }
 trail-id = { path = "../trail-id" }
 trail-keys = { path = "../trail-keys" }

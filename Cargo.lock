@@ -1790,6 +1790,7 @@ dependencies = [
  "thiserror",
  "trail-board",
  "trail-board-git",
+ "trail-config",
  "trail-discover",
  "trail-id",
  "trail-keys",
