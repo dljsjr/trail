@@ -1,0 +1,18 @@
+[package]
+name = "trail-repo-check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+gix.workspace = true
+thiserror.workspace = true
+trail-discover = { path = "../trail-discover" }
+
+[dev-dependencies]
+trail-testkit = { path = "../trail-testkit" }

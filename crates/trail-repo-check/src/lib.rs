@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::path::PathBuf;
+
+use trail_discover::Location;
+
+#[derive(Debug)]
+pub struct Checked(Location);
+
+impl Checked {
+    pub fn location(&self) -> &Location {
+        &self.0
+    }
+}
+
+/// An environment error: Trail cannot use this Git repository.
+#[derive(Debug, thiserror::Error)]
+pub enum Refusal {
+    #[error("repository at {0} uses reftable; Trail requires files-based refs")]
+    Reftable(PathBuf),
+    #[error("repository at {path} uses object format {format}; Trail requires SHA-1")]
+    ObjectFormat { path: PathBuf, format: String },
+    #[error("cannot read Git config at {path}")]
+    Config {
+        path: PathBuf,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+
+pub fn check(location: Location) -> Result<Checked, Refusal> {
+    let path = location.common_dir.join("config");
+    // Inspect the format before gix tries to interpret the object store or refs.
+    let config = gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)
+        .map_err(|source| Refusal::Config {
+            path,
+            source: Box::new(source),
+        })?;
+    if config
+        .string("extensions.refStorage")
+        .is_some_and(|value| value.eq_ignore_ascii_case(b"reftable"))
+    {
+        return Err(Refusal::Reftable(location.common_dir));
+    }
+    if let Some(format) = config.string("extensions.objectFormat")
+        && format.as_slice() != b"sha1"
+    {
+        return Err(Refusal::ObjectFormat {
+            path: location.common_dir,
+            format: format.to_string(),
+        });
+    }
+    Ok(Checked(location))
+}

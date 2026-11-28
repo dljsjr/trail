@@ -13,6 +13,7 @@ allow = [
     "ISC",
     "MIT",
     "Unicode-3.0",
+    "Zlib",
 ]
 
 [bans]
@@ -20,6 +21,7 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 skip = [
+    { crate = "hashbrown@0.16.1", reason = "gix 0.91: gix-pack uses clru's older hashbrown; re-check on every gix upgrade" },
     { crate = "lock_api@0.4.14", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
     { crate = "parking_lot@0.12.5", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
     { crate = "parking_lot_core@0.9.12", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
