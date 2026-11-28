@@ -4,6 +4,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use state::State;
 use trail_backend::{Backend, CommitMeta};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
@@ -11,6 +12,7 @@ use trail_identity::Identity;
 use trail_store::Store;
 use trail_vocab::Vocabulary;
 
+mod project;
 mod state;
 mod task;
 mod view;
@@ -150,22 +152,9 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         &self.vocabulary
     }
 
-    pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
-        let (id, view) = self.write(|state, _, _| {
-            if state.project_keys.values().any(|key| key == draft.key()) {
-                return Err(Error::DuplicateProject(draft.key().clone()));
-            }
-            Ok(write::Command::create(
-                trail_op::EntityType::Project,
-                draft.create(),
-                "Create project",
-            )?)
-        })?;
-        Ok(view
-            .projects
-            .into_iter()
-            .find(|project| project.id == id)
-            .expect("new project is in the view"))
+    pub(crate) fn read(&mut self) -> Result<State, Error> {
+        self.renderer.before_read().map_err(Error::CheckRender)?;
+        State::read(&self.store)
     }
 }
 

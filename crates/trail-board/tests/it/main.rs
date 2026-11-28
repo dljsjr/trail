@@ -1,4 +1,5 @@
 mod durability;
+mod projects;
 mod tasks;
 
 use std::cell::RefCell;

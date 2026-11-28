@@ -7,7 +7,8 @@ use trail_task::{Changes, Draft, Edit, Patch};
 use trail_vocab::{TaskResolution, TaskStatus};
 
 use crate::{
-    Board, BoardRenderer, BoardView, Error, IdentityConfig, TaskView, state::State, write::Command,
+    Board, BoardRenderer, BoardView, Error, IdentityConfig, TaskView, project::resolve_project,
+    state::State, write::Command,
 };
 
 #[derive(Debug, Default)]
@@ -107,25 +108,6 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
                 && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         }).collect())
     }
-
-    fn read(&mut self) -> Result<State, Error> {
-        self.renderer.before_read().map_err(Error::CheckRender)?;
-        State::read(&self.store)
-    }
-}
-
-fn resolve_project(state: &State, key: &ProjectKey) -> Result<EntityId, Error> {
-    let mut matches = state
-        .project_keys
-        .iter()
-        .filter_map(|(&id, candidate)| (candidate == key).then_some(id));
-    let id = matches
-        .next()
-        .ok_or_else(|| Error::ProjectNotFound(key.clone()))?;
-    if matches.next().is_some() {
-        return Err(Error::AmbiguousProject(key.clone()));
-    }
-    Ok(id)
 }
 
 fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {
