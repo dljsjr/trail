@@ -7,6 +7,14 @@ use crate::Error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalObject(Vec<u8>);
 
+impl TryFrom<&Object> for CanonicalObject {
+    type Error = Error;
+
+    fn try_from(object: &Object) -> Result<Self, Error> {
+        Ok(Self(canonicalize_object(object)?))
+    }
+}
+
 impl CanonicalObject {
     /// Takes bytes that are the canonical serialization of a JSON object.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {

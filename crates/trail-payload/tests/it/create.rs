@@ -61,6 +61,17 @@ fn a_task_create_holds_fields_body_and_placement() {
 }
 
 #[test]
+fn writer_omits_an_empty_body_from_create() {
+    let create = Create {
+        fields: fields([("name", text("Trail"))]),
+        body: String::new(),
+        placement: None,
+    };
+    let encoded = trail_payload::encode_create(create).unwrap();
+    assert_eq!(encoded.as_bytes(), br#"{"fields":{"name":"Trail"}}"#);
+}
+
+#[test]
 fn a_create_without_a_body_has_the_empty_body() {
     let json = format!(r#"{{"fields":{{}},"placement":{}}}"#, task_placement());
     assert_eq!(

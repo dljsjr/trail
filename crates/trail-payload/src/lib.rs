@@ -2,6 +2,7 @@
 //! reader understands (15.2).
 
 mod decode;
+mod encode;
 mod error;
 mod members;
 mod names;
@@ -9,6 +10,7 @@ mod part;
 mod payload;
 
 pub use decode::decode;
+pub use encode::{encode_create, encode_set_body, encode_set_field};
 pub use error::Error;
 pub use names::{FieldName, RelationType};
 pub use part::InvalidPart;
