@@ -45,29 +45,48 @@ pub enum Error {
     },
 }
 
-pub fn read(repo: &Checked) -> Result<Settings, Error> {
+#[derive(Debug)]
+pub struct User {
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
+
+pub fn user(repo: &Checked) -> Result<User, Error> {
+    let repo = open(repo)?;
+    let config = repo.config_snapshot();
+    Ok(User {
+        name: setting(&config, "user.name")?,
+        email: setting(&config, "user.email")?,
+    })
+}
+
+fn open(repo: &Checked) -> Result<gix::Repository, Error> {
     let git_dir = repo.location().git_dir();
-    let repo = gix::open::Options::default()
+    gix::open::Options::default()
         .open_path_as_is(true)
         .open(git_dir)
         .map_err(|source| Error::Open {
             path: git_dir.to_owned(),
             source: Box::new(source),
-        })?;
+        })
+}
+
+fn setting(config: &gix::config::Snapshot<'_>, key: &'static str) -> Result<Option<String>, Error> {
+    config
+        .string(key)
+        .map(|value| {
+            String::from_utf8(value.into()).map_err(|source| Error::ConfigEncoding { key, source })
+        })
+        .transpose()
+}
+
+pub fn read(repo: &Checked) -> Result<Settings, Error> {
+    let repo = open(repo)?;
     let config = repo.config_snapshot();
-    let setting = |key: &'static str| {
-        config
-            .string(key)
-            .map(|value| {
-                String::from_utf8(value.into())
-                    .map_err(|source| Error::ConfigEncoding { key, source })
-            })
-            .transpose()
-    };
     Ok(Settings {
-        identity: setting("trail.identity")?,
-        remote: setting("trail.remote")?,
-        durability: setting("trail.durability")?
+        identity: setting(&config, "trail.identity")?,
+        remote: setting(&config, "trail.remote")?,
+        durability: setting(&config, "trail.durability")?
             .as_deref()
             .map(str::parse)
             .transpose()?

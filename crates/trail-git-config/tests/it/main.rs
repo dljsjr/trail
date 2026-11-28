@@ -27,6 +27,33 @@ fn run_child(fixture: &Fixture, dir: &Path, test: &str, configure: impl FnOnce(&
 }
 
 #[test]
+fn reads_git_user_from_effective_config() {
+    const CHILD: &str = "TRAIL_TEST_GIT_USER";
+    if std::env::var_os(CHILD).is_some() {
+        let user = trail_git_config::user(&checked(Path::new("."))).unwrap();
+        assert_eq!(user.name.as_deref(), Some("Local Name"));
+        assert_eq!(user.email.as_deref(), Some("global@example.com"));
+        return;
+    }
+
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    fixture.git(
+        &repo,
+        &["config", "--global", "user.email", "global@example.com"],
+    );
+    fixture.git(&repo, &["config", "--local", "user.name", "Local Name"]);
+    run_child(
+        &fixture,
+        &repo,
+        "reads_git_user_from_effective_config",
+        |child| {
+            child.env(CHILD, "1");
+        },
+    );
+}
+
+#[test]
 fn reads_per_clone_settings() {
     const CHILD: &str = "TRAIL_TEST_READ_CLONE_SETTINGS";
     if std::env::var_os(CHILD).is_some() {
