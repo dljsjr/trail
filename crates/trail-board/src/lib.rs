@@ -12,9 +12,11 @@ use trail_store::Store;
 use trail_vocab::Vocabulary;
 
 mod state;
+mod task;
 mod view;
 mod write;
 
+pub use task::TaskFilter;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
@@ -48,6 +50,20 @@ pub enum Error {
     Encode(#[from] trail_op::Error),
     #[error("cannot create a project with key {0}: that key is already in use")]
     DuplicateProject(trail_keys::ProjectKey),
+    #[error("project {0} was not found")]
+    ProjectNotFound(trail_keys::ProjectKey),
+    #[error("more than one project has key {0}")]
+    AmbiguousProject(trail_keys::ProjectKey),
+    #[error("task {0} has no known placement")]
+    ParentPlacement(EntityId),
+    #[error("identity {0} was not found")]
+    IdentityNotFound(EntityId),
+    #[error("there is no task change to write")]
+    EmptyUpdate,
+    #[error("cannot find the requested task")]
+    Resolve(#[from] trail_keys::ResolveError),
+    #[error("cannot change the task")]
+    Task(#[from] trail_task::Error),
     #[error("cannot read the rendered board")]
     CheckRender(#[source] RenderError),
     #[error("the write is committed, but the board did not render")]
@@ -133,7 +149,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     }
 
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
-        let (id, view) = self.write(|state, _| {
+        let (id, view) = self.write(|state, _, _| {
             if state.project_keys.values().any(|key| key == draft.key()) {
                 return Err(Error::DuplicateProject(draft.key().clone()));
             }

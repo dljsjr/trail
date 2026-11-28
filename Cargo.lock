@@ -1620,6 +1620,7 @@ dependencies = [
  "trail-project",
  "trail-projection",
  "trail-store",
+ "trail-task",
  "trail-vocab",
 ]
 

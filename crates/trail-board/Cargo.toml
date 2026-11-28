@@ -24,6 +24,7 @@ trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-projection = { path = "../trail-projection" }
 trail-store = { path = "../trail-store" }
+trail-task = { path = "../trail-task" }
 trail-vocab = { path = "../trail-vocab" }
 
 [dev-dependencies]

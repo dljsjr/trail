@@ -119,14 +119,14 @@ fn author<'a, 'store, B: Backend>(
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     pub(crate) fn write(
         &mut self,
-        prepare: impl FnOnce(&State, EntityId) -> Result<Command, Error>,
+        prepare: impl FnOnce(&State, &trail_vocab::Vocabulary, EntityId) -> Result<Command, Error>,
     ) -> Result<(EntityId, BoardView), Error> {
         let lock = self.store.lock(&self.waiting)?;
         self.renderer.before_write().map_err(Error::CheckRender)?;
         let ts = now()?;
         let state = State::read(&self.store)?;
         let author = author(&self.clone_config, &state, &lock, ts)?;
-        let command = prepare(&state, author.id)?;
+        let command = prepare(&state, &self.vocabulary, author.id)?;
         let previous = command.existing.map(|id| &state.tasks[&id].log);
         let mut txn = lock.txn(command.ty)?;
         let message = command.message;
