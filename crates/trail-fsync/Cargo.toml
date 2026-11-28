@@ -1,0 +1,19 @@
+[package]
+name = "trail-fsync"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Flush files and directories according to Trail's durability setting"
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+libc.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+

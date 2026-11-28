@@ -1298,6 +1298,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-fsync"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "trail-git-config"
 version = "0.0.0"
 dependencies = [
