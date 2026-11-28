@@ -1,0 +1,142 @@
+use serde_json::{Value, json};
+use trail_jcs::Value as Stored;
+use trail_output::Format;
+
+use crate::{TASK_ID, USER_ID, task};
+
+fn parse(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn a_task_in_json_has_one_member_per_fact() {
+    let output = Format::Json.task(&task());
+
+    assert_eq!(
+        parse(&output),
+        json!({
+            "key": "APP-abcd",
+            "id": TASK_ID,
+            "title": "First task",
+            "status": "IN PROGRESS",
+            "priority": "LOW",
+            "resolution": null,
+            "kind": "TASK",
+            "project": "APP",
+            "parent": null,
+            "assignee": {"id": USER_ID, "name": "Test User"},
+            "reporter": {"id": USER_ID, "name": null},
+            "body": "Body text\nsecond line\n",
+            "created_at": "2026-11-30T00:53:20.123Z",
+            "updated_at": "2026-11-30T00:54:20.000Z",
+        })
+    );
+    assert!(!output.contains('\n'));
+}
+
+#[test]
+fn a_task_in_json_shows_values_of_another_type_as_stored() {
+    let mut task = task();
+    task.fields
+        .insert("priority".parse().unwrap(), Stored::Bool(true));
+    task.fields.insert(
+        "resolution".parse().unwrap(),
+        Stored::Array(vec![Stored::Null]),
+    );
+    task.assignee = None;
+    task.parent = Some(trail_board::Label {
+        id: crate::id(USER_ID),
+        name: Some("APP-ef01".into()),
+    });
+
+    let output = parse(&Format::Json.task(&task));
+
+    assert_eq!(output["priority"], json!(true));
+    assert_eq!(output["resolution"], json!([null]));
+    assert_eq!(output["assignee"], json!(null));
+    assert_eq!(output["parent"], json!("APP-ef01"));
+}
+
+#[test]
+fn a_task_in_text_lists_its_facts_then_the_body() {
+    let output = Format::Text.task(&task());
+
+    assert_eq!(
+        output,
+        format!(
+            "\
+APP-abcd: First task
+Status:     IN PROGRESS
+Priority:   LOW
+Kind:       TASK
+Project:    APP
+Assignee:   Test User ({USER_ID})
+Reporter:   {USER_ID}
+Created:    2026-11-30T00:53:20.123Z
+Updated:    2026-11-30T00:54:20.000Z
+
+Body text
+second line"
+        )
+    );
+}
+
+#[test]
+fn a_task_in_text_names_its_parent_and_resolution_and_omits_unset_facts() {
+    let mut task = task();
+    task.assignee = None;
+    task.body = String::new();
+    task.parent = Some(trail_board::Label {
+        id: crate::id(USER_ID),
+        name: Some("APP-ef01".into()),
+    });
+    task.fields.insert(
+        "resolution".parse().unwrap(),
+        Stored::String("WONTFIX".into()),
+    );
+
+    let output = Format::Text.task(&task);
+
+    assert!(output.contains("\nParent:     APP-ef01\n"), "{output}");
+    assert!(output.contains("\nResolution: WONTFIX\n"), "{output}");
+    assert!(!output.contains("Assignee"), "{output}");
+    assert!(output.ends_with("Z"), "{output}");
+}
+
+#[test]
+fn a_task_list_in_json_is_an_array_of_task_objects() {
+    let mut second = task();
+    second.key = "APP-ef01".into();
+
+    let output = parse(&Format::Json.tasks(&[task(), second]));
+
+    assert_eq!(output.as_array().unwrap().len(), 2);
+    assert_eq!(output[0]["key"], json!("APP-abcd"));
+    assert_eq!(output[1]["key"], json!("APP-ef01"));
+    assert_eq!(parse(&Format::Json.tasks(&[])), json!([]));
+}
+
+#[test]
+fn a_task_list_in_text_aligns_one_row_per_task() {
+    let mut bug = task();
+    bug.key = "APP-ef01".into();
+    bug.kind = Some("BUG".into());
+    bug.fields.insert(
+        "status".parse().unwrap(),
+        Stored::String("NOT STARTED".into()),
+    );
+    bug.fields
+        .insert("priority".parse().unwrap(), Stored::String("HIGH".into()));
+    bug.fields
+        .insert("title".parse().unwrap(), Stored::String("A bug".into()));
+
+    let output = Format::Text.tasks(&[task(), bug]);
+
+    assert_eq!(
+        output,
+        "\
+APP-abcd  TASK  IN PROGRESS  LOW   First task
+APP-ef01  BUG   NOT STARTED  HIGH  A bug"
+    );
+    assert_eq!(Format::Text.tasks(&[]), "No tasks found.");
+}

@@ -1,0 +1,21 @@
+[package]
+name = "trail-output"
+description = "Text and JSON formatters for Trail command results (SDD 9)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "cli"
+
+[dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
+trail-board = { path = "../trail-board" }
+trail-jcs = { path = "../trail-jcs" }
+trail-payload = { path = "../trail-payload" }
+
+[dev-dependencies]
+trail-id = { path = "../trail-id" }
