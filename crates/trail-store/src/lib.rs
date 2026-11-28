@@ -34,6 +34,10 @@ pub enum Error {
     MissingConfig(StoreRef),
     #[error("{0} is already initialized")]
     AlreadyInitialized(StoreRef),
+    #[error(
+        "cannot initialize a store: tracking ref {0} exists. Run trail sync to join the store."
+    )]
+    TrackedStore(String),
     #[error("cannot initialize a store: entity refs exist without shared config ({0})")]
     OrphanedRefs(String),
     #[error("config commit {0} has parents")]

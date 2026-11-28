@@ -225,6 +225,33 @@ fn git_refuses_to_reinitialize_the_store() {
 }
 
 #[test]
+fn git_init_refuses_to_replace_a_tracked_store() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let tracked = "refs/trail-remotes/upstream/team/config";
+    fixture.git(&path, &["update-ref", tracked, "HEAD"]);
+
+    for packed in [false, true] {
+        if packed {
+            fixture.git(&path, &["pack-refs", "--all"]);
+        }
+        let mut observer = Observer(Vec::new());
+        let error = Store::init(
+            open_git(&path),
+            MinKeyLength::default(),
+            &META,
+            |_| {},
+            &mut observer,
+        )
+        .err()
+        .expect("tracking refs must prevent initialization");
+        assert!(error.to_string().contains(tracked), "{error}");
+        assert!(observer.0.is_empty());
+        assert_eq!(open_git(&path).tip(StoreRef::Config).unwrap(), None);
+    }
+}
+
+#[test]
 fn git_ignores_a_reserved_ref_during_init_and_open() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");

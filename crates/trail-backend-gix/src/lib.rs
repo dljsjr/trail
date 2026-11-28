@@ -43,6 +43,8 @@ pub enum Error {
     Lock(#[from] trail_lock::Error),
     #[error("cannot make Trail storage durable")]
     Durability(#[from] trail_fsync::Error),
+    #[error("cannot read Trail tracking refs")]
+    TrackingRefs(#[source] gix::Error),
     #[error("cannot read ref {name}")]
     ReadRef {
         name: StoreRef,
@@ -167,6 +169,16 @@ impl Backend for Git {
             _lock: lock,
             written: RefCell::default(),
         })
+    }
+
+    fn tracking_ref(&self) -> Result<Option<String>, Error> {
+        let refs = self.repo.references().map_err(Error::TrackingRefs)?;
+        refs.prefixed(b"refs/trail-remotes/".as_slice())
+            .map_err(Error::TrackingRefs)?
+            .next()
+            .transpose()
+            .map(|reference| reference.map(|reference| reference.name().as_bstr().to_string()))
+            .map_err(Error::TrackingRefs)
     }
 
     fn tip(&self, name: StoreRef) -> Result<Option<Self::Id>, Error> {

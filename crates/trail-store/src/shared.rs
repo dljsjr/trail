@@ -44,6 +44,9 @@ pub(crate) fn create<B: Backend>(
     if backend.tip(REF).map_err(Error::backend)?.is_some() {
         return Err(Error::AlreadyInitialized(REF));
     }
+    if let Some(name) = backend.tracking_ref().map_err(Error::backend)? {
+        return Err(Error::TrackedStore(name));
+    }
     let orphaned = backend.entity_tips().map_err(Error::backend)?;
     if !orphaned.is_empty() {
         let names: Vec<_> = orphaned.iter().map(|(name, _)| name.as_str()).collect();

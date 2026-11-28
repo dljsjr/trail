@@ -60,6 +60,10 @@ impl Backend for Mem {
         Ok(self.lock.lock().unwrap())
     }
 
+    fn tracking_ref(&self) -> Result<Option<String>, Error> {
+        Ok(None)
+    }
+
     fn tip(&self, name: StoreRef) -> Result<Option<u64>, Error> {
         Ok(self.data.lock().unwrap().refs.get(name.as_str()).copied())
     }
