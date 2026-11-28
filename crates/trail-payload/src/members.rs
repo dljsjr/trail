@@ -6,8 +6,8 @@ use crate::Error;
 use crate::error::{Decode, Reject};
 
 /// Rejects an object that has a member other than `known` (storage spec 15.2
-/// rule 6). It runs before any other check of the object, so a payload that
-/// a later revision extended is never judged by this revision's rules.
+/// rule 6). It runs before the other checks of the same object, so an object
+/// that a later revision extended is never judged by this revision's rules.
 pub(crate) fn only(object: &Object, known: &[&str]) -> Decode<()> {
     if object.iter().any(|(name, _)| !known.contains(&name)) {
         return Err(Reject::NotUnderstood);

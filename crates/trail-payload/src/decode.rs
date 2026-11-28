@@ -1,4 +1,4 @@
-use trail_id::OpId;
+use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize_object, parse_canonical};
 use trail_op::{EntityType, OpKind, Operation};
 
@@ -58,11 +58,15 @@ fn payload(operation: &Operation) -> Decode<Payload> {
         }
         OpKind::Conflict => {
             members::only(&object, &["kind", "parents", "targets", "metadata"])?;
-            Ok(Payload::Conflict(conflict(&object)?))
+            Ok(Payload::Conflict(conflict(&object, operation.entity)?))
         }
         OpKind::Resolve => {
             members::only(&object, &["parents", "targets", "value"])?;
-            Ok(Payload::Resolve(resolve(&object, &operation.entity_type)?))
+            Ok(Payload::Resolve(resolve(
+                &object,
+                operation.entity,
+                &operation.entity_type,
+            )?))
         }
     }
 }
@@ -114,7 +118,7 @@ fn placement(object: &Object) -> Decode<Placement> {
     })
 }
 
-fn conflict(object: &Object) -> Decode<Conflict> {
+fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
     let kind_name = members::string(object, "kind")?;
     if !names::is_conflict_kind(kind_name) {
         return Err(Error::WrongForm {
@@ -136,13 +140,14 @@ fn conflict(object: &Object) -> Decode<Conflict> {
     let kind = match kind_name {
         "concurrent" => {
             members::only(metadata, &["base"])?;
-            if targets.len() != 1 {
+            let [target] = targets.as_slice() else {
                 return Err(Error::WrongForm {
                     member: "targets",
                     expected: "exactly one target",
                 }
                 .into());
-            }
+            };
+            check_own_entity(target.entity, own)?;
             ConflictKind::Concurrent {
                 base: members::parsed(metadata, "base", "an id")?,
             }
@@ -162,7 +167,7 @@ fn conflict(object: &Object) -> Decode<Conflict> {
     })
 }
 
-fn resolve(object: &Object, entity_type: &EntityType) -> Decode<Resolve> {
+fn resolve(object: &Object, own: Option<EntityId>, entity_type: &EntityType) -> Decode<Resolve> {
     let parents = members::set(object, "parents", "a set of ids")?;
     let mut targets = targets(object)?;
     let resolution = match object.get("value") {
@@ -175,6 +180,7 @@ fn resolve(object: &Object, entity_type: &EntityType) -> Decode<Resolve> {
                 }
                 .into());
             };
+            check_own_entity(entity, own)?;
             Resolution::Sets {
                 entity,
                 assignment: assignment(part, value, entity_type)?,
@@ -185,6 +191,17 @@ fn resolve(object: &Object, entity_type: &EntityType) -> Decode<Resolve> {
         parents,
         resolution,
     })
+}
+
+fn check_own_entity(target: EntityId, own: Option<EntityId>) -> Result<(), Error> {
+    if Some(target) == own {
+        Ok(())
+    } else {
+        Err(Error::WrongForm {
+            member: "targets",
+            expected: "targets in the entity of the operation",
+        })
+    }
 }
 
 /// The value that a resolve gives to `part`, which must suit the part

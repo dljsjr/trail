@@ -21,8 +21,6 @@ pub enum Error {
         #[source]
         source: trail_payload::Error,
     },
-    #[error("operation {0} names a part of another entity")]
-    TargetsOtherEntity(OpId),
     #[error("operation {operation} resolves {resolved}, which is not a conflict of the log")]
     ResolvesNoConflict { operation: OpId, resolved: OpId },
     #[error("conflict {conflict} names {named}, which is not an operation of the log")]

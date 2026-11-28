@@ -8,7 +8,11 @@ use trail_payload::{
 use crate::support::{decoded, id, payload};
 
 fn target(part: &str) -> String {
-    format!(r#"{{"entity":"{}","part":"{part}"}}"#, id(1))
+    target_of(1, part)
+}
+
+fn target_of(entity: u8, part: &str) -> String {
+    format!(r#"{{"entity":"{}","part":"{part}"}}"#, id(entity))
 }
 
 fn json(parents: &str, targets: &[String], value: Option<&str>) -> String {
@@ -227,4 +231,25 @@ fn a_resolve_with_an_unknown_member_is_not_understood() {
         decoded(EntityType::Task, OpKind::Resolve, &json),
         Ok(Decoded::NotUnderstood)
     );
+}
+
+#[test]
+fn a_resolve_with_a_value_sets_a_part_of_its_own_entity() {
+    assert_eq!(
+        decoded(
+            EntityType::Task,
+            OpKind::Resolve,
+            &json("", &[target_of(2, "body")], Some(r#""x""#))
+        ),
+        wrong("targets", "targets in the entity of the operation")
+    );
+}
+
+#[test]
+fn a_resolve_without_a_value_may_name_another_entity() {
+    let json = json("", &[target_of(2, "body")], None);
+    assert!(matches!(
+        decoded(EntityType::Task, OpKind::Resolve, &json),
+        Ok(Decoded::Understood(_))
+    ));
 }

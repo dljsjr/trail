@@ -120,10 +120,14 @@ fn a_log_that_starts_with_a_create_the_reader_does_not_understand_is_valid() {
 }
 
 #[test]
-fn an_operation_that_names_a_part_of_another_entity_is_rejected() {
+fn an_operation_that_sets_or_concurs_on_a_part_of_another_entity_is_rejected() {
     let create = create();
     let entity = entity_of(&create);
     let target = |entity: u8| format!(r#"{{"entity":"{}","part":"body"}}"#, id(entity));
+    let other_entity = || trail_payload::Error::WrongForm {
+        member: "targets",
+        expected: "targets in the entity of the operation",
+    };
     let conflict = encode(&operation(
         OpKind::Conflict,
         Some(entity),
@@ -137,7 +141,10 @@ fn an_operation_that_names_a_part_of_another_entity_is_rejected() {
     ));
     assert_eq!(
         Log::new("task", [create.clone(), conflict.clone()]),
-        Err(Error::TargetsOtherEntity(conflict.id()))
+        Err(Error::InvalidPayload {
+            operation: conflict.id(),
+            source: other_entity()
+        })
     );
 
     let resolve = encode(&operation(
@@ -148,7 +155,10 @@ fn an_operation_that_names_a_part_of_another_entity_is_rejected() {
     ));
     assert_eq!(
         Log::new("task", [create, resolve.clone()]),
-        Err(Error::TargetsOtherEntity(resolve.id()))
+        Err(Error::InvalidPayload {
+            operation: resolve.id(),
+            source: other_entity()
+        })
     );
 }
 

@@ -8,13 +8,15 @@ pub fn id(n: u8) -> String {
     OpId::of(&[n]).to_string()
 }
 
+/// An operation of the entity `id(1)`, as `trail-op` shapes it: a `create`
+/// has no `entity` member.
 pub fn operation(entity_type: EntityType, kind: OpKind, payload: &str) -> Operation {
     let canonical = canonicalize(&parse(payload.as_bytes()).expect("a test payload is JSON"))
         .expect("a test payload is not too deep");
     Operation {
         entity_type,
+        entity: (kind != OpKind::Create).then(|| id(1).parse().unwrap()),
         kind,
-        entity: None,
         lamport: 1,
         resolves: Vec::new(),
         nonce: None,

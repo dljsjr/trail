@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
 use trail_op::{Form, Record};
-use trail_payload::{ConflictKind, Decoded, Payload, Resolution, decode};
+use trail_payload::{ConflictKind, Decoded, Payload, decode};
 
 use crate::{Entry, Error};
 
@@ -44,7 +44,7 @@ impl Log {
             if record.entity_type() != entity_type {
                 return Err(Error::OtherType(record.id()));
             }
-            entries.push(entry(record, entity)?);
+            entries.push(entry(record)?);
         }
         check_references(&entries)?;
         Ok(Log {
@@ -90,9 +90,8 @@ fn op_name(record: &Record) -> &str {
     }
 }
 
-/// Decodes the payload of an understood operation and checks what the payload
-/// says about the operation's own entity (storage spec 4.9, 4.10).
-fn entry(record: Record, entity: EntityId) -> Result<Entry, Error> {
+/// Decodes the payload of an understood operation (storage spec 15.2 rule 6).
+fn entry(record: Record) -> Result<Entry, Error> {
     let payload = match record.form() {
         Form::NotUnderstood(_) => None,
         Form::Understood(operation) => {
@@ -101,32 +100,11 @@ fn entry(record: Record, entity: EntityId) -> Result<Entry, Error> {
                 source,
             })? {
                 Decoded::NotUnderstood => None,
-                Decoded::Understood(payload) => {
-                    if names_other_entity(&payload, entity) {
-                        return Err(Error::TargetsOtherEntity(record.id()));
-                    }
-                    Some(payload)
-                }
+                Decoded::Understood(payload) => Some(payload),
             }
         }
     };
     Ok(Entry { record, payload })
-}
-
-fn names_other_entity(payload: &Payload, entity: EntityId) -> bool {
-    match payload {
-        Payload::Conflict(conflict) if matches!(conflict.kind, ConflictKind::Concurrent { .. }) => {
-            conflict
-                .targets
-                .iter()
-                .any(|target| target.entity != entity)
-        }
-        Payload::Resolve(resolve) => match &resolve.resolution {
-            Resolution::Sets { entity: target, .. } => *target != entity,
-            Resolution::Closes(_) => false,
-        },
-        _ => false,
-    }
 }
 
 /// Spec 7.2 rules 7 and 8: what `resolves`, and the parents and base of a

@@ -299,3 +299,20 @@ fn a_conflict_with_an_unknown_member_is_not_understood() {
         .replace(r#""part":"body""#, r#""part":"body","x":1"#);
     assert_eq!(decoded_conflict(&json), Ok(Decoded::NotUnderstood));
 }
+
+#[test]
+fn a_concurrent_conflict_targets_a_part_of_its_own_entity() {
+    assert_eq!(
+        decoded_conflict(&concurrent(&[3], &[target(2, "body")])),
+        wrong("targets", "targets in the entity of the operation")
+    );
+}
+
+#[test]
+fn a_conflict_of_another_kind_may_target_another_entity() {
+    let json = conflict_json("rule", &[3], &[target(2, "body")], r#"{"rule":"r"}"#);
+    assert!(matches!(
+        decoded_conflict(&json),
+        Ok(Decoded::Understood(_))
+    ));
+}

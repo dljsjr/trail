@@ -15,6 +15,3 @@ thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-op = { path = "../trail-op" }
-
-[dev-dependencies]
-trail-id = { path = "../trail-id" }
