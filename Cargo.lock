@@ -1799,6 +1799,7 @@ dependencies = [
  "trail-repo-check",
  "trail-task",
  "trail-testkit",
+ "trail-text",
  "trail-vocab",
 ]
 
@@ -1979,7 +1980,6 @@ dependencies = [
 name = "trail-project"
 version = "0.0.0"
 dependencies = [
- "thiserror",
  "trail-jcs",
  "trail-keys",
  "trail-payload",

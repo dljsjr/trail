@@ -5,6 +5,7 @@ use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_output::Format;
 use trail_task::{Body, Title};
+use trail_text::OneLine;
 use trail_vocab::{TaskKind, TaskPriority, TaskResolution, TaskStatus, UnknownValue, Vocabulary};
 
 #[derive(Debug, Parser)]
@@ -48,11 +49,11 @@ pub enum ProjectCommand {
     Create {
         key: ProjectKey,
         #[arg(long)]
-        name: String,
+        name: OneLine,
         #[arg(long)]
-        description: Option<String>,
+        description: Option<OneLine>,
         #[arg(long)]
-        when_to_read: Option<String>,
+        when_to_read: Option<OneLine>,
     },
     /// List the projects
     List,

@@ -27,6 +27,7 @@ trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-task = { path = "../trail-task" }
+trail-text = { path = "../trail-text" }
 trail-vocab = { path = "../trail-vocab" }
 
 [dev-dependencies]

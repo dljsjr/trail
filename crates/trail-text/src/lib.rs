@@ -16,6 +16,14 @@ impl TryFrom<String> for OneLine {
     }
 }
 
+impl std::str::FromStr for OneLine {
+    type Err = Multiline;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Self::try_from(text.to_owned())
+    }
+}
+
 impl OneLine {
     pub fn as_str(&self) -> &str {
         &self.0

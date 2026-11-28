@@ -59,17 +59,47 @@ fn an_unknown_output_format_is_a_usage_error() {
 }
 
 #[test]
-fn text_with_a_line_break_is_a_usage_error_with_its_cause_on_the_next_line() {
+fn a_project_field_with_a_line_break_is_a_usage_error_that_names_its_flag() {
     let trail = Trail::initialized();
 
-    let run = trail.run(&["project", "create", "APP", "--name", "two\nlines"]);
+    for args in [
+        &["project", "create", "APP", "--name", "two\nlines"][..],
+        &[
+            "project",
+            "create",
+            "APP",
+            "--name",
+            "App",
+            "--description",
+            "two\nlines",
+        ],
+        &[
+            "project",
+            "create",
+            "APP",
+            "--name",
+            "App",
+            "--when-to-read",
+            "two\nlines",
+        ],
+    ] {
+        let flag = args[args.len() - 2];
+        let run = trail.run(args);
 
-    assert_eq!(run.code, 2);
-    assert_eq!(run.stdout, "");
-    assert_eq!(
-        run.stderr,
-        "Error: invalid project name\nCaused by: use one line of text without carriage returns or line feeds\n"
-    );
+        assert_eq!(run.code, 2);
+        assert_eq!(run.stdout, "");
+        assert!(
+            run.stderr.starts_with("Error: invalid value "),
+            "{}",
+            run.stderr
+        );
+        assert!(run.stderr.contains(flag), "{}", run.stderr);
+        assert!(
+            run.stderr.contains("use one line of text"),
+            "{}",
+            run.stderr
+        );
+    }
 }
 
 #[test]

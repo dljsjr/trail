@@ -35,8 +35,13 @@ fn a_board_renders_its_tasks_and_refuses_every_command_after_a_hand_edit() {
     let root = fixture.git_repo("repo");
     let mut board = board(&fixture, &root);
     let app = "APP".parse().unwrap();
-    let project =
-        trail_project::Draft::new("APP".parse().unwrap(), "App".into(), None, None, None).unwrap();
+    let project = trail_project::Draft::new(
+        "APP".parse().unwrap(),
+        "App".parse().unwrap(),
+        None,
+        None,
+        None,
+    );
     board.project_create(project).unwrap();
     let task = board.task_create(&app, None, draft("First")).unwrap();
     let page = root.join(format!(".trail/tasks/APP/{}.md", task.key));

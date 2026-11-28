@@ -33,7 +33,7 @@ impl IdentityConfig for CloneConfig {
 }
 
 fn project(key: &str) -> trail_project::Draft {
-    trail_project::Draft::new(key.parse().unwrap(), key.into(), None, None, None).unwrap()
+    trail_project::Draft::new(key.parse().unwrap(), key.parse().unwrap(), None, None, None)
 }
 
 #[derive(Default)]

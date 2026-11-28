@@ -6,7 +6,7 @@ use trail_task::Draft;
 use trail_testkit::Fixture;
 
 fn project(key: &str) -> trail_project::Draft {
-    trail_project::Draft::new(key.parse().unwrap(), key.into(), None, None, None).unwrap()
+    trail_project::Draft::new(key.parse().unwrap(), key.parse().unwrap(), None, None, None)
 }
 
 fn checked(path: &Path) -> Checked {

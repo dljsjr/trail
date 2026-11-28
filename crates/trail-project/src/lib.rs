@@ -4,10 +4,6 @@ use trail_payload::Create;
 use trail_text::OneLine;
 use trail_vocab::ProjectStatus;
 
-#[derive(Debug, thiserror::Error)]
-#[error("invalid project {0}")]
-pub struct Multiline(&'static str, #[source] trail_text::Multiline);
-
 #[derive(Debug)]
 pub struct Draft {
     key: ProjectKey,
@@ -20,24 +16,18 @@ pub struct Draft {
 impl Draft {
     pub fn new(
         key: ProjectKey,
-        name: String,
-        description: Option<String>,
-        when_to_read: Option<String>,
+        name: OneLine,
+        description: Option<OneLine>,
+        when_to_read: Option<OneLine>,
         status: Option<ProjectStatus>,
-    ) -> Result<Self, Multiline> {
-        let line =
-            |field, value| OneLine::try_from(value).map_err(|source| Multiline(field, source));
-        Ok(Self {
+    ) -> Self {
+        Self {
             key,
-            name: line("name", name)?,
-            description: description
-                .map(|value| line("description", value))
-                .transpose()?,
-            when_to_read: when_to_read
-                .map(|value| line("when_to_read", value))
-                .transpose()?,
+            name,
+            description,
+            when_to_read,
             status,
-        })
+        }
     }
 
     pub fn key(&self) -> &ProjectKey {

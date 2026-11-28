@@ -41,7 +41,7 @@ fn project(directory: &Path, format: Format, command: ProjectCommand) -> Result<
             description,
             when_to_read,
         } => {
-            let draft = trail_project::Draft::new(key, name, description, when_to_read, None)?;
+            let draft = trail_project::Draft::new(key, name, description, when_to_read, None);
             format.project(&open(directory)?.project_create(draft)?)
         }
         ProjectCommand::List => {

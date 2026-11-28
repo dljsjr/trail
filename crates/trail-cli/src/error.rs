@@ -5,8 +5,6 @@ pub enum Error {
     #[error("{0}")]
     Arguments(String),
     #[error(transparent)]
-    ProjectText(#[from] trail_project::Multiline),
-    #[error(transparent)]
     Discover(#[from] trail_discover::Error),
     #[error(transparent)]
     Refusal(#[from] trail_repo_check::Refusal),
@@ -22,7 +20,7 @@ impl Error {
     /// Usage errors exit with 2 and every other kind with 1 (SDD 10).
     pub fn exit_status(&self) -> u8 {
         match self {
-            Self::Arguments(_) | Self::ProjectText(_) => 2,
+            Self::Arguments(_) => 2,
             _ => 1,
         }
     }

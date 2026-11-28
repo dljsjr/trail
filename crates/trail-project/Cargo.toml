@@ -11,7 +11,6 @@ publish.workspace = true
 layer = "domain"
 
 [dependencies]
-thiserror.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-payload = { path = "../trail-payload" }
