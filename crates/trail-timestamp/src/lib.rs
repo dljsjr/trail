@@ -1,5 +1,7 @@
-/// `YYYY-MM-DDTHH:MM:SS.mmmZ` in UTC (storage spec 13.3).
-pub(crate) fn utc(epoch_ms: u64) -> String {
+//! The text form of a time (storage spec 13.3).
+
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ` in UTC, for milliseconds since the Unix epoch.
+pub fn utc(epoch_ms: u64) -> String {
     let (seconds, millis) = (epoch_ms / 1000, epoch_ms % 1000);
     let (days, time_of_day) = (seconds / 86_400, seconds % 86_400);
     let (hour, minute, second) = (

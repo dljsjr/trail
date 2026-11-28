@@ -1977,6 +1977,7 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-payload",
+ "trail-timestamp",
 ]
 
 [[package]]
@@ -1988,6 +1989,7 @@ dependencies = [
  "trail-jcs",
  "trail-name",
  "trail-payload",
+ "trail-timestamp",
 ]
 
 [[package]]
@@ -2127,6 +2129,10 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
 ]
+
+[[package]]
+name = "trail-timestamp"
+version = "0.0.0"
 
 [[package]]
 name = "trail-vocab"

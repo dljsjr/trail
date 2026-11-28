@@ -9,7 +9,6 @@ use trail_payload::FieldName;
 
 mod json;
 mod text;
-mod time;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {

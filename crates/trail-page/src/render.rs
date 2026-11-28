@@ -3,7 +3,7 @@ use trail_jcs::Value;
 use trail_name::Name;
 use trail_payload::{FieldName, RelationType};
 
-use crate::{Entry, Error, Frontmatter, scalar, time};
+use crate::{Entry, Error, Frontmatter, scalar};
 
 /// What a task's page shows. The caller replaces tokens (storage spec 6.4),
 /// writes references as display keys or ids, and writes identities as labels
@@ -80,7 +80,7 @@ fn sorted_fields(fields: &[(FieldName, Value)]) -> Vec<(Name, Entry)> {
 }
 
 fn times(created_at_ms: u64, updated_at_ms: u64) -> [(Name, Entry); 2] {
-    let time = |ms| Entry::Value(Value::String(time::utc(ms)));
+    let time = |ms| Entry::Value(Value::String(trail_timestamp::utc(ms)));
     [
         (fixed("created_at"), time(created_at_ms)),
         (fixed("updated_at"), time(updated_at_ms)),

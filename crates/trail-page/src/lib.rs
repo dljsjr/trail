@@ -6,7 +6,6 @@ mod model;
 mod parse;
 mod render;
 mod scalar;
-mod time;
 
 pub use error::{Error, ValueError};
 pub use model::{Entry, Frontmatter, Page};

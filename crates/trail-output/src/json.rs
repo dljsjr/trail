@@ -5,7 +5,7 @@ use trail_board::{Label, ProjectView, TaskView};
 use trail_jcs::Value;
 use trail_payload::FieldName;
 
-use crate::{field, time::rfc3339};
+use crate::field;
 
 pub fn initialized(repository: &Path) -> Json {
     json!({"path": repository.display().to_string()})
@@ -25,8 +25,8 @@ pub fn task(task: &TaskView) -> Json {
         "assignee": task.assignee.as_ref().map(identity),
         "reporter": task.reporter.as_ref().map(identity),
         "body": task.body,
-        "created_at": task.created_at.map(rfc3339),
-        "updated_at": task.updated_at.map(rfc3339),
+        "created_at": task.created_at.map(trail_timestamp::utc),
+        "updated_at": task.updated_at.map(trail_timestamp::utc),
         "holds_newer_data": task.holds_newer_data,
     })
 }
@@ -40,8 +40,8 @@ pub fn project(project: &ProjectView) -> Json {
         "when_to_read": stored(&project.fields, "when_to_read"),
         "status": stored(&project.fields, "status"),
         "body": project.body,
-        "created_at": project.created_at.map(rfc3339),
-        "updated_at": project.updated_at.map(rfc3339),
+        "created_at": project.created_at.map(trail_timestamp::utc),
+        "updated_at": project.updated_at.map(trail_timestamp::utc),
         "holds_newer_data": project.holds_newer_data,
     })
 }

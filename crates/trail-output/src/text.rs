@@ -1,7 +1,7 @@
 use trail_board::{Label, ProjectView, TaskView};
 use trail_jcs::Value;
 
-use crate::{field, json, time::rfc3339};
+use crate::{field, json};
 
 pub fn task(task: &TaskView) -> String {
     let stored = |name| field(&task.fields, name).map(shown);
@@ -20,8 +20,8 @@ pub fn task(task: &TaskView) -> String {
             ("Parent", task.parent.as_ref().map(Label::full)),
             ("Assignee", task.assignee.as_ref().map(identity)),
             ("Reporter", task.reporter.as_ref().map(identity)),
-            ("Created", task.created_at.map(rfc3339)),
-            ("Updated", task.updated_at.map(rfc3339)),
+            ("Created", task.created_at.map(trail_timestamp::utc)),
+            ("Updated", task.updated_at.map(trail_timestamp::utc)),
         ],
         &task.body,
     )
@@ -56,8 +56,8 @@ pub fn project(project: &ProjectView) -> String {
             ("Description", stored("description")),
             ("When to read", stored("when_to_read")),
             ("Status", stored("status")),
-            ("Created", project.created_at.map(rfc3339)),
-            ("Updated", project.updated_at.map(rfc3339)),
+            ("Created", project.created_at.map(trail_timestamp::utc)),
+            ("Updated", project.updated_at.map(trail_timestamp::utc)),
         ],
         &project.body,
     )

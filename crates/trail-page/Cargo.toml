@@ -15,6 +15,7 @@ thiserror.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-name = { path = "../trail-name" }
 trail-payload = { path = "../trail-payload" }
+trail-timestamp = { path = "../trail-timestamp" }
 
 [dev-dependencies]
 proptest.workspace = true
