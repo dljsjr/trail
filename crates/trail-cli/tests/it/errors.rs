@@ -32,6 +32,10 @@ fn a_missing_argument_or_command_is_a_usage_error_on_one_line() {
             &["task"],
             "Error: A command is required. Use --help to see the commands.\n",
         ),
+        (
+            &[],
+            "Error: A command is required. Use --help to see the commands.\n",
+        ),
         (&["bogus"], "Error: Unrecognized subcommand 'bogus'\n"),
     ] {
         let run = trail.run(args);

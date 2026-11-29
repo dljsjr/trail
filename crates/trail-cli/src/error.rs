@@ -41,13 +41,12 @@ impl Error {
 
 impl From<clap::Error> for Error {
     fn from(error: clap::Error) -> Self {
-        Self::Arguments(
-            if error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
+        Self::Arguments(match error.kind() {
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand | ErrorKind::MissingSubcommand => {
                 "A command is required. Use --help to see the commands.".to_owned()
-            } else {
-                rejected_value(&error).unwrap_or_else(|| summary(&error))
-            },
-        )
+            }
+            _ => rejected_value(&error).unwrap_or_else(|| summary(&error)),
+        })
     }
 }
 
