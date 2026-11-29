@@ -39,9 +39,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (
             Error::NewerData(item),
-            format!(
-                "Cannot change the item {item}: it has changes from a newer Trail. Update Trail."
-            ),
+            format!("The item {item} has changes from a newer Trail. Update Trail."),
         ),
         (
             Error::SaveIdentity("bad".into()),

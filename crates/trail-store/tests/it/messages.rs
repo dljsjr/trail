@@ -21,7 +21,7 @@ fn each_error_says_what_is_wrong_with_the_setup() {
         ),
         (
             Error::OrphanedRefs("refs/trail/tasks".to_owned()),
-            "Git refs exist without the shared settings: refs/trail/tasks",
+            "Trail data is damaged: the Git ref refs/trail/config is missing, but these exist: refs/trail/tasks",
         ),
     ];
     for (error, message) in cases {

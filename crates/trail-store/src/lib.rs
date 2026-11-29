@@ -36,7 +36,9 @@ pub enum Error {
     AlreadyInitialized,
     #[error("The Git ref {0} exists.")]
     TrackedStore(String),
-    #[error("Git refs exist without the shared settings: {0}")]
+    #[error(
+        "Trail data is damaged: the Git ref refs/trail/config is missing, but these exist: {0}"
+    )]
     OrphanedRefs(String),
     #[error("Trail data is damaged: the shared settings commit {0} has a parent.")]
     ConfigParents(String),

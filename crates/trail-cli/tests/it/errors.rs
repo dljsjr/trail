@@ -16,12 +16,30 @@ fn an_unknown_flag_is_a_usage_error() {
 
     assert_eq!(run.code, 2);
     assert_eq!(run.stdout, "");
-    assert!(
-        run.stderr
-            .starts_with("Error: Unexpected argument '--bogus' found\n"),
-        "{}",
-        run.stderr
-    );
+    assert_eq!(run.stderr, "Error: Unexpected argument '--bogus' found\n");
+}
+
+#[test]
+fn a_missing_argument_or_command_is_a_usage_error_on_one_line() {
+    let trail = Trail::initialized();
+
+    for (args, message) in [
+        (
+            &["project", "create", "APP"][..],
+            "Error: The following required arguments were not provided: --name <NAME>\n",
+        ),
+        (
+            &["task"],
+            "Error: A command is required. Use --help to see the commands.\n",
+        ),
+        (&["bogus"], "Error: Unrecognized subcommand 'bogus'\n"),
+    ] {
+        let run = trail.run(args);
+
+        assert_eq!(run.code, 2, "{args:?}");
+        assert_eq!(run.stdout, "");
+        assert_eq!(run.stderr, message);
+    }
 }
 
 #[test]

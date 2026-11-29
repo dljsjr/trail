@@ -42,7 +42,7 @@ pub enum Error {
         "Git setting trail.identity names {0}, which is not in this repository. Run `git config --unset trail.identity`."
     )]
     MissingIdentity(EntityId),
-    #[error("Cannot change the item {0}: it has changes from a newer Trail. Update Trail.")]
+    #[error("The item {0} has changes from a newer Trail. Update Trail.")]
     NewerData(EntityId),
     #[error("Saved your identity, but cannot set the Git setting trail.identity.")]
     SaveIdentity(#[source] BoxError),

@@ -41,10 +41,13 @@ impl Error {
 
 impl From<clap::Error> for Error {
     fn from(error: clap::Error) -> Self {
-        Self::Arguments(match rejected_value(&error) {
-            Some(message) => message,
-            None => capitalized(error.to_string().trim_end()),
-        })
+        Self::Arguments(
+            if error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
+                "A command is required. Use --help to see the commands.".to_owned()
+            } else {
+                rejected_value(&error).unwrap_or_else(|| summary(&error))
+            },
+        )
     }
 }
 
@@ -65,8 +68,16 @@ fn rejected_value(error: &clap::Error) -> Option<String> {
     Some(message)
 }
 
+/// clap follows its message with tips, a usage block, and a pointer to `--help`, each after a blank line. A usage error is one line, so only the first paragraph stays.
+fn summary(error: &clap::Error) -> String {
+    let text = error.to_string();
+    let paragraph = text.split("\n\n").next().unwrap_or_default();
+    let message = paragraph.strip_prefix("error: ").unwrap_or(paragraph);
+    let line: Vec<_> = message.lines().map(str::trim).collect();
+    capitalized(&line.join(" "))
+}
+
 fn capitalized(message: &str) -> String {
-    let message = message.strip_prefix("error: ").unwrap_or(message);
     let mut chars = message.chars();
     chars
         .next()
