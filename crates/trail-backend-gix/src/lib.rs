@@ -28,13 +28,13 @@ type Observer = Box<dyn Fn(trail_fsync::Event<'_>)>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Trail cannot open the Git repository: {path}")]
+    #[error("Cannot open the Git repository: {path}")]
     Open {
         path: PathBuf,
         #[source]
         source: gix::Error,
     },
-    #[error("Trail cannot create the directory for its lock file: {path}")]
+    #[error("Cannot create the directory for the lock file: {path}")]
     LockDirectory {
         path: PathBuf,
         #[source]
@@ -44,38 +44,36 @@ pub enum Error {
     Lock(#[from] trail_lock::Error),
     #[error(transparent)]
     Durability(#[from] trail_fsync::Error),
-    #[error("Trail cannot read the Git refs under refs/trail-remotes/.")]
+    #[error("Cannot read the Git refs under refs/trail-remotes/.")]
     TrackingRefs(#[source] gix::Error),
-    #[error("Trail cannot read this Git ref: {name}")]
+    #[error("Cannot read the Git ref {name}.")]
     ReadRef {
         name: StoreRef,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error(
-        "The Git ref {0} points to another ref. Trail needs a ref that points straight to a commit."
-    )]
+    #[error("The Git ref {0} points to another ref. It must point to a commit.")]
     SymbolicRef(StoreRef),
-    #[error("Trail cannot update this Git ref: {name}")]
+    #[error("Cannot update the Git ref {name}.")]
     MoveRef {
         name: StoreRef,
         #[source]
         source: gix::Error,
     },
-    #[error("Trail cannot read this Git {kind}: {id}")]
+    #[error("Cannot read the Git {kind} {id}.")]
     ReadObject {
         kind: Kind,
         id: gix::ObjectId,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("Trail cannot write a Git {kind}.")]
+    #[error("Cannot write a Git {kind}.")]
     WriteObject {
         kind: Kind,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("Trail cannot write a Git tree entry with mode {0:o}.")]
+    #[error("Cannot write a Git tree entry with mode {0:o}.")]
     Mode(u16),
 }
 

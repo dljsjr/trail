@@ -43,10 +43,7 @@ fn open_git(path: &Path) -> Git {
 }
 
 fn creates_only_the_immutable_config_ref<B: Backend>(fresh: impl Fn() -> B) {
-    assert!(matches!(
-        Store::open(fresh()),
-        Err(Error::MissingConfig(StoreRef::Config))
-    ));
+    assert!(matches!(Store::open(fresh()), Err(Error::MissingConfig)));
     let mut observed = Observer(Vec::new());
     let store = Store::init(
         fresh(),
@@ -204,7 +201,7 @@ fn refuses_reinitialization<B: Backend>(backend: B) -> B::Id {
             |_| {},
             &mut observer
         ),
-        Err(Error::AlreadyInitialized(StoreRef::Config))
+        Err(Error::AlreadyInitialized)
     ));
     assert!(observer.0.is_empty());
     tip

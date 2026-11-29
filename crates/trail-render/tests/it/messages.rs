@@ -12,25 +12,25 @@ fn each_error_names_the_file_and_the_fix() {
     let cases = [
         (
             Error::HandEdited { path: path.clone() },
-            "The task file /work/repo/.trail/tasks/APP/APP-abcd.md was changed by hand, so Trail did not run this command. Undo the change, or delete the file so that Trail writes it again.".to_owned(),
+            "/work/repo/.trail/tasks/APP/APP-abcd.md was changed by hand. Undo the change, or delete the file.".to_owned(),
         ),
         (
             Error::Page {
                 entity,
                 source: trail_page::Error::NoOpeningRule,
             },
-            format!("Trail cannot write the task file for this item: {entity}"),
+            format!("Cannot write the task file for {entity}."),
         ),
         (
             Error::Remove {
                 path,
                 source: io::Error::other("bad"),
             },
-            "Trail cannot remove this file: /work/repo/.trail/tasks/APP/APP-abcd.md".to_owned(),
+            "Cannot remove the file: /work/repo/.trail/tasks/APP/APP-abcd.md".to_owned(),
         ),
         (
             Error::Clock(clock),
-            "Trail cannot read the system clock.".to_owned(),
+            "Cannot read the system clock.".to_owned(),
         ),
     ];
     for (error, message) in cases {

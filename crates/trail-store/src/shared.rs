@@ -11,7 +11,7 @@ pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
     let id = backend
         .tip(REF)
         .map_err(Error::backend)?
-        .ok_or(Error::MissingConfig(REF))?;
+        .ok_or(Error::MissingConfig)?;
     let commit = backend.commit(id).map_err(Error::backend)?;
     if !commit.parents.is_empty() {
         return Err(Error::ConfigParents(id.to_string()));
@@ -42,7 +42,7 @@ pub(crate) fn create<B: Backend>(
     observer: &mut dyn RefObserver<B::Id>,
 ) -> Result<Config, Error> {
     if backend.tip(REF).map_err(Error::backend)?.is_some() {
-        return Err(Error::AlreadyInitialized(REF));
+        return Err(Error::AlreadyInitialized);
     }
     if let Some(name) = backend.tracking_ref().map_err(Error::backend)? {
         return Err(Error::TrackedStore(name));

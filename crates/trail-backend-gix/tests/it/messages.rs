@@ -17,18 +17,19 @@ fn each_error_names_what_trail_could_not_do_with_git() {
                 path: path.clone(),
                 source: io::Error::other("bad"),
             },
-            "Trail cannot create the directory for its lock file: /work/repo/.git".to_owned(),
+            "Cannot create the directory for the lock file: /work/repo/.git".to_owned(),
         ),
         (
             Error::ReadRef {
                 name: StoreRef::Config,
                 source: "bad".into(),
             },
-            "Trail cannot read this Git ref: refs/trail/config".to_owned(),
+            "Cannot read the Git ref refs/trail/config.".to_owned(),
         ),
         (
             Error::SymbolicRef(StoreRef::Config),
-            "The Git ref refs/trail/config points to another ref. Trail needs a ref that points straight to a commit.".to_owned(),
+            "The Git ref refs/trail/config points to another ref. It must point to a commit."
+                .to_owned(),
         ),
         (
             Error::ReadObject {
@@ -36,18 +37,18 @@ fn each_error_names_what_trail_could_not_do_with_git() {
                 id,
                 source: "bad".into(),
             },
-            format!("Trail cannot read this Git tree: {id}"),
+            format!("Cannot read the Git tree {id}."),
         ),
         (
             Error::WriteObject {
                 kind: Kind::Blob,
                 source: "bad".into(),
             },
-            "Trail cannot write a Git blob.".to_owned(),
+            "Cannot write a Git blob.".to_owned(),
         ),
         (
             Error::Mode(0o100755),
-            "Trail cannot write a Git tree entry with mode 100755.".to_owned(),
+            "Cannot write a Git tree entry with mode 100755.".to_owned(),
         ),
     ];
     for (error, message) in cases {
@@ -65,11 +66,11 @@ fn a_lock_or_durability_failure_shows_its_own_message() {
 
     assert_eq!(
         Error::from(lock).to_string(),
-        "Another Trail command did not finish within 10 minutes. Run your command again. Lock file: /work/repo/.git/trail/lock"
+        "Another Trail command did not finish in 10 minutes. Lock file: /work/repo/.git/trail/lock"
     );
     assert_eq!(
         Error::from(durability).to_string(),
-        "The Git setting trail.durability is \"x\". Use full, ordered, or off."
+        "Git setting trail.durability is \"x\". Use full, ordered, or off."
     );
 }
 
@@ -85,7 +86,7 @@ fn a_repository_that_cannot_be_opened_is_named() {
     assert_eq!(
         error.to_string(),
         format!(
-            "Trail cannot open the Git repository: {}",
+            "Cannot open the Git repository: {}",
             repo.join(".git").display()
         )
     );

@@ -21,7 +21,7 @@ pub enum Error {
     Backend(#[from] trail_backend_gix::Error),
     #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error("Trail cannot set up this repository.")]
+    #[error("Cannot set up Trail.")]
     Board(#[from] trail_board::Error),
 }
 

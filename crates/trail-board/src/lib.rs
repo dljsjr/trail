@@ -28,9 +28,7 @@ type Wait = Box<dyn Fn(&dyn Display)>;
 pub enum Error {
     #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error(
-        "This repository already holds Trail data fetched from a remote (Git refs under refs/trail-remotes/). Trail cannot use it yet."
-    )]
+    #[error("This repository has Trail data from a remote. Trail cannot use it yet.")]
     TrackedStore(#[source] trail_store::Error),
     #[error("The history of the item {entity} is not valid.")]
     Log {
@@ -38,45 +36,39 @@ pub enum Error {
         #[source]
         source: trail_log::Error,
     },
-    #[error("Trail cannot get your identity.")]
+    #[error("Cannot get your identity.")]
     IdentityConfig(#[source] BoxError),
     #[error(
-        "The Git setting trail.identity names the identity {0}, but this repository has no such identity in its Trail data. Run `git config --unset trail.identity` to remove the setting."
+        "Git setting trail.identity names {0}, which is not in this repository. Run `git config --unset trail.identity`."
     )]
     MissingIdentity(EntityId),
-    #[error(
-        "Trail cannot change the item {0}. It has changes that this version of Trail does not understand. Update Trail."
-    )]
+    #[error("Cannot change the item {0}: it has changes from a newer Trail. Update Trail.")]
     NewerData(EntityId),
-    #[error(
-        "Trail saved your identity in its data, but it did not save the Git setting trail.identity."
-    )]
+    #[error("Saved your identity, but cannot set the Git setting trail.identity.")]
     SaveIdentity(#[source] BoxError),
-    #[error("Trail cannot read the system clock.")]
+    #[error("Cannot read the system clock.")]
     Time(#[from] std::time::SystemTimeError),
-    #[error("Trail cannot write the new change.")]
+    #[error(transparent)]
     Encode(#[from] trail_op::Error),
-    #[error("A project with the key {0} already exists. Use a different key.")]
+    #[error("The project {0} already exists.")]
     DuplicateProject(trail_keys::ProjectKey),
-    #[error("There is no project with the key {0}. Run `trail project list` to see the projects.")]
+    #[error("No project has the key {0}. Run `trail project list` to see the projects.")]
     ProjectNotFound(trail_keys::ProjectKey),
     #[error("More than one project has the key {0}.")]
     AmbiguousProject(trail_keys::ProjectKey),
     #[error("The parent task {0} has no known project.")]
     ParentPlacement(EntityId),
-    #[error("There is no identity with the ID {0}.")]
+    #[error("No identity has the ID {0}.")]
     IdentityNotFound(EntityId),
-    #[error(
-        "There is no change to write. Give at least one field to change, such as --title or --status."
-    )]
+    #[error("No field to change. Use an option such as --title or --status.")]
     EmptyUpdate,
-    #[error(transparent)]
+    #[error("Cannot find the task.")]
     Resolve(#[from] trail_keys::ResolveError),
     #[error(transparent)]
     Task(#[from] trail_task::Error),
-    #[error(transparent)]
-    CheckRender(RenderError),
-    #[error("Trail saved the change, but it could not update the task files.")]
+    #[error("Cannot run the command.")]
+    CheckRender(#[source] RenderError),
+    #[error("Saved the change, but cannot update the task files.")]
     Render(#[source] RenderError),
 }
 

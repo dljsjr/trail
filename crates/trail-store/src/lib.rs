@@ -30,50 +30,44 @@ impl<I> RefObserver<I> for () {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error(
-        "The Git ref {0} does not exist, so Trail is not set up in this repository. Run `trail init` to set it up."
-    )]
-    MissingConfig(StoreRef),
-    #[error("Trail is already set up here: the Git ref {0} exists.")]
-    AlreadyInitialized(StoreRef),
+    #[error("Trail is not set up in this repository. Run `trail init`.")]
+    MissingConfig,
+    #[error("Trail is already set up here.")]
+    AlreadyInitialized,
     #[error("The Git ref {0} exists.")]
     TrackedStore(String),
-    #[error("Some Trail data exists without shared settings. These Git refs exist: {0}")]
+    #[error("Git refs exist without the shared settings: {0}")]
     OrphanedRefs(String),
-    #[error(
-        "Trail data is damaged: the commit {0} of the shared settings has a parent. It must have none."
-    )]
+    #[error("Trail data is damaged: the shared settings commit {0} has a parent.")]
     ConfigParents(String),
     #[error(
-        "Trail data is damaged: the commit {commit} of the shared settings must hold only the file config.json."
+        "Trail data is damaged: commit {commit} of the shared settings must hold only config.json."
     )]
     ConfigTree { commit: String },
-    #[error("Trail data is damaged: the shared settings in the commit {commit} are not valid.")]
+    #[error("Trail data is damaged: the shared settings in commit {commit} are not valid.")]
     ConfigBytes {
         commit: String,
         #[source]
         source: trail_config::Error,
     },
-    #[error("Trail data is damaged: the layout of the Git tree {tree} is not valid.")]
+    #[error("Trail data is damaged: the layout of Git tree {tree} is not valid.")]
     Layout {
         tree: String,
         #[source]
         source: trail_layout::Error,
     },
-    #[error("Trail data is damaged: the Git tree {0} is empty.")]
+    #[error("Trail data is damaged: Git tree {0} is empty.")]
     EmptyTree(String),
-    #[error("Trail data is damaged: the entries of the Git tree {0} are not in order.")]
+    #[error("Trail data is damaged: the entries of Git tree {0} are not in order.")]
     TreeOrder(String),
-    #[error(
-        "Trail data is damaged: the entry {entry:?} in the Git tree {tree} has the unexpected mode {mode:o}."
-    )]
+    #[error("Trail data is damaged: entry {entry:?} of Git tree {tree} has mode {mode:o}.")]
     TreeMode {
         tree: String,
         entry: String,
         mode: u16,
     },
     #[error(
-        "Trail data is damaged: the name {name:?} in the Git tree {tree} is not a valid history part name."
+        "Trail data is damaged: the name {name:?} in Git tree {tree} is not a history part name."
     )]
     ChunkName {
         tree: String,
@@ -83,11 +77,9 @@ pub enum Error {
     },
     #[error(transparent)]
     Prolly(#[from] trail_prolly::Error),
-    #[error(
-        "Trail data is damaged: the change {0} belongs to another item, or to another kind of item, than its history."
-    )]
+    #[error("Trail data is damaged: the change {0} does not belong to its history.")]
     WrongRecord(OpId),
-    #[error("The history of the item {entity} in the Git tree {tree} is not valid.")]
+    #[error("The history of the item {entity} in Git tree {tree} is not valid.")]
     InvalidLog {
         entity: EntityId,
         tree: String,
@@ -98,7 +90,7 @@ pub enum Error {
     EmptyTransaction,
     #[error("An append needs at least one change.")]
     EmptyAppend,
-    #[error("A change of type {} cannot go on the Git ref for {} items.",
+    #[error("A {} change cannot go on the Git ref for {} items.",
         .actual.as_str(),
         .expected.as_str())]
     WrongType {
@@ -109,24 +101,22 @@ pub enum Error {
     MissingEntity(EntityId),
     #[error("The item {0} already exists.")]
     EntityExists(EntityId),
-    #[error("A change that creates an item cannot apply to the existing item {0}.")]
+    #[error("A create change cannot apply to the existing item {0}.")]
     CreateOnExistingItem(EntityId),
     #[error(
-        "The change {} needs an item to apply to, but it has none. A change that creates an item must come first.",
+        "The change {} has no item to apply to. A change that creates the item must come first.",
         .0.as_str()
     )]
     ChangeWithoutItem(OpKind),
-    #[error("Trail cannot add merge changes outside a merge.")]
+    #[error("Cannot add merge changes outside a merge.")]
     MergeAppend,
-    #[error("Trail cannot write the new change.")]
+    #[error(transparent)]
     Encode(#[from] trail_op::Error),
-    #[error(
-        "Trail data is damaged: the node {0} of a history index holds both history parts and index trees."
-    )]
+    #[error("Trail data is damaged: the index node {0} holds both history parts and index trees.")]
     MixedNode(String),
     #[error(transparent)]
     Backend(Box<dyn StdError + Send + Sync>),
-    #[error("The Git ref {name} changed while Trail was writing. Run your command again.")]
+    #[error("The Git ref {name} changed during the write. Run the command again.")]
     RefMoved {
         name: StoreRef,
         expected: Option<String>,

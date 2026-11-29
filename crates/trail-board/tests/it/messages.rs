@@ -15,8 +15,10 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
     let clock = UNIX_EPOCH.duration_since(SystemTime::now()).unwrap_err();
     let cases = [
         (
-            Error::TrackedStore(trail_store::Error::TrackedStore("refs/trail-remotes/o".into())),
-            "This repository already holds Trail data fetched from a remote (Git refs under refs/trail-remotes/). Trail cannot use it yet.".to_owned(),
+            Error::TrackedStore(trail_store::Error::TrackedStore(
+                "refs/trail-remotes/o".into(),
+            )),
+            "This repository has Trail data from a remote. Trail cannot use it yet.".to_owned(),
         ),
         (
             Error::Log {
@@ -27,39 +29,35 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (
             Error::IdentityConfig("bad".into()),
-            "Trail cannot get your identity.".to_owned(),
+            "Cannot get your identity.".to_owned(),
         ),
         (
             Error::MissingIdentity(item),
             format!(
-                "The Git setting trail.identity names the identity {item}, but this repository has no such identity in its Trail data. Run `git config --unset trail.identity` to remove the setting."
+                "Git setting trail.identity names {item}, which is not in this repository. Run `git config --unset trail.identity`."
             ),
         ),
         (
             Error::NewerData(item),
             format!(
-                "Trail cannot change the item {item}. It has changes that this version of Trail does not understand. Update Trail."
+                "Cannot change the item {item}: it has changes from a newer Trail. Update Trail."
             ),
         ),
         (
             Error::SaveIdentity("bad".into()),
-            "Trail saved your identity in its data, but it did not save the Git setting trail.identity.".to_owned(),
+            "Saved your identity, but cannot set the Git setting trail.identity.".to_owned(),
         ),
         (
             Error::Time(clock),
-            "Trail cannot read the system clock.".to_owned(),
-        ),
-        (
-            Error::Encode(trail_op::Error::NotAnObject),
-            "Trail cannot write the new change.".to_owned(),
+            "Cannot read the system clock.".to_owned(),
         ),
         (
             Error::DuplicateProject(key),
-            "A project with the key APP already exists. Use a different key.".to_owned(),
+            "The project APP already exists.".to_owned(),
         ),
         (
             Error::ProjectNotFound("APP".parse().unwrap()),
-            "There is no project with the key APP. Run `trail project list` to see the projects.".to_owned(),
+            "No project has the key APP. Run `trail project list` to see the projects.".to_owned(),
         ),
         (
             Error::AmbiguousProject("APP".parse().unwrap()),
@@ -71,15 +69,15 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (
             Error::IdentityNotFound(item),
-            format!("There is no identity with the ID {item}."),
+            format!("No identity has the ID {item}."),
         ),
         (
             Error::EmptyUpdate,
-            "There is no change to write. Give at least one field to change, such as --title or --status.".to_owned(),
+            "No field to change. Use an option such as --title or --status.".to_owned(),
         ),
         (
             Error::Render("bad".into()),
-            "Trail saved the change, but it could not update the task files.".to_owned(),
+            "Saved the change, but cannot update the task files.".to_owned(),
         ),
     ];
     for (error, message) in cases {
@@ -90,19 +88,32 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
 #[test]
 fn an_error_from_a_lower_layer_that_says_it_all_is_shown_as_it_is() {
     assert_eq!(
-        Error::from(ResolveError::NotFound("APP-zzzz".to_owned())).to_string(),
-        "No task matches \"APP-zzzz\". Run `trail task list` to see the tasks."
-    );
-    assert_eq!(
         Error::from(trail_task::Error::ParentProject).to_string(),
         "A subtask must be in the same project as its parent."
     );
     assert_eq!(
-        Error::CheckRender("The task file x was changed by hand.".into()).to_string(),
-        "The task file x was changed by hand."
-    );
-    assert_eq!(
         Error::from(trail_store::Error::EmptyAppend).to_string(),
         "An append needs at least one change."
+    );
+    assert_eq!(
+        Error::from(trail_op::Error::NotAnObject).to_string(),
+        "The change record is not a JSON object."
+    );
+}
+
+#[test]
+fn a_task_that_cannot_be_found_and_a_command_that_cannot_run_name_what_failed() {
+    let not_found = Error::from(ResolveError::NotFound("APP-zzzz".to_owned()));
+    let hand_edited = Error::CheckRender("x was changed by hand.".into());
+
+    assert_eq!(not_found.to_string(), "Cannot find the task.");
+    assert_eq!(
+        std::error::Error::source(&not_found).unwrap().to_string(),
+        "No task matches \"APP-zzzz\". Run `trail task list` to see the tasks."
+    );
+    assert_eq!(hand_edited.to_string(), "Cannot run the command.");
+    assert_eq!(
+        std::error::Error::source(&hand_edited).unwrap().to_string(),
+        "x was changed by hand."
     );
 }
