@@ -9,45 +9,42 @@ use std::{
 use crate::Trail;
 
 #[test]
-fn an_unknown_flag_is_a_usage_error() {
+fn an_unknown_flag_is_clap_s_usage_error() {
     let trail = Trail::initialized();
 
     let run = trail.run(&["project", "list", "--bogus"]);
 
     assert_eq!(run.code, 2);
     assert_eq!(run.stdout, "");
-    assert_eq!(run.stderr, "Error: Unexpected argument '--bogus' found\n");
+    assert!(
+        run.stderr
+            .starts_with("error: unexpected argument '--bogus' found"),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stderr.contains("Usage:"), "{}", run.stderr);
 }
 
 #[test]
-fn a_missing_argument_or_command_is_a_usage_error_on_one_line() {
+fn a_missing_argument_or_command_gets_clap_s_usage_output() {
     let trail = Trail::initialized();
 
-    for (args, message) in [
-        (
-            &["project", "create", "APP"][..],
-            "Error: The following required arguments were not provided: --name <NAME>\n",
-        ),
-        (
-            &["task"],
-            "Error: A command is required. Use --help to see the commands.\n",
-        ),
-        (
-            &[],
-            "Error: A command is required. Use --help to see the commands.\n",
-        ),
-        (&["bogus"], "Error: Unrecognized subcommand 'bogus'\n"),
+    for args in [
+        &["project", "create", "APP"][..],
+        &["task"],
+        &[],
+        &["bogus"],
     ] {
         let run = trail.run(args);
 
         assert_eq!(run.code, 2, "{args:?}");
         assert_eq!(run.stdout, "");
-        assert_eq!(run.stderr, message);
+        assert!(run.stderr.contains("Usage:"), "{args:?}: {}", run.stderr);
     }
 }
 
 #[test]
-fn a_malformed_value_is_a_usage_error_that_names_the_argument_and_the_rule() {
+fn a_malformed_value_is_clap_s_usage_error_with_our_rule() {
     let trail = Trail::initialized();
 
     let run = trail.run(&["project", "show", "app"]);
@@ -55,12 +52,17 @@ fn a_malformed_value_is_a_usage_error_that_names_the_argument_and_the_rule() {
     assert_eq!(run.code, 2);
     assert_eq!(run.stdout, "");
     assert!(
-        run.stderr.starts_with(
-            "Error: The value for <KEY> is not valid. \"app\" is not a project key. Use 2 to 16 uppercase letters or digits, starting with a letter.\n"
-        ),
+        run.stderr
+            .starts_with("error: invalid value 'app' for '<KEY>'"),
         "{}",
         run.stderr
     );
+    assert!(
+        run.stderr.contains("\"app\" is not a project key. Use 2 to 16 uppercase letters or digits, starting with a letter."),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stderr.contains("--help"), "{}", run.stderr);
 }
 
 #[test]
@@ -104,7 +106,7 @@ fn a_project_field_with_a_line_break_is_a_usage_error_that_names_its_flag() {
         assert_eq!(run.code, 2);
         assert_eq!(run.stdout, "");
         assert!(
-            run.stderr.starts_with("Error: The value for "),
+            run.stderr.starts_with("error: invalid value "),
             "{}",
             run.stderr
         );
@@ -266,9 +268,11 @@ fn a_bad_assignee_names_the_value_and_the_two_forms() {
 
     assert_eq!(run.code, 2);
     assert!(
-        run.stderr.starts_with(
-            "Error: The value for --assignee <ASSIGNEE> is not valid. \"someone\" is not an identity ID. Use an identity ID, or none for no assignee.\n"
-        ),
+        run.stderr.contains(
+            "\"someone\" is not an identity ID. Use an identity ID, or none for no assignee."
+        ) && run
+            .stderr
+            .starts_with("error: invalid value 'someone' for '--assignee <ASSIGNEE>'"),
         "{}",
         run.stderr
     );
@@ -417,9 +421,17 @@ fn a_bad_task_key_is_a_usage_error_that_shows_the_form() {
     let run = trail.run(&["task", "show", "bad key"]);
 
     assert_eq!(run.code, 2);
-    assert_eq!(
-        run.stderr,
-        "Error: The value for <TASK> is not valid. \"bad key\" is not a task key or ID. A key looks like APP-9dv4.\n"
+    assert!(
+        run.stderr
+            .starts_with("error: invalid value 'bad key' for '<TASK>'"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr
+            .contains("\"bad key\" is not a task key or ID. A key looks like APP-9dv4."),
+        "{}",
+        run.stderr
     );
 }
 

@@ -278,7 +278,7 @@ fn other_malformed_task_arguments_are_usage_errors() {
 
         assert_eq!(run.code, 2, "{args:?}: {}", run.stderr);
         assert_eq!(run.stdout, "");
-        assert!(run.stderr.starts_with("Error: "), "{}", run.stderr);
+        assert!(run.stderr.starts_with("error: "), "{}", run.stderr);
     }
 }
 

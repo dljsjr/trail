@@ -13,14 +13,7 @@ use args::Cli;
 use error::Error;
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
-        Ok(cli) => cli,
-        Err(error) if !error.use_stderr() => {
-            print!("{error}");
-            return ExitCode::SUCCESS;
-        }
-        Err(error) => return fail(&Error::from(error)),
-    };
+    let cli = Cli::parse();
     match run::run(cli).and_then(|output| writeln!(io::stdout(), "{output}").map_err(Error::Output))
     {
         Ok(()) => ExitCode::SUCCESS,
@@ -28,7 +21,8 @@ fn main() -> ExitCode {
     }
 }
 
+/// clap reports usage errors itself, with exit status 2; every other failure exits with 1 (SDD 10).
 fn fail(error: &Error) -> ExitCode {
     eprint!("{}", error.report());
-    ExitCode::from(error.exit_status())
+    ExitCode::FAILURE
 }
