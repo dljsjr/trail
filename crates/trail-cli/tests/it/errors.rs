@@ -34,7 +34,7 @@ fn a_malformed_value_is_a_usage_error_that_names_the_argument_and_the_rule() {
     assert_eq!(run.stdout, "");
     assert!(
         run.stderr.starts_with(
-            "Error: The value for <KEY> is not valid. \"app\" is not a valid project key. Use 2 to 16 uppercase letters or digits, and start with a letter.\n"
+            "Error: The value for <KEY> is not valid. \"app\" is not a project key. Use 2 to 16 uppercase letters or digits, starting with a letter.\n"
         ),
         "{}",
         run.stderr
@@ -48,11 +48,7 @@ fn an_unknown_output_format_is_a_usage_error() {
     let run = trail.run(&["-f", "toon", "project", "list"]);
 
     assert_eq!(run.code, 2);
-    assert!(
-        run.stderr.contains("Use one of: text, json"),
-        "{}",
-        run.stderr
-    );
+    assert!(run.stderr.contains("Use text or json"), "{}", run.stderr);
 }
 
 #[test]
@@ -92,8 +88,7 @@ fn a_project_field_with_a_line_break_is_a_usage_error_that_names_its_flag() {
         );
         assert!(run.stderr.contains(flag), "{}", run.stderr);
         assert!(
-            run.stderr
-                .contains("Use one line of text, without line breaks."),
+            run.stderr.contains("Use one line of text."),
             "{}",
             run.stderr
         );
@@ -109,8 +104,7 @@ fn a_directory_outside_any_repository_is_an_environment_error() {
     assert_eq!(run.code, 1);
     assert_eq!(run.stdout, "");
     assert!(
-        run.stderr
-            .starts_with("Error: There is no Git repository in "),
+        run.stderr.starts_with("Error: Not in a Git repository: "),
         "{}",
         run.stderr
     );
@@ -127,7 +121,7 @@ fn a_repository_without_trail_data_says_how_to_set_it_up() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: The Git ref refs/trail/config does not exist, so Trail is not set up in this repository. Run `trail init` to set it up.\n"
+        "Error: Trail is not set up in this repository. Run `trail init`.\n"
     );
 }
 
@@ -141,7 +135,7 @@ fn a_second_init_names_what_failed_and_then_its_cause_on_its_own_line() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: Trail cannot set up this repository.\nCause: Trail is already set up here: the Git ref refs/trail/config exists.\n"
+        "Error: Cannot set up Trail.\nCause: Trail is already set up here.\n"
     );
 }
 
@@ -155,7 +149,7 @@ fn a_missing_project_is_an_error_with_nothing_on_stdout() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: There is no project with the key NOPE. Run `trail project list` to see the projects.\n"
+        "Error: No project has the key NOPE. Run `trail project list` to see the projects.\n"
     );
 }
 
@@ -169,7 +163,7 @@ fn a_missing_task_is_an_error_that_names_the_reference() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: No task matches \"APP-zzzz\". Run `trail task list` to see the tasks.\n"
+        "Error: Cannot find the task.\nCause: No task matches \"APP-zzzz\". Run `trail task list` to see the tasks.\n"
     );
 }
 
@@ -197,11 +191,9 @@ fn a_prune_expire_warning_goes_to_stderr_and_the_command_goes_on() {
 
     assert_eq!(run.code, 0);
     assert_eq!(run.stdout, "No projects found.\n");
-    assert!(
-        run.stderr
-            .starts_with("Warning: The Git setting gc.pruneExpire is \"now\"."),
-        "{}",
-        run.stderr
+    assert_eq!(
+        run.stderr,
+        "Warning: Git setting gc.pruneExpire is \"now\", so Git can delete new Trail data. Set it to \"never\" or to 1 hour or more.\n"
     );
 }
 
@@ -237,7 +229,7 @@ fn waiting_for_the_lock_is_announced_on_stderr() {
 
     let notice = notice.expect("no message during the lock wait");
     assert!(
-        notice.starts_with("Another Trail command is running in this repository."),
+        notice.starts_with("Waiting for another Trail command (process "),
         "{notice}"
     );
     assert!(output.status.success());
@@ -253,7 +245,7 @@ fn a_bad_assignee_names_the_value_and_the_two_forms() {
     assert_eq!(run.code, 2);
     assert!(
         run.stderr.starts_with(
-            "Error: The value for --assignee <ASSIGNEE> is not valid. \"someone\" is not an identity ID. Use the ID of an identity, or none to remove the assignee.\n"
+            "Error: The value for --assignee <ASSIGNEE> is not valid. \"someone\" is not an identity ID. Use an identity ID, or none for no assignee.\n"
         ),
         "{}",
         run.stderr
@@ -316,7 +308,7 @@ fn the_command_list_describes_each_command_in_plain_words() {
     let run = trail.run_in(trail.fixture.root(), &["task", "--help"]);
     assert!(
         run.stdout
-            .contains("pickup    Start a task and assign it to your identity\n"),
+            .contains("pickup    Start a task and assign it to you\n"),
         "{}",
         run.stdout
     );
@@ -334,6 +326,99 @@ fn a_bad_identity_setting_names_the_setting_and_then_the_rule_that_it_breaks() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: The Git setting trail.identity is not a valid identity ID. Set it to the ID of a Trail identity.\nCause: The text has 3 characters. It must have 52.\n"
+        "Error: Git setting trail.identity is not an identity ID.\nCause: The text has 3 characters, not 52.\n"
     );
+}
+
+#[test]
+fn a_hand_edited_task_file_stops_the_command_and_names_the_file() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let key = trail.json(&["task", "create", "-p", "APP", "-t", "Task"])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let page = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
+    std::fs::write(&page, "edited\n").unwrap();
+
+    let run = trail.run(&["task", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Cannot run the command.\nCause: {} was changed by hand. Undo the change, or delete the file.\n",
+            page.display()
+        )
+    );
+}
+
+#[test]
+fn init_without_a_git_user_name_names_the_setting() {
+    let trail = Trail::default();
+    std::fs::write(
+        trail.fixture.root().join("gitconfig"),
+        "[user]\n\temail = test@example.com\n",
+    )
+    .unwrap();
+
+    let run = trail.run(&["init"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        "Error: Cannot set up Trail.\nCause: Cannot get your identity.\nCause: Git setting user.name is empty or missing. Run `git config user.name <value>`.\n"
+    );
+}
+
+#[test]
+fn a_bad_durability_setting_names_the_values_that_work() {
+    let trail = Trail::initialized();
+    trail
+        .fixture
+        .git(&trail.dir, &["config", "trail.durability", "sometimes"]);
+
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        "Error: Git setting trail.durability is \"sometimes\". Use full, ordered, or off.\n"
+    );
+}
+
+#[test]
+fn a_bad_task_key_is_a_usage_error_that_shows_the_form() {
+    let trail = Trail::initialized();
+
+    let run = trail.run(&["task", "show", "bad key"]);
+
+    assert_eq!(run.code, 2);
+    assert_eq!(
+        run.stderr,
+        "Error: The value for <TASK> is not valid. \"bad key\" is not a task key or ID. A key looks like APP-9dv4.\n"
+    );
+}
+
+#[test]
+fn argument_help_is_one_short_line() {
+    let trail = Trail::default();
+
+    let create = trail.run_in(trail.fixture.root(), &["task", "create", "--help"]);
+    let update = trail.run_in(trail.fixture.root(), &["task", "update", "--help"]);
+
+    for line in [
+        "-p, --project <PROJECT>    The project key, for example APP\n",
+        "--parent <PARENT>      The parent task\n",
+        "--priority <PRIORITY>  LOW, MEDIUM, or HIGH. Default: MEDIUM\n",
+    ] {
+        assert!(create.stdout.contains(line), "{}", create.stdout);
+    }
+    for line in [
+        "<TASK>  The task key (APP-9dv4) or ID\n",
+        "-a, --assignee <ASSIGNEE>  The identity ID to assign, or none\n",
+    ] {
+        assert!(update.stdout.contains(line), "{}", update.stdout);
+    }
 }

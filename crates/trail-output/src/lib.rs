@@ -18,7 +18,7 @@ pub enum Format {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} is not an output format. Use one of: text, json.")]
+#[error("{0:?} is not a format. Use text or json.")]
 pub struct UnknownFormat(String);
 
 impl FromStr for Format {

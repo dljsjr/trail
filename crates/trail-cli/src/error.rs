@@ -14,7 +14,7 @@ pub enum Error {
     Git(#[from] trail_board_git::Error),
     #[error(transparent)]
     Board(#[from] trail_board::Error),
-    #[error("Trail cannot write its result.")]
+    #[error("Cannot write the output.")]
     Output(#[source] io::Error),
 }
 

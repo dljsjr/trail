@@ -294,15 +294,15 @@ fn the_board_refuses_what_its_rules_forbid() {
         ),
         (
             vec!["task", "update", &key],
-            "There is no change to write. Give at least one field to change, such as --title or --status.",
+            "No field to change. Use an option such as --title or --status.",
         ),
         (
             vec!["task", "create", "-p", "NOPE", "-t", "x"],
-            "There is no project with the key NOPE.",
+            "No project has the key NOPE.",
         ),
         (
             vec!["task", "create", "-p", "APP", "-t", "x", "-k", "subtask"],
-            "Only a subtask has a parent, and every subtask needs one.",
+            "A subtask needs a parent. Other tasks cannot have one.",
         ),
     ] {
         let run = trail.run(&args);

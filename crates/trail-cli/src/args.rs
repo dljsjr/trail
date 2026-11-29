@@ -43,13 +43,13 @@ pub enum Command {
     Task(TaskCommand),
 }
 
-const TASK_HELP: &str = "The task key, such as APP-9dv4, or the task ID";
+const TASK_HELP: &str = "The task key (APP-9dv4) or ID";
 
 #[derive(Debug, Subcommand)]
 pub enum ProjectCommand {
     /// Create a project
     Create {
-        /// The project key: 2 to 16 uppercase letters or digits, for example APP
+        /// The project key, for example APP
         key: ProjectKey,
         /// The project name, on one line
         #[arg(long)]
@@ -57,7 +57,7 @@ pub enum ProjectCommand {
         /// A short description, on one line
         #[arg(long)]
         description: Option<OneLine>,
-        /// A note about when to read this project, on one line
+        /// When to read the project, on one line
         #[arg(long)]
         when_to_read: Option<OneLine>,
     },
@@ -74,19 +74,19 @@ pub enum ProjectCommand {
 pub enum TaskCommand {
     /// Create a task, bug, or subtask
     Create {
-        /// The key of the project that gets the task, for example APP
+        /// The project key, for example APP
         #[arg(short, long)]
         project: ProjectKey,
         /// The task title, on one line
         #[arg(short, long)]
         title: Title,
-        /// TASK, BUG, or SUBTASK. The default is SUBTASK with --parent, and TASK without it
+        /// TASK, BUG, or SUBTASK. Default: SUBTASK with --parent, else TASK
         #[arg(short, long, value_parser = kind)]
         kind: Option<TaskKind>,
-        /// The task that this subtask belongs to
+        /// The parent task
         #[arg(long)]
         parent: Option<TaskRef>,
-        /// LOW, MEDIUM, or HIGH. The default is MEDIUM
+        /// LOW, MEDIUM, or HIGH. Default: MEDIUM
         #[arg(long, value_parser = priority)]
         priority: Option<TaskPriority>,
         /// The task description
@@ -100,13 +100,13 @@ pub enum TaskCommand {
     },
     /// List tasks, oldest first
     List {
-        /// Show only the tasks of this project
+        /// Only tasks of this project
         #[arg(short, long)]
         project: Option<ProjectKey>,
-        /// Show only the tasks with this status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
+        /// Only tasks with this status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
         #[arg(short, long, value_parser = status)]
         status: Option<TaskStatus>,
-        /// Show only the subtasks of this task
+        /// Only subtasks of this task
         #[arg(long)]
         parent: Option<TaskRef>,
     },
@@ -123,14 +123,14 @@ pub enum TaskCommand {
         /// The new priority: LOW, MEDIUM, or HIGH
         #[arg(long, value_parser = priority)]
         priority: Option<TaskPriority>,
-        /// The ID of the identity to assign, or none to remove the assignee
+        /// The identity ID to assign, or none
         #[arg(short, long)]
         assignee: Option<Assignee>,
         /// The new task description
         #[arg(long = "desc")]
         description: Option<Body>,
     },
-    /// Start a task and assign it to your identity
+    /// Start a task and assign it to you
     Pickup {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
@@ -155,7 +155,7 @@ pub enum TaskCommand {
 pub struct Assignee(pub Option<EntityId>);
 
 #[derive(Debug, thiserror::Error)]
-#[error("{0:?} is not an identity ID. Use the ID of an identity, or none to remove the assignee.")]
+#[error("{0:?} is not an identity ID. Use an identity ID, or none for no assignee.")]
 pub struct InvalidAssignee(String);
 
 impl FromStr for Assignee {

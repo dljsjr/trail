@@ -12,7 +12,7 @@ fn names_the_accepted_formats_for_an_unknown_one() {
 
     assert_eq!(
         error.to_string(),
-        "\"toon\" is not an output format. Use one of: text, json."
+        "\"toon\" is not a format. Use text or json."
     );
 }
 
