@@ -45,6 +45,6 @@ fn a_parse_error_names_its_cause_only_as_its_source() {
 
     let error = "k3x9".parse::<OpId>().unwrap_err();
 
-    assert_eq!(error.to_string(), "not an id");
+    assert_eq!(error.to_string(), "This is not a valid ID.");
     assert!(error.source().is_some());
 }

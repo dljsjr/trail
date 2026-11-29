@@ -1,4 +1,5 @@
 mod display;
+mod messages;
 mod prefix;
 mod properties;
 mod resolve;

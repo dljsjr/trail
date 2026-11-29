@@ -22,7 +22,7 @@ impl fmt::Display for InvalidProjectKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "invalid project key {:?}: expected 2 to 16 uppercase letters or digits, starting with a letter",
+            "{:?} is not a valid project key. Use 2 to 16 uppercase letters or digits, and start with a letter.",
             self.0
         )
     }

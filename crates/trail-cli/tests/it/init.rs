@@ -8,10 +8,7 @@ fn init_prepares_the_repository_and_names_it() {
 
     assert_eq!(
         stdout,
-        format!(
-            "Initialized Trail in {}\n",
-            trail.dir.join(".git").display()
-        )
+        format!("Trail is set up in {}\n", trail.dir.join(".git").display())
     );
 }
 

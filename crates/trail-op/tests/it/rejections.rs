@@ -270,6 +270,37 @@ fn a_json_error_names_its_cause_only_as_its_source() {
 
     let error = Record::parse(b"[").unwrap_err();
 
-    assert_eq!(error.to_string(), "the record is not canonical I-JSON");
+    assert_eq!(
+        error.to_string(),
+        "The change record is not in the exact form that Trail writes."
+    );
     assert!(error.source().is_some());
+}
+
+#[test]
+fn every_error_names_the_part_of_the_change_record_that_is_wrong() {
+    let cases = [
+        (
+            Error::NotAnObject,
+            "The change record is not a JSON object.",
+        ),
+        (
+            Error::MissingMember("type"),
+            "The change record has no member `type`.",
+        ),
+        (
+            Error::ForbiddenMember("type"),
+            "The change record must not have the member `type`.",
+        ),
+        (
+            Error::WrongForm {
+                member: "type",
+                expected: "a string",
+            },
+            "The member `type` of the change record is not a string.",
+        ),
+    ];
+    for (error, message) in cases {
+        assert_eq!(error.to_string(), message);
+    }
 }

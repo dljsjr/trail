@@ -12,7 +12,7 @@ fn names_the_accepted_formats_for_an_unknown_one() {
 
     assert_eq!(
         error.to_string(),
-        "unknown output format \"toon\". Use one of: text, json"
+        "\"toon\" is not an output format. Use one of: text, json."
     );
 }
 
@@ -22,7 +22,7 @@ fn reports_the_repository_that_init_prepared() {
 
     assert_eq!(
         Format::Text.initialized(path),
-        "Initialized Trail in /work/repo/.git"
+        "Trail is set up in /work/repo/.git"
     );
     assert_eq!(
         Format::Json.initialized(path),

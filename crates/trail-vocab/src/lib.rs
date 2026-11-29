@@ -1,7 +1,7 @@
 //! The board's vocabulary for writes and rule checks (storage spec 5.5).
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown {vocabulary} {value:?}. Use one of: {accepted}")]
+#[error("{value:?} is not a valid {vocabulary}. Use one of: {accepted}.")]
 pub struct UnknownValue {
     vocabulary: &'static str,
     value: String,

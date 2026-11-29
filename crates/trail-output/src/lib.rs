@@ -18,7 +18,7 @@ pub enum Format {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown output format {0:?}. Use one of: text, json")]
+#[error("{0:?} is not an output format. Use one of: text, json.")]
 pub struct UnknownFormat(String);
 
 impl FromStr for Format {
@@ -36,7 +36,7 @@ impl FromStr for Format {
 impl Format {
     pub fn initialized(self, repository: &Path) -> String {
         match self {
-            Self::Text => format!("Initialized Trail in {}", repository.display()),
+            Self::Text => format!("Trail is set up in {}", repository.display()),
             Self::Json => json::initialized(repository).to_string(),
         }
     }

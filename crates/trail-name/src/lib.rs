@@ -6,7 +6,9 @@ use std::fmt;
 use std::str::FromStr;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("not a name that the storage spec allows")]
+#[error(
+    "This is not a valid name. A name is short, starts with a lowercase letter, and has only lowercase letters, digits, and underscores."
+)]
 pub struct InvalidName;
 
 /// A name of at most `LONGEST` characters. It is built only by parsing.

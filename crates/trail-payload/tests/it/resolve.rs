@@ -220,7 +220,7 @@ fn resolve_parents_are_a_set_of_ids() {
             OpKind::Resolve,
             &json(&text, &[target("body")], None)
         ),
-        wrong("parents", "a set of ids")
+        wrong("parents", "a set of IDs")
     );
 }
 

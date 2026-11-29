@@ -27,11 +27,11 @@ impl fmt::Display for ChunkName {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NameError {
-    #[error("chunk name has no separator")]
+    #[error("The name of a history part has no separator.")]
     Separator,
-    #[error("chunk name has an invalid Lamport time")]
+    #[error("The counter in the name of a history part is not valid.")]
     Lamport(#[source] trail_base32::DecodeError),
-    #[error("chunk name has an invalid operation id prefix")]
+    #[error("The ID prefix in the name of a history part is not valid.")]
     Prefix(#[source] trail_base32::DecodeError),
 }
 

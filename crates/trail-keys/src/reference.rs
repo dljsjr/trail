@@ -11,7 +11,9 @@ pub struct TaskRef {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("invalid task reference {0:?}. Use a task key, an ID, or an ID prefix.")]
+#[error(
+    "{0:?} is not a task key or ID. Use a task key such as APP-9dv4, a task ID, or the first characters of an ID."
+)]
 pub struct InvalidTaskRef(String);
 
 impl FromStr for TaskRef {

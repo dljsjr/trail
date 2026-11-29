@@ -3,26 +3,30 @@ use trail_id::OpId;
 /// A log that spec 7.2 requires a reader to reject.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("the log is empty")]
+    #[error("The history is empty.")]
     Empty,
-    #[error("the first operation, {0}, is not a create")]
+    #[error("The first change, {0}, does not create the item.")]
     FirstNotCreate(OpId),
-    #[error("operation {0} is a second create")]
+    #[error("The change {0} creates the item a second time.")]
     SecondCreate(OpId),
-    #[error("operation {0} belongs to another entity")]
+    #[error("The change {0} belongs to another item.")]
     OtherEntity(OpId),
-    #[error("operation {0} has another type than the log")]
+    #[error("The change {0} is for another type of item than the history.")]
     OtherType(OpId),
-    #[error("operation {0} occurs twice")]
+    #[error("The change {0} appears twice.")]
     Duplicate(OpId),
-    #[error("operation {operation} has an invalid payload")]
+    #[error("The data of the change {operation} is not valid.")]
     InvalidPayload {
         operation: OpId,
         #[source]
         source: trail_payload::Error,
     },
-    #[error("operation {operation} resolves {resolved}, which is not a conflict of the log")]
+    #[error(
+        "The change {operation} resolves {resolved}, but {resolved} is not a conflict in this history."
+    )]
     ResolvesNoConflict { operation: OpId, resolved: OpId },
-    #[error("conflict {conflict} names {named}, which is not an operation of the log")]
+    #[error(
+        "The conflict {conflict} names the change {named}, but this history has no such change."
+    )]
     NamesUnknownOperation { conflict: OpId, named: OpId },
 }

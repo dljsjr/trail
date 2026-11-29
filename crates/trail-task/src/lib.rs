@@ -23,19 +23,19 @@ impl Title {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("a task title must be one nonempty line")]
+    #[error("A task title cannot be empty.")]
     Title,
-    #[error("invalid task title")]
+    #[error(transparent)]
     TitleLine(#[from] trail_text::Multiline),
-    #[error("a task body must not contain carriage returns. Use line feeds.")]
+    #[error("A task description cannot contain the character \\r. Use \\n alone for a line break.")]
     Body,
-    #[error("only a subtask has a parent, and every subtask needs one")]
+    #[error("Only a subtask has a parent, and every subtask needs one.")]
     ParentRequired,
-    #[error("a subtask must be in its parent's project")]
+    #[error("A subtask must be in the same project as its parent.")]
     ParentProject,
-    #[error("a subtask must have a top-level task or bug as its parent")]
+    #[error("The parent of a subtask must be a task or a bug.")]
     ParentKind,
-    #[error("a closed task needs a resolution. Use task complete.")]
+    #[error("A completed task needs a resolution. Use `trail task complete`.")]
     ResolutionRequired,
 }
 

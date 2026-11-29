@@ -1,4 +1,5 @@
 mod lists;
+mod messages;
 mod parse;
 mod render;
 mod roundtrip;

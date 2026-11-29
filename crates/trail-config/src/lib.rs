@@ -31,7 +31,7 @@ impl TryFrom<u8> for MinKeyLength {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the minimum key length must be an integer from 1 to 12")]
+#[error("The minimum key length must be a whole number from 1 to 12.")]
 pub struct KeyLengthError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,20 +91,22 @@ impl Config {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("shared config must end with a line feed")]
+    #[error("The shared settings must end with a line feed.")]
     LineFeed,
-    #[error("shared config is not canonical JSON")]
+    #[error("The shared settings are not in the exact form that Trail writes.")]
     Json(#[from] trail_jcs::Error),
-    #[error("shared config must be a JSON object")]
+    #[error("The shared settings must be a JSON object.")]
     Object,
-    #[error("shared config uses unsupported format {0}")]
+    #[error(
+        "The shared settings use format {0}, which this version of Trail does not support. Update Trail."
+    )]
     Format(f64),
-    #[error("shared config has an unknown member")]
+    #[error("The shared settings have a member that Trail does not know.")]
     ExtraMember,
-    #[error("shared config has a missing or invalid {0} member")]
+    #[error("The shared settings have no valid member `{0}`.")]
     Member(&'static str),
-    #[error("shared config has an invalid store nonce")]
+    #[error("The member `store` of the shared settings is not valid.")]
     Nonce(#[from] trail_nonce::ParseNonceError),
-    #[error("shared config has an invalid minimum key length")]
+    #[error("The member `min_key_length` of the shared settings is not valid.")]
     KeyLength(#[from] KeyLengthError),
 }

@@ -2,7 +2,7 @@
 pub struct OneLine(String);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("use one line of text without carriage returns or line feeds")]
+#[error("Use one line of text, without line breaks.")]
 pub struct Multiline;
 
 impl TryFrom<String> for OneLine {
@@ -39,6 +39,14 @@ impl From<OneLine> for String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_error_asks_for_one_line() {
+        assert_eq!(
+            Multiline.to_string(),
+            "Use one line of text, without line breaks."
+        );
+    }
 
     #[test]
     fn only_cr_and_lf_split_a_line() {

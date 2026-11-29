@@ -1,14 +1,14 @@
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("the record is not canonical I-JSON")]
+    #[error("The change record is not in the exact form that Trail writes.")]
     Json(#[from] trail_jcs::Error),
-    #[error("the record is not a JSON object")]
+    #[error("The change record is not a JSON object.")]
     NotAnObject,
-    #[error("the member `{0}` is missing")]
+    #[error("The change record has no member `{0}`.")]
     MissingMember(&'static str),
-    #[error("the member `{0}` must not be present")]
+    #[error("The change record must not have the member `{0}`.")]
     ForbiddenMember(&'static str),
-    #[error("the member `{member}` is not {expected}")]
+    #[error("The member `{member}` of the change record is not {expected}.")]
     WrongForm {
         member: &'static str,
         expected: &'static str,

@@ -2,6 +2,7 @@ mod canonical_records;
 mod canonicalize;
 mod corpus;
 mod depth;
+mod messages;
 mod numbers;
 mod object;
 mod parse;

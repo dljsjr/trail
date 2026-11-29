@@ -121,11 +121,11 @@ fn placement(object: &Object) -> Decode<Placement> {
 
 fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
     let kind: TypeName = members::parsed(object, "kind", "a conflict kind")?;
-    let parents = members::set::<OpId>(object, "parents", "a non-empty set of ids")?;
+    let parents = members::set::<OpId>(object, "parents", "a non-empty set of IDs")?;
     if parents.is_empty() {
         return Err(Error::WrongForm {
             member: "parents",
-            expected: "a non-empty set of ids",
+            expected: "a non-empty set of IDs",
         }
         .into());
     }
@@ -162,7 +162,7 @@ fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
 }
 
 fn resolve(object: &Object, own: Option<EntityId>, entity_type: &EntityType) -> Decode<Resolve> {
-    let parents = members::set(object, "parents", "a set of ids")?;
+    let parents = members::set(object, "parents", "a set of IDs")?;
     let mut targets = targets(object)?;
     let resolution = match object.get("value") {
         None => Resolution::Closes(targets),

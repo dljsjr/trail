@@ -33,3 +33,11 @@ fn a_type_name_has_at_most_32_characters() {
     assert!(longest(32).parse::<TypeName>().is_ok());
     assert_eq!(longest(33).parse::<TypeName>(), Err(InvalidName));
 }
+
+#[test]
+fn the_error_states_the_grammar() {
+    assert_eq!(
+        InvalidName.to_string(),
+        "This is not a valid name. A name is short, starts with a lowercase letter, and has only lowercase letters, digits, and underscores."
+    );
+}

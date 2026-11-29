@@ -35,6 +35,6 @@ fn a_parse_error_names_its_cause_only_as_its_source() {
 
     let error = "abc".parse::<Nonce>().unwrap_err();
 
-    assert_eq!(error.to_string(), "not a nonce");
+    assert_eq!(error.to_string(), "This is not a valid data ID.");
     assert!(error.source().is_some());
 }

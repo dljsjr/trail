@@ -1,5 +1,6 @@
 mod draft;
 mod edit;
+mod messages;
 
 use trail_task::{Body, Error, Title};
 

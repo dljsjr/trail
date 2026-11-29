@@ -1,26 +1,26 @@
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("{0:?} is not a key")]
+    #[error("{0:?} is not a valid field name.")]
     InvalidKey(String),
-    #[error("the key `{0}` occurs twice")]
+    #[error("The field `{0}` appears twice.")]
     DuplicateKey(String),
-    #[error("the page does not start with a `---` line")]
+    #[error("The file does not start with a `---` line.")]
     NoOpeningRule,
-    #[error("the frontmatter has no closing `---` line")]
+    #[error("The fields at the top of the file do not end with a `---` line.")]
     NoClosingRule,
-    #[error("a blank line must follow the frontmatter")]
+    #[error("A blank line must follow the fields at the top of the file.")]
     NoBlankLine,
-    #[error("line {line} is not a key and value, a list item, a comment, or blank")]
+    #[error("Line {line} is not a field, a list item, a comment, or blank.")]
     InvalidLine { line: usize },
-    #[error("line {line}: a list item has no list")]
+    #[error("Line {line} is a list item, but no list starts before it.")]
     ItemOutsideList { line: usize },
-    #[error("the value of `{key}` cannot be written")]
+    #[error("Trail cannot write the value of the field `{key}`.")]
     UnwritableValue {
         key: String,
         #[source]
         source: trail_jcs::Error,
     },
-    #[error("line {line}: the value of `{key}` cannot be read")]
+    #[error("Trail cannot read the value of the field `{key}` on line {line}.")]
     InvalidValue {
         line: usize,
         key: String,
@@ -31,16 +31,16 @@ pub enum Error {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ValueError {
-    #[error("there is no value")]
+    #[error("The field has no value.")]
     Empty,
-    #[error("a quoted string has no end")]
+    #[error("A quoted string has no end.")]
     UnterminatedString,
-    #[error("text follows the value")]
+    #[error("Text follows the value on the same line.")]
     TextAfterValue,
-    #[error("a list is expected")]
+    #[error("The value must be a list.")]
     NotAList,
-    #[error("a list has no end")]
+    #[error("A list has no end.")]
     UnterminatedList,
-    #[error("not valid JSON")]
+    #[error("The value is not valid JSON.")]
     Json(#[source] trail_jcs::Error),
 }

@@ -47,3 +47,25 @@ fn names_encode_lamport_as_digits_and_the_first_eighty_id_bits_as_a_prefix() {
         assert!(invalid.parse::<ChunkName>().is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn a_bad_chunk_name_says_which_part_is_wrong() {
+    let separator = "abc".parse::<ChunkName>().unwrap_err();
+    let counter = "!!!!!!!!!!!!!-0000000000000000"
+        .parse::<ChunkName>()
+        .unwrap_err();
+    let prefix = "0000000000000-!".parse::<ChunkName>().unwrap_err();
+
+    assert_eq!(
+        separator.to_string(),
+        "The name of a history part has no separator."
+    );
+    assert_eq!(
+        counter.to_string(),
+        "The counter in the name of a history part is not valid."
+    );
+    assert_eq!(
+        prefix.to_string(),
+        "The ID prefix in the name of a history part is not valid."
+    );
+}

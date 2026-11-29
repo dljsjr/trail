@@ -202,14 +202,14 @@ fn conflict_parents_are_a_non_empty_set_of_ids() {
         let json = concurrent(&parents, &[target(1, "body")]);
         assert_eq!(
             decoded_conflict(&json),
-            wrong("parents", "a non-empty set of ids"),
+            wrong("parents", "a non-empty set of IDs"),
             "{parents:?}"
         );
     }
     let json = concurrent(&[3], &[target(1, "body")]).replace(&id(3), "k3x9");
     assert_eq!(
         decoded_conflict(&json),
-        wrong("parents", "a non-empty set of ids")
+        wrong("parents", "a non-empty set of IDs")
     );
 }
 

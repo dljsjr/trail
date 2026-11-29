@@ -38,7 +38,8 @@ fn a_malformed_value_is_a_usage_error_that_names_the_value() {
         run.stderr
     );
     assert!(
-        run.stderr.contains("expected 2 to 16 uppercase letters"),
+        run.stderr
+            .contains("Use 2 to 16 uppercase letters or digits"),
         "{}",
         run.stderr
     );
@@ -95,7 +96,8 @@ fn a_project_field_with_a_line_break_is_a_usage_error_that_names_its_flag() {
         );
         assert!(run.stderr.contains(flag), "{}", run.stderr);
         assert!(
-            run.stderr.contains("use one line of text"),
+            run.stderr
+                .contains("Use one line of text, without line breaks."),
             "{}",
             run.stderr
         );
@@ -157,7 +159,7 @@ fn a_missing_task_is_an_error_that_names_the_reference() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: cannot find the requested task\nCause: no task matches \"APP-zzzz\"\n"
+        "Error: cannot find the requested task\nCause: No task matches \"APP-zzzz\".\n"
     );
 }
 
