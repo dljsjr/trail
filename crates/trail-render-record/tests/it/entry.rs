@@ -172,6 +172,6 @@ fn a_file_of_another_size_or_time_is_read() {
 fn a_bad_hash_says_what_a_hash_is() {
     assert_eq!(
         "xyz".parse::<Hash>().unwrap_err().to_string(),
-        "This is not a hash of 64 hexadecimal digits."
+        "A hash has 64 hexadecimal digits."
     );
 }

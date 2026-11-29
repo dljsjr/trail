@@ -33,8 +33,5 @@ fn parsing_rejects_a_text_that_is_not_a_stored_nonce() {
 fn a_parse_error_is_shown_as_the_message_of_its_cause() {
     let error = "abc".parse::<Nonce>().unwrap_err();
 
-    assert_eq!(
-        error.to_string(),
-        "The text has 3 characters. It must have 26."
-    );
+    assert_eq!(error.to_string(), "The text has 3 characters, not 26.");
 }

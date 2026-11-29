@@ -151,21 +151,18 @@ fn a_path_that_occurs_twice_is_refused() {
 #[test]
 fn each_decode_error_says_what_is_wrong_with_the_record() {
     let cases = [
-        (
-            DecodeError::NoHeader,
-            "The file does not start with the record header that Trail writes.",
-        ),
+        (DecodeError::NoHeader, "The file has no record header."),
         (
             DecodeError::NewerVersion(2),
-            "A newer version of Trail wrote the record (record format 2).",
+            "The record is from a newer Trail (format 2).",
         ),
         (
             DecodeError::NotCanonical(trail_jcs::Error::NotCanonical),
-            "The record is not in the exact form that Trail writes.",
+            "The record is not in the form that Trail writes.",
         ),
         (
             DecodeError::Member("size"),
-            "The member `size` of the record is missing or has the wrong form.",
+            "The record member `size` is missing or has the wrong form.",
         ),
     ];
     for (error, message) in cases {

@@ -13,7 +13,7 @@ fn every_error_names_the_member_that_is_wrong() {
         ),
         (
             Error::NoPlacement,
-            "The change gives a project or a parent to an item that is not a task.",
+            "Only a task can have a project or a parent.",
         ),
         (
             Error::WrongForm {
@@ -35,7 +35,7 @@ fn a_part_name_that_is_not_one_says_which_names_exist() {
             .parse::<trail_payload::Part>()
             .unwrap_err()
             .to_string(),
-        "A part of an item is body, placement, field:<name>, or relation:<type>:<peer>."
+        "A part is body, placement, field:<name>, or relation:<type>:<peer>."
     );
 }
 
@@ -43,7 +43,7 @@ fn a_part_name_that_is_not_one_says_which_names_exist() {
 fn a_reserved_field_name_says_why_it_is_refused() {
     assert_eq!(
         "body".parse::<FieldName>().unwrap_err().to_string(),
-        "The name \"body\" is reserved: the task files use it for another purpose."
+        "The name \"body\" is reserved."
     );
     assert_eq!(
         "Title".parse::<FieldName>().unwrap_err().to_string(),

@@ -115,7 +115,7 @@ fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
         ),
         (
             refusal(&good.replace("{\"", "{ \"")),
-            "The JSON is valid, but it is not in the exact form that Trail writes.",
+            "The JSON is not in the exact form that Trail writes.",
         ),
         (
             refusal("[1]\n"),
@@ -127,11 +127,11 @@ fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
         ),
         (
             refusal(&good.replace("\"format\":1", "\"format\":2")),
-            "The shared settings use format 2, which this version of Trail does not support. Update Trail.",
+            "The shared settings are from a newer Trail (format 2). Update Trail.",
         ),
         (
             refusal(&good.replace("}\n", ",\"z\":1}\n")),
-            "The shared settings have a member that Trail does not know.",
+            "The shared settings have an unknown member.",
         ),
         (
             refusal("{\"format\":1,\"min_key_length\":4}\n"),
@@ -139,11 +139,11 @@ fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
         ),
         (
             refusal(&good.replace(&"0".repeat(26), &"0".repeat(25))),
-            "The member `store` of the shared settings is not valid.",
+            "The shared settings member `store` is not valid.",
         ),
         (
             refusal(&good.replace("\"min_key_length\":4", "\"min_key_length\":13")),
-            "The member `min_key_length` of the shared settings is not valid.",
+            "The shared settings member `min_key_length` is not valid.",
         ),
     ];
     for (error, message) in cases {

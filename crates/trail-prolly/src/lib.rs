@@ -37,17 +37,17 @@ pub enum Error {
     EmptyLog,
     #[error("An append needs at least one change.")]
     EmptyAppend,
-    #[error("The parts of the history are not arranged the way Trail arranges them.")]
+    #[error("The history parts are not arranged the way Trail writes them.")]
     NonCanonical,
     #[error("The index of the history is not valid.")]
     InvalidSpine,
-    #[error("The change {0} does not come after the last change in the history.")]
+    #[error("The change {0} does not come after the last change.")]
     OutOfOrder(OpId),
     #[error("More than one history part has this name: {0}")]
     NameCollision(ChunkName),
     #[error("The history part {0} does not end with a line feed.")]
     MissingLineFeed(ChunkName),
-    #[error("Trail cannot read line {line} in this history part: {chunk}")]
+    #[error("Cannot read line {line} of the history part {chunk}.")]
     Record {
         chunk: ChunkName,
         line: usize,

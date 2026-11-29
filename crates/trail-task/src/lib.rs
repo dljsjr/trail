@@ -27,9 +27,9 @@ pub enum Error {
     Title,
     #[error(transparent)]
     TitleLine(#[from] trail_text::Multiline),
-    #[error("A task description cannot contain the character \\r. Use \\n alone for a line break.")]
+    #[error("A task description cannot contain \\r. Use \\n for line breaks.")]
     Body,
-    #[error("Only a subtask has a parent, and every subtask needs one.")]
+    #[error("A subtask needs a parent. Other tasks cannot have one.")]
     ParentRequired,
     #[error("A subtask must be in the same project as its parent.")]
     ParentProject,

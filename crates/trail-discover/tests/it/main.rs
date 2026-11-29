@@ -112,21 +112,21 @@ fn each_error_names_the_path_and_what_failed() {
     let cases = [
         (
             Error::NotRepository(path.clone()),
-            "There is no Git repository in /work/repo or in any directory above it. Trail keeps its data in a Git repository. Run the command in a Git repository, or name one with `-C <directory>`.",
+            "Not in a Git repository: /work/repo",
         ),
         (
             Error::GitLink {
                 path: path.clone(),
                 source: "bad".into(),
             },
-            "Trail cannot read the link to the Git directory: /work/repo",
+            "Cannot read the Git directory link: /work/repo",
         ),
         (
             Error::Io {
                 path,
                 source: io::Error::other("bad"),
             },
-            "Trail cannot access this path: /work/repo",
+            "Cannot access the path: /work/repo",
         ),
     ];
     for (error, message) in cases {

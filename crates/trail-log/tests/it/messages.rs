@@ -12,11 +12,11 @@ fn every_error_names_the_change_that_breaks_the_history() {
         (Error::Empty, "The history is empty.".to_owned()),
         (
             Error::FirstNotCreate(a),
-            format!("The first change, {a}, does not create the item."),
+            format!("The first change {a} does not create the item."),
         ),
         (
             Error::SecondCreate(a),
-            format!("The change {a} creates the item a second time."),
+            format!("The change {a} creates the item again."),
         ),
         (
             Error::OtherEntity(a),
@@ -24,7 +24,7 @@ fn every_error_names_the_change_that_breaks_the_history() {
         ),
         (
             Error::OtherType(a),
-            format!("The change {a} is for a different kind of item than the rest of the history."),
+            format!("The change {a} is for another kind of item."),
         ),
         (
             Error::Duplicate(a),
@@ -35,14 +35,14 @@ fn every_error_names_the_change_that_breaks_the_history() {
                 operation: a,
                 resolved: b,
             },
-            format!("The change {a} resolves {b}, but {b} is not a conflict in this history."),
+            format!("The change {a} resolves {b}, which is not a conflict."),
         ),
         (
             Error::NamesUnknownOperation {
                 conflict: a,
                 named: b,
             },
-            format!("The conflict {a} names the change {b}, but this history has no such change."),
+            format!("The conflict {a} names the unknown change {b}."),
         ),
     ];
     for (error, message) in cases {
@@ -60,6 +60,6 @@ fn a_change_with_bad_data_names_the_change() {
 
     assert_eq!(
         error.to_string(),
-        format!("The data of the change {a} is not valid.")
+        format!("The change {a} has invalid data.")
     );
 }

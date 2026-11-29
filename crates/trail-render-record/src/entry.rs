@@ -35,7 +35,7 @@ impl fmt::Display for Hash {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("This is not a hash of 64 hexadecimal digits.")]
+#[error("A hash has 64 hexadecimal digits.")]
 pub struct InvalidHash;
 
 impl FromStr for Hash {

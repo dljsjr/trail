@@ -17,36 +17,34 @@ pub struct Settings {
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PruneExpireWarning {
     #[error(
-        "The Git setting gc.pruneExpire is {0:?}. Git can delete new Trail data before Trail finishes saving it. Set gc.pruneExpire to \"never\" or to one hour or more."
+        "Git setting gc.pruneExpire is {0:?}, so Git can delete new Trail data. Set it to \"never\" or to 1 hour or more."
     )]
     UnderOneHour(String),
     #[error(
-        "Trail cannot read the Git setting gc.pruneExpire, which is {0:?}. Set gc.pruneExpire to \"never\" or to one hour or more, so that Git does not delete new Trail data."
+        "Cannot read Git setting gc.pruneExpire ({0:?}). Set it to \"never\" or to 1 hour or more."
     )]
     Unreadable(String),
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Trail cannot open the Git repository to read its configuration: {path}")]
+    #[error("Cannot open the Git repository: {path}")]
     Open {
         path: PathBuf,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("The Git setting {key} is not valid UTF-8 text.")]
+    #[error("Git setting {key} is not valid UTF-8.")]
     ConfigEncoding {
         key: &'static str,
         #[source]
         source: std::string::FromUtf8Error,
     },
-    #[error(
-        "The Git setting trail.identity is not a valid identity ID. Set it to the ID of a Trail identity."
-    )]
+    #[error("Git setting trail.identity is not an identity ID.")]
     Identity(#[from] ParseIdError),
     #[error(transparent)]
     Durability(#[from] trail_fsync::Error),
-    #[error("Trail cannot save the Git setting trail.identity in this file: {path}")]
+    #[error("Cannot save trail.identity to {path}")]
     WriteIdentity {
         path: PathBuf,
         #[source]

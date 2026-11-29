@@ -17,12 +17,12 @@ impl Checked {
 #[derive(Debug, thiserror::Error)]
 pub enum Refusal {
     #[error(
-        "The repository at {0} stores its refs in the reftable format. Trail supports only the files format. Convert it with `git refs migrate --ref-format=files`."
+        "The repository at {0} uses reftable refs. Trail needs the files format: run `git refs migrate --ref-format=files`."
     )]
     Reftable(PathBuf),
-    #[error("The repository at {path} uses the {format} object format. Trail supports only SHA-1.")]
+    #[error("The repository at {path} uses the {format} object format. Trail needs SHA-1.")]
     ObjectFormat { path: PathBuf, format: String },
-    #[error("Trail cannot read this Git configuration file: {path}")]
+    #[error("Cannot read the Git configuration file: {path}")]
     Config {
         path: PathBuf,
         #[source]

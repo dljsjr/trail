@@ -55,7 +55,7 @@ fn a_damaged_record_is_an_error_that_names_the_file_and_the_repair() {
     assert_eq!(
         error.to_string(),
         format!(
-            "Trail cannot use the task file record {}. Save any edits that you made to the task files. Then delete the record file, and Trail writes the task files again.",
+            "{} is damaged. Save any edits to the task files, then delete it.",
             file.path().display()
         )
     );
@@ -71,12 +71,12 @@ fn an_unreadable_record_file_and_a_failed_save_name_the_file() {
 
     assert_eq!(
         error.to_string(),
-        format!("Trail cannot access this file: {}", file.path().display())
+        format!("Cannot access the file: {}", file.path().display())
     );
     let error = file.save(&record()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        format!("Trail cannot write this file: {}", file.path().display())
+        format!("Cannot write the file: {}", file.path().display())
     );
 }
 
@@ -99,7 +99,7 @@ fn a_record_from_a_newer_trail_says_to_update_trail_and_not_to_delete_the_record
     assert_eq!(
         error.to_string(),
         format!(
-            "A newer version of Trail wrote the task file record {} (record format 2). Update Trail.",
+            "{} is from a newer Trail (format 2). Update Trail.",
             file.path().display()
         )
     );

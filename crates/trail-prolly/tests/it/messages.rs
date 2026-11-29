@@ -17,7 +17,7 @@ fn each_error_says_what_is_wrong_with_the_history() {
         ),
         (
             Error::NonCanonical,
-            "The parts of the history are not arranged the way Trail arranges them.".to_owned(),
+            "The history parts are not arranged the way Trail writes them.".to_owned(),
         ),
         (
             Error::InvalidSpine,
@@ -25,7 +25,7 @@ fn each_error_says_what_is_wrong_with_the_history() {
         ),
         (
             Error::OutOfOrder(change),
-            format!("The change {change} does not come after the last change in the history."),
+            format!("The change {change} does not come after the last change."),
         ),
         (
             Error::NameCollision(part.clone()),
@@ -41,7 +41,7 @@ fn each_error_says_what_is_wrong_with_the_history() {
                 line: 3,
                 source: trail_op::Error::NotAnObject,
             },
-            format!("Trail cannot read line 3 in this history part: {part}"),
+            format!("Cannot read line 3 of the history part {part}."),
         ),
     ];
     for (error, message) in cases {

@@ -37,7 +37,7 @@ impl AsRef<Name> for FieldName {
 pub enum InvalidFieldName {
     #[error(transparent)]
     Name(#[from] InvalidName),
-    #[error("The name {0:?} is reserved: the task files use it for another purpose.")]
+    #[error("The name {0:?} is reserved.")]
     Reserved(String),
 }
 

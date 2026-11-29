@@ -6,21 +6,21 @@ pub enum Error {
     DuplicateKey(String),
     #[error("The file does not start with a `---` line.")]
     NoOpeningRule,
-    #[error("The fields at the top of the file do not end with a `---` line.")]
+    #[error("The fields at the top do not end with a `---` line.")]
     NoClosingRule,
-    #[error("A blank line must follow the fields at the top of the file.")]
+    #[error("A blank line must follow the fields.")]
     NoBlankLine,
     #[error("Line {line} is not a field, a list item, a comment, or blank.")]
     InvalidLine { line: usize },
-    #[error("Line {line} is a list item, but no list starts before it.")]
+    #[error("Line {line} is a list item outside a list.")]
     ItemOutsideList { line: usize },
-    #[error("Trail cannot write the value of the field `{key}`.")]
+    #[error("Cannot write the value of the field `{key}`.")]
     UnwritableValue {
         key: String,
         #[source]
         source: trail_jcs::Error,
     },
-    #[error("Trail cannot read the value of the field `{key}` on line {line}.")]
+    #[error("Cannot read the value of the field `{key}` on line {line}.")]
     InvalidValue {
         line: usize,
         key: String,

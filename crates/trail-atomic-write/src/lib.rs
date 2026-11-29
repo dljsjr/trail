@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
-#[error("Trail cannot write this file: {path}")]
+#[error("Cannot write the file: {path}")]
 pub struct Error {
     path: PathBuf,
     #[source]

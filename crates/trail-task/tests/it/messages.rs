@@ -8,11 +8,11 @@ fn every_error_says_what_to_change() {
         (Error::Title, "A task title cannot be empty."),
         (
             Error::Body,
-            "A task description cannot contain the character \\r. Use \\n alone for a line break.",
+            "A task description cannot contain \\r. Use \\n for line breaks.",
         ),
         (
             Error::ParentRequired,
-            "Only a subtask has a parent, and every subtask needs one.",
+            "A subtask needs a parent. Other tasks cannot have one.",
         ),
         (
             Error::ParentProject,
@@ -40,7 +40,7 @@ fn an_empty_title_and_a_description_with_a_carriage_return_are_refused_with_thos
     );
     assert_eq!(
         "a\r\nb".parse::<Body>().unwrap_err().to_string(),
-        "A task description cannot contain the character \\r. Use \\n alone for a line break."
+        "A task description cannot contain \\r. Use \\n for line breaks."
     );
 }
 
@@ -48,9 +48,6 @@ fn an_empty_title_and_a_description_with_a_carriage_return_are_refused_with_thos
 fn a_title_with_a_line_break_shows_the_rule_as_its_own_message() {
     let error = "two\nlines".parse::<Title>().unwrap_err();
 
-    assert_eq!(
-        error.to_string(),
-        "Use one line of text, without line breaks."
-    );
+    assert_eq!(error.to_string(), "Use one line of text.");
     assert!(error.source().is_none());
 }

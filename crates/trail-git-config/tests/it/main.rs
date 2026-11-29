@@ -63,7 +63,7 @@ fn rejects_noncanonical_trail_identity() {
         assert!(
             error
                 .to_string()
-                .starts_with("The Git setting trail.identity is not a valid identity ID.")
+                .starts_with("Git setting trail.identity is not an identity ID.")
         );
         assert!(std::error::Error::source(&error).is_some());
         return;
@@ -339,11 +339,11 @@ fn each_message_names_the_git_setting_and_the_fix() {
     let cases = [
         (
             PruneExpireWarning::UnderOneHour("now".to_owned()).to_string(),
-            "The Git setting gc.pruneExpire is \"now\". Git can delete new Trail data before Trail finishes saving it. Set gc.pruneExpire to \"never\" or to one hour or more.",
+            "Git setting gc.pruneExpire is \"now\", so Git can delete new Trail data. Set it to \"never\" or to 1 hour or more.",
         ),
         (
             PruneExpireWarning::Unreadable("soon".to_owned()).to_string(),
-            "Trail cannot read the Git setting gc.pruneExpire, which is \"soon\". Set gc.pruneExpire to \"never\" or to one hour or more, so that Git does not delete new Trail data.",
+            "Cannot read Git setting gc.pruneExpire (\"soon\"). Set it to \"never\" or to 1 hour or more.",
         ),
         (
             Error::Open {
@@ -351,7 +351,7 @@ fn each_message_names_the_git_setting_and_the_fix() {
                 source: "bad".into(),
             }
             .to_string(),
-            "Trail cannot open the Git repository to read its configuration: /work/repo/.git",
+            "Cannot open the Git repository: /work/repo/.git",
         ),
         (
             Error::ConfigEncoding {
@@ -359,7 +359,7 @@ fn each_message_names_the_git_setting_and_the_fix() {
                 source: String::from_utf8(vec![0xff]).unwrap_err(),
             }
             .to_string(),
-            "The Git setting user.name is not valid UTF-8 text.",
+            "Git setting user.name is not valid UTF-8.",
         ),
         (
             Error::WriteIdentity {
@@ -367,7 +367,7 @@ fn each_message_names_the_git_setting_and_the_fix() {
                 source: "bad".into(),
             }
             .to_string(),
-            "Trail cannot save the Git setting trail.identity in this file: /work/repo/.git",
+            "Cannot save trail.identity to /work/repo/.git",
         ),
     ];
     for (message, expected) in cases {
@@ -382,6 +382,6 @@ fn a_bad_durability_setting_shows_the_setting_as_its_own_message() {
 
     assert_eq!(
         error.to_string(),
-        "The Git setting trail.durability is \"x\". Use full, ordered, or off."
+        "Git setting trail.durability is \"x\". Use full, ordered, or off."
     );
 }

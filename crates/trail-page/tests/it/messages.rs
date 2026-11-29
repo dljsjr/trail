@@ -18,26 +18,23 @@ fn every_error_names_the_problem_in_plain_words() {
         ),
         (
             Error::NoClosingRule,
-            "The fields at the top of the file do not end with a `---` line.",
+            "The fields at the top do not end with a `---` line.",
         ),
-        (
-            Error::NoBlankLine,
-            "A blank line must follow the fields at the top of the file.",
-        ),
+        (Error::NoBlankLine, "A blank line must follow the fields."),
         (
             Error::InvalidLine { line: 4 },
             "Line 4 is not a field, a list item, a comment, or blank.",
         ),
         (
             Error::ItemOutsideList { line: 5 },
-            "Line 5 is a list item, but no list starts before it.",
+            "Line 5 is a list item outside a list.",
         ),
         (
             Error::UnwritableValue {
                 key: "title".to_owned(),
                 source: JsonError::TooDeep,
             },
-            "Trail cannot write the value of the field `title`.",
+            "Cannot write the value of the field `title`.",
         ),
         (
             Error::InvalidValue {
@@ -45,7 +42,7 @@ fn every_error_names_the_problem_in_plain_words() {
                 key: "title".to_owned(),
                 source: ValueError::Empty,
             },
-            "Trail cannot read the value of the field `title` on line 2.",
+            "Cannot read the value of the field `title` on line 2.",
         ),
     ];
     for (error, message) in cases {

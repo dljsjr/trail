@@ -4,9 +4,9 @@ use trail_text::{Multiline, OneLine};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("The Git setting {0} is empty or missing. Set it with `git config {0} <value>`.")]
+    #[error("Git setting {0} is empty or missing. Run `git config {0} <value>`.")]
     GitUser(&'static str),
-    #[error("The Git setting {0} is not valid.")]
+    #[error("Git setting {0} is not valid.")]
     UserLine(&'static str, #[source] Multiline),
 }
 

@@ -62,10 +62,10 @@ pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityI
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("The directory name {0:?} is not valid for a type of item.")]
+    #[error("{0:?} is not a type directory.")]
     TypeDirectory(String),
-    #[error("The {0} directory is in the wrong place. It belongs on another Git ref.")]
+    #[error("The {0} directory is on the wrong Git ref.")]
     WrongType(TypeName),
-    #[error("The directory {0:?} is not a valid item directory, or it is in the wrong place.")]
+    #[error("{0:?} is not an item directory, or it is in the wrong place.")]
     EntityDirectory(String),
 }

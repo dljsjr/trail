@@ -99,16 +99,14 @@ pub enum Error {
     Json(#[from] trail_jcs::Error),
     #[error("The shared settings must be a JSON object.")]
     Object,
-    #[error(
-        "The shared settings use format {0}, which this version of Trail does not support. Update Trail."
-    )]
+    #[error("The shared settings are from a newer Trail (format {0}). Update Trail.")]
     NewerFormat(u64),
-    #[error("The shared settings have a member that Trail does not know.")]
+    #[error("The shared settings have an unknown member.")]
     ExtraMember,
     #[error("The shared settings have no valid member `{0}`.")]
     Member(&'static str),
-    #[error("The member `store` of the shared settings is not valid.")]
+    #[error("The shared settings member `store` is not valid.")]
     Nonce(#[from] trail_nonce::ParseNonceError),
-    #[error("The member `min_key_length` of the shared settings is not valid.")]
+    #[error("The shared settings member `min_key_length` is not valid.")]
     KeyLength(#[from] KeyLengthError),
 }
