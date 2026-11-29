@@ -215,7 +215,7 @@ fn ambiguous_prefix_lists_every_candidate() {
     assert_eq!(
         error.to_string(),
         format!(
-            "More than one task matches \"a\". Use more characters of the ID. The matches are: {}, {}.",
+            "More than one task matches \"a\". Use more characters of the ID: {}, {}.",
             tasks[1].id, tasks[0].id
         )
     );

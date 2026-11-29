@@ -32,7 +32,7 @@ impl fmt::Display for ResolveError {
                 let ids: Vec<_> = candidates.iter().map(ToString::to_string).collect();
                 write!(
                     f,
-                    "More than one task matches {reference:?}. Use more characters of the ID. The matches are: {}.",
+                    "More than one task matches {reference:?}. Use more characters of the ID: {}.",
                     ids.join(", ")
                 )
             }

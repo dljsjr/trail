@@ -4,7 +4,7 @@ use trail_keys::{ProjectKey, ResolveError, TaskRef};
 fn a_bad_task_reference_names_the_forms_that_work() {
     assert_eq!(
         "nope-".parse::<TaskRef>().unwrap_err().to_string(),
-        "\"nope-\" is not a task key or ID. Use a task key such as APP-9dv4, a task ID, or the first characters of an ID."
+        "\"nope-\" is not a task key or ID. A key looks like APP-9dv4."
     );
 }
 
@@ -12,7 +12,7 @@ fn a_bad_task_reference_names_the_forms_that_work() {
 fn a_bad_project_key_names_the_rule() {
     assert_eq!(
         "app".parse::<ProjectKey>().unwrap_err().to_string(),
-        "\"app\" is not a valid project key. Use 2 to 16 uppercase letters or digits, and start with a letter."
+        "\"app\" is not a project key. Use 2 to 16 uppercase letters or digits, starting with a letter."
     );
 }
 
@@ -31,7 +31,7 @@ fn a_task_that_is_missing_or_ambiguous_says_so() {
         }
         .to_string(),
         format!(
-            "More than one task matches \"a\". Use more characters of the ID. The matches are: {first}, {second}."
+            "More than one task matches \"a\". Use more characters of the ID: {first}, {second}."
         )
     );
 }

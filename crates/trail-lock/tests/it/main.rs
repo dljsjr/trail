@@ -54,10 +54,7 @@ fn an_io_failure_reports_lock_context_and_retains_its_cause() {
 
     assert_eq!(
         error.to_string(),
-        format!(
-            "Trail cannot take the lock on this file: {}",
-            path.display()
-        )
+        format!("Cannot lock the file: {}", path.display())
     );
     let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
     assert_eq!(cause.kind(), io::ErrorKind::NotFound);
@@ -82,7 +79,7 @@ fn acquisition_times_out_when_the_holder_does_not_release_the_lock() {
     assert_eq!(
         error.to_string(),
         format!(
-            "Another Trail command did not finish within 0 seconds. Run your command again. Lock file: {}",
+            "Another Trail command did not finish in 0 seconds. Lock file: {}",
             path.display()
         )
     );
@@ -111,7 +108,27 @@ fn a_waiter_reports_the_holder_once_after_the_warning_interval() {
     assert_eq!(
         message,
         &format!(
-            "Another Trail command is running in this repository. Waiting for it to finish. Held by process {process} on {host}. Lock file: {}",
+            "Waiting for another Trail command (process {process} on {host}). Lock file: {}",
+            path.display()
+        )
+    );
+}
+
+#[test]
+fn a_waiter_names_only_the_lock_file_when_the_holder_left_no_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lock");
+    let holder = File::create(&path).unwrap();
+    holder.lock().unwrap();
+    let lock = Lock::new(Duration::ZERO, Duration::from_millis(50));
+    let mut message = String::new();
+
+    let _ = lock.acquire(&path, |event| message = event.to_string());
+
+    assert_eq!(
+        message,
+        format!(
+            "Waiting for another Trail command. Lock file: {}",
             path.display()
         )
     );

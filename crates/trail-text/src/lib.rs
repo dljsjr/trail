@@ -2,7 +2,7 @@
 pub struct OneLine(String);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("Use one line of text, without line breaks.")]
+#[error("Use one line of text.")]
 pub struct Multiline;
 
 impl TryFrom<String> for OneLine {
@@ -42,10 +42,7 @@ mod tests {
 
     #[test]
     fn the_error_asks_for_one_line() {
-        assert_eq!(
-            Multiline.to_string(),
-            "Use one line of text, without line breaks."
-        );
+        assert_eq!(Multiline.to_string(), "Use one line of text.");
     }
 
     #[test]

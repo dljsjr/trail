@@ -16,9 +16,9 @@ pub enum Durability {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("The Git setting trail.durability is {0:?}. Use full, ordered, or off.")]
+    #[error("Git setting trail.durability is {0:?}. Use full, ordered, or off.")]
     InvalidDurability(String),
-    #[error("Trail cannot confirm that this file reached the disk: {path}")]
+    #[error("Cannot confirm the file is on disk: {path}")]
     Sync {
         path: PathBuf,
         #[source]

@@ -14,11 +14,11 @@ const HOSTNAME_CAPACITY: usize = 256;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "Another Trail command did not finish within {}. Run your command again. Lock file: {path}",
+        "Another Trail command did not finish in {}. Lock file: {path}",
         wait_text(*timeout)
     )]
     Busy { path: PathBuf, timeout: Duration },
-    #[error("Trail cannot take the lock on this file: {path}")]
+    #[error("Cannot lock the file: {path}")]
     Io {
         path: PathBuf,
         #[source]
@@ -52,13 +52,11 @@ pub struct Waiting<'a> {
 
 impl fmt::Display for Waiting<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(
-            "Another Trail command is running in this repository. Waiting for it to finish.",
-        )?;
+        f.write_str("Waiting for another Trail command")?;
         if let Some((process, host)) = self.holder {
-            write!(f, " Held by process {process} on {host}.")?;
+            write!(f, " (process {process} on {host})")?;
         }
-        write!(f, " Lock file: {}", self.path.display())
+        write!(f, ". Lock file: {}", self.path.display())
     }
 }
 

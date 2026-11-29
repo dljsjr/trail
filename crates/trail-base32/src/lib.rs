@@ -70,13 +70,11 @@ fn symbol(value: u16) -> char {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
-    #[error(
-        "The character {symbol:?} is not allowed. Use the digits 0 to 9 and the lowercase letters a to z, except i, l, o, and u."
-    )]
+    #[error("The character {symbol:?} is not allowed. Use 0-9 and a-z, except i, l, o, and u.")]
     InvalidSymbol { symbol: char },
-    #[error("The text has {found} characters. It must have {expected}.")]
+    #[error("The text has {found} characters, not {expected}.")]
     WrongLength { expected: usize, found: usize },
-    #[error("The last character is not the one that Trail writes for this value.")]
+    #[error("The last character is not valid.")]
     NonZeroPadding,
     #[error("The number is larger than 64 bits.")]
     NumberOverflow,
