@@ -133,7 +133,7 @@ fn a_repository_without_a_store_names_the_cause_on_its_own_line() {
         "{}",
         run.stderr
     );
-    assert!(lines[1].starts_with("Caused by: "), "{}", run.stderr);
+    assert!(lines[1].starts_with("Cause: "), "{}", run.stderr);
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn a_missing_task_is_an_error_that_names_the_reference() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: cannot find the requested task\nCaused by: no task matches \"APP-zzzz\"\n"
+        "Error: cannot find the requested task\nCause: no task matches \"APP-zzzz\"\n"
     );
 }
 

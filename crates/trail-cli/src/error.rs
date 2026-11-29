@@ -30,7 +30,7 @@ impl Error {
         let mut report = format!("Error: {self}\n");
         let mut cause = self.source();
         while let Some(error) = cause {
-            report.push_str(&format!("Caused by: {error}\n"));
+            report.push_str(&format!("Cause: {error}\n"));
             cause = error.source();
         }
         report
