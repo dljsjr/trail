@@ -11,7 +11,7 @@ pub enum Error {
     SecondCreate(OpId),
     #[error("The change {0} belongs to another item.")]
     OtherEntity(OpId),
-    #[error("The change {0} is for another type of item than the history.")]
+    #[error("The change {0} is for a different kind of item than the rest of the history.")]
     OtherType(OpId),
     #[error("The change {0} appears twice.")]
     Duplicate(OpId),

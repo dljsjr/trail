@@ -65,8 +65,10 @@ impl Config {
         let Some(Value::Number(format)) = object.get("format") else {
             return Err(Error::Member("format"));
         };
-        if format.as_safe_integer() != Some(FORMAT) {
-            return Err(Error::Format(format.as_f64()));
+        match format.as_safe_integer() {
+            Some(FORMAT) => {}
+            Some(newer) if newer > FORMAT => return Err(Error::NewerFormat(newer)),
+            _ => return Err(Error::Member("format")),
         }
         let Some(Value::Number(length)) = object.get("min_key_length") else {
             return Err(Error::Member("min_key_length"));
@@ -93,14 +95,14 @@ impl Config {
 pub enum Error {
     #[error("The shared settings must end with a line feed.")]
     LineFeed,
-    #[error("The shared settings are not in the exact form that Trail writes.")]
+    #[error(transparent)]
     Json(#[from] trail_jcs::Error),
     #[error("The shared settings must be a JSON object.")]
     Object,
     #[error(
         "The shared settings use format {0}, which this version of Trail does not support. Update Trail."
     )]
-    Format(f64),
+    NewerFormat(u64),
     #[error("The shared settings have a member that Trail does not know.")]
     ExtraMember,
     #[error("The shared settings have no valid member `{0}`.")]

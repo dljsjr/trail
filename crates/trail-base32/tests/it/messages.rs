@@ -4,7 +4,7 @@ use trail_base32::{decode, decode_u64};
 fn every_decode_error_says_what_is_wrong() {
     assert_eq!(
         decode::<1>("0i").unwrap_err().to_string(),
-        "The character 'i' is not allowed. Use the digits 0 to 9 and the letters a to z, except i, l, o, and u."
+        "The character 'i' is not allowed. Use the digits 0 to 9 and the lowercase letters a to z, except i, l, o, and u."
     );
     assert_eq!(
         decode::<1>("000").unwrap_err().to_string(),

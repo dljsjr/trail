@@ -24,7 +24,7 @@ fn every_error_names_the_change_that_breaks_the_history() {
         ),
         (
             Error::OtherType(a),
-            format!("The change {a} is for another type of item than the history."),
+            format!("The change {a} is for a different kind of item than the rest of the history."),
         ),
         (
             Error::Duplicate(a),

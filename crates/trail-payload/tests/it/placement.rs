@@ -99,14 +99,14 @@ fn a_placement_with_members_of_the_wrong_form_is_corrupt() {
             format!(r#"{{"kind":"TASK","parent":"k3x9","project":"{project}"}}"#),
             Error::WrongForm {
                 member: "parent",
-                expected: "an id or null",
+                expected: "an ID or null",
             },
         ),
         (
             r#"{"kind":"TASK","parent":null,"project":null}"#.to_owned(),
             Error::WrongForm {
                 member: "project",
-                expected: "an id",
+                expected: "an ID",
             },
         ),
     ] {

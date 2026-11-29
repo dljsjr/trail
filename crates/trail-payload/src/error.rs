@@ -6,7 +6,7 @@ pub enum Error {
     MissingMember(&'static str),
     #[error("The change data must not have the member `{0}`.")]
     ForbiddenMember(&'static str),
-    #[error("Only a task has a project and a parent.")]
+    #[error("The change gives a project or a parent to an item that is not a task.")]
     NoPlacement,
     #[error("The member `{member}` of the change data is not {expected}.")]
     WrongForm {

@@ -3,7 +3,7 @@ use std::str::FromStr;
 use crate::{Part, Relation};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("not a part of an entity")]
+#[error("A part of an item is body, placement, field:<name>, or relation:<type>:<peer>.")]
 pub struct InvalidPart;
 
 impl FromStr for Part {

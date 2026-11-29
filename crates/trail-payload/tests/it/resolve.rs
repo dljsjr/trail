@@ -241,7 +241,7 @@ fn a_resolve_with_a_value_sets_a_part_of_its_own_entity() {
             OpKind::Resolve,
             &json("", &[target_of(2, "body")], Some(r#""x""#))
         ),
-        wrong("targets", "targets in the entity of the operation")
+        wrong("targets", "parts of the item that the change belongs to")
     );
 }
 

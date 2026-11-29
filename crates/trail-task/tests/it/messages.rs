@@ -24,7 +24,7 @@ fn every_error_says_what_to_change() {
         ),
         (
             Error::ResolutionRequired,
-            "A completed task needs a resolution. Use `trail task complete`.",
+            "A completed task needs a resolution. Use `trail task complete <task> --resolution DONE`.",
         ),
     ];
     for (error, message) in cases {

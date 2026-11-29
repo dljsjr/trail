@@ -7,9 +7,9 @@ fn wrong_form(member: &'static str, expected: &'static str) -> Error {
     Error::WrongForm { member, expected }
 }
 
-const INTEGER: &str = "an integer from 0 to 2^53 - 1";
-const AN_ID: &str = "an id";
-const IDS: &str = "an array of ids";
+const INTEGER: &str = "a whole number from 0 to 2^53 - 1";
+const AN_ID: &str = "an ID";
+const IDS: &str = "an array of IDs";
 
 #[track_caller]
 fn assert_rejects(members: Members, expected: Error) {
@@ -107,7 +107,7 @@ fn rejects_an_integer_member_outside_0_to_2_to_the_53_minus_1() {
 fn rejects_a_lamport_time_of_zero() {
     assert_rejects(
         Members::task_create().set("lamport", "0"),
-        wrong_form("lamport", "an integer from 1 to 2^53 - 1"),
+        wrong_form("lamport", "a whole number from 1 to 2^53 - 1"),
     );
 }
 
@@ -171,7 +171,7 @@ fn rejects_a_nonce_that_is_not_a_26_symbol_nonce() {
     for raw in [r#""abc""#, "1", &format!(r#""{}""#, id(1))] {
         assert_rejects(
             Members::task_create().set("nonce", raw),
-            wrong_form("nonce", "a nonce"),
+            wrong_form("nonce", "a random value of 26 characters"),
         );
     }
 }
@@ -265,16 +265,17 @@ fn rejects_a_record_nested_deeper_than_128_levels() {
 }
 
 #[test]
-fn a_json_error_names_its_cause_only_as_its_source() {
-    use std::error::Error as _;
-
+fn a_json_error_is_shown_as_its_own_message() {
     let error = Record::parse(b"[").unwrap_err();
 
     assert_eq!(
         error.to_string(),
-        "The change record is not in the exact form that Trail writes."
+        JsonError::Syntax {
+            offset: 1,
+            expected: "a value"
+        }
+        .to_string()
     );
-    assert!(error.source().is_some());
 }
 
 #[test]

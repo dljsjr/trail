@@ -38,6 +38,6 @@ fn a_type_name_has_at_most_32_characters() {
 fn the_error_states_the_grammar() {
     assert_eq!(
         InvalidName.to_string(),
-        "This is not a valid name. A name is short, starts with a lowercase letter, and has only lowercase letters, digits, and underscores."
+        "This is not a valid name. A name starts with a lowercase letter and has only lowercase letters, digits, and underscores. It has at most 64 characters, or 32 for a type name."
     );
 }

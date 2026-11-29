@@ -82,7 +82,7 @@ fn a_relation_with_a_type_that_is_not_a_name_or_a_peer_that_is_not_an_id_is_corr
         ),
         Err(Error::WrongForm {
             member: "peer",
-            expected: "an id"
+            expected: "an ID"
         })
     );
 }

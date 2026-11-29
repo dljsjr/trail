@@ -13,7 +13,7 @@ fn every_error_names_the_member_that_is_wrong() {
         ),
         (
             Error::NoPlacement,
-            "Only a task has a project and a parent.",
+            "The change gives a project or a parent to an item that is not a task.",
         ),
         (
             Error::WrongForm {
@@ -26,4 +26,15 @@ fn every_error_names_the_member_that_is_wrong() {
     for (error, message) in cases {
         assert_eq!(error.to_string(), message);
     }
+}
+
+#[test]
+fn a_part_name_that_is_not_one_says_which_names_exist() {
+    assert_eq!(
+        "title"
+            .parse::<trail_payload::Part>()
+            .unwrap_err()
+            .to_string(),
+        "A part of an item is body, placement, field:<name>, or relation:<type>:<peer>."
+    );
 }

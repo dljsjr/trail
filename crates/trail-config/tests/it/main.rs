@@ -59,12 +59,28 @@ fn refuses_extra_members() {
 }
 
 #[test]
-fn refuses_unsupported_formats() {
+fn a_newer_format_is_refused_as_newer() {
     let bytes = std::str::from_utf8(GOOD).unwrap().replace(":1,", ":2,");
     assert!(matches!(
         Config::parse(bytes.as_bytes()),
-        Err(Error::Format(2.0))
+        Err(Error::NewerFormat(2))
     ));
+}
+
+#[test]
+fn a_format_that_no_version_can_have_is_refused_as_a_bad_member() {
+    for format in ["0", "-1", "1.5", "\"1\""] {
+        let bytes = std::str::from_utf8(GOOD)
+            .unwrap()
+            .replace(":1,", &format!(":{format},"));
+        assert!(
+            matches!(
+                Config::parse(bytes.as_bytes()),
+                Err(Error::Member("format"))
+            ),
+            "{format}"
+        );
+    }
 }
 
 #[test]
@@ -99,11 +115,15 @@ fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
         ),
         (
             refusal(&good.replace("{\"", "{ \"")),
-            "The shared settings are not in the exact form that Trail writes.",
+            "The JSON is valid, but it is not in the exact form that Trail writes.",
         ),
         (
             refusal("[1]\n"),
             "The shared settings must be a JSON object.",
+        ),
+        (
+            refusal("{\"format\":0,\"min_key_length\":4}\n"),
+            "The shared settings have no valid member `format`.",
         ),
         (
             refusal(&good.replace("\"format\":1", "\"format\":2")),

@@ -290,7 +290,7 @@ fn the_board_refuses_what_its_rules_forbid() {
     for (args, message) in [
         (
             vec!["task", "update", &key, "-s", "complete"],
-            "A completed task needs a resolution. Use `trail task complete`.",
+            "A completed task needs a resolution. Use `trail task complete <task> --resolution DONE`.",
         ),
         (
             vec!["task", "update", &key],

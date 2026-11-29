@@ -127,7 +127,7 @@ fn an_operation_that_sets_or_concurs_on_a_part_of_another_entity_is_rejected() {
     let target = |entity: u8| format!(r#"{{"entity":"{}","part":"body"}}"#, id(entity));
     let other_entity = || trail_payload::Error::WrongForm {
         member: "targets",
-        expected: "targets in the entity of the operation",
+        expected: "parts of the item that the change belongs to",
     };
     let conflict = encode(&operation(
         OpKind::Conflict,

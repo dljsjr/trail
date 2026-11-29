@@ -259,7 +259,7 @@ fn a_concurrent_conflict_has_one_target_and_a_base() {
             &[target(1, "body")],
             r#"{"base":"k3x9"}"#
         )),
-        wrong("base", "an id")
+        wrong("base", "an ID")
     );
 }
 
@@ -304,7 +304,7 @@ fn a_conflict_with_an_unknown_member_is_not_understood() {
 fn a_concurrent_conflict_targets_a_part_of_its_own_entity() {
     assert_eq!(
         decoded_conflict(&concurrent(&[3], &[target(2, "body")])),
-        wrong("targets", "targets in the entity of the operation")
+        wrong("targets", "parts of the item that the change belongs to")
     );
 }
 

@@ -35,7 +35,9 @@ pub enum Error {
     ParentProject,
     #[error("The parent of a subtask must be a task or a bug.")]
     ParentKind,
-    #[error("A completed task needs a resolution. Use `trail task complete`.")]
+    #[error(
+        "A completed task needs a resolution. Use `trail task complete <task> --resolution DONE`."
+    )]
     ResolutionRequired,
 }
 

@@ -1,6 +1,6 @@
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("The change record is not in the exact form that Trail writes.")]
+    #[error(transparent)]
     Json(#[from] trail_jcs::Error),
     #[error("The change record is not a JSON object.")]
     NotAnObject,

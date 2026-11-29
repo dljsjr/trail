@@ -78,14 +78,14 @@ fn the_members_that_every_revision_keeps_are_still_checked() {
             Members::task_create().set("v", "2").set("lamport", "0"),
             Error::WrongForm {
                 member: "lamport",
-                expected: "an integer from 1 to 2^53 - 1",
+                expected: "a whole number from 1 to 2^53 - 1",
             },
         ),
         (
             Members::task_create().set("v", "2").set("resolves", "[]"),
             Error::WrongForm {
                 member: "resolves",
-                expected: "an array of ids",
+                expected: "an array of IDs",
             },
         ),
         (

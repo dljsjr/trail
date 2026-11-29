@@ -106,7 +106,7 @@ fn relation(object: &Object) -> Decode<Relation> {
     members::only(object, &["relation", "peer"])?;
     Ok(Relation {
         relation: members::parsed(object, "relation", "a relation type")?,
-        peer: members::parsed(object, "peer", "an id")?,
+        peer: members::parsed(object, "peer", "an ID")?,
     })
 }
 
@@ -114,8 +114,8 @@ fn placement(object: &Object) -> Decode<Placement> {
     members::only(object, &["kind", "parent", "project"])?;
     Ok(Placement {
         kind: members::string(object, "kind")?.to_owned(),
-        parent: members::nullable(object, "parent", "an id or null")?,
-        project: members::parsed(object, "project", "an id")?,
+        parent: members::nullable(object, "parent", "an ID or null")?,
+        project: members::parsed(object, "project", "an ID")?,
     })
 }
 
@@ -143,7 +143,7 @@ fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
             };
             check_own_entity(target.entity, own)?;
             ConflictKind::Concurrent {
-                base: members::parsed(metadata, "base", "an id")?,
+                base: members::parsed(metadata, "base", "an ID")?,
             }
         }
         "rule" => ConflictKind::Rule {
@@ -193,7 +193,7 @@ fn check_own_entity(target: EntityId, own: Option<EntityId>) -> Result<(), Error
     } else {
         Err(Error::WrongForm {
             member: "targets",
-            expected: "targets in the entity of the operation",
+            expected: "parts of the item that the change belongs to",
         })
     }
 }
@@ -244,7 +244,7 @@ fn targets(object: &Object) -> Decode<Vec<Target>> {
         };
         members::only(item, &["entity", "part"])?;
         let target = Target {
-            entity: members::parsed(item, "entity", "an id").map_err(|_| wrong())?,
+            entity: members::parsed(item, "entity", "an ID").map_err(|_| wrong())?,
             part: members::parsed(item, "part", "a part").map_err(|_| wrong())?,
         };
         let bytes = canonicalize_object(item).expect("a part of a parsed payload is not deeper");

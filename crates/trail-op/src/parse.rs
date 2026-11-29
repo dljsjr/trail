@@ -45,7 +45,7 @@ fn foreign(object: &Object) -> Result<Foreign, Error> {
     if lamport == 0 {
         return Err(Error::WrongForm {
             member: "lamport",
-            expected: "an integer from 1 to 2^53 - 1",
+            expected: "a whole number from 1 to 2^53 - 1",
         });
     }
     Ok(Foreign {
@@ -73,7 +73,7 @@ fn understood(object: &Object, foreign: &Foreign) -> Result<Option<Operation>, E
     }
     let source = Source::from_name(string(object, "source")?);
     let merged = source == Source::Merge;
-    let nonce = optional(object, "nonce", "a nonce")?;
+    let nonce = optional(object, "nonce", "a random value of 26 characters")?;
     let author = optional(object, "author", AN_ID)?;
     match (merged, nonce.is_some()) {
         (true, true) => return Err(Error::ForbiddenMember("nonce")),
@@ -109,8 +109,8 @@ fn understood(object: &Object, foreign: &Foreign) -> Result<Option<Operation>, E
     }))
 }
 
-const AN_ID: &str = "an id";
-pub(crate) const SAFE_INTEGER: &str = "an integer from 0 to 2^53 - 1";
+const AN_ID: &str = "an ID";
+pub(crate) const SAFE_INTEGER: &str = "a whole number from 0 to 2^53 - 1";
 
 fn required<'a>(object: &'a Object, member: &'static str) -> Result<&'a Value, Error> {
     object.get(member).ok_or(Error::MissingMember(member))
@@ -167,14 +167,14 @@ fn resolves(object: &Object) -> Result<Vec<OpId>, Error> {
     };
     let wrong_form = Error::WrongForm {
         member: "resolves",
-        expected: "an array of ids",
+        expected: "an array of IDs",
     };
     let Value::Array(items) = value else {
         return Err(wrong_form);
     };
     let ids: Vec<OpId> = items
         .iter()
-        .map(|item| text_as(item, "resolves", "an array of ids"))
+        .map(|item| text_as(item, "resolves", "an array of IDs"))
         .collect::<Result<_, _>>()?;
     let ascending = ids.windows(2).all(|pair| pair[0] < pair[1]);
     if ids.is_empty() || !ascending {
