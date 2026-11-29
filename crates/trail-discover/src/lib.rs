@@ -25,15 +25,17 @@ impl Location {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("no Git repository found from {0}")]
+    #[error(
+        "There is no Git repository in {0} or in any directory above it. Trail keeps its data in a Git repository."
+    )]
     NotRepository(PathBuf),
-    #[error("cannot read Git directory link {path}")]
+    #[error("Trail cannot read the link to the Git directory: {path}")]
     GitLink {
         path: PathBuf,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("cannot access {path}")]
+    #[error("Trail cannot access this path: {path}")]
     Io {
         path: PathBuf,
         #[source]

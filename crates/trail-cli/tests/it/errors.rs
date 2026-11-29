@@ -114,7 +114,7 @@ fn a_directory_outside_any_repository_is_an_environment_error() {
     assert_eq!(run.stdout, "");
     assert!(
         run.stderr
-            .starts_with("Error: no Git repository found from "),
+            .starts_with("Error: There is no Git repository in "),
         "{}",
         run.stderr
     );
@@ -188,7 +188,8 @@ fn a_prune_expire_warning_goes_to_stderr_and_the_command_goes_on() {
     assert_eq!(run.code, 0);
     assert_eq!(run.stdout, "No projects found.\n");
     assert!(
-        run.stderr.starts_with("Warning: gc.pruneExpire"),
+        run.stderr
+            .starts_with("Warning: The Git setting gc.pruneExpire is \"now\"."),
         "{}",
         run.stderr
     );
@@ -226,7 +227,7 @@ fn waiting_for_the_lock_is_announced_on_stderr() {
 
     let notice = notice.expect("no message during the lock wait");
     assert!(
-        notice.starts_with("Waiting for the Trail lock at "),
+        notice.starts_with("Another Trail command is running in this repository."),
         "{notice}"
     );
     assert!(output.status.success());

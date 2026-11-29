@@ -55,8 +55,27 @@ fn a_damaged_record_is_an_error_that_names_the_file_and_the_repair() {
     assert_eq!(
         error.to_string(),
         format!(
-            "cannot use the render record {}. Save any edits to the rendered files, then delete the record file to render them again.",
+            "Trail cannot use the task file record {}. Save any edits that you made to the task files. Then delete the record file, and Trail writes the task files again.",
             file.path().display()
         )
+    );
+}
+
+#[test]
+fn an_unreadable_record_file_and_a_failed_save_name_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(&dir);
+    fs::create_dir_all(file.path()).unwrap();
+
+    let error = file.load().unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!("Trail cannot access this file: {}", file.path().display())
+    );
+    let error = file.save(&record()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("Trail cannot write this file: {}", file.path().display())
     );
 }

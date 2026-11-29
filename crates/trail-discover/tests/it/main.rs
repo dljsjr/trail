@@ -102,3 +102,34 @@ fn no_repository_is_an_error() {
         matches!(discover(&start), Err(trail_discover::Error::NotRepository(path)) if path == start)
     );
 }
+
+#[test]
+fn each_error_names_the_path_and_what_failed() {
+    use std::io;
+    use trail_discover::Error;
+
+    let path = std::path::PathBuf::from("/work/repo");
+    let cases = [
+        (
+            Error::NotRepository(path.clone()),
+            "There is no Git repository in /work/repo or in any directory above it. Trail keeps its data in a Git repository.",
+        ),
+        (
+            Error::GitLink {
+                path: path.clone(),
+                source: "bad".into(),
+            },
+            "Trail cannot read the link to the Git directory: /work/repo",
+        ),
+        (
+            Error::Io {
+                path,
+                source: io::Error::other("bad"),
+            },
+            "Trail cannot access this path: /work/repo",
+        ),
+    ];
+    for (error, message) in cases {
+        assert_eq!(error.to_string(), message);
+    }
+}

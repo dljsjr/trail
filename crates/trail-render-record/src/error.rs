@@ -2,16 +2,16 @@ use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("cannot access {path}")]
+    #[error("Trail cannot access this file: {path}")]
     Io {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("cannot save the render record")]
+    #[error(transparent)]
     Save(#[from] trail_atomic_write::Error),
     #[error(
-        "cannot use the render record {path}. Save any edits to the rendered files, then delete the record file to render them again."
+        "Trail cannot use the task file record {path}. Save any edits that you made to the task files. Then delete the record file, and Trail writes the task files again."
     )]
     Record {
         path: PathBuf,
@@ -22,12 +22,12 @@ pub enum Error {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
-    #[error("it does not start with the render record header")]
+    #[error("The file does not start with the record header that Trail writes.")]
     NoHeader,
-    #[error("it was written by a newer version of Trail (record format {0})")]
+    #[error("A newer version of Trail wrote the record (record format {0}).")]
     NewerVersion(u64),
-    #[error("it is not the canonical JSON that Trail writes")]
+    #[error("The record is not in the exact form that Trail writes.")]
     NotCanonical(#[source] trail_jcs::Error),
-    #[error("its member `{0}` is missing or has the wrong form")]
+    #[error("The member `{0}` of the record is missing or has the wrong form.")]
     Member(&'static str),
 }

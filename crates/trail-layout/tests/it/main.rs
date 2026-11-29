@@ -45,3 +45,30 @@ fn the_first_two_id_symbols_name_its_shards() {
         ["task", "k", "3", id]
     );
 }
+
+#[test]
+fn each_error_names_the_directory_that_is_wrong() {
+    let id = b"k3x9000000000000000000000000000000000000000000000000";
+
+    assert_eq!(
+        type_directory(EntityType::Task, b"not-a-type")
+            .unwrap_err()
+            .to_string(),
+        "The directory name \"not-a-type\" is not valid for a type of item."
+    );
+    assert_eq!(
+        type_directory(EntityType::Task, b"project")
+            .unwrap_err()
+            .to_string(),
+        "The project directory is in the wrong place. It belongs on another Git ref."
+    );
+    assert_eq!(
+        parse_entity_directory([b"3", b"k"], id)
+            .unwrap_err()
+            .to_string(),
+        format!(
+            "The directory \"{}\" is not a valid item directory, or it is in the wrong place.",
+            String::from_utf8_lossy(id)
+        )
+    );
+}

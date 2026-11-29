@@ -13,9 +13,11 @@ const HOSTNAME_CAPACITY: usize = 256;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Timed out waiting for the Trail lock at {path}. Run the command again.")]
+    #[error(
+        "Another Trail command did not finish in time. Run your command again. Lock file: {path}"
+    )]
     Busy { path: PathBuf },
-    #[error("Cannot acquire the Trail lock at {path}")]
+    #[error("Trail cannot take the lock on this file: {path}")]
     Io {
         path: PathBuf,
         #[source]
@@ -35,16 +37,18 @@ pub struct Guard {
 
 pub struct Waiting<'a> {
     path: &'a Path,
-    holder: &'a str,
+    holder: Option<(&'a str, &'a str)>,
 }
 
 impl fmt::Display for Waiting<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Waiting for the Trail lock at {}", self.path.display())?;
-        if !self.holder.is_empty() {
-            write!(f, " (holder: {})", self.holder)?;
+        f.write_str(
+            "Another Trail command is running in this repository. Waiting for it to finish.",
+        )?;
+        if let Some((process, host)) = self.holder {
+            write!(f, " Held by process {process} on {host}.")?;
         }
-        Ok(())
+        write!(f, " Lock file: {}", self.path.display())
     }
 }
 
@@ -123,7 +127,7 @@ fn report_wait(file: &File, path: &Path, waiting: impl FnOnce(Waiting<'_>)) -> i
     let mut bytes = [0; HOSTNAME_CAPACITY + 12];
     let length = file.read_at(&mut bytes, 0)?;
     let record = String::from_utf8_lossy(&bytes[..length]);
-    let holder = record.lines().next().unwrap_or_default();
+    let holder = record.lines().next().and_then(|line| line.split_once(' '));
     waiting(Waiting { path, holder });
     Ok(())
 }

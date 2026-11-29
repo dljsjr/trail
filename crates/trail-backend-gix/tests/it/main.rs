@@ -1,3 +1,5 @@
+mod messages;
+
 use std::path::Path;
 
 use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap};
@@ -133,11 +135,8 @@ fn a_linked_worktree_reports_the_canonical_common_directory_when_waiting_for_the
         })
         .unwrap();
 
-    let expected = format!(
-        "Waiting for the Trail lock at {} (holder:",
-        repo.join(".git/trail/lock").display()
-    );
-    assert!(notice.starts_with(&expected), "{notice:?}");
+    let expected = format!("Lock file: {}", repo.join(".git/trail/lock").display());
+    assert!(notice.ends_with(&expected), "{notice:?}");
 }
 
 #[test]

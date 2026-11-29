@@ -167,3 +167,11 @@ fn a_file_of_another_size_or_time_is_read() {
         .unwrap();
     assert_eq!(entry.current_hash(&path).unwrap(), Some(entry.hash));
 }
+
+#[test]
+fn a_bad_hash_says_what_a_hash_is() {
+    assert_eq!(
+        "xyz".parse::<Hash>().unwrap_err().to_string(),
+        "This is not a hash of 64 hexadecimal digits."
+    );
+}

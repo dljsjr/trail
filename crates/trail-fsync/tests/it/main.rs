@@ -97,7 +97,10 @@ fn a_failed_sync_reports_path_context_and_retains_its_cause() {
 
     assert_eq!(
         error.to_string(),
-        format!("Cannot sync {}", missing.display())
+        format!(
+            "Trail cannot confirm that this file reached the disk: {}",
+            missing.display()
+        )
     );
     let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
     assert_eq!(cause.kind(), io::ErrorKind::NotFound);
@@ -145,4 +148,14 @@ fn assert_sync(
     run(&syncer, path).unwrap();
 
     assert!(observed.get(), "no sync was reported");
+}
+
+#[test]
+fn an_unknown_durability_names_the_setting_and_the_values_that_work() {
+    let error = "sometimes".parse::<Durability>().unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "The Git setting trail.durability is \"sometimes\". Use full, ordered, or off."
+    );
 }

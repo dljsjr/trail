@@ -16,11 +16,13 @@ impl Checked {
 /// An environment error: Trail cannot use this Git repository.
 #[derive(Debug, thiserror::Error)]
 pub enum Refusal {
-    #[error("repository at {0} uses reftable; Trail requires files-based refs")]
+    #[error(
+        "The repository at {0} stores its refs in the reftable format. Trail supports only the files format."
+    )]
     Reftable(PathBuf),
-    #[error("repository at {path} uses object format {format}; Trail requires SHA-1")]
+    #[error("The repository at {path} uses the {format} object format. Trail supports only SHA-1.")]
     ObjectFormat { path: PathBuf, format: String },
-    #[error("cannot read Git config at {path}")]
+    #[error("Trail cannot read this Git configuration file: {path}")]
     Config {
         path: PathBuf,
         #[source]

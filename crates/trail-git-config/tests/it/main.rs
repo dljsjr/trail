@@ -60,7 +60,11 @@ fn rejects_noncanonical_trail_identity() {
     const CHILD: &str = "TRAIL_TEST_BAD_IDENTITY";
     if std::env::var_os(CHILD).is_some() {
         let error = read(&checked(Path::new("."))).unwrap_err();
-        assert!(error.to_string().contains("trail.identity"));
+        assert!(
+            error
+                .to_string()
+                .starts_with("The Git setting trail.identity is not a valid identity ID.")
+        );
         assert!(std::error::Error::source(&error).is_some());
         return;
     }
@@ -116,10 +120,8 @@ fn reads_durability_from_git_and_rejects_invalid_values() {
             "ordered" => assert_eq!(result.unwrap().durability, Durability::Ordered),
             "off" => assert_eq!(result.unwrap().durability, Durability::Off),
             _ => {
-                let error = result.unwrap_err();
-                let cause = std::error::Error::source(&error).unwrap();
                 assert!(
-                    matches!(cause.downcast_ref::<trail_fsync::Error>(), Some(trail_fsync::Error::InvalidDurability(received)) if *received == value)
+                    matches!(result.unwrap_err(), trail_git_config::Error::Durability(trail_fsync::Error::InvalidDurability(received)) if received == value)
                 );
             }
         }
@@ -326,5 +328,60 @@ fn identity_write_preserves_private_config_permissions() {
     assert_eq!(
         metadata(config).unwrap().permissions().mode() & 0o777,
         0o600
+    );
+}
+
+#[test]
+fn each_message_names_the_git_setting_and_the_fix() {
+    use trail_git_config::Error;
+
+    let path = std::path::PathBuf::from("/work/repo/.git");
+    let cases = [
+        (
+            PruneExpireWarning::UnderOneHour("now".to_owned()).to_string(),
+            "The Git setting gc.pruneExpire is \"now\". Git can delete new Trail data before Trail finishes saving it. Set gc.pruneExpire to \"never\" or to one hour or more.",
+        ),
+        (
+            PruneExpireWarning::Unreadable("soon".to_owned()).to_string(),
+            "Trail cannot read the Git setting gc.pruneExpire, which is \"soon\". Set gc.pruneExpire to \"never\" or to one hour or more, so that Git does not delete new Trail data.",
+        ),
+        (
+            Error::Open {
+                path: path.clone(),
+                source: "bad".into(),
+            }
+            .to_string(),
+            "Trail cannot open the Git repository to read its configuration: /work/repo/.git",
+        ),
+        (
+            Error::ConfigEncoding {
+                key: "user.name",
+                source: String::from_utf8(vec![0xff]).unwrap_err(),
+            }
+            .to_string(),
+            "The Git setting user.name is not valid UTF-8 text.",
+        ),
+        (
+            Error::WriteIdentity {
+                path,
+                source: "bad".into(),
+            }
+            .to_string(),
+            "Trail cannot save the Git setting trail.identity in this file: /work/repo/.git",
+        ),
+    ];
+    for (message, expected) in cases {
+        assert_eq!(message, expected);
+    }
+}
+
+#[test]
+fn a_bad_durability_setting_shows_the_setting_as_its_own_message() {
+    let error =
+        trail_git_config::Error::from(trail_fsync::Error::InvalidDurability("x".to_owned()));
+
+    assert_eq!(
+        error.to_string(),
+        "The Git setting trail.durability is \"x\". Use full, ordered, or off."
     );
 }

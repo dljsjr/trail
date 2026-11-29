@@ -37,3 +37,24 @@ fn rejects_missing_or_multiline_git_user_values() {
         .is_err()
     );
 }
+
+#[test]
+fn a_bad_git_user_value_names_the_setting_and_the_fix() {
+    let missing = Identity::from_git_user(None, Some("trail@example.com".into())).unwrap_err();
+    let multiline =
+        Identity::from_git_user(Some("Trail\nUser".into()), Some("trail@example.com".into()))
+            .unwrap_err();
+
+    assert_eq!(
+        missing.to_string(),
+        "The Git setting user.name is empty or missing. Set it with `git config user.name <value>`."
+    );
+    assert_eq!(
+        multiline.to_string(),
+        "The Git setting user.name is not valid."
+    );
+    assert_eq!(
+        std::error::Error::source(&multiline).unwrap().to_string(),
+        "Use one line of text, without line breaks."
+    );
+}

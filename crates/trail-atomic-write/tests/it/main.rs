@@ -58,7 +58,7 @@ fn a_failed_write_names_the_path_and_leaves_no_temporary_file() {
 
     assert_eq!(
         error.to_string(),
-        format!("cannot write {}", path.display())
+        format!("Trail cannot write this file: {}", path.display())
     );
     let names: Vec<_> = fs::read_dir(dir.path())
         .unwrap()

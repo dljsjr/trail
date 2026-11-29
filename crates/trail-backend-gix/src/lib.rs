@@ -28,52 +28,54 @@ type Observer = Box<dyn Fn(trail_fsync::Event<'_>)>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("cannot open Git repository at {path}")]
+    #[error("Trail cannot open the Git repository: {path}")]
     Open {
         path: PathBuf,
         #[source]
         source: gix::Error,
     },
-    #[error("cannot prepare the Trail lock at {path}")]
+    #[error("Trail cannot create the directory for its lock file: {path}")]
     LockDirectory {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("cannot take the Trail repository lock")]
+    #[error(transparent)]
     Lock(#[from] trail_lock::Error),
-    #[error("cannot make Trail storage durable")]
+    #[error(transparent)]
     Durability(#[from] trail_fsync::Error),
-    #[error("cannot read Trail tracking refs")]
+    #[error("Trail cannot read the Git refs under refs/trail-remotes/.")]
     TrackingRefs(#[source] gix::Error),
-    #[error("cannot read ref {name}")]
+    #[error("Trail cannot read this Git ref: {name}")]
     ReadRef {
         name: StoreRef,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("{0} is a symbolic ref; Trail requires a direct ref")]
+    #[error(
+        "The Git ref {0} points to another ref. Trail needs a ref that points straight to a commit."
+    )]
     SymbolicRef(StoreRef),
-    #[error("cannot move ref {name}")]
+    #[error("Trail cannot update this Git ref: {name}")]
     MoveRef {
         name: StoreRef,
         #[source]
         source: gix::Error,
     },
-    #[error("cannot read {kind} {id}")]
+    #[error("Trail cannot read this Git {kind}: {id}")]
     ReadObject {
         kind: Kind,
         id: gix::ObjectId,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("cannot write {kind} object")]
+    #[error("Trail cannot write a Git {kind}.")]
     WriteObject {
         kind: Kind,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("cannot write a tree entry with mode {0:o}")]
+    #[error("Trail cannot write a Git tree entry with mode {0:o}.")]
     Mode(u16),
 }
 

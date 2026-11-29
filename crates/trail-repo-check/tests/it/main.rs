@@ -30,3 +30,31 @@ fn refuses_sha256_before_opening_repository() {
     assert!(matches!(result, Err(Refusal::ObjectFormat { path, format })
             if path == repo.join(".git") && format == "sha256"));
 }
+
+#[test]
+fn each_refusal_names_the_repository_and_what_trail_supports() {
+    let path = std::path::PathBuf::from("/work/repo/.git");
+    let cases = [
+        (
+            Refusal::Reftable(path.clone()),
+            "The repository at /work/repo/.git stores its refs in the reftable format. Trail supports only the files format.",
+        ),
+        (
+            Refusal::ObjectFormat {
+                path: path.clone(),
+                format: "sha256".to_owned(),
+            },
+            "The repository at /work/repo/.git uses the sha256 object format. Trail supports only SHA-1.",
+        ),
+        (
+            Refusal::Config {
+                path,
+                source: "bad".into(),
+            },
+            "Trail cannot read this Git configuration file: /work/repo/.git",
+        ),
+    ];
+    for (refusal, message) in cases {
+        assert_eq!(refusal.to_string(), message);
+    }
+}

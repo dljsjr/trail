@@ -1,6 +1,7 @@
 mod board;
 mod ignore;
 mod layout;
+mod messages;
 mod record;
 mod stop;
 

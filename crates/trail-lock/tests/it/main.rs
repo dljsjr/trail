@@ -54,7 +54,10 @@ fn an_io_failure_reports_lock_context_and_retains_its_cause() {
 
     assert_eq!(
         error.to_string(),
-        format!("Cannot acquire the Trail lock at {}", path.display())
+        format!(
+            "Trail cannot take the lock on this file: {}",
+            path.display()
+        )
     );
     let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
     assert_eq!(cause.kind(), io::ErrorKind::NotFound);
@@ -76,7 +79,13 @@ fn acquisition_times_out_when_the_holder_does_not_release_the_lock() {
         "{error}"
     );
     assert!(start.elapsed() >= timeout);
-    assert!(error.to_string().contains(path.to_str().unwrap()));
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "Another Trail command did not finish in time. Run your command again. Lock file: {}",
+            path.display()
+        )
+    );
 }
 
 #[test]
@@ -98,8 +107,14 @@ fn a_waiter_reports_the_holder_once_after_the_warning_interval() {
         panic!("expected one waiting event, got {events:?}");
     };
     assert!(*elapsed >= warning_after);
-    assert!(message.contains(holder.trim_end()));
-    assert!(message.contains(path.to_str().unwrap()));
+    let (process, host) = holder.trim_end().split_once(' ').unwrap();
+    assert_eq!(
+        message,
+        &format!(
+            "Another Trail command is running in this repository. Waiting for it to finish. Held by process {process} on {host}. Lock file: {}",
+            path.display()
+        )
+    );
 }
 
 #[test]

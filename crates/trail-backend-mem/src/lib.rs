@@ -39,7 +39,7 @@ struct Meta {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("object {0} is missing or is not a {1}")]
+#[error("The object {0} does not exist or is not a {1}.")]
 pub struct Error(u64, &'static str);
 
 impl Mem {
@@ -143,5 +143,18 @@ impl Backend for Mem {
         }
         data.refs.insert(name.as_str(), new);
         Ok(Swap::Moved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_object_is_named_with_the_kind_that_was_asked_for() {
+        assert_eq!(
+            Error(7, "tree").to_string(),
+            "The object 7 does not exist or is not a tree."
+        );
     }
 }
