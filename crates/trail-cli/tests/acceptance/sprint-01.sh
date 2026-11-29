@@ -28,7 +28,7 @@ snapshot() {
   fi
 }
 
-# Steps 2 to 4 of the delivery map demo in one repository.
+# The board steps of the demo in one repository.
 board() {
   d=$1
   t() { "$TRAIL" -C "$d" "$@"; }
