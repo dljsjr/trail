@@ -33,14 +33,22 @@ impl AsRef<Name> for FieldName {
     }
 }
 
-impl FromStr for FieldName {
-    type Err = InvalidName;
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidFieldName {
+    #[error(transparent)]
+    Name(#[from] InvalidName),
+    #[error("The name {0:?} is reserved: the task files use it for another purpose.")]
+    Reserved(String),
+}
 
-    fn from_str(text: &str) -> Result<Self, InvalidName> {
+impl FromStr for FieldName {
+    type Err = InvalidFieldName;
+
+    fn from_str(text: &str) -> Result<Self, InvalidFieldName> {
         if RESERVED.contains(&text) {
-            return Err(InvalidName);
+            return Err(InvalidFieldName::Reserved(text.to_owned()));
         }
-        text.parse().map(FieldName)
+        Ok(FieldName(text.parse()?))
     }
 }
 

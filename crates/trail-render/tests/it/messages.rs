@@ -19,7 +19,7 @@ fn each_error_names_the_file_and_the_fix() {
                 entity,
                 source: trail_page::Error::NoOpeningRule,
             },
-            format!("Trail cannot write the file for this item: {entity}"),
+            format!("Trail cannot write the task file for this item: {entity}"),
         ),
         (
             Error::Remove {

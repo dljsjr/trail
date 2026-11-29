@@ -67,10 +67,10 @@ fn a_task_with_newer_data_is_marked_in_show_and_list() {
     let text_list = Format::Text.tasks(std::slice::from_ref(&task));
     assert_eq!(
         text.lines().next().unwrap(),
-        "APP-abcd: First task [newer data]"
+        "APP-abcd: First task [written by a newer Trail]"
     );
     assert!(
-        text_list.ends_with("First task [newer data]"),
+        text_list.ends_with("First task [written by a newer Trail]"),
         "{text_list}"
     );
     assert_eq!(

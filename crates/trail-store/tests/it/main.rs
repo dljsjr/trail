@@ -1,4 +1,5 @@
 mod concurrent;
+mod messages;
 mod snapshot;
 mod transaction;
 

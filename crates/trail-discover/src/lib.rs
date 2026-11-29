@@ -26,7 +26,7 @@ impl Location {
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "There is no Git repository in {0} or in any directory above it. Trail keeps its data in a Git repository."
+        "There is no Git repository in {0} or in any directory above it. Trail keeps its data in a Git repository. Run the command in a Git repository, or name one with `-C <directory>`."
     )]
     NotRepository(PathBuf),
     #[error("Trail cannot read the link to the Git directory: {path}")]

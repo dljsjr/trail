@@ -17,7 +17,7 @@ impl Checked {
 #[derive(Debug, thiserror::Error)]
 pub enum Refusal {
     #[error(
-        "The repository at {0} stores its refs in the reftable format. Trail supports only the files format."
+        "The repository at {0} stores its refs in the reftable format. Trail supports only the files format. Convert it with `git refs migrate --ref-format=files`."
     )]
     Reftable(PathBuf),
     #[error("The repository at {path} uses the {format} object format. Trail supports only SHA-1.")]

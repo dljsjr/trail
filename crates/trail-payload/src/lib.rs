@@ -12,7 +12,7 @@ mod payload;
 pub use decode::decode;
 pub use encode::{encode_create, encode_set_body, encode_set_field};
 pub use error::Error;
-pub use names::{FieldName, RelationType};
+pub use names::{FieldName, InvalidFieldName, RelationType};
 pub use part::InvalidPart;
 pub use payload::{
     Assignment, Conflict, ConflictKind, Create, Decoded, Part, Payload, Placement, Relation,

@@ -79,3 +79,28 @@ fn an_unreadable_record_file_and_a_failed_save_name_the_file() {
         format!("Trail cannot write this file: {}", file.path().display())
     );
 }
+
+#[test]
+fn a_record_from_a_newer_trail_says_to_update_trail_and_not_to_delete_the_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(&dir);
+    file.save(&record()).unwrap();
+    let bytes = fs::read(file.path()).unwrap();
+    let header = b"trail-render-record 1\n".len();
+    fs::write(
+        file.path(),
+        [b"trail-render-record 2\n".as_slice(), &bytes[header..]].concat(),
+    )
+    .unwrap();
+
+    let error = file.load().unwrap_err();
+
+    assert!(matches!(error, Error::NewerRecord { version: 2, .. }));
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "A newer version of Trail wrote the task file record {} (record format 2). Update Trail.",
+            file.path().display()
+        )
+    );
+}

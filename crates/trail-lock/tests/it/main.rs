@@ -75,14 +75,14 @@ fn acquisition_times_out_when_the_holder_does_not_release_the_lock() {
     let error = lock.acquire(&path, |_| unreachable!()).unwrap_err();
 
     assert!(
-        matches!(error, Error::Busy { path: ref locked } if *locked == path),
+        matches!(error, Error::Busy { path: ref locked, timeout: waited } if *locked == path && waited == timeout),
         "{error}"
     );
     assert!(start.elapsed() >= timeout);
     assert_eq!(
         error.to_string(),
         format!(
-            "Another Trail command did not finish in time. Run your command again. Lock file: {}",
+            "Another Trail command did not finish within 0 seconds. Run your command again. Lock file: {}",
             path.display()
         )
     );

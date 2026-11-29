@@ -59,12 +59,13 @@ fn each_error_names_what_trail_could_not_do_with_git() {
 fn a_lock_or_durability_failure_shows_its_own_message() {
     let lock = trail_lock::Error::Busy {
         path: PathBuf::from("/work/repo/.git/trail/lock"),
+        timeout: std::time::Duration::from_mins(10),
     };
     let durability = trail_fsync::Error::InvalidDurability("x".to_owned());
 
     assert_eq!(
         Error::from(lock).to_string(),
-        "Another Trail command did not finish in time. Run your command again. Lock file: /work/repo/.git/trail/lock"
+        "Another Trail command did not finish within 600 seconds. Run your command again. Lock file: /work/repo/.git/trail/lock"
     );
     assert_eq!(
         Error::from(durability).to_string(),

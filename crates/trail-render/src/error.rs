@@ -10,7 +10,7 @@ pub enum Error {
     Record(#[from] trail_render_record::Error),
     #[error(transparent)]
     Write(#[from] trail_atomic_write::Error),
-    #[error("Trail cannot write the file for this item: {entity}")]
+    #[error("Trail cannot write the task file for this item: {entity}")]
     Page {
         entity: trail_id::EntityId,
         #[source]

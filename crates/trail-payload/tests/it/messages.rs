@@ -1,4 +1,4 @@
-use trail_payload::Error;
+use trail_payload::{Error, FieldName};
 
 #[test]
 fn every_error_names_the_member_that_is_wrong() {
@@ -36,5 +36,17 @@ fn a_part_name_that_is_not_one_says_which_names_exist() {
             .unwrap_err()
             .to_string(),
         "A part of an item is body, placement, field:<name>, or relation:<type>:<peer>."
+    );
+}
+
+#[test]
+fn a_reserved_field_name_says_why_it_is_refused() {
+    assert_eq!(
+        "body".parse::<FieldName>().unwrap_err().to_string(),
+        "The name \"body\" is reserved: the task files use it for another purpose."
+    );
+    assert_eq!(
+        "Title".parse::<FieldName>().unwrap_err().to_string(),
+        trail_name::InvalidName.to_string()
     );
 }

@@ -37,7 +37,7 @@ fn each_refusal_names_the_repository_and_what_trail_supports() {
     let cases = [
         (
             Refusal::Reftable(path.clone()),
-            "The repository at /work/repo/.git stores its refs in the reftable format. Trail supports only the files format.",
+            "The repository at /work/repo/.git stores its refs in the reftable format. Trail supports only the files format. Convert it with `git refs migrate --ref-format=files`.",
         ),
         (
             Refusal::ObjectFormat {

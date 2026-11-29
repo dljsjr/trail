@@ -15,13 +15,13 @@ type BoxError = Box<dyn StdError + Send + Sync>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("cannot read the Trail clone configuration")]
+    #[error(transparent)]
     GitConfig(#[from] trail_git_config::Error),
-    #[error("cannot open the Trail Git backend")]
+    #[error(transparent)]
     Backend(#[from] trail_backend_gix::Error),
-    #[error("cannot open the Trail store")]
+    #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error("cannot initialize the board")]
+    #[error("Trail cannot set up this repository.")]
     Board(#[from] trail_board::Error),
 }
 

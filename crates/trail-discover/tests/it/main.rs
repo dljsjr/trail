@@ -112,7 +112,7 @@ fn each_error_names_the_path_and_what_failed() {
     let cases = [
         (
             Error::NotRepository(path.clone()),
-            "There is no Git repository in /work/repo or in any directory above it. Trail keeps its data in a Git repository.",
+            "There is no Git repository in /work/repo or in any directory above it. Trail keeps its data in a Git repository. Run the command in a Git repository, or name one with `-C <directory>`.",
         ),
         (
             Error::GitLink {

@@ -20,7 +20,7 @@ fn a_bad_project_key_names_the_rule() {
 fn a_task_that_is_missing_or_ambiguous_says_so() {
     assert_eq!(
         ResolveError::NotFound("APP-zzzz".to_owned()).to_string(),
-        "No task matches \"APP-zzzz\"."
+        "No task matches \"APP-zzzz\". Run `trail task list` to see the tasks."
     );
     let first = "0".repeat(52).parse().unwrap();
     let second = "g".repeat(52).parse().unwrap();

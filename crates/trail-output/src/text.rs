@@ -84,7 +84,7 @@ pub fn projects(projects: &[ProjectView]) -> String {
 
 fn mark_newer_data(mut label: String, holds_newer_data: bool) -> String {
     if holds_newer_data {
-        label.push_str(" [newer data]");
+        label.push_str(" [written by a newer Trail]");
     }
     label
 }

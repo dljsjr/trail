@@ -33,7 +33,7 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Create the store in this repository
+    /// Set up Trail in this repository
     Init,
     /// Create, list, and show projects
     #[command(subcommand)]
@@ -43,80 +43,111 @@ pub enum Command {
     Task(TaskCommand),
 }
 
+const TASK_HELP: &str = "The task key, such as APP-9dv4, or the task ID";
+
 #[derive(Debug, Subcommand)]
 pub enum ProjectCommand {
     /// Create a project
     Create {
+        /// The project key: 2 to 16 uppercase letters or digits, for example APP
         key: ProjectKey,
+        /// The project name, on one line
         #[arg(long)]
         name: OneLine,
+        /// A short description, on one line
         #[arg(long)]
         description: Option<OneLine>,
+        /// A note about when to read this project, on one line
         #[arg(long)]
         when_to_read: Option<OneLine>,
     },
     /// List the projects
     List,
     /// Show one project
-    Show { key: ProjectKey },
+    Show {
+        /// The project key, for example APP
+        key: ProjectKey,
+    },
 }
 
 #[derive(Debug, Subcommand)]
 pub enum TaskCommand {
     /// Create a task, bug, or subtask
     Create {
+        /// The key of the project that gets the task, for example APP
         #[arg(short, long)]
         project: ProjectKey,
+        /// The task title, on one line
         #[arg(short, long)]
         title: Title,
-        /// TASK, BUG, or SUBTASK. Defaults to SUBTASK with --parent, otherwise TASK
+        /// TASK, BUG, or SUBTASK. The default is SUBTASK with --parent, and TASK without it
         #[arg(short, long, value_parser = kind)]
         kind: Option<TaskKind>,
+        /// The task that this subtask belongs to
         #[arg(long)]
         parent: Option<TaskRef>,
-        /// LOW, MEDIUM, or HIGH. Defaults to MEDIUM
+        /// LOW, MEDIUM, or HIGH. The default is MEDIUM
         #[arg(long, value_parser = priority)]
         priority: Option<TaskPriority>,
+        /// The task description
         #[arg(long = "desc")]
         description: Option<Body>,
     },
     /// Show one task
-    Show { task: TaskRef },
+    Show {
+        #[arg(help = TASK_HELP)]
+        task: TaskRef,
+    },
     /// List tasks, oldest first
     List {
+        /// Show only the tasks of this project
         #[arg(short, long)]
         project: Option<ProjectKey>,
+        /// Show only the tasks with this status
         #[arg(short, long, value_parser = status)]
         status: Option<TaskStatus>,
+        /// Show only the subtasks of this task
         #[arg(long)]
         parent: Option<TaskRef>,
     },
     /// Change fields of a task
     Update {
+        #[arg(help = TASK_HELP)]
         task: TaskRef,
+        /// The new title, on one line
         #[arg(short, long)]
         title: Option<Title>,
+        /// The new status
         #[arg(short, long, value_parser = status)]
         status: Option<TaskStatus>,
+        /// The new priority: LOW, MEDIUM, or HIGH
         #[arg(long, value_parser = priority)]
         priority: Option<TaskPriority>,
-        /// An identity ID, or none to clear the assignee
+        /// The ID of the identity to assign, or none to remove the assignee
         #[arg(short, long)]
         assignee: Option<Assignee>,
+        /// The new task description
         #[arg(long = "desc")]
         description: Option<Body>,
     },
-    /// Start a task and assign it to this clone's identity
-    Pickup { task: TaskRef },
+    /// Start a task and assign it to your identity
+    Pickup {
+        #[arg(help = TASK_HELP)]
+        task: TaskRef,
+    },
     /// Complete a task with a resolution
     Complete {
+        #[arg(help = TASK_HELP)]
         task: TaskRef,
-        /// DONE or WONTFIX
+        /// How the task ended: DONE or WONTFIX
         #[arg(long, value_parser = resolution)]
         resolution: TaskResolution,
     },
     /// Put a completed task back in progress
-    Reopen { task: TaskRef },
+    Reopen {
+        #[arg(help = TASK_HELP)]
+        task: TaskRef,
+    },
 }
 
 /// The value of `--assignee`: an identity, or `none` for no assignee.
@@ -124,7 +155,7 @@ pub enum TaskCommand {
 pub struct Assignee(pub Option<EntityId>);
 
 #[derive(Debug, thiserror::Error)]
-#[error("invalid assignee {0:?}. Use an identity ID, or none to clear the assignee.")]
+#[error("{0:?} is not an identity ID. Use the ID of an identity, or none to remove the assignee.")]
 pub struct InvalidAssignee(String);
 
 impl FromStr for Assignee {

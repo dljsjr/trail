@@ -14,9 +14,10 @@ const HOSTNAME_CAPACITY: usize = 256;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "Another Trail command did not finish in time. Run your command again. Lock file: {path}"
+        "Another Trail command did not finish within {} seconds. Run your command again. Lock file: {path}",
+        timeout.as_secs()
     )]
-    Busy { path: PathBuf },
+    Busy { path: PathBuf, timeout: Duration },
     #[error("Trail cannot take the lock on this file: {path}")]
     Io {
         path: PathBuf,
@@ -82,6 +83,7 @@ impl Lock {
         if !self.wait_for_flock(&file, path, waiting).map_err(wrap_io)? {
             return Err(Error::Busy {
                 path: path.to_owned(),
+                timeout: self.timeout,
             });
         }
         let host = rustix::system::uname();

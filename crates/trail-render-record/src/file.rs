@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Hash, Record};
+use crate::{DecodeError, Error, Hash, Record};
 
 /// The place of one working tree's record.
 pub struct RecordFile {
@@ -33,11 +33,12 @@ impl RecordFile {
                 });
             }
         };
+        let path = self.path.clone();
         Record::decode(&bytes)
             .map(Some)
-            .map_err(|source| Error::Record {
-                path: self.path.clone(),
-                source,
+            .map_err(|source| match source {
+                DecodeError::NewerVersion(version) => Error::NewerRecord { path, version },
+                source => Error::Record { path, source },
             })
     }
 

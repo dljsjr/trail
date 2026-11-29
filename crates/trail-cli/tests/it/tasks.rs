@@ -294,11 +294,11 @@ fn the_board_refuses_what_its_rules_forbid() {
         ),
         (
             vec!["task", "update", &key],
-            "there is no task change to write",
+            "There is no change to write. Give at least one field to change, such as --title or --status.",
         ),
         (
             vec!["task", "create", "-p", "NOPE", "-t", "x"],
-            "project NOPE was not found",
+            "There is no project with the key NOPE.",
         ),
         (
             vec!["task", "create", "-p", "APP", "-t", "x", "-k", "subtask"],

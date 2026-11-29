@@ -11,6 +11,10 @@ pub enum Error {
     #[error(transparent)]
     Save(#[from] trail_atomic_write::Error),
     #[error(
+        "A newer version of Trail wrote the task file record {path} (record format {version}). Update Trail."
+    )]
+    NewerRecord { path: PathBuf, version: u64 },
+    #[error(
         "Trail cannot use the task file record {path}. Save any edits that you made to the task files. Then delete the record file, and Trail writes the task files again."
     )]
     Record {

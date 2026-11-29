@@ -18,14 +18,14 @@ fn an_unknown_flag_is_a_usage_error() {
     assert_eq!(run.stdout, "");
     assert!(
         run.stderr
-            .starts_with("Error: unexpected argument '--bogus' found\n"),
+            .starts_with("Error: Unexpected argument '--bogus' found\n"),
         "{}",
         run.stderr
     );
 }
 
 #[test]
-fn a_malformed_value_is_a_usage_error_that_names_the_value() {
+fn a_malformed_value_is_a_usage_error_that_names_the_argument_and_the_rule() {
     let trail = Trail::initialized();
 
     let run = trail.run(&["project", "show", "app"]);
@@ -33,13 +33,9 @@ fn a_malformed_value_is_a_usage_error_that_names_the_value() {
     assert_eq!(run.code, 2);
     assert_eq!(run.stdout, "");
     assert!(
-        run.stderr.starts_with("Error: invalid value 'app'"),
-        "{}",
-        run.stderr
-    );
-    assert!(
-        run.stderr
-            .contains("Use 2 to 16 uppercase letters or digits"),
+        run.stderr.starts_with(
+            "Error: The value for <KEY> is not valid. \"app\" is not a valid project key. Use 2 to 16 uppercase letters or digits, and start with a letter.\n"
+        ),
         "{}",
         run.stderr
     );
@@ -90,7 +86,7 @@ fn a_project_field_with_a_line_break_is_a_usage_error_that_names_its_flag() {
         assert_eq!(run.code, 2);
         assert_eq!(run.stdout, "");
         assert!(
-            run.stderr.starts_with("Error: invalid value "),
+            run.stderr.starts_with("Error: The value for "),
             "{}",
             run.stderr
         );
@@ -122,20 +118,31 @@ fn a_directory_outside_any_repository_is_an_environment_error() {
 }
 
 #[test]
-fn a_repository_without_a_store_names_the_cause_on_its_own_line() {
+fn a_repository_without_trail_data_says_how_to_set_it_up() {
     let trail = Trail::default();
 
     let run = trail.run(&["project", "list"]);
 
     assert_eq!(run.code, 1);
     assert_eq!(run.stdout, "");
-    let lines: Vec<_> = run.stderr.lines().collect();
     assert_eq!(
-        lines[0], "Error: cannot open the Trail store",
-        "{}",
-        run.stderr
+        run.stderr,
+        "Error: The Git ref refs/trail/config does not exist, so Trail is not set up in this repository. Run `trail init` to set it up.\n"
     );
-    assert!(lines[1].starts_with("Cause: "), "{}", run.stderr);
+}
+
+#[test]
+fn a_second_init_names_what_failed_and_then_its_cause_on_its_own_line() {
+    let trail = Trail::initialized();
+
+    let run = trail.run(&["init"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        "Error: Trail cannot set up this repository.\nCause: Trail is already set up here: the Git ref refs/trail/config exists.\n"
+    );
 }
 
 #[test]
@@ -146,7 +153,10 @@ fn a_missing_project_is_an_error_with_nothing_on_stdout() {
 
     assert_eq!(run.code, 1);
     assert_eq!(run.stdout, "");
-    assert_eq!(run.stderr, "Error: project NOPE was not found\n");
+    assert_eq!(
+        run.stderr,
+        "Error: There is no project with the key NOPE. Run `trail project list` to see the projects.\n"
+    );
 }
 
 #[test]
@@ -159,7 +169,7 @@ fn a_missing_task_is_an_error_that_names_the_reference() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: cannot find the requested task\nCause: No task matches \"APP-zzzz\".\n"
+        "Error: No task matches \"APP-zzzz\". Run `trail task list` to see the tasks.\n"
     );
 }
 
@@ -232,4 +242,82 @@ fn waiting_for_the_lock_is_announced_on_stderr() {
     );
     assert!(output.status.success());
     assert!(output.stdout.starts_with(b"APP: App\n"));
+}
+
+#[test]
+fn a_bad_assignee_names_the_value_and_the_two_forms() {
+    let trail = Trail::initialized();
+
+    let run = trail.run(&["task", "update", "APP-abcd", "-a", "someone"]);
+
+    assert_eq!(run.code, 2);
+    assert!(
+        run.stderr.starts_with(
+            "Error: The value for --assignee <ASSIGNEE> is not valid. \"someone\" is not an identity ID. Use the ID of an identity, or none to remove the assignee.\n"
+        ),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn every_argument_in_every_help_text_has_a_description() {
+    let trail = Trail::default();
+    let commands: &[&[&str]] = &[
+        &["--help"],
+        &["init", "--help"],
+        &["project", "--help"],
+        &["project", "create", "--help"],
+        &["project", "list", "--help"],
+        &["project", "show", "--help"],
+        &["task", "--help"],
+        &["task", "create", "--help"],
+        &["task", "show", "--help"],
+        &["task", "list", "--help"],
+        &["task", "update", "--help"],
+        &["task", "pickup", "--help"],
+        &["task", "complete", "--help"],
+        &["task", "reopen", "--help"],
+    ];
+    for args in commands {
+        let run = trail.run_in(trail.fixture.root(), args);
+        let mut in_list = false;
+        for line in run.stdout.lines() {
+            if line.is_empty() || !line.starts_with(' ') {
+                in_list = line.ends_with(':') && line != "Usage:";
+                continue;
+            }
+            if in_list {
+                let description = line
+                    .trim_start()
+                    .split_once("  ")
+                    .map(|(_, rest)| rest.trim());
+                assert!(
+                    description.is_some_and(|text| !text.is_empty()),
+                    "{args:?}: no description for {line:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_command_list_describes_each_command_in_plain_words() {
+    let trail = Trail::default();
+
+    let run = trail.run_in(trail.fixture.root(), &["--help"]);
+
+    assert!(
+        run.stdout
+            .contains("init     Set up Trail in this repository\n"),
+        "{}",
+        run.stdout
+    );
+    let run = trail.run_in(trail.fixture.root(), &["task", "--help"]);
+    assert!(
+        run.stdout
+            .contains("pickup    Start a task and assign it to your identity\n"),
+        "{}",
+        run.stdout
+    );
 }
