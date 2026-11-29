@@ -65,7 +65,7 @@ fn a_lock_or_durability_failure_shows_its_own_message() {
 
     assert_eq!(
         Error::from(lock).to_string(),
-        "Another Trail command did not finish within 600 seconds. Run your command again. Lock file: /work/repo/.git/trail/lock"
+        "Another Trail command did not finish within 10 minutes. Run your command again. Lock file: /work/repo/.git/trail/lock"
     );
     assert_eq!(
         Error::from(durability).to_string(),

@@ -199,7 +199,7 @@ fn refuses_invalid_appends<B: Backend>(backend: B) {
     let mut txn = locked.txn(EntityType::Task).unwrap();
     assert!(matches!(
         txn.append(None, vec![body.clone()]),
-        Err(Error::CreateOrder { .. })
+        Err(Error::ChangeWithoutItem(_))
     ));
     assert!(matches!(
         txn.append(Some(ZERO.parse().unwrap()), vec![body]),
@@ -207,7 +207,7 @@ fn refuses_invalid_appends<B: Backend>(backend: B) {
     ));
     assert!(matches!(
         txn.append(None, vec![create(), create()]),
-        Err(Error::CreateOrder { .. })
+        Err(Error::CreateOnExistingItem(_))
     ));
     let too_late = NewOperation {
         ts: u64::MAX,

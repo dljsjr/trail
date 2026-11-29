@@ -29,7 +29,7 @@ pub enum Error {
     #[error(transparent)]
     Store(#[from] trail_store::Error),
     #[error(
-        "This repository already holds Trail data fetched from a remote (Git refs under refs/trail-remotes/). Trail cannot use it yet, so it did not set up new data here."
+        "This repository already holds Trail data fetched from a remote (Git refs under refs/trail-remotes/). Trail cannot use it yet."
     )]
     TrackedStore(#[source] trail_store::Error),
     #[error("The history of the item {entity} is not valid.")]

@@ -103,7 +103,7 @@ pub enum TaskCommand {
         /// Show only the tasks of this project
         #[arg(short, long)]
         project: Option<ProjectKey>,
-        /// Show only the tasks with this status
+        /// Show only the tasks with this status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
         #[arg(short, long, value_parser = status)]
         status: Option<TaskStatus>,
         /// Show only the subtasks of this task
@@ -117,7 +117,7 @@ pub enum TaskCommand {
         /// The new title, on one line
         #[arg(short, long)]
         title: Option<Title>,
-        /// The new status
+        /// The new status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
         #[arg(short, long, value_parser = status)]
         status: Option<TaskStatus>,
         /// The new priority: LOW, MEDIUM, or HIGH

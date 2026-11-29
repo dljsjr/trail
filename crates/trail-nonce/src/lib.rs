@@ -28,7 +28,7 @@ impl fmt::Debug for Nonce {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("This is not a valid random value.")]
+#[error(transparent)]
 pub struct ParseNonceError(#[from] trail_base32::DecodeError);
 
 impl FromStr for Nonce {

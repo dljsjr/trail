@@ -98,7 +98,9 @@ pub enum Error {
     EmptyTransaction,
     #[error("An append needs at least one change.")]
     EmptyAppend,
-    #[error("A change of type {actual:?} cannot go on the Git ref for {expected:?} items.")]
+    #[error("A change of type {} cannot go on the Git ref for {} items.",
+        .actual.as_str(),
+        .expected.as_str())]
     WrongType {
         expected: EntityType,
         actual: EntityType,
@@ -107,13 +109,13 @@ pub enum Error {
     MissingEntity(EntityId),
     #[error("The item {0} already exists.")]
     EntityExists(EntityId),
+    #[error("A change that creates an item cannot apply to the existing item {0}.")]
+    CreateOnExistingItem(EntityId),
     #[error(
-        "The change {kind:?} cannot apply to the item {entity:?}. A change that creates an item must start a new history."
+        "The change {} needs an item to apply to, but it has none. A change that creates an item must come first.",
+        .0.as_str()
     )]
-    CreateOrder {
-        entity: Option<EntityId>,
-        kind: OpKind,
-    },
+    ChangeWithoutItem(OpKind),
     #[error("Trail cannot add merge changes outside a merge.")]
     MergeAppend,
     #[error("Trail cannot write the new change.")]

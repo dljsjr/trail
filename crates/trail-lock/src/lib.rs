@@ -14,8 +14,8 @@ const HOSTNAME_CAPACITY: usize = 256;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "Another Trail command did not finish within {} seconds. Run your command again. Lock file: {path}",
-        timeout.as_secs()
+        "Another Trail command did not finish within {}. Run your command again. Lock file: {path}",
+        wait_text(*timeout)
     )]
     Busy { path: PathBuf, timeout: Duration },
     #[error("Trail cannot take the lock on this file: {path}")]
@@ -24,6 +24,15 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+}
+
+fn wait_text(wait: Duration) -> String {
+    let seconds = wait.as_secs();
+    if seconds > 60 && seconds.is_multiple_of(60) {
+        format!("{} minutes", seconds / 60)
+    } else {
+        format!("{seconds} seconds")
+    }
 }
 
 pub struct Lock {

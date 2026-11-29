@@ -30,11 +30,11 @@ fn parsing_rejects_a_text_that_is_not_a_stored_nonce() {
 }
 
 #[test]
-fn a_parse_error_names_its_cause_only_as_its_source() {
-    use std::error::Error;
-
+fn a_parse_error_is_shown_as_the_message_of_its_cause() {
     let error = "abc".parse::<Nonce>().unwrap_err();
 
-    assert_eq!(error.to_string(), "This is not a valid random value.");
-    assert!(error.source().is_some());
+    assert_eq!(
+        error.to_string(),
+        "The text has 3 characters. It must have 26."
+    );
 }

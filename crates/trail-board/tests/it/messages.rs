@@ -16,7 +16,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
     let cases = [
         (
             Error::TrackedStore(trail_store::Error::TrackedStore("refs/trail-remotes/o".into())),
-            "This repository already holds Trail data fetched from a remote (Git refs under refs/trail-remotes/). Trail cannot use it yet, so it did not set up new data here.".to_owned(),
+            "This repository already holds Trail data fetched from a remote (Git refs under refs/trail-remotes/). Trail cannot use it yet.".to_owned(),
         ),
         (
             Error::Log {

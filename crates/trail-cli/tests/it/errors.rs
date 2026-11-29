@@ -321,3 +321,19 @@ fn the_command_list_describes_each_command_in_plain_words() {
         run.stdout
     );
 }
+
+#[test]
+fn a_bad_identity_setting_names_the_setting_and_then_the_rule_that_it_breaks() {
+    let trail = Trail::initialized();
+    trail
+        .fixture
+        .git(&trail.dir, &["config", "trail.identity", "BAD"]);
+
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        "Error: The Git setting trail.identity is not a valid identity ID. Set it to the ID of a Trail identity.\nCause: The text has 3 characters. It must have 52.\n"
+    );
+}

@@ -135,7 +135,7 @@ fn each_error_about_a_write_says_what_cannot_be_written() {
                 expected: EntityType::Task,
                 actual: EntityType::Project,
             },
-            "A change of type Project cannot go on the Git ref for Task items.".to_owned(),
+            "A change of type project cannot go on the Git ref for task items.".to_owned(),
         ),
         (
             Error::MissingEntity(entity),
@@ -146,13 +146,12 @@ fn each_error_about_a_write_says_what_cannot_be_written() {
             format!("The item {entity} already exists."),
         ),
         (
-            Error::CreateOrder {
-                entity: Some(entity),
-                kind: OpKind::Create,
-            },
-            format!(
-                "The change Create cannot apply to the item Some({entity:?}). A change that creates an item must start a new history."
-            ),
+            Error::CreateOnExistingItem(entity),
+            format!("A change that creates an item cannot apply to the existing item {entity}."),
+        ),
+        (
+            Error::ChangeWithoutItem(OpKind::SetBody),
+            "The change set_body needs an item to apply to, but it has none. A change that creates an item must come first.".to_owned(),
         ),
         (
             Error::MergeAppend,

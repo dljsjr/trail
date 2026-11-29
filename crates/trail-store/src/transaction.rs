@@ -109,11 +109,10 @@ impl<B: Backend> Txn<'_, '_, B> {
                     actual: op.entity_type,
                 });
             }
-            if (op.kind == OpKind::Create) != target.is_none() {
-                return Err(Error::CreateOrder {
-                    entity: target,
-                    kind: op.kind,
-                });
+            match (op.kind == OpKind::Create, target) {
+                (true, Some(existing)) => return Err(Error::CreateOnExistingItem(existing)),
+                (false, None) => return Err(Error::ChangeWithoutItem(op.kind)),
+                _ => {}
             }
             if op.source.as_str() == Source::Merge.as_str() {
                 return Err(Error::MergeAppend);
