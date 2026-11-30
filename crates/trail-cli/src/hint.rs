@@ -68,6 +68,7 @@ fn board(error: &trail_board::Error) -> Option<String> {
             ))
         }
         trail_board::Error::CheckRender(error) => hint(error.as_ref()),
+        trail_board::Error::Task(error) => task(error),
         _ => None,
     }
 }
@@ -80,6 +81,18 @@ fn store(error: &trail_store::Error) -> Option<String> {
         trail_store::Error::Backend(error) => hint(error.as_ref()),
         _ => None,
     }
+}
+
+fn task(error: &trail_task::Error) -> Option<String> {
+    let hint = match error {
+        trail_task::Error::ParentRequired => "Add `--parent <task>`.",
+        trail_task::Error::ParentForbidden => "Leave out `--kind`, or use `--kind SUBTASK`.",
+        trail_task::Error::ResolutionRequired => {
+            "Use `trail task complete <task> --resolution DONE` instead."
+        }
+        _ => return None,
+    };
+    Some(hint.to_owned())
 }
 
 fn backend(error: &trail_backend_gix::Error) -> Option<String> {

@@ -556,3 +556,59 @@ fn an_update_with_nothing_to_change_hints_at_the_options() {
         "Error: Nothing to update\nHint: Give at least one field to change, such as `--status` or `--title`.\n"
     );
 }
+
+#[test]
+fn a_parent_mistake_says_which_one_and_how_to_fix_it() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let parent = trail.json(&["task", "create", "-p", "APP", "-t", "Parent"])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let without_parent = trail.run(&["task", "create", "-p", "APP", "-t", "x", "-k", "SUBTASK"]);
+    let not_a_subtask = trail.run(&[
+        "task", "create", "-p", "APP", "-t", "x", "-k", "TASK", "--parent", &parent,
+    ]);
+
+    assert_eq!(
+        without_parent.stderr,
+        "Error: A subtask needs a parent\nHint: Add `--parent <task>`.\n"
+    );
+    assert_eq!(
+        not_a_subtask.stderr,
+        "Error: Only a subtask can have a parent\nHint: Leave out `--kind`, or use `--kind SUBTASK`.\n"
+    );
+}
+
+#[test]
+fn completing_a_task_through_update_points_to_task_complete() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let key = trail.json(&["task", "create", "-p", "APP", "-t", "Task"])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let run = trail.run(&["task", "update", &key, "-s", "COMPLETE"]);
+
+    assert_eq!(
+        run.stderr,
+        "Error: A completed task needs a resolution\nHint: Use `trail task complete <task> --resolution DONE` instead.\n"
+    );
+}
+
+#[test]
+fn an_empty_title_is_clap_s_usage_error_with_our_rule() {
+    let trail = Trail::initialized();
+
+    let run = trail.run(&["task", "create", "-p", "APP", "-t", ""]);
+
+    assert_eq!(run.code, 2);
+    assert!(
+        run.stderr
+            .starts_with("error: invalid value '' for '--title <TITLE>': can't be empty\n"),
+        "{}",
+        run.stderr
+    );
+}

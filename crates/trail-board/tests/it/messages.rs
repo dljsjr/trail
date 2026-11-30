@@ -85,7 +85,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
 fn an_error_from_a_lower_layer_that_says_it_all_is_shown_as_it_is() {
     assert_eq!(
         Error::from(trail_task::Error::ParentProject).to_string(),
-        "A subtask must be in the same project as its parent."
+        "A subtask must be in the same project as its parent"
     );
     assert_eq!(
         Error::from(trail_store::Error::EmptyAppend).to_string(),

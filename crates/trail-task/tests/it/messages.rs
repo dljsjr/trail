@@ -5,26 +5,24 @@ use trail_task::{Body, Error, Title};
 #[test]
 fn every_error_says_what_to_change() {
     let cases = [
-        (Error::Title, "A task title cannot be empty."),
+        (Error::Title, "can't be empty"),
         (
             Error::Body,
-            "A task description cannot contain \\r. Use \\n for line breaks.",
+            "can't contain carriage returns (\\r); use \\n line breaks",
         ),
-        (
-            Error::ParentRequired,
-            "A subtask needs a parent. Other tasks cannot have one.",
-        ),
+        (Error::ParentRequired, "A subtask needs a parent"),
+        (Error::ParentForbidden, "Only a subtask can have a parent"),
         (
             Error::ParentProject,
-            "A subtask must be in the same project as its parent.",
+            "A subtask must be in the same project as its parent",
         ),
         (
             Error::ParentKind,
-            "The parent of a subtask must be a task or a bug.",
+            "A subtask's parent must be a task or a bug, not another subtask",
         ),
         (
             Error::ResolutionRequired,
-            "A completed task needs a resolution. Use `trail task complete <task> --resolution DONE`.",
+            "A completed task needs a resolution",
         ),
     ];
     for (error, message) in cases {
@@ -36,11 +34,11 @@ fn every_error_says_what_to_change() {
 fn an_empty_title_and_a_description_with_a_carriage_return_are_refused_with_those_messages() {
     assert_eq!(
         "".parse::<Title>().unwrap_err().to_string(),
-        "A task title cannot be empty."
+        "can't be empty"
     );
     assert_eq!(
         "a\r\nb".parse::<Body>().unwrap_err().to_string(),
-        "A task description cannot contain \\r. Use \\n for line breaks."
+        "can't contain carriage returns (\\r); use \\n line breaks"
     );
 }
 

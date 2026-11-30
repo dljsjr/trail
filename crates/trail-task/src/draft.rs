@@ -23,8 +23,10 @@ impl Draft {
         let kind = self
             .kind
             .unwrap_or_else(|| vocabulary.default_task_kind(parent.is_some()));
-        if vocabulary.is_subtask(&kind) != parent.is_some() {
-            return Err(Error::ParentRequired);
+        match (vocabulary.is_subtask(&kind), parent.is_some()) {
+            (true, false) => return Err(Error::ParentRequired),
+            (false, true) => return Err(Error::ParentForbidden),
+            _ => {}
         }
         if let Some((_, placement)) = parent {
             if placement.project != project {

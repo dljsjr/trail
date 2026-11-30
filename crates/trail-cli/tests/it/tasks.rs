@@ -290,7 +290,7 @@ fn the_board_refuses_what_its_rules_forbid() {
     for (args, message) in [
         (
             vec!["task", "update", &key, "-s", "complete"],
-            "A completed task needs a resolution. Use `trail task complete <task> --resolution DONE`.",
+            "A completed task needs a resolution",
         ),
         (vec!["task", "update", &key], "Nothing to update"),
         (
@@ -299,7 +299,7 @@ fn the_board_refuses_what_its_rules_forbid() {
         ),
         (
             vec!["task", "create", "-p", "APP", "-t", "x", "-k", "subtask"],
-            "A subtask needs a parent. Other tasks cannot have one.",
+            "A subtask needs a parent",
         ),
     ] {
         let run = trail.run(&args);

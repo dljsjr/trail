@@ -97,7 +97,7 @@ fn refuses_subtasks_without_parents_and_top_level_kinds_with_parents() {
     };
     assert_eq!(
         task.create(&vocabulary, project, Some((parent, &placement)), reporter),
-        Err(Error::ParentRequired)
+        Err(Error::ParentForbidden)
     );
 }
 
