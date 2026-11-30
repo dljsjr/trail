@@ -15,20 +15,9 @@ impl fmt::Display for ProjectKey {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct InvalidProjectKey(String);
-
-impl fmt::Display for InvalidProjectKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{:?} is not a project key. Use 2 to 16 uppercase letters or digits, starting with a letter.",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for InvalidProjectKey {}
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("must be 2 to 16 uppercase letters or digits, starting with a letter")]
+pub struct InvalidProjectKey;
 
 pub(crate) fn is_project_key(input: &str) -> bool {
     (2..=16).contains(&input.len())
@@ -45,7 +34,7 @@ impl FromStr for ProjectKey {
         if is_project_key(input) {
             Ok(Self(input.to_owned()))
         } else {
-            Err(InvalidProjectKey(input.to_owned()))
+            Err(InvalidProjectKey)
         }
     }
 }

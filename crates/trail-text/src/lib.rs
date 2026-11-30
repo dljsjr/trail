@@ -2,7 +2,7 @@
 pub struct OneLine(String);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("Use one line of text.")]
+#[error("must be a single line")]
 pub struct Multiline;
 
 impl TryFrom<String> for OneLine {
@@ -41,8 +41,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_error_asks_for_one_line() {
-        assert_eq!(Multiline.to_string(), "Use one line of text.");
+    fn the_error_is_clap_s_lowercase_rule() {
+        assert_eq!(Multiline.to_string(), "must be a single line");
     }
 
     #[test]

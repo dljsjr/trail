@@ -52,6 +52,6 @@ fn a_bad_git_user_value_names_the_setting_and_the_fix() {
     assert_eq!(multiline.to_string(), "Git setting user.name is not valid.");
     assert_eq!(
         std::error::Error::source(&multiline).unwrap().to_string(),
-        "Use one line of text."
+        "must be a single line"
     );
 }

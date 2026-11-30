@@ -11,8 +11,8 @@ pub struct TaskRef {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} is not a task key or ID.")]
-pub struct InvalidTaskRef(String);
+#[error("must be a task key or a task ID")]
+pub struct InvalidTaskRef;
 
 impl FromStr for TaskRef {
     type Err = InvalidTaskRef;
@@ -24,7 +24,7 @@ impl FromStr for TaskRef {
             || !has_only_id_symbols(prefix)
             || dash.is_some_and(|i| !is_project_key(&text[..i]))
         {
-            return Err(InvalidTaskRef(text.to_owned()));
+            return Err(InvalidTaskRef);
         }
         Ok(Self {
             text: text.to_owned(),

@@ -18,8 +18,8 @@ pub enum Format {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} is not a format. Use text or json.")]
-pub struct UnknownFormat(String);
+#[error("must be 'text' or 'json'")]
+pub struct UnknownFormat;
 
 impl FromStr for Format {
     type Err = UnknownFormat;
@@ -28,7 +28,7 @@ impl FromStr for Format {
         match input.to_ascii_lowercase().as_str() {
             "text" => Ok(Self::Text),
             "json" => Ok(Self::Json),
-            _ => Err(UnknownFormat(input.to_owned())),
+            _ => Err(UnknownFormat),
         }
     }
 }

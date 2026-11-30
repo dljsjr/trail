@@ -10,10 +10,7 @@ fn parses_text_and_json_ignoring_case() {
 fn names_the_accepted_formats_for_an_unknown_one() {
     let error = "toon".parse::<Format>().unwrap_err();
 
-    assert_eq!(
-        error.to_string(),
-        "\"toon\" is not a format. Use text or json."
-    );
+    assert_eq!(error.to_string(), "must be 'text' or 'json'");
 }
 
 #[test]

@@ -155,8 +155,8 @@ pub enum TaskCommand {
 pub struct Assignee(pub Option<EntityId>);
 
 #[derive(Debug, thiserror::Error)]
-#[error("{0:?} is not an identity ID. Use an identity ID, or none for no assignee.")]
-pub struct InvalidAssignee(String);
+#[error("must be an identity ID, or 'none' to unassign")]
+pub struct InvalidAssignee;
 
 impl FromStr for Assignee {
     type Err = InvalidAssignee;
@@ -168,7 +168,7 @@ impl FromStr for Assignee {
         input
             .parse()
             .map(|id| Self(Some(id)))
-            .map_err(|_| InvalidAssignee(input.to_owned()))
+            .map_err(|_| InvalidAssignee)
     }
 }
 

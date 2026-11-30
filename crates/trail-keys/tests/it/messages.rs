@@ -4,7 +4,7 @@ use trail_keys::{ProjectKey, ResolveError, TaskRef};
 fn a_bad_task_reference_names_the_forms_that_work() {
     assert_eq!(
         "nope-".parse::<TaskRef>().unwrap_err().to_string(),
-        "\"nope-\" is not a task key or ID."
+        "must be a task key or a task ID"
     );
 }
 
@@ -12,7 +12,7 @@ fn a_bad_task_reference_names_the_forms_that_work() {
 fn a_bad_project_key_names_the_rule() {
     assert_eq!(
         "app".parse::<ProjectKey>().unwrap_err().to_string(),
-        "\"app\" is not a project key. Use 2 to 16 uppercase letters or digits, starting with a letter."
+        "must be 2 to 16 uppercase letters or digits, starting with a letter"
     );
 }
 

@@ -46,6 +46,6 @@ fn an_empty_title_and_a_description_with_a_carriage_return_are_refused_with_thos
 fn a_title_with_a_line_break_shows_the_rule_as_its_own_message() {
     let error = "two\nlines".parse::<Title>().unwrap_err();
 
-    assert_eq!(error.to_string(), "Use one line of text.");
+    assert_eq!(error.to_string(), "must be a single line");
     assert!(error.source().is_none());
 }

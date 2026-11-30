@@ -1,15 +1,26 @@
 //! The board's vocabulary for writes and rule checks (storage spec 5.5).
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{value:?} is not a {vocabulary}. Use one of: {accepted}.")]
+#[error("must be {accepted}")]
 pub struct UnknownValue {
-    vocabulary: &'static str,
-    value: String,
     accepted: String,
 }
 
+impl UnknownValue {
+    fn new<'a>(accepted: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut words: Vec<_> = accepted.into_iter().collect();
+        let last = words.pop().expect("a vocabulary set has at least one word");
+        let accepted = match words.as_slice() {
+            [] => last.to_owned(),
+            [first] => format!("{first} or {last}"),
+            words => format!("{}, or {last}", words.join(", ")),
+        };
+        Self { accepted }
+    }
+}
+
 macro_rules! vocabulary {
-    ($($value:ident, $parse:ident, $values:ident, $name:literal;)*) => {
+    ($($value:ident, $parse:ident, $values:ident;)*) => {
         #[derive(Debug)]
         pub struct Vocabulary {
             $($values: Vec<$value>,)*
@@ -22,11 +33,7 @@ macro_rules! vocabulary {
                 self.$values.iter()
                     .find(|value| normalize(value.as_str()) == spelling)
                     .cloned()
-                    .ok_or_else(|| UnknownValue {
-                        vocabulary: $name,
-                        value: input.to_owned(),
-                        accepted: self.$values.iter().map($value::as_str).collect::<Vec<_>>().join(", "),
-                    })
+                    .ok_or_else(|| UnknownValue::new(self.$values.iter().map($value::as_str)))
             })*
         }
 
@@ -44,12 +51,12 @@ macro_rules! vocabulary {
 }
 
 vocabulary! {
-    TaskStatus, parse_task_status, task_statuses, "task status";
-    TaskKind, parse_task_kind, task_kinds, "task kind";
-    TaskPriority, parse_task_priority, task_priorities, "task priority";
-    TaskResolution, parse_task_resolution, task_resolutions, "task resolution";
-    ProjectStatus, parse_project_status, project_statuses, "project status";
-    RelationType, parse_relation_type, relation_types, "relation type";
+    TaskStatus, parse_task_status, task_statuses;
+    TaskKind, parse_task_kind, task_kinds;
+    TaskPriority, parse_task_priority, task_priorities;
+    TaskResolution, parse_task_resolution, task_resolutions;
+    ProjectStatus, parse_project_status, project_statuses;
+    RelationType, parse_relation_type, relation_types;
 }
 
 fn normalize(word: &str) -> String {

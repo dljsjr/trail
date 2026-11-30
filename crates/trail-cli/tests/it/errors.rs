@@ -58,7 +58,9 @@ fn a_malformed_value_is_clap_s_usage_error_with_our_rule() {
         run.stderr
     );
     assert!(
-        run.stderr.contains("\"app\" is not a project key. Use 2 to 16 uppercase letters or digits, starting with a letter."),
+        run.stderr.contains(
+            "for '<KEY>': must be 2 to 16 uppercase letters or digits, starting with a letter\n"
+        ),
         "{}",
         run.stderr
     );
@@ -72,7 +74,13 @@ fn an_unknown_output_format_is_a_usage_error() {
     let run = trail.run(&["-f", "toon", "project", "list"]);
 
     assert_eq!(run.code, 2);
-    assert!(run.stderr.contains("Use text or json"), "{}", run.stderr);
+    assert!(
+        run.stderr.starts_with(
+            "error: invalid value 'toon' for '--format <FORMAT>': must be 'text' or 'json'\n"
+        ),
+        "{}",
+        run.stderr
+    );
 }
 
 #[test]
@@ -112,7 +120,7 @@ fn a_project_field_with_a_line_break_is_a_usage_error_that_names_its_flag() {
         );
         assert!(run.stderr.contains(flag), "{}", run.stderr);
         assert!(
-            run.stderr.contains("Use one line of text."),
+            run.stderr.contains(": must be a single line\n"),
             "{}",
             run.stderr
         );
@@ -269,7 +277,7 @@ fn a_bad_assignee_names_the_value_and_the_two_forms() {
     assert_eq!(run.code, 2);
     assert!(
         run.stderr.contains(
-            "\"someone\" is not an identity ID. Use an identity ID, or none for no assignee."
+            "for '--assignee <ASSIGNEE>': must be an identity ID, or 'none' to unassign\n"
         ) && run
             .stderr
             .starts_with("error: invalid value 'someone' for '--assignee <ASSIGNEE>'"),
@@ -429,7 +437,7 @@ fn a_bad_task_key_is_a_usage_error_that_shows_the_form() {
     );
     assert!(
         run.stderr
-            .contains("\"bad key\" is not a task key or ID.\n"),
+            .contains("for '<TASK>': must be a task key or a task ID\n"),
         "{}",
         run.stderr
     );

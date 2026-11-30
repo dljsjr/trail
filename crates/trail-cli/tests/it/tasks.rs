@@ -233,19 +233,19 @@ fn a_value_outside_the_vocabulary_is_a_usage_error_that_lists_the_accepted_value
                 "--priority",
                 "urgent",
             ][..],
-            "LOW, MEDIUM, HIGH",
+            "LOW, MEDIUM, or HIGH",
         ),
         (
             &["task", "create", "-p", "APP", "-t", "x", "-k", "epic"],
-            "TASK, BUG, SUBTASK",
+            "TASK, BUG, or SUBTASK",
         ),
         (
             &["task", "list", "-s", "stuck"],
-            "NOT STARTED, IN PROGRESS, NEEDS REVIEW, COMPLETE",
+            "NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE",
         ),
         (
             &["task", "complete", "APP-abcd", "--resolution", "maybe"],
-            "DONE, WONTFIX",
+            "DONE or WONTFIX",
         ),
     ] {
         let run = trail.run(args);
@@ -253,7 +253,7 @@ fn a_value_outside_the_vocabulary_is_a_usage_error_that_lists_the_accepted_value
         assert_eq!(run.code, 2, "{args:?}: {}", run.stderr);
         assert_eq!(run.stdout, "");
         assert!(
-            run.stderr.contains(&format!("Use one of: {accepted}")),
+            run.stderr.contains(&format!(": must be {accepted}\n")),
             "{}",
             run.stderr
         );
