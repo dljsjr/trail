@@ -700,3 +700,21 @@ fn project_and_global_help_use_plain_words() {
         assert!(help.contains(line), "{line:?} not in:\n{help}");
     }
 }
+
+#[test]
+fn a_closed_stdout_pipe_ends_the_command_quietly_with_the_sigpipe_status() {
+    let trail = Trail::initialized();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+
+    let output = trail
+        .fixture
+        .command(env!("CARGO_BIN_EXE_trail"), &trail.dir)
+        .args(["project", "list"])
+        .stdout(writer)
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(141));
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+}
