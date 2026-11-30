@@ -35,7 +35,7 @@ fn a_part_name_that_is_not_one_says_which_names_exist() {
             .parse::<trail_payload::Part>()
             .unwrap_err()
             .to_string(),
-        "A part is body, placement, field:<name>, or relation:<type>:<peer>."
+        "Not a valid part: expected body, placement, field:<name>, or relation:<type>:<peer>"
     );
 }
 

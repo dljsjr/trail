@@ -13,7 +13,7 @@ fn each_error_says_what_is_wrong_with_the_history() {
         (Error::EmptyLog, "The history is empty".to_owned()),
         (
             Error::EmptyAppend,
-            "An append needs at least one change.".to_owned(),
+            "An append needs at least one change".to_owned(),
         ),
         (
             Error::NonCanonical,

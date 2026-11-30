@@ -5,9 +5,9 @@ use std::{
 
 use clap::Parser;
 
+mod advice;
 mod args;
 mod error;
-mod hint;
 mod run;
 
 use args::Cli;

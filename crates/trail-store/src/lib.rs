@@ -94,29 +94,33 @@ pub enum Error {
         #[source]
         source: Box<Error>,
     },
-    #[error("A write needs at least one change.")]
+    #[error("A write needs at least one change")]
     EmptyTransaction,
-    #[error("An append needs at least one change.")]
+    #[error("An append needs at least one change")]
     EmptyAppend,
-    #[error("A {} change cannot go on the Git ref for {} items.",
+    #[error(
+        "{} {} change can't go on the {} Git ref",
+        article(.actual.as_str()),
         .actual.as_str(),
-        .expected.as_str())]
+        .expected.as_str()
+    )]
     WrongType {
         expected: EntityType,
         actual: EntityType,
     },
-    #[error("The item {0} did not exist when the write started.")]
+    #[error("Item {0} didn't exist when the write started")]
     MissingEntity(EntityId),
-    #[error("The item {0} already exists.")]
+    #[error("Item {0} already exists")]
     EntityExists(EntityId),
-    #[error("A create change cannot apply to the existing item {0}.")]
+    #[error("A create change can't apply to existing item {0}")]
     CreateOnExistingItem(EntityId),
     #[error(
-        "The change {} has no item to apply to. A change that creates the item must come first.",
+        "{} {} change has no item to apply to; the item's create change must come first",
+        article(.0.as_str()),
         .0.as_str()
     )]
     ChangeWithoutItem(OpKind),
-    #[error("Cannot add merge changes outside a merge.")]
+    #[error("Can't add merge changes outside a merge")]
     MergeAppend,
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
@@ -130,6 +134,15 @@ pub enum Error {
         expected: Option<String>,
         actual: Option<String>,
     },
+}
+
+/// The indefinite article that starts a sentence before `word`.
+fn article(word: &str) -> &'static str {
+    if word.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "An"
+    } else {
+        "A"
+    }
 }
 
 /// The refs that exist, as an English list with its verb.

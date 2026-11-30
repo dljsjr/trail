@@ -146,38 +146,56 @@ fn each_error_about_a_write_says_what_cannot_be_written() {
     let cases = [
         (
             Error::EmptyTransaction,
-            "A write needs at least one change.".to_owned(),
+            "A write needs at least one change".to_owned(),
         ),
         (
             Error::EmptyAppend,
-            "An append needs at least one change.".to_owned(),
+            "An append needs at least one change".to_owned(),
         ),
         (
             Error::WrongType {
                 expected: EntityType::Task,
                 actual: EntityType::Project,
             },
-            "A project change cannot go on the Git ref for task items.".to_owned(),
+            "A project change can't go on the task Git ref".to_owned(),
+        ),
+        (
+            Error::WrongType {
+                expected: EntityType::Task,
+                actual: EntityType::Identity,
+            },
+            "An identity change can't go on the task Git ref".to_owned(),
+        ),
+        (
+            Error::WrongType {
+                expected: EntityType::Identity,
+                actual: EntityType::Task,
+            },
+            "A task change can't go on the identity Git ref".to_owned(),
         ),
         (
             Error::MissingEntity(entity),
-            format!("The item {entity} did not exist when the write started."),
+            format!("Item {entity} didn't exist when the write started"),
         ),
         (
             Error::EntityExists(entity),
-            format!("The item {entity} already exists."),
+            format!("Item {entity} already exists"),
         ),
         (
             Error::CreateOnExistingItem(entity),
-            format!("A create change cannot apply to the existing item {entity}."),
+            format!("A create change can't apply to existing item {entity}"),
         ),
         (
             Error::ChangeWithoutItem(OpKind::SetBody),
-            "The change set_body has no item to apply to. A change that creates the item must come first.".to_owned(),
+            "A set_body change has no item to apply to; the item's create change must come first".to_owned(),
+        ),
+        (
+            Error::ChangeWithoutItem(OpKind::AddRelation),
+            "An add_relation change has no item to apply to; the item's create change must come first".to_owned(),
         ),
         (
             Error::MergeAppend,
-            "Cannot add merge changes outside a merge.".to_owned(),
+            "Can't add merge changes outside a merge".to_owned(),
         ),
         (
             Error::RefMoved {

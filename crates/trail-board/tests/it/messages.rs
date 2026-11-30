@@ -89,7 +89,7 @@ fn an_error_from_a_lower_layer_that_says_it_all_is_shown_as_it_is() {
     );
     assert_eq!(
         Error::from(trail_store::Error::EmptyAppend).to_string(),
-        "An append needs at least one change."
+        "An append needs at least one change"
     );
     assert_eq!(
         Error::from(trail_op::Error::NotAnObject).to_string(),

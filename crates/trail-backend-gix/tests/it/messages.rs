@@ -59,7 +59,7 @@ fn each_error_names_what_trail_could_not_do_with_git() {
         ),
         (
             Error::Mode(0o100755),
-            "Cannot write a Git tree entry with mode 100755.".to_owned(),
+            "Can't write a Git tree entry with mode 100755".to_owned(),
         ),
     ];
     for (error, message) in cases {

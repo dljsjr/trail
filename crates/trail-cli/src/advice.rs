@@ -1,0 +1,337 @@
+//! The advice that follows a line of a report: a hint, or the fact that the
+//! error is a bug in Trail. Advice lives here, not in the crates that raise
+//! the errors, so that no lower crate names a command.
+
+use std::error::Error as StdError;
+
+use trail_git_config::PruneExpireWarning;
+use trail_identity::UserSetting;
+use trail_keys::ResolveError;
+use trail_repo_check::Refusal;
+
+use crate::Error;
+
+const UPDATE_TRAIL: &str = "Update Trail.";
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Advice {
+    Hint(String),
+    /// Only a bug in Trail causes this error.
+    Bug,
+}
+
+fn hint(text: impl Into<String>) -> Option<Advice> {
+    Some(Advice::Hint(text.into()))
+}
+
+/// The advice for one link of an error chain, if it has any. A transparent
+/// variant shows its inner error's message, so its advice is the inner one's.
+pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
+    if let Some(error) = error.downcast_ref::<Error>() {
+        return cli(error);
+    }
+    if let Some(error) = error.downcast_ref::<trail_render::Error>() {
+        return render(error);
+    }
+    if let Some(error) = error.downcast_ref::<trail_backend_gix::Error>() {
+        return backend(error);
+    }
+    if let Some(error) = error.downcast_ref::<trail_git_config::Error>() {
+        return git_config(error);
+    }
+    if let Some(error) = error.downcast_ref::<trail_identity::Error>() {
+        return identity(error);
+    }
+    if let Some(warning) = error.downcast_ref::<PruneExpireWarning>() {
+        return hint(prune_expire(warning));
+    }
+    None
+}
+
+fn cli(error: &Error) -> Option<Advice> {
+    match error {
+        Error::Discover(_) | Error::Output(_) => None,
+        Error::Refusal(refusal) => match refusal {
+            Refusal::Reftable(_) => hint("Convert it with `git refs migrate --ref-format=files`."),
+            Refusal::ObjectFormat { .. } | Refusal::Config { .. } => None,
+        },
+        Error::Git(error) => board_git(error),
+        Error::Board(error) => board(error),
+    }
+}
+
+fn board_git(error: &trail_board_git::Error) -> Option<Advice> {
+    match error {
+        trail_board_git::Error::GitConfig(error) => git_config(error),
+        trail_board_git::Error::Backend(error) => backend(error),
+        trail_board_git::Error::Store(error) => store(error),
+        trail_board_git::Error::Board(error) => board(error),
+    }
+}
+
+fn board(error: &trail_board::Error) -> Option<Advice> {
+    match error {
+        trail_board::Error::Store(error) => store(error),
+        trail_board::Error::ProjectNotFound(_) => {
+            hint("Run `trail project list` to see the projects.")
+        }
+        trail_board::Error::EmptyUpdate => {
+            hint("Give at least one field to change, such as `--status` or `--title`.")
+        }
+        trail_board::Error::NewerData(_) => hint("Update Trail to change this task."),
+        trail_board::Error::Resolve(ResolveError::NotFound(_)) => {
+            hint("Run `trail task list` to see the tasks.")
+        }
+        trail_board::Error::Resolve(ResolveError::Ambiguous { candidates, .. }) => {
+            let lines: String = candidates.iter().map(|id| format!("\n  {id}")).collect();
+            hint(format!(
+                "Use more characters of the ID. These tasks match:{lines}"
+            ))
+        }
+        trail_board::Error::CheckRender(error) | trail_board::Error::IdentityConfig(error) => {
+            advice(error.as_ref())
+        }
+        trail_board::Error::MissingIdentity(_) => hint(
+            "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",
+        ),
+        trail_board::Error::SaveIdentity(_) => {
+            hint("Your change wasn't made. Run the command again once this is fixed.")
+        }
+        trail_board::Error::Task(error) => task(error),
+        _ => None,
+    }
+}
+
+fn store(error: &trail_store::Error) -> Option<Advice> {
+    match error {
+        trail_store::Error::MissingConfig => hint("Run `trail init` to set it up."),
+        trail_store::Error::NewerConfig(_) => hint(UPDATE_TRAIL),
+        trail_store::Error::RefMoved { .. } => hint("Run the command again."),
+        trail_store::Error::Backend(error) => advice(error.as_ref()),
+        trail_store::Error::Prolly(trail_prolly::Error::EmptyAppend)
+        | trail_store::Error::EmptyTransaction
+        | trail_store::Error::EmptyAppend
+        | trail_store::Error::WrongType { .. }
+        | trail_store::Error::MissingEntity(_)
+        | trail_store::Error::EntityExists(_)
+        | trail_store::Error::CreateOnExistingItem(_)
+        | trail_store::Error::ChangeWithoutItem(_)
+        | trail_store::Error::MergeAppend => Some(Advice::Bug),
+        _ => None,
+    }
+}
+
+fn git_config(error: &trail_git_config::Error) -> Option<Advice> {
+    match error {
+        trail_git_config::Error::Identity(_) => {
+            hint("Fix the value, or run `git config --unset trail.identity` to get a new identity.")
+        }
+        _ => None,
+    }
+}
+
+fn identity(error: &trail_identity::Error) -> Option<Advice> {
+    match error {
+        trail_identity::Error::GitUser(setting) => {
+            let example = match setting {
+                UserSetting::Name => "\"Your Name\"",
+                UserSetting::Email => "\"you@example.com\"",
+            };
+            hint(format!(
+                "Trail uses your Git name and email as your identity. Run `git config --global {setting} {example}`."
+            ))
+        }
+        trail_identity::Error::UserLine(_) => None,
+    }
+}
+
+fn prune_expire(warning: &PruneExpireWarning) -> &'static str {
+    match warning {
+        PruneExpireWarning::UnderOneHour(_) => "Set it to `never` or to at least 1 hour.",
+        PruneExpireWarning::Unreadable(_) => {
+            "Set it to `never` or to at least 1 hour, so `git gc` keeps new Trail data."
+        }
+    }
+}
+
+fn task(error: &trail_task::Error) -> Option<Advice> {
+    let text = match error {
+        trail_task::Error::ParentRequired => "Add `--parent <task>`.",
+        trail_task::Error::ParentForbidden => "Leave out `--kind`, or use `--kind SUBTASK`.",
+        trail_task::Error::ResolutionRequired => {
+            "Use `trail task complete <task> --resolution DONE` instead."
+        }
+        _ => return None,
+    };
+    hint(text)
+}
+
+fn backend(error: &trail_backend_gix::Error) -> Option<Advice> {
+    match error {
+        trail_backend_gix::Error::Lock(trail_lock::Error::Busy { path, .. }) => hint(format!(
+            "Run the command again once the other one finishes. The lock file is {}.",
+            path.display()
+        )),
+        trail_backend_gix::Error::Mode(_) => Some(Advice::Bug),
+        _ => None,
+    }
+}
+
+fn render(error: &trail_render::Error) -> Option<Advice> {
+    match error {
+        trail_render::Error::HandEdited { .. } => hint(
+            "Trail can't import edits to task files yet. Undo your edit, or delete the file and Trail will write it again.",
+        ),
+        trail_render::Error::Record(trail_render_record::Error::NewerRecord { .. }) => {
+            hint(UPDATE_TRAIL)
+        }
+        trail_render::Error::Record(trail_render_record::Error::Record { .. }) => hint(
+            "Copy any edits you made to task files somewhere safe, then delete it. Trail will write a new record and fresh task files.",
+        ),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::PathBuf, time::Duration};
+
+    use trail_id::EntityId;
+    use trail_keys::ResolveError;
+
+    use super::{Advice, advice};
+    use crate::Error;
+
+    fn board(error: trail_board::Error) -> Option<Advice> {
+        advice(&Error::Board(error))
+    }
+
+    fn hint(text: impl Into<String>) -> Option<Advice> {
+        Some(Advice::Hint(text.into()))
+    }
+
+    fn store(error: trail_store::Error) -> Option<Advice> {
+        board(trail_board::Error::Store(error))
+    }
+
+    #[test]
+    fn an_ambiguous_task_reference_lists_the_tasks_that_match() {
+        let first: EntityId = "0".repeat(52).parse().unwrap();
+        let second: EntityId = "g".repeat(52).parse().unwrap();
+
+        let given = board(trail_board::Error::Resolve(ResolveError::Ambiguous {
+            reference: "APP-0".to_owned(),
+            candidates: vec![first, second],
+        }));
+
+        assert_eq!(
+            given,
+            hint(format!(
+                "Use more characters of the ID. These tasks match:\n  {first}\n  {second}"
+            ))
+        );
+    }
+
+    #[test]
+    fn a_lock_wait_that_gave_up_names_the_lock_file() {
+        let busy = trail_lock::Error::Busy {
+            path: PathBuf::from("/x/.git/trail/lock"),
+            timeout: Duration::from_mins(10),
+        };
+
+        let given = store(trail_store::Error::Backend(Box::new(
+            trail_backend_gix::Error::Lock(busy),
+        )));
+
+        assert_eq!(
+            given,
+            hint(
+                "Run the command again once the other one finishes. The lock file is /x/.git/trail/lock."
+            )
+        );
+    }
+
+    #[test]
+    fn a_task_with_newer_data_says_to_update_trail() {
+        let given = board(trail_board::Error::NewerData("APP-9dv4".to_owned()));
+
+        assert_eq!(given, hint("Update Trail to change this task."));
+    }
+
+    #[test]
+    fn a_missing_git_email_shows_the_command_that_sets_it() {
+        let given = board(trail_board::Error::IdentityConfig(Box::new(
+            trail_identity::Error::GitUser(trail_identity::UserSetting::Email),
+        )));
+
+        assert_eq!(
+            given,
+            hint(
+                "Trail uses your Git name and email as your identity. Run `git config --global user.email \"you@example.com\"`."
+            )
+        );
+    }
+
+    #[test]
+    fn an_identity_setting_that_names_no_identity_says_how_to_start_over() {
+        let given = board(trail_board::Error::MissingIdentity(
+            "0".repeat(52).parse().unwrap(),
+        ));
+
+        assert_eq!(
+            given,
+            hint(
+                "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change."
+            )
+        );
+    }
+
+    #[test]
+    fn an_identity_that_could_not_be_saved_says_the_change_was_not_made() {
+        let given = board(trail_board::Error::SaveIdentity("bad".into()));
+
+        assert_eq!(
+            given,
+            hint("Your change wasn't made. Run the command again once this is fixed.")
+        );
+    }
+
+    #[test]
+    fn errors_that_only_a_bug_can_cause_are_bugs() {
+        use trail_op::{EntityType, OpKind};
+
+        let entity: EntityId = "0".repeat(52).parse().unwrap();
+        let bugs = [
+            trail_store::Error::EmptyTransaction,
+            trail_store::Error::EmptyAppend,
+            trail_store::Error::WrongType {
+                expected: EntityType::Task,
+                actual: EntityType::Project,
+            },
+            trail_store::Error::MissingEntity(entity),
+            trail_store::Error::EntityExists(entity),
+            trail_store::Error::CreateOnExistingItem(entity),
+            trail_store::Error::ChangeWithoutItem(OpKind::SetBody),
+            trail_store::Error::MergeAppend,
+            trail_store::Error::Prolly(trail_prolly::Error::EmptyAppend),
+            trail_store::Error::Backend(Box::new(trail_backend_gix::Error::Mode(0o100755))),
+        ];
+        for error in bugs {
+            let message = error.to_string();
+            assert_eq!(store(error), Some(Advice::Bug), "{message}");
+        }
+        let damaged = trail_store::Error::WrongRecord("0".repeat(52).parse().unwrap());
+        assert!(store(damaged).is_none());
+    }
+
+    #[test]
+    fn a_ref_that_moved_during_the_write_says_to_run_the_command_again() {
+        let given = store(trail_store::Error::RefMoved {
+            name: trail_layout::StoreRef::Config,
+            expected: None,
+            actual: None,
+        });
+
+        assert_eq!(given, hint("Run the command again."));
+    }
+}

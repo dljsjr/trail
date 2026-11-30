@@ -35,7 +35,7 @@ impl Entry {
 pub enum Error {
     #[error("The history is empty")]
     EmptyLog,
-    #[error("An append needs at least one change.")]
+    #[error("An append needs at least one change")]
     EmptyAppend,
     #[error("The history parts aren't arranged the way Trail writes them")]
     NonCanonical,

@@ -73,7 +73,7 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("Cannot write a Git tree entry with mode {0:o}.")]
+    #[error("Can't write a Git tree entry with mode {0:o}")]
     Mode(u16),
 }
 

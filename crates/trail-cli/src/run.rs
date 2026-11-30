@@ -11,9 +11,9 @@ use trail_board::TaskFilter;
 use trail_task::{Changes, Draft};
 
 use crate::{
+    advice::{Advice, advice},
     args::{Cli, Command, ProjectCommand, TaskCommand},
     error::Error,
-    hint::hint,
 };
 
 /// Runs one command and returns the text that goes to stdout.
@@ -127,7 +127,7 @@ fn notify(message: &dyn Display) {
 fn warn(warning: Option<PruneExpireWarning>) {
     if let Some(warning) = warning {
         eprintln!("Warning: {warning}");
-        if let Some(hint) = hint(&warning) {
+        if let Some(Advice::Hint(hint)) = advice(&warning) {
             eprintln!("Hint: {hint}");
         }
     }
