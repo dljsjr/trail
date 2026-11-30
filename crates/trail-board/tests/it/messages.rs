@@ -48,7 +48,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (
             Error::Time(clock),
-            "Cannot read the system clock.".to_owned(),
+            "Couldn't read the system clock".to_owned(),
         ),
         (
             Error::DuplicateProject(key),

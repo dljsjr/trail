@@ -97,7 +97,7 @@ fn a_failed_sync_reports_path_context_and_retains_its_cause() {
 
     assert_eq!(
         error.to_string(),
-        format!("Cannot confirm the file is on disk: {}", missing.display())
+        format!("Couldn't flush {} to disk", missing.display())
     );
     let cause = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
     assert_eq!(cause.kind(), io::ErrorKind::NotFound);

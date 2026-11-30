@@ -14,7 +14,7 @@ pub enum Error {
     InvalidLine { line: usize },
     #[error("Line {line} is a list item outside a list.")]
     ItemOutsideList { line: usize },
-    #[error("Cannot write the value of the field `{key}`.")]
+    #[error("Couldn't write the value of field `{key}`")]
     UnwritableValue {
         key: String,
         #[source]

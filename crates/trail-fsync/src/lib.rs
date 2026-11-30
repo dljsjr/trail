@@ -21,7 +21,7 @@ pub enum Error {
         .0.escape_debug()
     )]
     InvalidDurability(String),
-    #[error("Cannot confirm the file is on disk: {path}")]
+    #[error("Couldn't flush {path} to disk")]
     Sync {
         path: PathBuf,
         #[source]

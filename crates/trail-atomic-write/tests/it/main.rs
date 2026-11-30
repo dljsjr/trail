@@ -58,7 +58,7 @@ fn a_failed_write_names_the_path_and_leaves_no_temporary_file() {
 
     assert_eq!(
         error.to_string(),
-        format!("Cannot write the file: {}", path.display())
+        format!("Couldn't write {}", path.display())
     );
     let names: Vec<_> = fs::read_dir(dir.path())
         .unwrap()

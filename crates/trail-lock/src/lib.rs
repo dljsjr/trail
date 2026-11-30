@@ -15,7 +15,7 @@ const HOSTNAME_CAPACITY: usize = 256;
 pub enum Error {
     #[error("Gave up after waiting {} for another Trail command", wait_text(*timeout))]
     Busy { path: PathBuf, timeout: Duration },
-    #[error("Cannot lock the file: {path}")]
+    #[error("Couldn't use the lock file: {path}")]
     Io {
         path: PathBuf,
         #[source]

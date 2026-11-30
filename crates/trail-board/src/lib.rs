@@ -44,7 +44,7 @@ pub enum Error {
     NewerData(String),
     #[error("Couldn't save your new identity in Git setting `trail.identity`")]
     SaveIdentity(#[source] BoxError),
-    #[error("Cannot read the system clock.")]
+    #[error("Couldn't read the system clock")]
     Time(#[from] std::time::SystemTimeError),
     #[error(transparent)]
     Encode(#[from] trail_op::Error),

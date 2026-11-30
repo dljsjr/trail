@@ -71,12 +71,12 @@ fn an_unreadable_record_file_and_a_failed_save_name_the_file() {
 
     assert_eq!(
         error.to_string(),
-        format!("Cannot access the file: {}", file.path().display())
+        format!("Couldn't access {}", file.path().display())
     );
     let error = file.save(&record()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        format!("Cannot write the file: {}", file.path().display())
+        format!("Couldn't write {}", file.path().display())
     );
 }
 

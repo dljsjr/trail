@@ -8,18 +8,18 @@ pub enum Error {
     Record(#[from] trail_render_record::Error),
     #[error(transparent)]
     Write(#[from] trail_atomic_write::Error),
-    #[error("Cannot write the task file for {entity}.")]
+    #[error("Couldn't write the task file for {entity}")]
     Page {
         entity: trail_id::EntityId,
         #[source]
         source: trail_page::Error,
     },
-    #[error("Cannot remove the file: {path}")]
+    #[error("Couldn't remove an old task file: {path}")]
     Remove {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("Cannot read the system clock.")]
+    #[error("Couldn't read the system clock")]
     Clock(#[from] std::time::SystemTimeError),
 }

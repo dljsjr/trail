@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Cannot access the file: {path}")]
+    #[error("Couldn't access {path}")]
     Io {
         path: PathBuf,
         #[source]

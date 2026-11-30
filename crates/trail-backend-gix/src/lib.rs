@@ -34,7 +34,7 @@ pub enum Error {
         #[source]
         source: gix::Error,
     },
-    #[error("Cannot create the directory for the lock file: {path}")]
+    #[error("Couldn't create the lock file's directory: {path}")]
     LockDirectory {
         path: PathBuf,
         #[source]
@@ -44,9 +44,9 @@ pub enum Error {
     Lock(#[from] trail_lock::Error),
     #[error(transparent)]
     Durability(#[from] trail_fsync::Error),
-    #[error("Cannot read the Git refs under refs/trail-remotes/.")]
+    #[error("Couldn't read the Git refs under `refs/trail-remotes/`")]
     TrackingRefs(#[source] gix::Error),
-    #[error("Cannot read the Git ref {name}.")]
+    #[error("Couldn't read Git ref `{name}`")]
     ReadRef {
         name: StoreRef,
         #[source]
@@ -54,20 +54,20 @@ pub enum Error {
     },
     #[error("The Git ref {0} points to another ref. It must point to a commit.")]
     SymbolicRef(StoreRef),
-    #[error("Cannot update the Git ref {name}.")]
+    #[error("Couldn't update Git ref `{name}`")]
     MoveRef {
         name: StoreRef,
         #[source]
         source: gix::Error,
     },
-    #[error("Cannot read the Git {kind} {id}.")]
+    #[error("Couldn't read Git {kind} {id}")]
     ReadObject {
         kind: Kind,
         id: gix::ObjectId,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("Cannot write a Git {kind}.")]
+    #[error("Couldn't write a Git {kind}")]
     WriteObject {
         kind: Kind,
         #[source]

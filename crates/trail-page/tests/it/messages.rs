@@ -34,7 +34,7 @@ fn every_error_names_the_problem_in_plain_words() {
                 key: "title".to_owned(),
                 source: JsonError::TooDeep,
             },
-            "Cannot write the value of the field `title`.",
+            "Couldn't write the value of field `title`",
         ),
         (
             Error::InvalidValue {

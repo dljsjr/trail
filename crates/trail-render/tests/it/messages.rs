@@ -19,18 +19,18 @@ fn each_error_names_the_file_and_the_fix() {
                 entity,
                 source: trail_page::Error::NoOpeningRule,
             },
-            format!("Cannot write the task file for {entity}."),
+            format!("Couldn't write the task file for {entity}"),
         ),
         (
             Error::Remove {
                 path,
                 source: io::Error::other("bad"),
             },
-            "Cannot remove the file: /work/repo/.trail/tasks/APP/APP-abcd.md".to_owned(),
+            "Couldn't remove an old task file: /work/repo/.trail/tasks/APP/APP-abcd.md".to_owned(),
         ),
         (
             Error::Clock(clock),
-            "Cannot read the system clock.".to_owned(),
+            "Couldn't read the system clock".to_owned(),
         ),
     ];
     for (error, message) in cases {

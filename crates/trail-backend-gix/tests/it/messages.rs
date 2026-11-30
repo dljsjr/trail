@@ -17,14 +17,14 @@ fn each_error_names_what_trail_could_not_do_with_git() {
                 path: path.clone(),
                 source: io::Error::other("bad"),
             },
-            "Cannot create the directory for the lock file: /work/repo/.git".to_owned(),
+            "Couldn't create the lock file's directory: /work/repo/.git".to_owned(),
         ),
         (
             Error::ReadRef {
                 name: StoreRef::Config,
                 source: "bad".into(),
             },
-            "Cannot read the Git ref refs/trail/config.".to_owned(),
+            "Couldn't read Git ref `refs/trail/config`".to_owned(),
         ),
         (
             Error::SymbolicRef(StoreRef::Config),
@@ -37,14 +37,25 @@ fn each_error_names_what_trail_could_not_do_with_git() {
                 id,
                 source: "bad".into(),
             },
-            format!("Cannot read the Git tree {id}."),
+            format!("Couldn't read Git tree {id}"),
         ),
         (
             Error::WriteObject {
                 kind: Kind::Blob,
                 source: "bad".into(),
             },
-            "Cannot write a Git blob.".to_owned(),
+            "Couldn't write a Git blob".to_owned(),
+        ),
+        (
+            Error::TrackingRefs(gix::Error::from_error(io::Error::other("bad"))),
+            "Couldn't read the Git refs under `refs/trail-remotes/`".to_owned(),
+        ),
+        (
+            Error::MoveRef {
+                name: StoreRef::Config,
+                source: gix::Error::from_error(io::Error::other("bad")),
+            },
+            "Couldn't update Git ref `refs/trail/config`".to_owned(),
         ),
         (
             Error::Mode(0o100755),
