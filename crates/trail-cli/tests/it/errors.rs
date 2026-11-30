@@ -452,14 +452,17 @@ fn argument_help_is_one_short_line() {
 
     for line in [
         "-p, --project <PROJECT>    The project key, for example APP\n",
-        "--parent <PARENT>      The parent task\n",
-        "--priority <PRIORITY>  LOW, MEDIUM, or HIGH. Default: MEDIUM\n",
+        "-t, --title <TITLE>        The task title\n",
+        "-k, --kind <KIND>          The kind: TASK, BUG, or SUBTASK [default: SUBTASK with --parent, otherwise TASK]\n",
+        "--parent <PARENT>      The parent task, for a subtask\n",
+        "--priority <PRIORITY>  The priority: LOW, MEDIUM, or HIGH [default: MEDIUM]\n",
     ] {
         assert!(create.stdout.contains(line), "{}", create.stdout);
     }
     for line in [
         "<TASK>  The task key (APP-9dv4) or ID\n",
-        "-a, --assignee <ASSIGNEE>  The identity ID to assign, or none\n",
+        "-t, --title <TITLE>        The new title\n",
+        "-a, --assignee <ASSIGNEE>  The identity ID to assign, or \"none\" to unassign\n",
     ] {
         assert!(update.stdout.contains(line), "{}", update.stdout);
     }
@@ -659,4 +662,41 @@ fn a_damaged_task_file_record_says_how_to_replace_it_without_losing_edits() {
             record.display()
         )
     );
+}
+
+#[test]
+fn project_and_global_help_use_plain_words() {
+    let trail = Trail::default();
+    let root = trail.fixture.root();
+
+    let global = trail.run_in(root, &["--help"]).stdout;
+    let project = trail.run_in(root, &["project", "--help"]).stdout;
+    let create = trail.run_in(root, &["project", "create", "--help"]).stdout;
+    let list = trail.run_in(root, &["task", "list", "--help"]).stdout;
+    let task = trail.run_in(root, &["task", "--help"]).stdout;
+
+    for (help, line) in [
+        (
+            &global,
+            "-C, --directory <DIR>  Run as if Trail was started in <DIR> [default: .]\n",
+        ),
+        (&project, "list    List projects\n"),
+        (&project, "show    Show a project\n"),
+        (&create, "--name <NAME>                  The project name\n"),
+        (
+            &create,
+            "--description <DESCRIPTION>    A short description\n",
+        ),
+        (
+            &create,
+            "--when-to-read <WHEN_TO_READ>  When to read this project, for example \"Use for release work\"\n",
+        ),
+        (
+            &list,
+            "-p, --project <PROJECT>  Only tasks in this project\n",
+        ),
+        (&task, "show      Show a task\n"),
+    ] {
+        assert!(help.contains(line), "{line:?} not in:\n{help}");
+    }
 }

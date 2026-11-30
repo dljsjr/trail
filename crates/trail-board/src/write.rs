@@ -10,6 +10,8 @@ use crate::{
     state::{State, text},
 };
 
+const CREATE_IDENTITY: &str = "Create identity";
+
 pub(crate) struct Command<'a> {
     pub ty: EntityType,
     pub previous: Option<&'a Log>,
@@ -107,7 +109,7 @@ fn author<'a, 'store, B: Backend>(
         });
     }
     let user = config.user().map_err(Error::IdentityConfig)?;
-    let command = Command::create(EntityType::Identity, user.create(), "Create clone identity")?;
+    let command = Command::create(EntityType::Identity, user.create(), CREATE_IDENTITY)?;
     let mut txn = lock.txn(EntityType::Identity)?;
     let id = command.stage(&mut txn, None, ts)?;
     Ok(Author {
@@ -138,7 +140,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         let id = command.stage(&mut txn, Some(author.id), ts)?;
 
         if let Some(pending) = author.pending {
-            let meta = commit_meta(&author.name, &author.email, ts, "Create clone identity");
+            let meta = commit_meta(&author.name, &author.email, ts, CREATE_IDENTITY);
             pending.commit(&meta, &mut ())?;
             self.clone_config
                 .set_identity(author.id)

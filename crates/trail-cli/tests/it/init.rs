@@ -8,7 +8,10 @@ fn init_prepares_the_repository_and_names_it() {
 
     assert_eq!(
         stdout,
-        format!("Trail is set up in {}\n", trail.dir.join(".git").display())
+        format!(
+            "Initialized Trail in {}\n",
+            trail.dir.join(".git").display()
+        )
     );
 }
 
@@ -31,4 +34,16 @@ fn c_is_relative_to_the_working_directory_and_discovery_walks_up() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.ends_with("repo/.git\n"), "{}", run.stdout);
     trail.ok(&["project", "list"]);
+}
+
+#[test]
+fn the_first_change_records_the_new_identity_in_a_plain_commit_message() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+
+    let log = trail
+        .fixture
+        .git(&trail.dir, &["log", "--format=%s", "refs/trail/identities"]);
+
+    assert_eq!(String::from_utf8(log.stdout).unwrap(), "Create identity\n");
 }

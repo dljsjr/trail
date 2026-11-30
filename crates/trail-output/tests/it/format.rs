@@ -19,7 +19,7 @@ fn reports_the_repository_that_init_prepared() {
 
     assert_eq!(
         Format::Text.initialized(path),
-        "Trail is set up in /work/repo/.git"
+        "Initialized Trail in /work/repo/.git"
     );
     assert_eq!(
         Format::Json.initialized(path),

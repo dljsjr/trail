@@ -35,10 +35,10 @@ fn a_project_with_newer_data_is_marked_in_show_and_list() {
     let text_list = Format::Text.projects(std::slice::from_ref(&project));
     assert_eq!(
         text.lines().next().unwrap(),
-        "APP: App [written by a newer Trail]"
+        "APP: App [has changes from a newer version of Trail]"
     );
     assert!(
-        text_list.ends_with("Test project [written by a newer Trail]"),
+        text_list.ends_with("Test project [has changes from a newer version of Trail]"),
         "{text_list}"
     );
     assert_eq!(

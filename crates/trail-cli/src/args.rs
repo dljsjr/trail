@@ -15,7 +15,7 @@ use trail_vocab::{TaskKind, TaskPriority, TaskResolution, TaskStatus, UnknownVal
     about = "A task tracker that keeps its tasks in Git"
 )]
 pub struct Cli {
-    /// Run as if started in this directory
+    /// Run as if Trail was started in <DIR>
     #[arg(
         short = 'C',
         long = "directory",
@@ -51,19 +51,19 @@ pub enum ProjectCommand {
     Create {
         /// The project key, for example APP
         key: ProjectKey,
-        /// The project name, on one line
+        /// The project name
         #[arg(long)]
         name: OneLine,
-        /// A short description, on one line
+        /// A short description
         #[arg(long)]
         description: Option<OneLine>,
-        /// When to read the project, on one line
+        /// When to read this project, for example "Use for release work"
         #[arg(long)]
         when_to_read: Option<OneLine>,
     },
-    /// List the projects
+    /// List projects
     List,
-    /// Show one project
+    /// Show a project
     Show {
         /// The project key, for example APP
         key: ProjectKey,
@@ -77,30 +77,30 @@ pub enum TaskCommand {
         /// The project key, for example APP
         #[arg(short, long)]
         project: ProjectKey,
-        /// The task title, on one line
+        /// The task title
         #[arg(short, long)]
         title: Title,
-        /// TASK, BUG, or SUBTASK. Default: SUBTASK with --parent, else TASK
+        /// The kind: TASK, BUG, or SUBTASK [default: SUBTASK with --parent, otherwise TASK]
         #[arg(short, long, value_parser = kind)]
         kind: Option<TaskKind>,
-        /// The parent task
+        /// The parent task, for a subtask
         #[arg(long)]
         parent: Option<TaskRef>,
-        /// LOW, MEDIUM, or HIGH. Default: MEDIUM
+        /// The priority: LOW, MEDIUM, or HIGH [default: MEDIUM]
         #[arg(long, value_parser = priority)]
         priority: Option<TaskPriority>,
         /// The task description
         #[arg(long = "desc")]
         description: Option<Body>,
     },
-    /// Show one task
+    /// Show a task
     Show {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
     },
     /// List tasks, oldest first
     List {
-        /// Only tasks of this project
+        /// Only tasks in this project
         #[arg(short, long)]
         project: Option<ProjectKey>,
         /// Only tasks with this status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
@@ -114,7 +114,7 @@ pub enum TaskCommand {
     Update {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
-        /// The new title, on one line
+        /// The new title
         #[arg(short, long)]
         title: Option<Title>,
         /// The new status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
@@ -123,7 +123,7 @@ pub enum TaskCommand {
         /// The new priority: LOW, MEDIUM, or HIGH
         #[arg(long, value_parser = priority)]
         priority: Option<TaskPriority>,
-        /// The identity ID to assign, or none
+        /// The identity ID to assign, or "none" to unassign
         #[arg(short, long)]
         assignee: Option<Assignee>,
         /// The new task description

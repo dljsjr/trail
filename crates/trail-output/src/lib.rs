@@ -36,7 +36,7 @@ impl FromStr for Format {
 impl Format {
     pub fn initialized(self, repository: &Path) -> String {
         match self {
-            Self::Text => format!("Trail is set up in {}", repository.display()),
+            Self::Text => format!("Initialized Trail in {}", repository.display()),
             Self::Json => json::initialized(repository).to_string(),
         }
     }
