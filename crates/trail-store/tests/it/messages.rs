@@ -27,22 +27,27 @@ fn each_error_says_what_is_wrong_with_the_setup() {
             "Git ref `refs/trail-remotes/origin/config` exists",
         ),
         (
-            Error::OrphanedRefs(vec!["refs/trail/tasks".to_owned()]),
+            Error::OrphanedRefs {
+                first: StoreRef::Entity(EntityType::Task),
+                rest: vec![],
+            },
             "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks` exists",
         ),
         (
-            Error::OrphanedRefs(vec![
-                "refs/trail/tasks".to_owned(),
-                "refs/trail/projects".to_owned(),
-            ]),
+            Error::OrphanedRefs {
+                first: StoreRef::Entity(EntityType::Task),
+                rest: vec![StoreRef::Entity(EntityType::Project)],
+            },
             "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks` and `refs/trail/projects` exist",
         ),
         (
-            Error::OrphanedRefs(vec![
-                "refs/trail/tasks".to_owned(),
-                "refs/trail/projects".to_owned(),
-                "refs/trail/identities".to_owned(),
-            ]),
+            Error::OrphanedRefs {
+                first: StoreRef::Entity(EntityType::Task),
+                rest: vec![
+                    StoreRef::Entity(EntityType::Project),
+                    StoreRef::Entity(EntityType::Identity),
+                ],
+            },
             "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks`, `refs/trail/projects`, and `refs/trail/identities` exist",
         ),
     ];
@@ -221,4 +226,26 @@ fn a_backend_error_a_history_error_and_an_encode_error_show_their_own_messages()
     assert_eq!(backend.to_string(), "the disk is full");
     assert_eq!(history.to_string(), "The history is empty");
     assert_eq!(encode.to_string(), "The change record isn't a JSON object");
+}
+
+#[test]
+fn a_tree_entry_name_with_a_control_character_is_shown_escaped() {
+    assert_eq!(
+        Error::TreeMode {
+            tree: "abc".to_owned(),
+            entry: "a\nb".to_owned(),
+            mode: 0o100755,
+        }
+        .to_string(),
+        "Trail data is damaged: entry `a\\nb` in Git tree abc has unexpected mode 100755"
+    );
+    assert_eq!(
+        Error::ChunkName {
+            tree: "abc".to_owned(),
+            name: "a\nb".to_owned(),
+            source: "x".parse::<trail_prolly::ChunkName>().unwrap_err(),
+        }
+        .to_string(),
+        "Trail data is damaged: `a\\nb` in Git tree abc isn't a valid history part name"
+    );
 }

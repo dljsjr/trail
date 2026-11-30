@@ -50,10 +50,16 @@ pub(crate) fn create<B: Backend>(
     if let Some(name) = backend.tracking_ref().map_err(Error::backend)? {
         return Err(Error::TrackedStore(name));
     }
-    let orphaned = backend.entity_tips().map_err(Error::backend)?;
-    if !orphaned.is_empty() {
-        let names = orphaned.iter().map(|(name, _)| name.to_string()).collect();
-        return Err(Error::OrphanedRefs(names));
+    let mut orphaned = backend
+        .entity_tips()
+        .map_err(Error::backend)?
+        .into_iter()
+        .map(|(name, _)| name);
+    if let Some(first) = orphaned.next() {
+        return Err(Error::OrphanedRefs {
+            first,
+            rest: orphaned.collect(),
+        });
     }
     let config = Config {
         min_key_length,

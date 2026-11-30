@@ -117,7 +117,22 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         | trail_store::Error::CreateOnExistingItem(_)
         | trail_store::Error::ChangeWithoutItem(_)
         | trail_store::Error::MergeAppend => Some(Advice::Bug),
-        _ => None,
+        trail_store::Error::Prolly(_)
+        | trail_store::Error::AlreadyInitialized
+        | trail_store::Error::TrackedStore(_)
+        | trail_store::Error::OrphanedRefs { .. }
+        | trail_store::Error::ConfigParents(_)
+        | trail_store::Error::ConfigTree { .. }
+        | trail_store::Error::ConfigBytes { .. }
+        | trail_store::Error::Layout { .. }
+        | trail_store::Error::EmptyTree(_)
+        | trail_store::Error::TreeOrder(_)
+        | trail_store::Error::TreeMode { .. }
+        | trail_store::Error::ChunkName { .. }
+        | trail_store::Error::WrongRecord(_)
+        | trail_store::Error::InvalidLog { .. }
+        | trail_store::Error::Encode(_)
+        | trail_store::Error::MixedNode(_) => None,
     }
 }
 

@@ -40,10 +40,13 @@ pub enum Error {
     TrackedStore(String),
     #[error(
         "Trail data is damaged: Git ref `{config}` is missing, but {}",
-        existing(.0),
+        existing(*first, rest),
         config = StoreRef::Config
     )]
-    OrphanedRefs(Vec<String>),
+    OrphanedRefs {
+        first: StoreRef,
+        rest: Vec<StoreRef>,
+    },
     #[error("Trail data is damaged: the settings commit {0} has a parent")]
     ConfigParents(String),
     #[error("Trail data is damaged: settings commit {commit} holds files other than config.json")]
@@ -146,13 +149,14 @@ fn article(word: &str) -> &'static str {
 }
 
 /// The refs that exist, as an English list with its verb.
-fn existing(names: &[String]) -> String {
-    let quoted: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
-    match quoted.as_slice() {
-        [only] => format!("{only} exists"),
-        [first, second] => format!("{first} and {second} exist"),
-        [rest @ .., last] => format!("{}, and {last} exist", rest.join(", ")),
-        [] => unreachable!("only refs that exist are orphaned"),
+fn existing(first: StoreRef, rest: &[StoreRef]) -> String {
+    match rest {
+        [] => format!("`{first}` exists"),
+        [second] => format!("`{first}` and `{second}` exist"),
+        [middle @ .., last] => {
+            let middle: String = middle.iter().map(|name| format!(", `{name}`")).collect();
+            format!("`{first}`{middle}, and `{last}` exist")
+        }
     }
 }
 
