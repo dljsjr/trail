@@ -3,6 +3,8 @@
 
 use std::error::Error as StdError;
 
+use trail_git_config::PruneExpireWarning;
+use trail_identity::UserSetting;
 use trail_keys::ResolveError;
 use trail_repo_check::Refusal;
 
@@ -21,6 +23,15 @@ pub fn hint(error: &(dyn StdError + 'static)) -> Option<String> {
     }
     if let Some(error) = error.downcast_ref::<trail_backend_gix::Error>() {
         return backend(error);
+    }
+    if let Some(error) = error.downcast_ref::<trail_git_config::Error>() {
+        return git_config(error);
+    }
+    if let Some(error) = error.downcast_ref::<trail_identity::Error>() {
+        return identity(error);
+    }
+    if let Some(warning) = error.downcast_ref::<PruneExpireWarning>() {
+        return Some(prune_expire(warning).to_owned());
     }
     None
 }
@@ -41,7 +52,7 @@ fn cli(error: &Error) -> Option<String> {
 
 fn board_git(error: &trail_board_git::Error) -> Option<String> {
     match error {
-        trail_board_git::Error::GitConfig(_) => None,
+        trail_board_git::Error::GitConfig(error) => git_config(error),
         trail_board_git::Error::Backend(error) => backend(error),
         trail_board_git::Error::Store(error) => store(error),
         trail_board_git::Error::Board(error) => board(error),
@@ -67,7 +78,16 @@ fn board(error: &trail_board::Error) -> Option<String> {
                 "Use more characters of the ID. These tasks match:{lines}"
             ))
         }
-        trail_board::Error::CheckRender(error) => hint(error.as_ref()),
+        trail_board::Error::CheckRender(error) | trail_board::Error::IdentityConfig(error) => {
+            hint(error.as_ref())
+        }
+        trail_board::Error::MissingIdentity(_) => Some(
+            "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change."
+                .to_owned(),
+        ),
+        trail_board::Error::SaveIdentity(_) => Some(
+            "Your change wasn't made. Run the command again once this is fixed.".to_owned(),
+        ),
         trail_board::Error::Task(error) => task(error),
         _ => None,
     }
@@ -80,6 +100,40 @@ fn store(error: &trail_store::Error) -> Option<String> {
         trail_store::Error::RefMoved { .. } => Some("Run the command again.".to_owned()),
         trail_store::Error::Backend(error) => hint(error.as_ref()),
         _ => None,
+    }
+}
+
+fn git_config(error: &trail_git_config::Error) -> Option<String> {
+    match error {
+        trail_git_config::Error::Identity(_) => Some(
+            "Fix the value, or run `git config --unset trail.identity` to get a new identity."
+                .to_owned(),
+        ),
+        _ => None,
+    }
+}
+
+fn identity(error: &trail_identity::Error) -> Option<String> {
+    match error {
+        trail_identity::Error::GitUser(setting) => {
+            let example = match setting {
+                UserSetting::Name => "\"Your Name\"",
+                UserSetting::Email => "\"you@example.com\"",
+            };
+            Some(format!(
+                "Trail uses your Git name and email as your identity. Run `git config --global {setting} {example}`."
+            ))
+        }
+        trail_identity::Error::UserLine(_) => None,
+    }
+}
+
+fn prune_expire(warning: &PruneExpireWarning) -> &'static str {
+    match warning {
+        PruneExpireWarning::UnderOneHour(_) => "Set it to `never` or to at least 1 hour.",
+        PruneExpireWarning::Unreadable(_) => {
+            "Set it to `never` or to at least 1 hour, so `git gc` keeps new Trail data."
+        }
     }
 }
 
@@ -174,6 +228,40 @@ mod tests {
         let hint = board(trail_board::Error::NewerData("APP-9dv4".to_owned()));
 
         assert_eq!(hint.unwrap(), "Update Trail to change this task.");
+    }
+
+    #[test]
+    fn a_missing_git_email_shows_the_command_that_sets_it() {
+        let hint = board(trail_board::Error::IdentityConfig(Box::new(
+            trail_identity::Error::GitUser(trail_identity::UserSetting::Email),
+        )));
+
+        assert_eq!(
+            hint.unwrap(),
+            "Trail uses your Git name and email as your identity. Run `git config --global user.email \"you@example.com\"`."
+        );
+    }
+
+    #[test]
+    fn an_identity_setting_that_names_no_identity_says_how_to_start_over() {
+        let hint = board(trail_board::Error::MissingIdentity(
+            "0".repeat(52).parse().unwrap(),
+        ));
+
+        assert_eq!(
+            hint.unwrap(),
+            "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change."
+        );
+    }
+
+    #[test]
+    fn an_identity_that_could_not_be_saved_says_the_change_was_not_made() {
+        let hint = board(trail_board::Error::SaveIdentity("bad".into()));
+
+        assert_eq!(
+            hint.unwrap(),
+            "Your change wasn't made. Run the command again once this is fixed."
+        );
     }
 
     #[test]

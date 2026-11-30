@@ -2,6 +2,7 @@ use std::{fmt::Display, path::Path};
 
 use trail_board_git::GitBoard;
 use trail_config::MinKeyLength;
+use trail_git_config::PruneExpireWarning;
 use trail_output::Format;
 use trail_render::Renderer;
 use trail_repo_check::Checked;
@@ -12,6 +13,7 @@ use trail_task::{Changes, Draft};
 use crate::{
     args::{Cli, Command, ProjectCommand, TaskCommand},
     error::Error,
+    hint::hint,
 };
 
 /// Runs one command and returns the text that goes to stdout.
@@ -122,8 +124,11 @@ fn notify(message: &dyn Display) {
     eprintln!("{message}");
 }
 
-fn warn(warning: Option<impl Display>) {
+fn warn(warning: Option<PruneExpireWarning>) {
     if let Some(warning) = warning {
         eprintln!("Warning: {warning}");
+        if let Some(hint) = hint(&warning) {
+            eprintln!("Hint: {hint}");
+        }
     }
 }

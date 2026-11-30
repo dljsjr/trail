@@ -63,7 +63,7 @@ fn rejects_noncanonical_trail_identity() {
         assert!(
             error
                 .to_string()
-                .starts_with("Git setting trail.identity is not an identity ID.")
+                .starts_with("Git setting `trail.identity` isn't a valid identity ID")
         );
         assert!(std::error::Error::source(&error).is_some());
         return;
@@ -339,11 +339,11 @@ fn each_message_names_the_git_setting_and_the_fix() {
     let cases = [
         (
             PruneExpireWarning::UnderOneHour("now".to_owned()).to_string(),
-            "Git setting gc.pruneExpire is \"now\", so Git can delete new Trail data. Set it to \"never\" or to 1 hour or more.",
+            "Git setting `gc.pruneExpire` is `now`, which lets `git gc` delete new Trail data.",
         ),
         (
             PruneExpireWarning::Unreadable("soon".to_owned()).to_string(),
-            "Cannot read Git setting gc.pruneExpire (\"soon\"). Set it to \"never\" or to 1 hour or more.",
+            "Git setting `gc.pruneExpire` has a value Trail doesn't understand: `soon`.",
         ),
         (
             Error::Open {
@@ -359,7 +359,7 @@ fn each_message_names_the_git_setting_and_the_fix() {
                 source: String::from_utf8(vec![0xff]).unwrap_err(),
             }
             .to_string(),
-            "Git setting user.name is not valid UTF-8.",
+            "Git setting `user.name` isn't valid UTF-8",
         ),
         (
             Error::WriteIdentity {
@@ -367,7 +367,7 @@ fn each_message_names_the_git_setting_and_the_fix() {
                 source: "bad".into(),
             }
             .to_string(),
-            "Cannot save trail.identity to /work/repo/.git",
+            "Couldn't write the Git config file: /work/repo/.git",
         ),
     ];
     for (message, expected) in cases {
@@ -382,6 +382,6 @@ fn a_bad_durability_setting_shows_the_setting_as_its_own_message() {
 
     assert_eq!(
         error.to_string(),
-        "Git setting trail.durability is \"x\". Use full, ordered, or off."
+        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `x`"
     );
 }

@@ -1,4 +1,4 @@
-use trail_identity::Identity;
+use trail_identity::{Error, Identity, UserSetting};
 use trail_jcs::Value;
 
 #[test]
@@ -45,13 +45,11 @@ fn a_bad_git_user_value_names_the_setting_and_the_fix() {
         Identity::from_git_user(Some("Trail\nUser".into()), Some("trail@example.com".into()))
             .unwrap_err();
 
+    assert!(matches!(missing, Error::GitUser(UserSetting::Name)));
+    assert_eq!(missing.to_string(), "Git setting `user.name` isn't set");
     assert_eq!(
-        missing.to_string(),
-        "Git setting user.name is empty or missing. Run `git config user.name <value>`."
+        multiline.to_string(),
+        "Git setting `user.name` must be a single line"
     );
-    assert_eq!(multiline.to_string(), "Git setting user.name is not valid.");
-    assert_eq!(
-        std::error::Error::source(&multiline).unwrap().to_string(),
-        "must be a single line"
-    );
+    assert!(std::error::Error::source(&multiline).is_none());
 }

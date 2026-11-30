@@ -153,6 +153,6 @@ fn an_unknown_durability_names_the_setting_and_the_values_that_work() {
 
     assert_eq!(
         error.to_string(),
-        "Git setting trail.durability is \"sometimes\". Use full, ordered, or off."
+        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `sometimes`"
     );
 }

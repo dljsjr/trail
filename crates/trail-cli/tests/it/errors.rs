@@ -225,7 +225,7 @@ fn a_prune_expire_warning_goes_to_stderr_and_the_command_goes_on() {
     assert_eq!(run.stdout, "No projects found.\n");
     assert_eq!(
         run.stderr,
-        "Warning: Git setting gc.pruneExpire is \"now\", so Git can delete new Trail data. Set it to \"never\" or to 1 hour or more.\n"
+        "Warning: Git setting `gc.pruneExpire` is `now`, which lets `git gc` delete new Trail data.\nHint: Set it to `never` or to at least 1 hour.\n"
     );
 }
 
@@ -360,7 +360,7 @@ fn a_bad_identity_setting_names_the_setting_and_then_the_rule_that_it_breaks() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Git setting trail.identity is not an identity ID.\nCaused by: The text has 3 characters, not 52.\n"
+        "Error: Git setting `trail.identity` isn't a valid identity ID\nCaused by: The value has 3 characters instead of 52\nHint: Fix the value, or run `git config --unset trail.identity` to get a new identity.\n"
     );
 }
 
@@ -402,7 +402,7 @@ fn init_without_a_git_user_name_names_the_setting() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Cannot get your identity.\nCaused by: Git setting user.name is empty or missing. Run `git config user.name <value>`.\n"
+        "Error: Git setting `user.name` isn't set\nHint: Trail uses your Git name and email as your identity. Run `git config --global user.name \"Your Name\"`.\n"
     );
 }
 
@@ -418,7 +418,7 @@ fn a_bad_durability_setting_names_the_values_that_work() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Git setting trail.durability is \"sometimes\". Use full, ordered, or off.\n"
+        "Error: Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `sometimes`\n"
     );
 }
 
@@ -618,5 +618,21 @@ fn an_empty_title_is_clap_s_usage_error_with_our_rule() {
             .starts_with("error: invalid value '' for '--title <TITLE>': can't be empty\n"),
         "{}",
         run.stderr
+    );
+}
+
+#[test]
+fn a_prune_expire_value_that_trail_does_not_understand_gets_a_warning_and_a_hint() {
+    let trail = Trail::initialized();
+    trail
+        .fixture
+        .git(&trail.dir, &["config", "gc.pruneExpire", "garbage"]);
+
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 0);
+    assert_eq!(
+        run.stderr,
+        "Warning: Git setting `gc.pruneExpire` has a value Trail doesn't understand: `garbage`.\nHint: Set it to `never` or to at least 1 hour, so `git gc` keeps new Trail data.\n"
     );
 }

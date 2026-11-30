@@ -43,5 +43,8 @@ fn parsing_rejects_a_text_that_is_not_a_stored_id() {
 fn a_parse_error_is_shown_as_the_message_of_its_cause() {
     let error = "k3x9".parse::<OpId>().unwrap_err();
 
-    assert_eq!(error.to_string(), "The text has 4 characters, not 52.");
+    assert_eq!(
+        error.to_string(),
+        "The value has 4 characters instead of 52"
+    );
 }

@@ -1,13 +1,31 @@
+use std::fmt;
+
 use trail_jcs::Value;
 use trail_payload::Create;
-use trail_text::{Multiline, OneLine};
+use trail_text::OneLine;
+
+/// The Git setting that an identity comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserSetting {
+    Name,
+    Email,
+}
+
+impl fmt::Display for UserSetting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Name => "user.name",
+            Self::Email => "user.email",
+        })
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Git setting {0} is empty or missing. Run `git config {0} <value>`.")]
-    GitUser(&'static str),
-    #[error("Git setting {0} is not valid.")]
-    UserLine(&'static str, #[source] Multiline),
+    #[error("Git setting `{0}` isn't set")]
+    GitUser(UserSetting),
+    #[error("Git setting `{0}` must be a single line")]
+    UserLine(UserSetting),
 }
 
 #[derive(Debug)]
@@ -18,15 +36,15 @@ pub struct Identity {
 
 impl Identity {
     pub fn from_git_user(name: Option<String>, email: Option<String>) -> Result<Self, Error> {
-        fn line(value: Option<String>, key: &'static str) -> Result<OneLine, Error> {
+        fn line(value: Option<String>, key: UserSetting) -> Result<OneLine, Error> {
             let value = value
                 .filter(|text| !text.is_empty())
                 .ok_or(Error::GitUser(key))?;
-            OneLine::try_from(value).map_err(|source| Error::UserLine(key, source))
+            OneLine::try_from(value).map_err(|_| Error::UserLine(key))
         }
         Ok(Self {
-            name: line(name, "user.name")?,
-            email: line(email, "user.email")?,
+            name: line(name, UserSetting::Name)?,
+            email: line(email, UserSetting::Email)?,
         })
     }
 

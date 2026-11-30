@@ -70,7 +70,7 @@ fn a_lock_or_durability_failure_shows_its_own_message() {
     );
     assert_eq!(
         Error::from(durability).to_string(),
-        "Git setting trail.durability is \"x\". Use full, ordered, or off."
+        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `x`"
     );
 }
 

@@ -36,15 +36,13 @@ pub enum Error {
         #[source]
         source: trail_log::Error,
     },
-    #[error("Cannot get your identity.")]
-    IdentityConfig(#[source] BoxError),
-    #[error(
-        "Git setting trail.identity names {0}, which is not in this repository. Run `git config --unset trail.identity`."
-    )]
+    #[error(transparent)]
+    IdentityConfig(BoxError),
+    #[error("Git setting `trail.identity` names an identity that isn't in this repository: {0}")]
     MissingIdentity(EntityId),
     #[error("Can't change task `{0}`: it has changes from a newer version of Trail")]
     NewerData(String),
-    #[error("Saved your identity, but cannot set the Git setting trail.identity.")]
+    #[error("Couldn't save your new identity in Git setting `trail.identity`")]
     SaveIdentity(#[source] BoxError),
     #[error("Cannot read the system clock.")]
     Time(#[from] std::time::SystemTimeError),

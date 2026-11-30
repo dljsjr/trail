@@ -16,7 +16,10 @@ pub enum Durability {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Git setting trail.durability is {0:?}. Use full, ordered, or off.")]
+    #[error(
+        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `{}`",
+        .0.escape_debug()
+    )]
     InvalidDurability(String),
     #[error("Cannot confirm the file is on disk: {path}")]
     Sync {

@@ -29,13 +29,13 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             format!("The history of the item {item} is not valid."),
         ),
         (
-            Error::IdentityConfig("bad".into()),
-            "Cannot get your identity.".to_owned(),
+            Error::IdentityConfig("Git setting `user.name` isn't set".into()),
+            "Git setting `user.name` isn't set".to_owned(),
         ),
         (
             Error::MissingIdentity(item),
             format!(
-                "Git setting trail.identity names {item}, which is not in this repository. Run `git config --unset trail.identity`."
+                "Git setting `trail.identity` names an identity that isn't in this repository: {item}"
             ),
         ),
         (
@@ -44,7 +44,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (
             Error::SaveIdentity("bad".into()),
-            "Saved your identity, but cannot set the Git setting trail.identity.".to_owned(),
+            "Couldn't save your new identity in Git setting `trail.identity`".to_owned(),
         ),
         (
             Error::Time(clock),

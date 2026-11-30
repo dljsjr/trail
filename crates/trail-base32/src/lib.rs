@@ -70,13 +70,16 @@ fn symbol(value: u16) -> char {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
-    #[error("The character {symbol:?} is not allowed. Use 0-9 and a-z, except i, l, o, and u.")]
+    #[error(
+        "The character `{}` isn't allowed (only 0–9 and a–z, except i, l, o, and u)",
+        symbol.escape_debug()
+    )]
     InvalidSymbol { symbol: char },
-    #[error("The text has {found} characters, not {expected}.")]
+    #[error("The value has {found} characters instead of {expected}")]
     WrongLength { expected: usize, found: usize },
-    #[error("The last character is not valid.")]
+    #[error("The last character isn't valid")]
     NonZeroPadding,
-    #[error("The number is larger than 64 bits.")]
+    #[error("The number doesn't fit in 64 bits")]
     NumberOverflow,
 }
 
