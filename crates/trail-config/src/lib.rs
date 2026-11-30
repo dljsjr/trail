@@ -99,7 +99,7 @@ pub enum Error {
     Json(#[from] trail_jcs::Error),
     #[error("The shared settings must be a JSON object.")]
     Object,
-    #[error("The shared settings are from a newer Trail (format {0}). Update Trail.")]
+    #[error("config.json was written by a newer version of Trail (format {0})")]
     NewerFormat(u64),
     #[error("The shared settings have an unknown member.")]
     ExtraMember,

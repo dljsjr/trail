@@ -10,7 +10,7 @@ pub enum Error {
     },
     #[error(transparent)]
     Save(#[from] trail_atomic_write::Error),
-    #[error("{path} is from a newer Trail (format {version}). Update Trail.")]
+    #[error("Trail's record of the task files was written by a newer version of Trail: {path}")]
     NewerRecord { path: PathBuf, version: u64 },
     #[error("{path} is damaged. Save any edits to the task files, then delete it.")]
     Record {

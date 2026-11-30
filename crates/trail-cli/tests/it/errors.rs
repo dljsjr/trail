@@ -145,12 +145,12 @@ fn a_repository_without_trail_data_says_how_to_set_it_up() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: Trail is not set up in this repository. Run `trail init`.\n"
+        "Error: Trail isn't set up in this repository\nHint: Run `trail init` to set it up.\n"
     );
 }
 
 #[test]
-fn a_second_init_names_what_failed_and_then_its_cause_after_caused_by() {
+fn a_second_init_says_that_trail_is_already_set_up() {
     let trail = Trail::initialized();
 
     let run = trail.run(&["init"]);
@@ -159,7 +159,7 @@ fn a_second_init_names_what_failed_and_then_its_cause_after_caused_by() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: Cannot set up Trail.\nCaused by: Trail is already set up here.\n"
+        "Error: Trail is already set up in this repository\n"
     );
 }
 
@@ -394,7 +394,7 @@ fn init_without_a_git_user_name_names_the_setting() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Cannot set up Trail.\nCaused by:\n1: Cannot get your identity.\n2: Git setting user.name is empty or missing. Run `git config user.name <value>`.\n"
+        "Error: Cannot get your identity.\nCaused by: Git setting user.name is empty or missing. Run `git config user.name <value>`.\n"
     );
 }
 
@@ -484,6 +484,57 @@ fn a_config_from_a_newer_trail_says_so_and_not_that_data_is_damaged() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: This repository's Trail data was written by a newer version of Trail (format 2)\n"
+        "Error: This repository's Trail data was written by a newer version of Trail (format 2)\nHint: Update Trail.\n"
+    );
+}
+
+#[test]
+fn a_reftable_repository_gets_a_hint_with_the_command_that_converts_it() {
+    let trail = Trail::default();
+    let repo = trail.fixture.root().join("reftable");
+    trail.fixture.git(
+        trail.fixture.root(),
+        &["init", "-q", "--ref-format=reftable", "reftable"],
+    );
+
+    let run = trail.run_in(&repo, &["init"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: The repository at {} uses reftable refs, which Trail doesn't support\nHint: Convert it with `git refs migrate --ref-format=files`.\n",
+            repo.join(".git").display()
+        )
+    );
+}
+
+#[test]
+fn a_task_file_record_from_a_newer_trail_says_to_update_trail() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let record = std::fs::read_dir(trail.dir.join(".git/trail/render"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let bytes = std::fs::read(&record).unwrap();
+    let header = bytes.iter().position(|&byte| byte == b'\n').unwrap();
+    std::fs::write(
+        &record,
+        [b"trail-render-record 2".as_slice(), &bytes[header..]].concat(),
+    )
+    .unwrap();
+
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Cannot run the command.\nCaused by: Trail's record of the task files was written by a newer version of Trail: {}\nHint: Update Trail.\n",
+            record.display()
+        )
     );
 }

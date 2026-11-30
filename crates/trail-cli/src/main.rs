@@ -7,6 +7,7 @@ use clap::Parser;
 
 mod args;
 mod error;
+mod hint;
 mod run;
 
 use args::Cli;

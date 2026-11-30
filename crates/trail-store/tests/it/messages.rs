@@ -12,16 +12,19 @@ fn each_error_says_what_is_wrong_with_the_setup() {
     let cases = [
         (
             Error::MissingConfig,
-            "Trail is not set up in this repository. Run `trail init`.",
+            "Trail isn't set up in this repository",
         ),
-        (Error::AlreadyInitialized, "Trail is already set up here."),
+        (
+            Error::AlreadyInitialized,
+            "Trail is already set up in this repository",
+        ),
         (
             Error::NewerConfig(2),
             "This repository's Trail data was written by a newer version of Trail (format 2)",
         ),
         (
             Error::TrackedStore("refs/trail-remotes/origin/config".to_owned()),
-            "The Git ref refs/trail-remotes/origin/config exists.",
+            "Git ref `refs/trail-remotes/origin/config` exists",
         ),
         (
             Error::OrphanedRefs("refs/trail/tasks".to_owned()),

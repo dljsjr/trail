@@ -119,14 +119,14 @@ fn each_error_names_the_path_and_what_failed() {
                 path: path.clone(),
                 source: "bad".into(),
             },
-            "Cannot read the Git directory link: /work/repo",
+            "Couldn't read the .git file: /work/repo",
         ),
         (
             Error::Io {
                 path,
                 source: io::Error::other("bad"),
             },
-            "Cannot access the path: /work/repo",
+            "Couldn't access /work/repo",
         ),
     ];
     for (error, message) in cases {

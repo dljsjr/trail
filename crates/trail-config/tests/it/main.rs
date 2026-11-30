@@ -127,7 +127,7 @@ fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
         ),
         (
             refusal(&good.replace("\"format\":1", "\"format\":2")),
-            "The shared settings are from a newer Trail (format 2). Update Trail.",
+            "config.json was written by a newer version of Trail (format 2)",
         ),
         (
             refusal(&good.replace("}\n", ",\"z\":1}\n")),

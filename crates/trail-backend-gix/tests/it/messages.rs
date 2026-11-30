@@ -86,7 +86,7 @@ fn a_repository_that_cannot_be_opened_is_named() {
     assert_eq!(
         error.to_string(),
         format!(
-            "Cannot open the Git repository: {}",
+            "Couldn't open the Git repository: {}",
             repo.join(".git").display()
         )
     );

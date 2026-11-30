@@ -99,7 +99,7 @@ fn a_record_from_a_newer_trail_says_to_update_trail_and_not_to_delete_the_record
     assert_eq!(
         error.to_string(),
         format!(
-            "{} is from a newer Trail (format 2). Update Trail.",
+            "Trail's record of the task files was written by a newer version of Trail: {}",
             file.path().display()
         )
     );

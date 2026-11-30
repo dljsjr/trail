@@ -27,13 +27,13 @@ impl Location {
 pub enum Error {
     #[error("Not in a Git repository: {0}")]
     NotRepository(PathBuf),
-    #[error("Cannot read the Git directory link: {path}")]
+    #[error("Couldn't read the .git file: {path}")]
     GitLink {
         path: PathBuf,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("Cannot access the path: {path}")]
+    #[error("Couldn't access {path}")]
     Io {
         path: PathBuf,
         #[source]

@@ -37,21 +37,21 @@ fn each_refusal_names_the_repository_and_what_trail_supports() {
     let cases = [
         (
             Refusal::Reftable(path.clone()),
-            "The repository at /work/repo/.git uses reftable refs. Trail needs the files format: run `git refs migrate --ref-format=files`.",
+            "The repository at /work/repo/.git uses reftable refs, which Trail doesn't support",
         ),
         (
             Refusal::ObjectFormat {
                 path: path.clone(),
                 format: "sha256".to_owned(),
             },
-            "The repository at /work/repo/.git uses the sha256 object format. Trail needs SHA-1.",
+            "The repository at /work/repo/.git uses the sha256 object format, which Trail doesn't support",
         ),
         (
             Refusal::Config {
                 path,
                 source: "bad".into(),
             },
-            "Cannot read the Git configuration file: /work/repo/.git",
+            "Couldn't read the Git config file: /work/repo/.git",
         ),
     ];
     for (refusal, message) in cases {

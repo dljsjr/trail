@@ -1,5 +1,7 @@
 use std::{error::Error as StdError, io, iter};
 
+use crate::hint::hint;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -16,6 +18,7 @@ pub enum Error {
 
 impl Error {
     /// The message, then its causes in jj's form: one cause after `Caused by: `, several as a numbered list.
+    /// Then the hint of each line that has one.
     pub fn report(&self) -> String {
         let mut report = format!("Error: {self}\n");
         let causes: Vec<_> = iter::successors(self.source(), |&error| error.source()).collect();
@@ -28,6 +31,10 @@ impl Error {
                     report.push_str(&format!("{}: {cause}\n", number + 1));
                 }
             }
+        }
+        let lines = iter::once(self as &(dyn StdError + 'static)).chain(causes);
+        for hint in lines.filter_map(hint) {
+            report.push_str(&format!("Hint: {hint}\n"));
         }
         report
     }

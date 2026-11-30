@@ -351,7 +351,7 @@ fn each_message_names_the_git_setting_and_the_fix() {
                 source: "bad".into(),
             }
             .to_string(),
-            "Cannot open the Git repository: /work/repo/.git",
+            "Couldn't open the Git repository: /work/repo/.git",
         ),
         (
             Error::ConfigEncoding {

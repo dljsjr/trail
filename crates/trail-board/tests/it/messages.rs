@@ -18,7 +18,8 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             Error::TrackedStore(trail_store::Error::TrackedStore(
                 "refs/trail-remotes/o".into(),
             )),
-            "This repository has Trail data from a remote. Trail cannot use it yet.".to_owned(),
+            "This repository already has Trail data from a remote, and Trail can't use it yet"
+                .to_owned(),
         ),
         (
             Error::Log {

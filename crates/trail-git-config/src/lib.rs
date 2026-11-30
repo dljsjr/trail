@@ -28,7 +28,7 @@ pub enum PruneExpireWarning {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Cannot open the Git repository: {path}")]
+    #[error("Couldn't open the Git repository: {path}")]
     Open {
         path: PathBuf,
         #[source]

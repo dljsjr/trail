@@ -28,7 +28,7 @@ type Wait = Box<dyn Fn(&dyn Display)>;
 pub enum Error {
     #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error("This repository has Trail data from a remote. Trail cannot use it yet.")]
+    #[error("This repository already has Trail data from a remote, and Trail can't use it yet")]
     TrackedStore(#[source] trail_store::Error),
     #[error("The history of the item {entity} is not valid.")]
     Log {

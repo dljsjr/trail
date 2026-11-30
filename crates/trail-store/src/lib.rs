@@ -30,13 +30,13 @@ impl<I> RefObserver<I> for () {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Trail is not set up in this repository. Run `trail init`.")]
+    #[error("Trail isn't set up in this repository")]
     MissingConfig,
-    #[error("Trail is already set up here.")]
+    #[error("Trail is already set up in this repository")]
     AlreadyInitialized,
     #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
     NewerConfig(u64),
-    #[error("The Git ref {0} exists.")]
+    #[error("Git ref `{0}` exists")]
     TrackedStore(String),
     #[error(
         "Trail data is damaged: the Git ref {config} is missing, but these exist: {0}",
