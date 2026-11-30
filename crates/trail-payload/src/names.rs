@@ -37,7 +37,7 @@ impl AsRef<Name> for FieldName {
 pub enum InvalidFieldName {
     #[error(transparent)]
     Name(#[from] InvalidName),
-    #[error("The name `{}` is reserved", .0.escape_debug())]
+    #[error("The name `{0}` is reserved")]
     Reserved(String),
 }
 

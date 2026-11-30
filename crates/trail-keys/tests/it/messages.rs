@@ -33,3 +33,19 @@ fn a_task_that_is_missing_or_ambiguous_says_so() {
         "More than one task matches `a`"
     );
 }
+
+#[test]
+fn a_reference_with_a_control_character_is_shown_escaped() {
+    assert_eq!(
+        ResolveError::NotFound("a\nb".to_owned()).to_string(),
+        "No task matches `a\\nb`"
+    );
+    assert_eq!(
+        ResolveError::Ambiguous {
+            reference: "a\nb".to_owned(),
+            candidates: vec![],
+        }
+        .to_string(),
+        "More than one task matches `a\\nb`"
+    );
+}

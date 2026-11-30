@@ -21,9 +21,15 @@ pub enum ResolveError {
 impl fmt::Display for ResolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(reference) => write!(f, "No task matches `{reference}`"),
+            Self::NotFound(reference) => {
+                write!(f, "No task matches `{}`", reference.escape_debug())
+            }
             Self::Ambiguous { reference, .. } => {
-                write!(f, "More than one task matches `{reference}`")
+                write!(
+                    f,
+                    "More than one task matches `{}`",
+                    reference.escape_debug()
+                )
             }
         }
     }

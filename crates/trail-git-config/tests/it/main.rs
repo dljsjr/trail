@@ -385,3 +385,15 @@ fn a_bad_durability_setting_shows_the_setting_as_its_own_message() {
         "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `x`"
     );
 }
+
+#[test]
+fn a_prune_expire_value_with_a_control_character_is_shown_escaped() {
+    assert_eq!(
+        PruneExpireWarning::UnderOneHour("a\nb".to_owned()).to_string(),
+        "Git setting `gc.pruneExpire` is `a\\nb`, which lets `git gc` delete new Trail data."
+    );
+    assert_eq!(
+        PruneExpireWarning::Unreadable("a\nb".to_owned()).to_string(),
+        "Git setting `gc.pruneExpire` has a value Trail doesn't understand: `a\\nb`."
+    );
+}

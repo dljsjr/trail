@@ -72,3 +72,15 @@ fn each_error_names_the_directory_that_is_wrong() {
         )
     );
 }
+
+#[test]
+fn a_directory_name_with_a_control_character_is_shown_escaped() {
+    assert_eq!(
+        trail_layout::Error::TypeDirectory("a\nb".to_owned()).to_string(),
+        "Unexpected directory `a\\nb`"
+    );
+    assert_eq!(
+        trail_layout::Error::EntityDirectory("a\nb".to_owned()).to_string(),
+        "`a\\nb` isn't an item directory, or it's in the wrong place"
+    );
+}

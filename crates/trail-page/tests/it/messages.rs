@@ -76,3 +76,11 @@ fn every_value_error_names_the_problem_in_plain_words() {
         assert_eq!(error.to_string(), message);
     }
 }
+
+#[test]
+fn a_field_name_with_a_control_character_is_shown_escaped() {
+    assert_eq!(
+        Error::InvalidKey("a\nb".to_owned()).to_string(),
+        "`a\\nb` isn't a valid field name"
+    );
+}

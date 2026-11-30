@@ -156,3 +156,11 @@ fn an_unknown_durability_names_the_setting_and_the_values_that_work() {
         "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `sometimes`"
     );
 }
+
+#[test]
+fn a_durability_value_with_a_control_character_is_shown_escaped() {
+    assert_eq!(
+        Error::InvalidDurability("a\nb".to_owned()).to_string(),
+        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `a\\nb`"
+    );
+}

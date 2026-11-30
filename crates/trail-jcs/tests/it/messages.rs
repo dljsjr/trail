@@ -38,3 +38,14 @@ fn every_error_names_the_problem_in_plain_words() {
         assert_eq!(error.to_string(), message);
     }
 }
+
+#[test]
+fn a_key_with_a_control_character_is_shown_escaped() {
+    assert_eq!(
+        Error::DuplicateMember {
+            name: "a\nb".to_owned()
+        }
+        .to_string(),
+        "Key `a\\nb` appears twice"
+    );
+}
