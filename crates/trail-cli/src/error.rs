@@ -1,4 +1,4 @@
-use std::{error::Error as StdError, io};
+use std::{error::Error as StdError, io, iter};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -15,13 +15,19 @@ pub enum Error {
 }
 
 impl Error {
-    /// The message, then each cause on its own line.
+    /// The message, then its causes in jj's form: one cause after `Caused by: `, several as a numbered list.
     pub fn report(&self) -> String {
         let mut report = format!("Error: {self}\n");
-        let mut cause = self.source();
-        while let Some(error) = cause {
-            report.push_str(&format!("Cause: {error}\n"));
-            cause = error.source();
+        let causes: Vec<_> = iter::successors(self.source(), |&error| error.source()).collect();
+        match causes.as_slice() {
+            [] => {}
+            [cause] => report.push_str(&format!("Caused by: {cause}\n")),
+            causes => {
+                report.push_str("Caused by:\n");
+                for (number, cause) in causes.iter().enumerate() {
+                    report.push_str(&format!("{}: {cause}\n", number + 1));
+                }
+            }
         }
         report
     }

@@ -150,7 +150,7 @@ fn a_repository_without_trail_data_says_how_to_set_it_up() {
 }
 
 #[test]
-fn a_second_init_names_what_failed_and_then_its_cause_on_its_own_line() {
+fn a_second_init_names_what_failed_and_then_its_cause_after_caused_by() {
     let trail = Trail::initialized();
 
     let run = trail.run(&["init"]);
@@ -159,7 +159,7 @@ fn a_second_init_names_what_failed_and_then_its_cause_on_its_own_line() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: Cannot set up Trail.\nCause: Trail is already set up here.\n"
+        "Error: Cannot set up Trail.\nCaused by: Trail is already set up here.\n"
     );
 }
 
@@ -187,7 +187,7 @@ fn a_missing_task_is_an_error_that_names_the_reference() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: Cannot find the task.\nCause: No task matches \"APP-zzzz\". Run `trail task list` to see the tasks.\n"
+        "Error: Cannot find the task.\nCaused by: No task matches \"APP-zzzz\". Run `trail task list` to see the tasks.\n"
     );
 }
 
@@ -352,7 +352,7 @@ fn a_bad_identity_setting_names_the_setting_and_then_the_rule_that_it_breaks() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Git setting trail.identity is not an identity ID.\nCause: The text has 3 characters, not 52.\n"
+        "Error: Git setting trail.identity is not an identity ID.\nCaused by: The text has 3 characters, not 52.\n"
     );
 }
 
@@ -374,7 +374,7 @@ fn a_hand_edited_task_file_stops_the_command_and_names_the_file() {
     assert_eq!(
         run.stderr,
         format!(
-            "Error: Cannot run the command.\nCause: {} was changed by hand. Undo the change, or delete the file.\n",
+            "Error: Cannot run the command.\nCaused by: {} was changed by hand. Undo the change, or delete the file.\n",
             page.display()
         )
     );
@@ -394,7 +394,7 @@ fn init_without_a_git_user_name_names_the_setting() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Cannot set up Trail.\nCause: Cannot get your identity.\nCause: Git setting user.name is empty or missing. Run `git config user.name <value>`.\n"
+        "Error: Cannot set up Trail.\nCaused by:\n1: Cannot get your identity.\n2: Git setting user.name is empty or missing. Run `git config user.name <value>`.\n"
     );
 }
 
@@ -455,4 +455,21 @@ fn argument_help_is_one_short_line() {
     ] {
         assert!(update.stdout.contains(line), "{}", update.stdout);
     }
+}
+
+#[test]
+fn several_causes_print_as_a_numbered_list_under_caused_by() {
+    let trail = Trail::initialized();
+    let commit = trail
+        .replace_config(r#"{"format":1,"min_key_length":99,"store":"00000000000000000000000000"}"#);
+
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Trail data is damaged: the shared settings in commit {commit} are not valid.\nCaused by:\n1: The shared settings member `min_key_length` is not valid.\n2: The minimum key length must be a whole number from 1 to 12.\n"
+        )
+    );
 }

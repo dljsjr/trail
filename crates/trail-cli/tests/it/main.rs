@@ -5,8 +5,9 @@ mod projects;
 mod render;
 mod tasks;
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Output, Stdio};
 
 use serde_json::Value;
 use trail_testkit::Fixture;
@@ -66,6 +67,42 @@ impl Trail {
         assert_eq!(run.code, 0, "{args:?} failed:\n{}", run.stderr);
         assert_eq!(run.stderr, "", "{args:?} wrote to stderr");
         run.stdout
+    }
+
+    /// Points `refs/trail/config` at a new commit whose config.json holds
+    /// `json` and a line feed, and returns the commit ID.
+    pub fn replace_config(&self, json: &str) -> String {
+        let file = self.fixture.root().join("config.json");
+        std::fs::write(&file, format!("{json}\n")).unwrap();
+        let blob = self.git(&["hash-object", "-w", file.to_str().unwrap()]);
+        let tree = self.git_with_input(&["mktree"], &format!("100644 blob {blob}\tconfig.json\n"));
+        let commit = self.git(&["commit-tree", &tree, "-m", "config"]);
+        self.git(&["update-ref", "refs/trail/config", &commit]);
+        commit
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        self.git_with_input(args, "")
+    }
+
+    fn git_with_input(&self, args: &[&str], input: &str) -> String {
+        let mut child = self
+            .fixture
+            .command("git", &self.dir)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "git {args:?} failed");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
 
     /// Runs a command with `-f json` and parses its standard output.
