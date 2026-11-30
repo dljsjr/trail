@@ -4,7 +4,7 @@ use trail_keys::{ProjectKey, ResolveError, TaskRef};
 fn a_bad_task_reference_names_the_forms_that_work() {
     assert_eq!(
         "nope-".parse::<TaskRef>().unwrap_err().to_string(),
-        "\"nope-\" is not a task key or ID. A key looks like APP-9dv4."
+        "\"nope-\" is not a task key or ID."
     );
 }
 

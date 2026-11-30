@@ -429,7 +429,7 @@ fn a_bad_task_key_is_a_usage_error_that_shows_the_form() {
     );
     assert!(
         run.stderr
-            .contains("\"bad key\" is not a task key or ID. A key looks like APP-9dv4."),
+            .contains("\"bad key\" is not a task key or ID.\n"),
         "{}",
         run.stderr
     );
