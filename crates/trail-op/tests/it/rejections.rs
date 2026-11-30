@@ -281,24 +281,21 @@ fn a_json_error_is_shown_as_its_own_message() {
 #[test]
 fn every_error_names_the_part_of_the_change_record_that_is_wrong() {
     let cases = [
-        (
-            Error::NotAnObject,
-            "The change record is not a JSON object.",
-        ),
+        (Error::NotAnObject, "The change record isn't a JSON object"),
         (
             Error::MissingMember("type"),
-            "The change record has no member `type`.",
+            "The change record is missing key `type`",
         ),
         (
             Error::ForbiddenMember("type"),
-            "The change record must not have the member `type`.",
+            "The change record has key `type`, which isn't allowed",
         ),
         (
             Error::WrongForm {
                 member: "type",
                 expected: "a string",
             },
-            "The member `type` of the change record is not a string.",
+            "Key `type` in the change record isn't a string",
         ),
     ];
     for (error, message) in cases {

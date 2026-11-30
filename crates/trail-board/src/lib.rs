@@ -30,7 +30,7 @@ pub enum Error {
     Store(#[from] trail_store::Error),
     #[error("This repository already has Trail data from a remote, and Trail can't use it yet")]
     TrackedStore(#[source] trail_store::Error),
-    #[error("The history of the item {entity} is not valid.")]
+    #[error("The history of item {entity} isn't valid")]
     Log {
         entity: EntityId,
         #[source]

@@ -58,14 +58,14 @@ fn a_bad_chunk_name_says_which_part_is_wrong() {
 
     assert_eq!(
         separator.to_string(),
-        "A history part name has no separator."
+        "The history part name has no `-` separator"
     );
     assert_eq!(
         counter.to_string(),
-        "The counter in a history part name is not valid."
+        "The counter in the history part name isn't valid"
     );
     assert_eq!(
         prefix.to_string(),
-        "The ID prefix in a history part name is not valid."
+        "The ID prefix in the history part name isn't valid"
     );
 }

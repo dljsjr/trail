@@ -33,21 +33,21 @@ impl Entry {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("The history is empty.")]
+    #[error("The history is empty")]
     EmptyLog,
     #[error("An append needs at least one change.")]
     EmptyAppend,
-    #[error("The history parts are not arranged the way Trail writes them.")]
+    #[error("The history parts aren't arranged the way Trail writes them")]
     NonCanonical,
-    #[error("The index of the history is not valid.")]
+    #[error("The history's index isn't valid")]
     InvalidSpine,
-    #[error("The change {0} does not come after the last change.")]
+    #[error("Change {0} doesn't come after the change before it")]
     OutOfOrder(OpId),
-    #[error("More than one history part has this name: {0}")]
+    #[error("More than one history part is named {0}")]
     NameCollision(ChunkName),
-    #[error("The history part {0} does not end with a line feed.")]
+    #[error("History part {0} doesn't end with a newline")]
     MissingLineFeed(ChunkName),
-    #[error("Cannot read line {line} of the history part {chunk}.")]
+    #[error("Couldn't read line {line} of history part {chunk}")]
     Record {
         chunk: ChunkName,
         line: usize,

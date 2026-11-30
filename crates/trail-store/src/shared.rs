@@ -52,8 +52,8 @@ pub(crate) fn create<B: Backend>(
     }
     let orphaned = backend.entity_tips().map_err(Error::backend)?;
     if !orphaned.is_empty() {
-        let names: Vec<_> = orphaned.iter().map(|(name, _)| name.as_str()).collect();
-        return Err(Error::OrphanedRefs(names.join(", ")));
+        let names = orphaned.iter().map(|(name, _)| name.to_string()).collect();
+        return Err(Error::OrphanedRefs(names));
     }
     let config = Config {
         min_key_length,

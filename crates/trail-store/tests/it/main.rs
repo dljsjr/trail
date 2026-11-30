@@ -109,7 +109,7 @@ fn refuses_to_claim_orphaned_entity_refs<B: Backend>(backend: B) {
         .err()
         .unwrap();
     assert!(
-        matches!(err, Error::OrphanedRefs(ref names) if names == name.as_str()),
+        matches!(err, Error::OrphanedRefs(ref names) if *names == [name.as_str()]),
         "{err}"
     );
 }

@@ -2,13 +2,13 @@
 pub enum Error {
     #[error(transparent)]
     Json(#[from] trail_jcs::Error),
-    #[error("The change record is not a JSON object.")]
+    #[error("The change record isn't a JSON object")]
     NotAnObject,
-    #[error("The change record has no member `{0}`.")]
+    #[error("The change record is missing key `{0}`")]
     MissingMember(&'static str),
-    #[error("The change record must not have the member `{0}`.")]
+    #[error("The change record has key `{0}`, which isn't allowed")]
     ForbiddenMember(&'static str),
-    #[error("The member `{member}` of the change record is not {expected}.")]
+    #[error("Key `{member}` in the change record isn't {expected}")]
     WrongForm {
         member: &'static str,
         expected: &'static str,

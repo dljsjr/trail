@@ -6,28 +6,31 @@ fn every_error_names_the_problem_in_plain_words() {
     let cases = [
         (
             Error::InvalidKey("Ab".to_owned()),
-            "\"Ab\" is not a valid field name.",
+            "`Ab` isn't a valid field name",
         ),
         (
             Error::DuplicateKey("title".to_owned()),
-            "The field `title` appears twice.",
+            "Field `title` appears twice",
         ),
         (
             Error::NoOpeningRule,
-            "The file does not start with a `---` line.",
+            "The file doesn't start with a `---` line",
         ),
         (
             Error::NoClosingRule,
-            "The fields at the top do not end with a `---` line.",
+            "The fields at the top don't end with a `---` line",
         ),
-        (Error::NoBlankLine, "A blank line must follow the fields."),
+        (
+            Error::NoBlankLine,
+            "The fields must be followed by a blank line",
+        ),
         (
             Error::InvalidLine { line: 4 },
-            "Line 4 is not a field, a list item, a comment, or blank.",
+            "Line 4 isn't a field, a list item, a comment, or blank",
         ),
         (
             Error::ItemOutsideList { line: 5 },
-            "Line 5 is a list item outside a list.",
+            "Line 5 is a list item outside a list",
         ),
         (
             Error::UnwritableValue {
@@ -42,7 +45,7 @@ fn every_error_names_the_problem_in_plain_words() {
                 key: "title".to_owned(),
                 source: ValueError::Empty,
             },
-            "Cannot read the value of the field `title` on line 2.",
+            "Couldn't read the value of field `title` on line 2",
         ),
     ];
     for (error, message) in cases {
@@ -53,20 +56,20 @@ fn every_error_names_the_problem_in_plain_words() {
 #[test]
 fn every_value_error_names_the_problem_in_plain_words() {
     let cases = [
-        (ValueError::Empty, "The field has no value."),
+        (ValueError::Empty, "The field has no value"),
         (
             ValueError::UnterminatedString,
-            "A quoted string has no end.",
+            "A quoted string isn't closed",
         ),
         (
             ValueError::TextAfterValue,
-            "Text follows the value on the same line.",
+            "There's text after the value on the same line",
         ),
-        (ValueError::NotAList, "The value must be a list."),
-        (ValueError::UnterminatedList, "A list has no end."),
+        (ValueError::NotAList, "The value must be a list"),
+        (ValueError::UnterminatedList, "A list isn't closed"),
         (
             ValueError::Json(JsonError::InvalidUtf8),
-            "The value is not valid JSON.",
+            "The value isn't valid JSON",
         ),
     ];
     for (error, message) in cases {

@@ -106,24 +106,21 @@ fn refusal(config: &str) -> Error {
 }
 
 #[test]
-fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
+fn each_refusal_says_what_is_wrong_with_config_json() {
     let good = std::str::from_utf8(GOOD).unwrap();
     let cases = [
         (
             refusal(good.trim_end()),
-            "The shared settings must end with a line feed.",
+            "config.json doesn't end with a newline",
         ),
         (
             refusal(&good.replace("{\"", "{ \"")),
-            "The JSON is not in the exact form that Trail writes.",
+            "The JSON isn't in the exact form Trail writes",
         ),
-        (
-            refusal("[1]\n"),
-            "The shared settings must be a JSON object.",
-        ),
+        (refusal("[1]\n"), "config.json isn't a JSON object"),
         (
             refusal("{\"format\":0,\"min_key_length\":4}\n"),
-            "The shared settings have no valid member `format`.",
+            "Key `format` in config.json is missing or not valid",
         ),
         (
             refusal(&good.replace("\"format\":1", "\"format\":2")),
@@ -131,19 +128,19 @@ fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
         ),
         (
             refusal(&good.replace("}\n", ",\"z\":1}\n")),
-            "The shared settings have an unknown member.",
+            "config.json has an unknown key",
         ),
         (
             refusal("{\"format\":1,\"min_key_length\":4}\n"),
-            "The shared settings have no valid member `store`.",
+            "Key `store` in config.json is missing or not valid",
         ),
         (
             refusal(&good.replace(&"0".repeat(26), &"0".repeat(25))),
-            "The shared settings member `store` is not valid.",
+            "Key `store` in config.json isn't valid",
         ),
         (
             refusal(&good.replace("\"min_key_length\":4", "\"min_key_length\":13")),
-            "The shared settings member `min_key_length` is not valid.",
+            "Key `min_key_length` in config.json isn't valid",
         ),
     ];
     for (error, message) in cases {
@@ -155,6 +152,6 @@ fn each_refusal_says_what_is_wrong_with_the_shared_settings() {
 fn a_key_length_out_of_range_says_the_range() {
     assert_eq!(
         MinKeyLength::try_from(13).unwrap_err().to_string(),
-        "The minimum key length must be a whole number from 1 to 12."
+        "The minimum key length must be a whole number from 1 to 12"
     );
 }

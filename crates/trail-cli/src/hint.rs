@@ -168,6 +168,10 @@ fn render(error: &trail_render::Error) -> Option<String> {
         trail_render::Error::Record(trail_render_record::Error::NewerRecord { .. }) => {
             Some(UPDATE_TRAIL.to_owned())
         }
+        trail_render::Error::Record(trail_render_record::Error::Record { .. }) => Some(
+            "Copy any edits you made to task files somewhere safe, then delete it. Trail will write a new record and fresh task files."
+                .to_owned(),
+        ),
         _ => None,
     }
 }

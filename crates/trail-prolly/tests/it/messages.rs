@@ -10,30 +10,30 @@ fn each_error_says_what_is_wrong_with_the_history() {
     let change = id('0');
     let part = ChunkName::new(1, change);
     let cases = [
-        (Error::EmptyLog, "The history is empty.".to_owned()),
+        (Error::EmptyLog, "The history is empty".to_owned()),
         (
             Error::EmptyAppend,
             "An append needs at least one change.".to_owned(),
         ),
         (
             Error::NonCanonical,
-            "The history parts are not arranged the way Trail writes them.".to_owned(),
+            "The history parts aren't arranged the way Trail writes them".to_owned(),
         ),
         (
             Error::InvalidSpine,
-            "The index of the history is not valid.".to_owned(),
+            "The history's index isn't valid".to_owned(),
         ),
         (
             Error::OutOfOrder(change),
-            format!("The change {change} does not come after the last change."),
+            format!("Change {change} doesn't come after the change before it"),
         ),
         (
             Error::NameCollision(part.clone()),
-            format!("More than one history part has this name: {part}"),
+            format!("More than one history part is named {part}"),
         ),
         (
             Error::MissingLineFeed(part.clone()),
-            format!("The history part {part} does not end with a line feed."),
+            format!("History part {part} doesn't end with a newline"),
         ),
         (
             Error::Record {
@@ -41,7 +41,7 @@ fn each_error_says_what_is_wrong_with_the_history() {
                 line: 3,
                 source: trail_op::Error::NotAnObject,
             },
-            format!("Cannot read line 3 of the history part {part}."),
+            format!("Couldn't read line 3 of history part {part}"),
         ),
     ];
     for (error, message) in cases {

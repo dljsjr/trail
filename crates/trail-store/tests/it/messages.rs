@@ -27,8 +27,23 @@ fn each_error_says_what_is_wrong_with_the_setup() {
             "Git ref `refs/trail-remotes/origin/config` exists",
         ),
         (
-            Error::OrphanedRefs("refs/trail/tasks".to_owned()),
-            "Trail data is damaged: the Git ref refs/trail/config is missing, but these exist: refs/trail/tasks",
+            Error::OrphanedRefs(vec!["refs/trail/tasks".to_owned()]),
+            "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks` exists",
+        ),
+        (
+            Error::OrphanedRefs(vec![
+                "refs/trail/tasks".to_owned(),
+                "refs/trail/projects".to_owned(),
+            ]),
+            "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks` and `refs/trail/projects` exist",
+        ),
+        (
+            Error::OrphanedRefs(vec![
+                "refs/trail/tasks".to_owned(),
+                "refs/trail/projects".to_owned(),
+                "refs/trail/identities".to_owned(),
+            ]),
+            "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks`, `refs/trail/projects`, and `refs/trail/identities` exist",
         ),
     ];
     for (error, message) in cases {
@@ -42,22 +57,22 @@ fn each_error_about_damaged_data_starts_with_that_fact() {
     let cases = [
         (
             Error::ConfigParents("abc".to_owned()),
-            "Trail data is damaged: the shared settings commit abc has a parent.".to_owned(),
+            "Trail data is damaged: the settings commit abc has a parent".to_owned(),
         ),
         (
             Error::ConfigTree {
                 commit: "abc".to_owned(),
             },
-            "Trail data is damaged: commit abc of the shared settings must hold only config.json."
+            "Trail data is damaged: settings commit abc holds files other than config.json"
                 .to_owned(),
         ),
         (
             Error::EmptyTree("abc".to_owned()),
-            "Trail data is damaged: Git tree abc is empty.".to_owned(),
+            "Trail data is damaged: Git tree abc is empty".to_owned(),
         ),
         (
             Error::TreeOrder("abc".to_owned()),
-            "Trail data is damaged: the entries of Git tree abc are not in order.".to_owned(),
+            "Trail data is damaged: the entries of Git tree abc are out of order".to_owned(),
         ),
         (
             Error::TreeMode {
@@ -65,17 +80,16 @@ fn each_error_about_damaged_data_starts_with_that_fact() {
                 entry: "x".to_owned(),
                 mode: 0o100755,
             },
-            "Trail data is damaged: entry \"x\" of Git tree abc has mode 100755.".to_owned(),
+            "Trail data is damaged: entry `x` in Git tree abc has unexpected mode 100755"
+                .to_owned(),
         ),
         (
             Error::WrongRecord(operation),
-            format!(
-                "Trail data is damaged: the change {operation} does not belong to its history."
-            ),
+            format!("Trail data is damaged: change {operation} is stored in the wrong history"),
         ),
         (
             Error::MixedNode("abc".to_owned()),
-            "Trail data is damaged: the index node abc holds both history parts and index trees."
+            "Trail data is damaged: index node abc holds both history parts and index trees"
                 .to_owned(),
         ),
     ];
@@ -93,14 +107,14 @@ fn each_error_with_a_cause_names_the_place_and_leaves_the_reason_to_the_cause() 
                 commit: "abc".to_owned(),
                 source: trail_config::Error::Object,
             },
-            "Trail data is damaged: the shared settings in commit abc are not valid.".to_owned(),
+            "Trail data is damaged: config.json in commit abc isn't valid".to_owned(),
         ),
         (
             Error::Layout {
                 tree: "abc".to_owned(),
                 source: trail_layout::Error::EntityDirectory("x".to_owned()),
             },
-            "Trail data is damaged: the layout of Git tree abc is not valid.".to_owned(),
+            "Trail data is damaged: Git tree abc has an unexpected layout".to_owned(),
         ),
         (
             Error::ChunkName {
@@ -108,8 +122,7 @@ fn each_error_with_a_cause_names_the_place_and_leaves_the_reason_to_the_cause() 
                 name: "x".to_owned(),
                 source: "x".parse::<trail_prolly::ChunkName>().unwrap_err(),
             },
-            "Trail data is damaged: the name \"x\" in Git tree abc is not a history part name."
-                .to_owned(),
+            "Trail data is damaged: `x` in Git tree abc isn't a valid history part name".to_owned(),
         ),
         (
             Error::InvalidLog {
@@ -117,7 +130,9 @@ fn each_error_with_a_cause_names_the_place_and_leaves_the_reason_to_the_cause() 
                 tree: "abc".to_owned(),
                 source: Box::new(Error::EmptyTree("def".to_owned())),
             },
-            format!("The history of the item {entity} in Git tree abc is not valid."),
+            format!(
+                "Trail data is damaged: the history of item {entity} in Git tree abc isn't valid"
+            ),
         ),
     ];
     for (error, message) in cases {
@@ -186,9 +201,6 @@ fn a_backend_error_a_history_error_and_an_encode_error_show_their_own_messages()
     let encode = Error::from(trail_op::Error::NotAnObject);
 
     assert_eq!(backend.to_string(), "the disk is full");
-    assert_eq!(history.to_string(), "The history is empty.");
-    assert_eq!(
-        encode.to_string(),
-        "The change record is not a JSON object."
-    );
+    assert_eq!(history.to_string(), "The history is empty");
+    assert_eq!(encode.to_string(), "The change record isn't a JSON object");
 }

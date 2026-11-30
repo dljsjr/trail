@@ -26,7 +26,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
                 entity: item,
                 source: trail_log::Error::Empty,
             },
-            format!("The history of the item {item} is not valid."),
+            format!("The history of item {item} isn't valid"),
         ),
         (
             Error::IdentityConfig("Git setting `user.name` isn't set".into()),
@@ -93,7 +93,7 @@ fn an_error_from_a_lower_layer_that_says_it_all_is_shown_as_it_is() {
     );
     assert_eq!(
         Error::from(trail_op::Error::NotAnObject).to_string(),
-        "The change record is not a JSON object."
+        "The change record isn't a JSON object"
     );
 }
 

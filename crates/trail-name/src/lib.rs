@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "Not a valid name. Use lowercase letters, digits, and underscores, starting with a letter, up to 64 characters (32 for a type name)."
+    "Not a valid name: names use lowercase letters, digits, and underscores, start with a letter, and have at most 64 characters (32 for a type name)"
 )]
 pub struct InvalidName;
 

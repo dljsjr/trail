@@ -2,13 +2,13 @@
 /// (storage spec 4.1, 15.2 rule 5).
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("The change data has no member `{0}`.")]
+    #[error("The change data is missing key `{0}`")]
     MissingMember(&'static str),
-    #[error("The change data must not have the member `{0}`.")]
+    #[error("The change data has key `{0}`, which isn't allowed")]
     ForbiddenMember(&'static str),
-    #[error("Only a task can have a project or a parent.")]
+    #[error("Only a task can have a project or a parent")]
     NoPlacement,
-    #[error("The member `{member}` of the change data is not {expected}.")]
+    #[error("Key `{member}` in the change data isn't {expected}")]
     WrongForm {
         member: &'static str,
         expected: &'static str,

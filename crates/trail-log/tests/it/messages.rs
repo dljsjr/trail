@@ -9,40 +9,37 @@ fn id(digit: char) -> OpId {
 fn every_error_names_the_change_that_breaks_the_history() {
     let (a, b) = (id('0'), id('g'));
     let cases = [
-        (Error::Empty, "The history is empty.".to_owned()),
+        (Error::Empty, "The history is empty".to_owned()),
         (
             Error::FirstNotCreate(a),
-            format!("The first change {a} does not create the item."),
+            format!("The first change, {a}, doesn't create the item"),
         ),
         (
             Error::SecondCreate(a),
-            format!("The change {a} creates the item again."),
+            format!("Change {a} creates the item a second time"),
         ),
         (
             Error::OtherEntity(a),
-            format!("The change {a} belongs to another item."),
+            format!("Change {a} belongs to another item"),
         ),
         (
             Error::OtherType(a),
-            format!("The change {a} is for another kind of item."),
+            format!("Change {a} is for another kind of item"),
         ),
-        (
-            Error::Duplicate(a),
-            format!("The change {a} appears twice."),
-        ),
+        (Error::Duplicate(a), format!("Change {a} appears twice")),
         (
             Error::ResolvesNoConflict {
                 operation: a,
                 resolved: b,
             },
-            format!("The change {a} resolves {b}, which is not a conflict."),
+            format!("Change {a} resolves {b}, which isn't a conflict"),
         ),
         (
             Error::NamesUnknownOperation {
                 conflict: a,
                 named: b,
             },
-            format!("The conflict {a} names the unknown change {b}."),
+            format!("Conflict {a} names an unknown change, {b}"),
         ),
     ];
     for (error, message) in cases {
@@ -58,8 +55,5 @@ fn a_change_with_bad_data_names_the_change() {
         source: trail_payload::Error::NoPlacement,
     };
 
-    assert_eq!(
-        error.to_string(),
-        format!("The change {a} has invalid data.")
-    );
+    assert_eq!(error.to_string(), format!("Change {a} has invalid data"));
 }

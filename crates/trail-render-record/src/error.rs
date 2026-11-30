@@ -12,7 +12,7 @@ pub enum Error {
     Save(#[from] trail_atomic_write::Error),
     #[error("Trail's record of the task files was written by a newer version of Trail: {path}")]
     NewerRecord { path: PathBuf, version: u64 },
-    #[error("{path} is damaged. Save any edits to the task files, then delete it.")]
+    #[error("Trail's record of the task files is damaged: {path}")]
     Record {
         path: PathBuf,
         #[source]
@@ -22,12 +22,12 @@ pub enum Error {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
-    #[error("The file has no record header.")]
+    #[error("The file has no header")]
     NoHeader,
-    #[error("The record is from a newer Trail (format {0}).")]
+    #[error("The record was written by a newer version of Trail (format {0})")]
     NewerVersion(u64),
-    #[error("The record is not in the form that Trail writes.")]
+    #[error("The record isn't in the form Trail writes")]
     NotCanonical(#[source] trail_jcs::Error),
-    #[error("The record member `{0}` is missing or has the wrong form.")]
+    #[error("Key `{0}` in the record is missing or malformed")]
     Member(&'static str),
 }

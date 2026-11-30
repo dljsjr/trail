@@ -1,20 +1,20 @@
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("The text is not valid UTF-8.")]
+    #[error("The text isn't valid UTF-8")]
     InvalidUtf8,
-    #[error("Invalid JSON at byte {offset}: expected {expected}.")]
+    #[error("Invalid JSON at byte {offset}: expected {expected}")]
     Syntax {
         offset: usize,
         expected: &'static str,
     },
-    #[error("The escape at byte {offset} is half of a Unicode pair.")]
+    #[error("The \\u escape at byte {offset} is half of a surrogate pair")]
     LoneSurrogate { offset: usize },
-    #[error("The number at byte {offset} is too large.")]
+    #[error("The number at byte {offset} is too large")]
     NumberOutOfRange { offset: usize },
-    #[error("The member name {name:?} appears twice.")]
+    #[error("Key `{}` appears twice", name.escape_debug())]
     DuplicateMember { name: String },
-    #[error("The JSON has more than {} levels.", crate::MAX_DEPTH)]
+    #[error("The JSON is nested more than {} levels deep", crate::MAX_DEPTH)]
     TooDeep,
-    #[error("The JSON is not in the exact form that Trail writes.")]
+    #[error("The JSON isn't in the exact form Trail writes")]
     NotCanonical,
 }

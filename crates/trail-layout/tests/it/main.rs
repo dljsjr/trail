@@ -54,20 +54,20 @@ fn each_error_names_the_directory_that_is_wrong() {
         type_directory(EntityType::Task, b"not-a-type")
             .unwrap_err()
             .to_string(),
-        "\"not-a-type\" is not a type directory."
+        "Unexpected directory `not-a-type`"
     );
     assert_eq!(
         type_directory(EntityType::Task, b"project")
             .unwrap_err()
             .to_string(),
-        "The project directory is on the wrong Git ref."
+        "The `project` directory is on the wrong Git ref"
     );
     assert_eq!(
         parse_entity_directory([b"3", b"k"], id)
             .unwrap_err()
             .to_string(),
         format!(
-            "\"{}\" is not an item directory, or it is in the wrong place.",
+            "`{}` isn't an item directory, or it's in the wrong place",
             String::from_utf8_lossy(id)
         )
     );

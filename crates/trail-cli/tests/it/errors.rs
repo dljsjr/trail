@@ -477,7 +477,7 @@ fn several_causes_print_as_a_numbered_list_under_caused_by() {
     assert_eq!(
         run.stderr,
         format!(
-            "Error: Trail data is damaged: the shared settings in commit {commit} are not valid.\nCaused by:\n1: The shared settings member `min_key_length` is not valid.\n2: The minimum key length must be a whole number from 1 to 12.\n"
+            "Error: Trail data is damaged: config.json in commit {commit} isn't valid\nCaused by:\n1: Key `min_key_length` in config.json isn't valid\n2: The minimum key length must be a whole number from 1 to 12\n"
         )
     );
 }
@@ -634,5 +634,29 @@ fn a_prune_expire_value_that_trail_does_not_understand_gets_a_warning_and_a_hint
     assert_eq!(
         run.stderr,
         "Warning: Git setting `gc.pruneExpire` has a value Trail doesn't understand: `garbage`.\nHint: Set it to `never` or to at least 1 hour, so `git gc` keeps new Trail data.\n"
+    );
+}
+
+#[test]
+fn a_damaged_task_file_record_says_how_to_replace_it_without_losing_edits() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let record = std::fs::read_dir(trail.dir.join(".git/trail/render"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::write(&record, "garbage").unwrap();
+
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Trail's record of the task files is damaged: {}\nCaused by: The file has no header\nHint: Copy any edits you made to task files somewhere safe, then delete it. Trail will write a new record and fresh task files.\n",
+            record.display()
+        )
     );
 }

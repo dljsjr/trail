@@ -52,7 +52,7 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("The Git ref {0} points to another ref. It must point to a commit.")]
+    #[error("Trail data is damaged: Git ref `{0}` points to another ref instead of a commit")]
     SymbolicRef(StoreRef),
     #[error("Couldn't update Git ref `{name}`")]
     MoveRef {

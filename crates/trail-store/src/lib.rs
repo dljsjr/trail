@@ -39,40 +39,43 @@ pub enum Error {
     #[error("Git ref `{0}` exists")]
     TrackedStore(String),
     #[error(
-        "Trail data is damaged: the Git ref {config} is missing, but these exist: {0}",
+        "Trail data is damaged: Git ref `{config}` is missing, but {}",
+        existing(.0),
         config = StoreRef::Config
     )]
-    OrphanedRefs(String),
-    #[error("Trail data is damaged: the shared settings commit {0} has a parent.")]
+    OrphanedRefs(Vec<String>),
+    #[error("Trail data is damaged: the settings commit {0} has a parent")]
     ConfigParents(String),
-    #[error(
-        "Trail data is damaged: commit {commit} of the shared settings must hold only config.json."
-    )]
+    #[error("Trail data is damaged: settings commit {commit} holds files other than config.json")]
     ConfigTree { commit: String },
-    #[error("Trail data is damaged: the shared settings in commit {commit} are not valid.")]
+    #[error("Trail data is damaged: config.json in commit {commit} isn't valid")]
     ConfigBytes {
         commit: String,
         #[source]
         source: trail_config::Error,
     },
-    #[error("Trail data is damaged: the layout of Git tree {tree} is not valid.")]
+    #[error("Trail data is damaged: Git tree {tree} has an unexpected layout")]
     Layout {
         tree: String,
         #[source]
         source: trail_layout::Error,
     },
-    #[error("Trail data is damaged: Git tree {0} is empty.")]
+    #[error("Trail data is damaged: Git tree {0} is empty")]
     EmptyTree(String),
-    #[error("Trail data is damaged: the entries of Git tree {0} are not in order.")]
+    #[error("Trail data is damaged: the entries of Git tree {0} are out of order")]
     TreeOrder(String),
-    #[error("Trail data is damaged: entry {entry:?} of Git tree {tree} has mode {mode:o}.")]
+    #[error(
+        "Trail data is damaged: entry `{}` in Git tree {tree} has unexpected mode {mode:o}",
+        entry.escape_debug()
+    )]
     TreeMode {
         tree: String,
         entry: String,
         mode: u16,
     },
     #[error(
-        "Trail data is damaged: the name {name:?} in Git tree {tree} is not a history part name."
+        "Trail data is damaged: `{}` in Git tree {tree} isn't a valid history part name",
+        name.escape_debug()
     )]
     ChunkName {
         tree: String,
@@ -82,9 +85,9 @@ pub enum Error {
     },
     #[error(transparent)]
     Prolly(#[from] trail_prolly::Error),
-    #[error("Trail data is damaged: the change {0} does not belong to its history.")]
+    #[error("Trail data is damaged: change {0} is stored in the wrong history")]
     WrongRecord(OpId),
-    #[error("The history of the item {entity} in Git tree {tree} is not valid.")]
+    #[error("Trail data is damaged: the history of item {entity} in Git tree {tree} isn't valid")]
     InvalidLog {
         entity: EntityId,
         tree: String,
@@ -117,7 +120,7 @@ pub enum Error {
     MergeAppend,
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
-    #[error("Trail data is damaged: the index node {0} holds both history parts and index trees.")]
+    #[error("Trail data is damaged: index node {0} holds both history parts and index trees")]
     MixedNode(String),
     #[error(transparent)]
     Backend(Box<dyn StdError + Send + Sync>),
@@ -127,6 +130,17 @@ pub enum Error {
         expected: Option<String>,
         actual: Option<String>,
     },
+}
+
+/// The refs that exist, as an English list with its verb.
+fn existing(names: &[String]) -> String {
+    let quoted: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
+    match quoted.as_slice() {
+        [only] => format!("{only} exists"),
+        [first, second] => format!("{first} and {second} exist"),
+        [rest @ .., last] => format!("{}, and {last} exist", rest.join(", ")),
+        [] => unreachable!("only refs that exist are orphaned"),
+    }
 }
 
 impl Error {

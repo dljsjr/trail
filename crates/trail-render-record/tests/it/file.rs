@@ -55,7 +55,7 @@ fn a_damaged_record_is_an_error_that_names_the_file_and_the_repair() {
     assert_eq!(
         error.to_string(),
         format!(
-            "{} is damaged. Save any edits to the task files, then delete it.",
+            "Trail's record of the task files is damaged: {}",
             file.path().display()
         )
     );

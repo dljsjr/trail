@@ -28,7 +28,7 @@ fn each_error_names_what_trail_could_not_do_with_git() {
         ),
         (
             Error::SymbolicRef(StoreRef::Config),
-            "The Git ref refs/trail/config points to another ref. It must point to a commit."
+            "Trail data is damaged: Git ref `refs/trail/config` points to another ref instead of a commit"
                 .to_owned(),
         ),
         (
