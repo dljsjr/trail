@@ -17,12 +17,14 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 thiserror.workspace = true
+trail-backend-gix = { path = "../trail-backend-gix" }
 trail-board = { path = "../trail-board" }
 trail-board-git = { path = "../trail-board-git" }
 trail-config = { path = "../trail-config" }
 trail-discover = { path = "../trail-discover" }
 trail-id = { path = "../trail-id" }
 trail-keys = { path = "../trail-keys" }
+trail-lock = { path = "../trail-lock" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
 trail-render = { path = "../trail-render" }
@@ -34,5 +36,6 @@ trail-text = { path = "../trail-text" }
 trail-vocab = { path = "../trail-vocab" }
 
 [dev-dependencies]
+trail-layout = { path = "../trail-layout" }
 serde_json.workspace = true
 trail-testkit = { path = "../trail-testkit" }

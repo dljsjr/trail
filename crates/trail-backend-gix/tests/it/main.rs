@@ -119,7 +119,7 @@ fn git_reads_objects_and_moves_only_the_expected_ref() {
 }
 
 #[test]
-fn a_linked_worktree_reports_the_canonical_common_directory_when_waiting_for_the_lock() {
+fn a_linked_worktree_waits_for_the_lock_of_its_common_directory() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
     let worktree = fixture.git_worktree(&repo, "linked");
@@ -135,8 +135,10 @@ fn a_linked_worktree_reports_the_canonical_common_directory_when_waiting_for_the
         })
         .unwrap();
 
-    let expected = format!("Lock file: {}", repo.join(".git/trail/lock").display());
-    assert!(notice.ends_with(&expected), "{notice:?}");
+    assert!(
+        notice.starts_with("Waiting for another Trail command to finish"),
+        "{notice:?}"
+    );
 }
 
 #[test]

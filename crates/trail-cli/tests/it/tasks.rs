@@ -292,13 +292,10 @@ fn the_board_refuses_what_its_rules_forbid() {
             vec!["task", "update", &key, "-s", "complete"],
             "A completed task needs a resolution. Use `trail task complete <task> --resolution DONE`.",
         ),
-        (
-            vec!["task", "update", &key],
-            "No field to change. Use an option such as --title or --status.",
-        ),
+        (vec!["task", "update", &key], "Nothing to update"),
         (
             vec!["task", "create", "-p", "NOPE", "-t", "x"],
-            "No project has the key NOPE.",
+            "No project has the key `NOPE`",
         ),
         (
             vec!["task", "create", "-p", "APP", "-t", "x", "-k", "subtask"],

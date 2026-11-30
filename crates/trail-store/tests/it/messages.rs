@@ -170,7 +170,7 @@ fn each_error_about_a_write_says_what_cannot_be_written() {
                 expected: None,
                 actual: None,
             },
-            "The Git ref refs/trail/config changed during the write. Run the command again."
+            "Something else changed Git ref `refs/trail/config` while Trail was writing to it"
                 .to_owned(),
         ),
     ];

@@ -13,10 +13,7 @@ const HOSTNAME_CAPACITY: usize = 256;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error(
-        "Another Trail command did not finish in {}. Lock file: {path}",
-        wait_text(*timeout)
-    )]
+    #[error("Gave up after waiting {} for another Trail command", wait_text(*timeout))]
     Busy { path: PathBuf, timeout: Duration },
     #[error("Cannot lock the file: {path}")]
     Io {
@@ -46,17 +43,16 @@ pub struct Guard {
 }
 
 pub struct Waiting<'a> {
-    path: &'a Path,
     holder: Option<(&'a str, &'a str)>,
 }
 
 impl fmt::Display for Waiting<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Waiting for another Trail command")?;
+        f.write_str("Waiting for another Trail command to finish")?;
         if let Some((process, host)) = self.holder {
             write!(f, " (process {process} on {host})")?;
         }
-        write!(f, ". Lock file: {}", self.path.display())
+        Ok(())
     }
 }
 
@@ -87,7 +83,7 @@ impl Lock {
             .write(true)
             .open(path)
             .map_err(wrap_io)?;
-        if !self.wait_for_flock(&file, path, waiting).map_err(wrap_io)? {
+        if !self.wait_for_flock(&file, waiting).map_err(wrap_io)? {
             return Err(Error::Busy {
                 path: path.to_owned(),
                 timeout: self.timeout,
@@ -100,12 +96,7 @@ impl Lock {
         Ok(Guard { _file: file })
     }
 
-    fn wait_for_flock(
-        &self,
-        file: &File,
-        path: &Path,
-        waiting: impl FnOnce(Waiting<'_>),
-    ) -> io::Result<bool> {
+    fn wait_for_flock(&self, file: &File, waiting: impl FnOnce(Waiting<'_>)) -> io::Result<bool> {
         let start = Instant::now();
         let mut attempt = file.try_lock();
         let mut waiting = Some(waiting);
@@ -116,7 +107,7 @@ impl Lock {
                 let until_warning = self.warning_after.saturating_sub(elapsed);
                 sleep = sleep.min(until_warning);
                 if until_warning.is_zero() && elapsed < self.timeout {
-                    report_wait(file, path, waiting.take().unwrap())?;
+                    report_wait(file, waiting.take().unwrap())?;
                 }
             }
             if !sleep.is_zero() {
@@ -132,12 +123,12 @@ impl Lock {
     }
 }
 
-fn report_wait(file: &File, path: &Path, waiting: impl FnOnce(Waiting<'_>)) -> io::Result<()> {
+fn report_wait(file: &File, waiting: impl FnOnce(Waiting<'_>)) -> io::Result<()> {
     let mut bytes = [0; HOSTNAME_CAPACITY + 12];
     let length = file.read_at(&mut bytes, 0)?;
     let record = String::from_utf8_lossy(&bytes[..length]);
     let holder = record.lines().next().and_then(|line| line.split_once(' '));
-    waiting(Waiting { path, holder });
+    waiting(Waiting { holder });
     Ok(())
 }
 

@@ -12,7 +12,7 @@ pub enum Error {
     Git(#[from] trail_board_git::Error),
     #[error(transparent)]
     Board(#[from] trail_board::Error),
-    #[error("Cannot write the output.")]
+    #[error("Couldn't write the output")]
     Output(#[source] io::Error),
 }
 
@@ -37,5 +37,22 @@ impl Error {
             report.push_str(&format!("Hint: {hint}\n"));
         }
         report
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::Error;
+
+    #[test]
+    fn output_that_cannot_be_written_names_the_output_and_then_the_reason() {
+        let error = Error::Output(io::Error::other("the disk is full"));
+
+        assert_eq!(
+            error.report(),
+            "Error: Couldn't write the output\nCaused by: the disk is full\n"
+        );
     }
 }

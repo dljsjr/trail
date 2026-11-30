@@ -39,8 +39,8 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             ),
         ),
         (
-            Error::NewerData(item),
-            format!("The item {item} has changes from a newer Trail. Update Trail."),
+            Error::NewerData("APP-9dv4".to_owned()),
+            "Can't change task `APP-9dv4`: it has changes from a newer version of Trail".to_owned(),
         ),
         (
             Error::SaveIdentity("bad".into()),
@@ -52,31 +52,28 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (
             Error::DuplicateProject(key),
-            "The project APP already exists.".to_owned(),
+            "Project `APP` already exists".to_owned(),
         ),
         (
             Error::ProjectNotFound("APP".parse().unwrap()),
-            "No project has the key APP. Run `trail project list` to see the projects.".to_owned(),
+            "No project has the key `APP`".to_owned(),
         ),
         (
             Error::AmbiguousProject("APP".parse().unwrap()),
-            "More than one project has the key APP.".to_owned(),
+            "More than one project has the key `APP`".to_owned(),
         ),
         (
             Error::ParentPlacement(item),
-            format!("The parent task {item} has no known project."),
+            format!("The parent task {item} has no project to put the subtask in"),
         ),
         (
             Error::IdentityNotFound(item),
-            format!("No identity has the ID {item}."),
+            format!("No identity has the ID {item}"),
         ),
-        (
-            Error::EmptyUpdate,
-            "No field to change. Use an option such as --title or --status.".to_owned(),
-        ),
+        (Error::EmptyUpdate, "Nothing to update".to_owned()),
         (
             Error::Render("bad".into()),
-            "Saved the change, but cannot update the task files.".to_owned(),
+            "Saved your change, but couldn't update the task files".to_owned(),
         ),
     ];
     for (error, message) in cases {
@@ -101,18 +98,12 @@ fn an_error_from_a_lower_layer_that_says_it_all_is_shown_as_it_is() {
 }
 
 #[test]
-fn a_task_that_cannot_be_found_and_a_command_that_cannot_run_name_what_failed() {
+fn a_task_that_cannot_be_found_and_a_command_that_cannot_run_show_only_the_reason() {
     let not_found = Error::from(ResolveError::NotFound("APP-zzzz".to_owned()));
-    let hand_edited = Error::CheckRender("x was changed by hand.".into());
+    let hand_edited = Error::CheckRender("A task file was edited by hand: x".into());
 
-    assert_eq!(not_found.to_string(), "Cannot find the task.");
-    assert_eq!(
-        std::error::Error::source(&not_found).unwrap().to_string(),
-        "No task matches \"APP-zzzz\". Run `trail task list` to see the tasks."
-    );
-    assert_eq!(hand_edited.to_string(), "Cannot run the command.");
-    assert_eq!(
-        std::error::Error::source(&hand_edited).unwrap().to_string(),
-        "x was changed by hand."
-    );
+    assert_eq!(not_found.to_string(), "No task matches `APP-zzzz`");
+    assert!(std::error::Error::source(&not_found).is_none());
+    assert_eq!(hand_edited.to_string(), "A task file was edited by hand: x");
+    assert!(std::error::Error::source(&hand_edited).is_none());
 }

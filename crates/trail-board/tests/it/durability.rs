@@ -179,7 +179,10 @@ fn reads_what_it_knows_but_refuses_writes_to_a_log_with_newer_data() {
             },
         )
         .unwrap_err();
-    assert!(matches!(error, Error::NewerData(id) if id == task.id));
+    assert!(
+        matches!(error, Error::NewerData(ref key) if *key == task.key),
+        "{error}"
+    );
     assert_eq!(repo.tip(TASKS).unwrap(), Some(tip));
 }
 

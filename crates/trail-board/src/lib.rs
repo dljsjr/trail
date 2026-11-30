@@ -42,33 +42,33 @@ pub enum Error {
         "Git setting trail.identity names {0}, which is not in this repository. Run `git config --unset trail.identity`."
     )]
     MissingIdentity(EntityId),
-    #[error("The item {0} has changes from a newer Trail. Update Trail.")]
-    NewerData(EntityId),
+    #[error("Can't change task `{0}`: it has changes from a newer version of Trail")]
+    NewerData(String),
     #[error("Saved your identity, but cannot set the Git setting trail.identity.")]
     SaveIdentity(#[source] BoxError),
     #[error("Cannot read the system clock.")]
     Time(#[from] std::time::SystemTimeError),
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
-    #[error("The project {0} already exists.")]
+    #[error("Project `{0}` already exists")]
     DuplicateProject(trail_keys::ProjectKey),
-    #[error("No project has the key {0}. Run `trail project list` to see the projects.")]
+    #[error("No project has the key `{0}`")]
     ProjectNotFound(trail_keys::ProjectKey),
-    #[error("More than one project has the key {0}.")]
+    #[error("More than one project has the key `{0}`")]
     AmbiguousProject(trail_keys::ProjectKey),
-    #[error("The parent task {0} has no known project.")]
+    #[error("The parent task {0} has no project to put the subtask in")]
     ParentPlacement(EntityId),
-    #[error("No identity has the ID {0}.")]
+    #[error("No identity has the ID {0}")]
     IdentityNotFound(EntityId),
-    #[error("No field to change. Use an option such as --title or --status.")]
+    #[error("Nothing to update")]
     EmptyUpdate,
-    #[error("Cannot find the task.")]
+    #[error(transparent)]
     Resolve(#[from] trail_keys::ResolveError),
     #[error(transparent)]
     Task(#[from] trail_task::Error),
-    #[error("Cannot run the command.")]
-    CheckRender(#[source] RenderError),
-    #[error("Saved the change, but cannot update the task files.")]
+    #[error(transparent)]
+    CheckRender(RenderError),
+    #[error("Saved your change, but couldn't update the task files")]
     Render(#[source] RenderError),
 }
 

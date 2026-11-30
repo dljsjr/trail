@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{path} was changed by hand. Undo the change, or delete the file.")]
+    #[error("A task file was edited by hand: {path}")]
     HandEdited { path: PathBuf },
     #[error(transparent)]
     Record(#[from] trail_render_record::Error),

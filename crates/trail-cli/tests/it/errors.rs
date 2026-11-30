@@ -173,7 +173,7 @@ fn a_missing_project_is_an_error_with_nothing_on_stdout() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: No project has the key NOPE. Run `trail project list` to see the projects.\n"
+        "Error: No project has the key `NOPE`\nHint: Run `trail project list` to see the projects.\n"
     );
 }
 
@@ -187,7 +187,7 @@ fn a_missing_task_is_an_error_that_names_the_reference() {
     assert_eq!(run.stdout, "");
     assert_eq!(
         run.stderr,
-        "Error: Cannot find the task.\nCaused by: No task matches \"APP-zzzz\". Run `trail task list` to see the tasks.\n"
+        "Error: No task matches `APP-zzzz`\nHint: Run `trail task list` to see the tasks.\n"
     );
 }
 
@@ -253,7 +253,7 @@ fn waiting_for_the_lock_is_announced_on_stderr() {
 
     let notice = notice.expect("no message during the lock wait");
     assert!(
-        notice.starts_with("Waiting for another Trail command (process "),
+        notice.starts_with("Waiting for another Trail command to finish (process "),
         "{notice}"
     );
     assert!(output.status.success());
@@ -374,7 +374,7 @@ fn a_hand_edited_task_file_stops_the_command_and_names_the_file() {
     assert_eq!(
         run.stderr,
         format!(
-            "Error: Cannot run the command.\nCaused by: {} was changed by hand. Undo the change, or delete the file.\n",
+            "Error: A task file was edited by hand: {}\nHint: Trail can't import edits to task files yet. Undo your edit, or delete the file and Trail will write it again.\n",
             page.display()
         )
     );
@@ -533,8 +533,26 @@ fn a_task_file_record_from_a_newer_trail_says_to_update_trail() {
     assert_eq!(
         run.stderr,
         format!(
-            "Error: Cannot run the command.\nCaused by: Trail's record of the task files was written by a newer version of Trail: {}\nHint: Update Trail.\n",
+            "Error: Trail's record of the task files was written by a newer version of Trail: {}\nHint: Update Trail.\n",
             record.display()
         )
+    );
+}
+
+#[test]
+fn an_update_with_nothing_to_change_hints_at_the_options() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let key = trail.json(&["task", "create", "-p", "APP", "-t", "Task"])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let run = trail.run(&["task", "update", &key]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        "Error: Nothing to update\nHint: Give at least one field to change, such as `--status` or `--title`.\n"
     );
 }

@@ -20,7 +20,7 @@ fn a_bad_project_key_names_the_rule() {
 fn a_task_that_is_missing_or_ambiguous_says_so() {
     assert_eq!(
         ResolveError::NotFound("APP-zzzz".to_owned()).to_string(),
-        "No task matches \"APP-zzzz\". Run `trail task list` to see the tasks."
+        "No task matches `APP-zzzz`"
     );
     let first = "0".repeat(52).parse().unwrap();
     let second = "g".repeat(52).parse().unwrap();
@@ -30,8 +30,6 @@ fn a_task_that_is_missing_or_ambiguous_says_so() {
             candidates: vec![first, second],
         }
         .to_string(),
-        format!(
-            "More than one task matches \"a\". Use more characters of the ID: {first}, {second}."
-        )
+        "More than one task matches `a`"
     );
 }

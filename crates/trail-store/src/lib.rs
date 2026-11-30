@@ -121,7 +121,7 @@ pub enum Error {
     MixedNode(String),
     #[error(transparent)]
     Backend(Box<dyn StdError + Send + Sync>),
-    #[error("The Git ref {name} changed during the write. Run the command again.")]
+    #[error("Something else changed Git ref `{name}` while Trail was writing to it")]
     RefMoved {
         name: StoreRef,
         expected: Option<String>,

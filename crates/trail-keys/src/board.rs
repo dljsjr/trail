@@ -21,20 +21,9 @@ pub enum ResolveError {
 impl fmt::Display for ResolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(reference) => write!(
-                f,
-                "No task matches {reference:?}. Run `trail task list` to see the tasks."
-            ),
-            Self::Ambiguous {
-                reference,
-                candidates,
-            } => {
-                let ids: Vec<_> = candidates.iter().map(ToString::to_string).collect();
-                write!(
-                    f,
-                    "More than one task matches {reference:?}. Use more characters of the ID: {}.",
-                    ids.join(", ")
-                )
+            Self::NotFound(reference) => write!(f, "No task matches `{reference}`"),
+            Self::Ambiguous { reference, .. } => {
+                write!(f, "More than one task matches `{reference}`")
             }
         }
     }

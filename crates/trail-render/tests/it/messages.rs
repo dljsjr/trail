@@ -12,7 +12,7 @@ fn each_error_names_the_file_and_the_fix() {
     let cases = [
         (
             Error::HandEdited { path: path.clone() },
-            "/work/repo/.trail/tasks/APP/APP-abcd.md was changed by hand. Undo the change, or delete the file.".to_owned(),
+            "A task file was edited by hand: /work/repo/.trail/tasks/APP/APP-abcd.md".to_owned(),
         ),
         (
             Error::Page {

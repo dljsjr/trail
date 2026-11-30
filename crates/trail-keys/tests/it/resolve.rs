@@ -212,13 +212,6 @@ fn ambiguous_prefix_lists_every_candidate() {
             candidates: vec![tasks[1].id, tasks[0].id]
         }
     );
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "More than one task matches \"a\". Use more characters of the ID: {}, {}.",
-            tasks[1].id, tasks[0].id
-        )
-    );
 }
 
 #[test]

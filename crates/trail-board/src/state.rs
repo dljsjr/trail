@@ -57,7 +57,10 @@ impl State {
     pub fn writable_task(&self, id: EntityId) -> Result<&Entity, Error> {
         let task = &self.tasks[&id];
         if task.log.holds_operations_not_understood() {
-            return Err(Error::NewerData(id));
+            let mut keys =
+                BoardKeys::new(&self.key_entries(), self.min_key_length()).display_keys();
+            let key = keys.remove(&id).expect("every task has a display key");
+            return Err(Error::NewerData(key));
         }
         Ok(task)
     }

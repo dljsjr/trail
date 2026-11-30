@@ -78,10 +78,7 @@ fn acquisition_times_out_when_the_holder_does_not_release_the_lock() {
     assert!(start.elapsed() >= timeout);
     assert_eq!(
         error.to_string(),
-        format!(
-            "Another Trail command did not finish in 0 seconds. Lock file: {}",
-            path.display()
-        )
+        "Gave up after waiting 0 seconds for another Trail command"
     );
 }
 
@@ -107,15 +104,12 @@ fn a_waiter_reports_the_holder_once_after_the_warning_interval() {
     let (process, host) = holder.trim_end().split_once(' ').unwrap();
     assert_eq!(
         message,
-        &format!(
-            "Waiting for another Trail command (process {process} on {host}). Lock file: {}",
-            path.display()
-        )
+        &format!("Waiting for another Trail command to finish (process {process} on {host})")
     );
 }
 
 #[test]
-fn a_waiter_names_only_the_lock_file_when_the_holder_left_no_record() {
+fn a_waiter_names_no_process_when_the_holder_left_no_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lock");
     let holder = File::create(&path).unwrap();
@@ -125,13 +119,7 @@ fn a_waiter_names_only_the_lock_file_when_the_holder_left_no_record() {
 
     let _ = lock.acquire(&path, |event| message = event.to_string());
 
-    assert_eq!(
-        message,
-        format!(
-            "Waiting for another Trail command. Lock file: {}",
-            path.display()
-        )
-    );
+    assert_eq!(message, "Waiting for another Trail command to finish");
 }
 
 #[test]
