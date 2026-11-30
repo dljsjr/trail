@@ -134,7 +134,6 @@ fn refuses_invalid_config_commits<B: Backend>(fresh: impl Fn() -> B) {
         (good, 0o100664, false),
         (good, BLOB_MODE, true),
         (&good[..good.len() - 1], BLOB_MODE, false),
-        (&b"{\"format\":2,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n"[..], BLOB_MODE, false),
         (&b"{\"extra\":true,\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n"[..], BLOB_MODE, false),
     ] {
         let backend = fresh();
@@ -164,6 +163,23 @@ fn refuses_invalid_config_commits<B: Backend>(fresh: impl Fn() -> B) {
         vec![parent],
     );
     assert!(matches!(Store::open(backend), Err(Error::ConfigParents(_))));
+}
+
+#[test]
+fn a_config_from_a_newer_trail_is_newer_data_not_damage() {
+    let backend = Mem::default();
+    raw_ref(
+        &backend,
+        StoreRef::Config,
+        b"{\"format\":2,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n",
+        BLOB_MODE,
+        false,
+        vec![],
+    );
+
+    let error = Store::open(backend).err().unwrap();
+
+    assert!(matches!(error, Error::NewerConfig(2)), "{error}");
 }
 
 #[test]

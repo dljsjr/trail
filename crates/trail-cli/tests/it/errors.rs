@@ -473,3 +473,17 @@ fn several_causes_print_as_a_numbered_list_under_caused_by() {
         )
     );
 }
+
+#[test]
+fn a_config_from_a_newer_trail_says_so_and_not_that_data_is_damaged() {
+    let trail = Trail::initialized();
+    trail.replace_config(r#"{"format":2,"min_key_length":4,"store":"00000000000000000000000000"}"#);
+
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        "Error: This repository's Trail data was written by a newer version of Trail (format 2)\n"
+    );
+}

@@ -28,9 +28,12 @@ pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
         });
     }
     let bytes = backend.blob(entry.id).map_err(Error::backend)?;
-    Config::parse(&bytes).map_err(|source| Error::ConfigBytes {
-        commit: id.to_string(),
-        source,
+    Config::parse(&bytes).map_err(|source| match source {
+        trail_config::Error::NewerFormat(format) => Error::NewerConfig(format),
+        source => Error::ConfigBytes {
+            commit: id.to_string(),
+            source,
+        },
     })
 }
 

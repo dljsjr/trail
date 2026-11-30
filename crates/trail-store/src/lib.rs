@@ -34,6 +34,8 @@ pub enum Error {
     MissingConfig,
     #[error("Trail is already set up here.")]
     AlreadyInitialized,
+    #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
+    NewerConfig(u64),
     #[error("The Git ref {0} exists.")]
     TrackedStore(String),
     #[error(
