@@ -587,20 +587,77 @@ fn a_stale_choice_equal_to_the_tip_is_not_subject_to_write_rules() {
 }
 
 #[test]
+fn reopening_by_hand_or_command_clears_a_conflicted_resolution() {
+    let trail = repo();
+    let hand = Item::new(&trail, "Same task title");
+    let cli = Item::new(&trail, "Same task title");
+    let ids = [&hand, &cli].map(|task| {
+        trail.ok(&["task", "complete", &task.key, "--resolution", "DONE"]);
+        let [done, wontfix] = [
+            r#"{"field":"resolution","value":"DONE"}"#,
+            r#"{"field":"resolution","value":"WONTFIX"}"#,
+        ]
+        .map(|payload| task.record(OpKind::SetField, 10, payload, vec![]));
+        let conflict = task.conflict("field:resolution", &[&done, &wontfix]);
+        let id = conflict.id().to_string();
+        append_records(|| trail.backend(), &[done, wontfix, conflict]);
+        id
+    });
+    refresh_pages(&trail);
+    trail.ok(&["task", "update", &cli.key, "--status", "IN PROGRESS"]);
+    let prior = task_page(&trail, &hand);
+    assert!(prior.contains("<<<<<<< conflict field resolution"));
+    std::fs::write(
+        task_file(&trail, &hand),
+        prior.replace("status: COMPLETE", "status: IN PROGRESS"),
+    )
+    .unwrap();
+
+    let comparable = |task: &Item| {
+        let mut shown = trail.json(&["task", "show", &task.key]);
+        for field in ["id", "key", "created_at", "updated_at"] {
+            shown.as_object_mut().unwrap().remove(field);
+        }
+        shown
+    };
+    let hand_shown = comparable(&hand);
+    assert_eq!(hand_shown, comparable(&cli));
+    assert_eq!(hand_shown["status"], "IN PROGRESS");
+    assert_eq!(hand_shown["resolution"], json!(null));
+    assert_eq!(hand_shown["conflicts"], json!([]));
+    for (task, (id, source)) in [&hand, &cli]
+        .into_iter()
+        .zip(ids.into_iter().zip(["manual_edit", "command"]))
+    {
+        let history = trail.json(&["task", "history", &task.key]);
+        let clear = history
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .take(2)
+            .find(|edit| edit["set"].get("resolution") == Some(&serde_json::Value::Null))
+            .unwrap();
+        assert_eq!(clear["resolves"], json!([id]));
+        assert_eq!(clear["source"], source);
+    }
+}
+
+#[test]
 fn task_state_rules_apply_to_the_values_actually_imported() {
     let trail = repo();
     let task = Item::new(&trail, "Choose status and resolution");
     let file = task_file(&trail, &task);
     let show = ["task", "show", &task.key];
+    let command = trail.run(&["task", "update", &task.key, "--status", "COMPLETE"]);
+    assert_eq!(command.code, 1);
+    let reason = "A completed task needs a resolution";
+    assert!(command.stderr.contains(&format!("Error: {reason}")));
     let closed = task_page(&trail, &task).replace("status: NOT STARTED\n", "status: COMPLETE\n");
     std::fs::write(&file, &closed).unwrap();
     let refused = trail.run(&show);
     assert_eq!(refused.code, 1);
-    assert!(
-        refused
-            .stderr
-            .contains("A completed task needs a resolution")
-    );
+    assert!(refused.stderr.contains(&format!("Caused by: {reason}")));
 
     std::fs::write(
         &file,
@@ -608,7 +665,9 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
     )
     .unwrap();
     assert_eq!(trail.json(&show)["resolution"], "DONE");
-    let reopened = task_page(&trail, &task).replace("status: COMPLETE\n", "status: IN PROGRESS\n");
+    let reopened = task_page(&trail, &task)
+        .replace("status: COMPLETE\n", "status: IN PROGRESS\n")
+        .replace("resolution: DONE\n", "resolution: WONTFIX\n");
     std::fs::write(&file, &reopened).unwrap();
     let refused = trail.run(&show);
     assert_eq!(refused.code, 1);
@@ -616,7 +675,7 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
 
     std::fs::write(
         &file,
-        reopened.replace("resolution: DONE\n", "resolution: null\n"),
+        reopened.replace("resolution: WONTFIX\n", "resolution: null\n"),
     )
     .unwrap();
     let shown = trail.json(&show);

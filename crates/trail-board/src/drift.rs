@@ -385,9 +385,9 @@ fn compare_file(
         open_conflicts_for(latest, &part).next().is_some()
             || latest.projection.value_for(&part) != Some(assignment.clone().into())
     });
-    let assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
-    if matches!(kind, PageKind::Task) {
-        trail_task::check_resolution_change(
+    let mut assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
+    if matches!(kind, PageKind::Task)
+        && let Some((field, value)) = trail_task::plan_resolution_change(
             vocabulary,
             |key| {
                 latest
@@ -400,7 +400,9 @@ fn compare_file(
                 _ => None,
             }),
         )
-        .map_err(trail_drift::HeldReason::from)?;
+        .map_err(trail_drift::HeldReason::from)?
+    {
+        assignments.insert(0, Assignment::Field { field, value });
     }
     let notes = plan
         .removed_notes

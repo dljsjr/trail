@@ -6,6 +6,8 @@ use trail_vocab::{ProjectStatus, UnknownValue, Vocabulary};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FieldValueError {
+    #[error("This field can't be unset")]
+    Required,
     #[error("The value must be text or `null`")]
     NotText,
     #[error("The status isn't in Trail's vocabulary")]
@@ -20,7 +22,11 @@ pub fn read_field(
     vocabulary: &Vocabulary,
 ) -> Result<Value, FieldValueError> {
     if value == &Value::Null {
-        return Ok(Value::Null);
+        return if matches!(field.as_str(), "key" | "name") {
+            Err(FieldValueError::Required)
+        } else {
+            Ok(Value::Null)
+        };
     }
     let text = || match value {
         Value::String(text) => Ok(text.as_str()),

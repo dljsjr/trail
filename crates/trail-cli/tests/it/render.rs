@@ -236,23 +236,68 @@ fn a_project_show_imports_a_project_file_edit() {
 }
 
 #[test]
-fn a_task_with_explicitly_cleared_title_and_status_still_renders_and_prints() {
+fn a_hand_edit_cannot_unset_the_required_task_fields() {
     let (trail, key, page) = task_page("First");
-    let text = fs::read_to_string(&page)
-        .unwrap()
-        .replace("title: First", "title: null")
-        .replace("status: NOT STARTED", "status: null");
-    fs::write(&page, text).unwrap();
+    let original = fs::read_to_string(&page).unwrap();
+    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    for field in ["title", "status", "priority", "reporter"] {
+        let prefix = format!("{field}: ");
+        let line = original
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .unwrap();
+        let edited = original.replacen(line, &format!("{prefix}null"), 1);
+        fs::write(&page, &edited).unwrap();
 
-    let shown = trail.json(&["task", "show", &key]);
+        let refused = trail.run(&["task", "show", &key]);
+        assert_eq!(refused.code, 1, "{field}: {}", refused.stdout);
+        assert!(
+            refused.stderr.contains(&format!("field `{field}`")),
+            "{}",
+            refused.stderr
+        );
+        assert!(
+            refused.stderr.contains("This field can't be unset"),
+            "{}",
+            refused.stderr
+        );
+        assert_eq!(fs::read_to_string(&page).unwrap(), edited);
+        assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+    }
+}
 
-    assert!(shown["title"].is_null());
-    assert!(shown["status"].is_null());
-    let stored = fs::read_to_string(page).unwrap();
-    assert!(stored.contains("title: null"));
-    assert!(!stored.contains("status:"));
-    trail.ok(&["task", "list"]);
-    trail.ok(&["task", "show", &key]);
+#[test]
+fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description() {
+    let trail = Trail::initialized();
+    trail.ok(&[
+        "project",
+        "create",
+        "APP",
+        "--name",
+        "App",
+        "--description",
+        "Description",
+    ]);
+    let page = trail.dir.join(".trail/tasks/APP/PROJECT.md");
+    let original = fs::read_to_string(&page).unwrap();
+    let invalid = original.replace("name: App", "name: null");
+    fs::write(&page, &invalid).unwrap();
+
+    let refused = trail.run(&["project", "show", "APP"]);
+    assert_eq!(refused.code, 1, "{}", refused.stdout);
+    assert!(
+        refused.stderr.contains("This field can't be unset"),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(fs::read_to_string(&page).unwrap(), invalid);
+
+    let cleared = original.replace("description: Description", "description: null");
+    fs::write(&page, cleared).unwrap();
+    let shown = trail.json(&["project", "show", "APP"]);
+    assert_eq!(shown["name"], "App");
+    assert!(shown["description"].is_null());
+    assert!(!fs::read_to_string(page).unwrap().contains("description:"));
 }
 
 #[test]

@@ -174,6 +174,19 @@ pub fn compare(
         if known.iter().flatten().any(|(known, _)| value == *known) {
             continue;
         }
+        let value =
+            match context.kind {
+                PageKind::Task => trail_task::read_field(&field, value, context.vocabulary)
+                    .map_err(|source| HeldReason::TaskField {
+                        field: field.clone(),
+                        source,
+                    }),
+                PageKind::Project => trail_project::read_field(&field, value, context.vocabulary)
+                    .map_err(|source| HeldReason::ProjectField {
+                        field: field.clone(),
+                        source,
+                    }),
+            }?;
         let value = if matches!(context.kind, PageKind::Task)
             && context.vocabulary.task_identity_fields().contains(&key)
         {
@@ -181,11 +194,11 @@ pub fn compare(
                 return Err(HeldReason::IdentityValue(field));
             }
             let edited = match (
-                identity_id(value, context.base.identities),
+                identity_id(&value, context.base.identities),
                 context.alternate,
             ) {
                 (Err(HeldReason::UnknownIdentity(_)), Some((_, keys))) => {
-                    identity_id(value, keys.identities)?
+                    identity_id(&value, keys.identities)?
                 }
                 (id, _) => id?,
             };
@@ -198,26 +211,10 @@ pub fn compare(
             }
             edited.map_or(Value::Null, |id| Value::String(id.to_string()))
         } else {
-            let normalized = match context.kind {
-                PageKind::Task => trail_task::read_field(&field, value, context.vocabulary)
-                    .map_err(|source| HeldReason::TaskField {
-                        field: field.clone(),
-                        source,
-                    }),
-                PageKind::Project => trail_project::read_field(&field, value, context.vocabulary)
-                    .map_err(|source| HeldReason::ProjectField {
-                        field: field.clone(),
-                        source,
-                    }),
-            }?;
-            if known
-                .iter()
-                .flatten()
-                .any(|(known, _)| &normalized == *known)
-            {
+            if known.iter().flatten().any(|(known, _)| &value == *known) {
                 continue;
             }
-            normalized
+            value
         };
         let assignment = Assignment::Field { field, value };
         if replacement {

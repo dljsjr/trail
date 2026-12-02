@@ -1,6 +1,23 @@
 use trail_jcs::Value;
-use trail_project::Draft;
+use trail_project::{Draft, FieldValueError, read_field};
 use trail_vocab::Vocabulary;
+
+#[test]
+fn only_the_required_project_fields_refuse_null() {
+    let vocabulary = Vocabulary::format_1();
+    for required in ["key", "name"] {
+        assert_eq!(
+            read_field(&required.parse().unwrap(), &Value::Null, &vocabulary),
+            Err(FieldValueError::Required)
+        );
+    }
+    for optional in ["description", "when_to_read", "status"] {
+        assert_eq!(
+            read_field(&optional.parse().unwrap(), &Value::Null, &vocabulary),
+            Ok(Value::Null)
+        );
+    }
+}
 
 #[test]
 fn creates_a_project_with_key_name_and_typed_optional_fields() {

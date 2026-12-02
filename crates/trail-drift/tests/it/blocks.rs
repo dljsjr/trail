@@ -108,16 +108,19 @@ fn removing_a_field_block_without_a_plain_line_is_held() {
 }
 
 #[test]
-fn an_explicit_null_replaces_the_block_with_one_unsetting_assignment() {
-    let base = task(PRIORITY, "");
-    let edited = page("First", "null");
+fn an_explicit_null_replaces_an_optional_field_block_with_one_unsetting_assignment() {
+    let fields = PRIORITY
+        .replace("field priority", "field memo")
+        .replace("priority:", "memo:");
+    let base = task(&fields, "");
+    let edited = task("title: First\nmemo: null", "");
 
     let edits = plan(&edited, &base, &base).unwrap();
     assert!(edits.assignments.is_empty());
     assert_eq!(
         edits.replacements,
         [Assignment::Field {
-            field: "priority".parse().unwrap(),
+            field: "memo".parse().unwrap(),
             value: Value::Null,
         }]
     );

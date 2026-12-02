@@ -7,7 +7,7 @@ mod edit;
 mod field;
 
 pub use draft::Draft;
-pub use edit::{Changes, Edit, Patch, check_resolution_change};
+pub use edit::{Changes, Edit, Patch, plan_resolution_change};
 pub use field::{FieldValueError, read_field};
 
 fn field(name: &str) -> trail_payload::FieldName {

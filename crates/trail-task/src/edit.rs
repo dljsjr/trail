@@ -64,13 +64,8 @@ impl Edit {
             ),
         };
         if let Some(status) = changes.status {
-            let current = fields.get(&field("resolution"));
-            if vocabulary.is_closed(Some(status.as_str())) {
-                if let Some(resolution) = resolution {
-                    patch.set_text("resolution", resolution.as_str());
-                }
-            } else if current.is_some() {
-                patch.fields.push((field("resolution"), Value::Null));
+            if let Some(resolution) = resolution {
+                patch.set_text("resolution", resolution.as_str());
             }
             patch.set_text("status", status.as_str());
         }
@@ -85,37 +80,50 @@ impl Edit {
             patch.fields.push((field("assignee"), value));
         }
         patch.body = changes.body.map(|body| body.0);
-        check_resolution_change(
+        if let Some(clear) = plan_resolution_change(
             vocabulary,
             |key| fields.get(&field(key)),
             patch.fields.iter().map(|(field, value)| (field, value)),
-        )?;
+        )? {
+            patch.fields.insert(0, clear);
+        }
         Ok(patch)
     }
 }
 
-pub fn check_resolution_change<'a>(
+/// Checks the requested status and resolution, and returns an implicit clear
+/// when a status change leaves the task open without requesting a resolution.
+pub fn plan_resolution_change<'a>(
     vocabulary: &Vocabulary,
     current: impl Fn(&str) -> Option<&'a Value>,
     changes: impl IntoIterator<Item = (&'a FieldName, &'a Value)>,
-) -> Result<(), Error> {
-    let status = current("status").and_then(text);
-    let resolution = current("resolution").and_then(text);
-    let (mut next_status, mut next_resolution) = (status, resolution);
-    let mut touches_resolution_rule = false;
+) -> Result<Option<(FieldName, Value)>, Error> {
+    let (mut requested_status, mut requested_resolution) = (None, None);
     for (field, value) in changes {
         match field.as_str() {
-            "status" => next_status = text(value),
-            "resolution" => next_resolution = text(value),
-            _ => continue,
+            "status" => requested_status = Some(value),
+            "resolution" => requested_resolution = Some(value),
+            _ => {}
         }
-        touches_resolution_rule = true;
     }
-    if touches_resolution_rule {
-        check_resolution(vocabulary, next_status, next_resolution)
+    if requested_status.is_none() && requested_resolution.is_none() {
+        return Ok(None);
+    }
+    let status = requested_status
+        .or_else(|| current("status"))
+        .and_then(text);
+    let resolution = current("resolution");
+    let clear = requested_status.is_some()
+        && !vocabulary.is_closed(status)
+        && requested_resolution.is_none()
+        && resolution.is_some();
+    let next_resolution = if clear {
+        None
     } else {
-        Ok(())
-    }
+        requested_resolution.or(resolution).and_then(text)
+    };
+    check_resolution(vocabulary, status, next_resolution)?;
+    Ok(clear.then(|| (field("resolution"), Value::Null)))
 }
 
 fn check_resolution(
