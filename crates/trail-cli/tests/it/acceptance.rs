@@ -20,7 +20,6 @@ fn sprint_01_script_passes_in_every_repository_kind() {
 }
 
 #[test]
-#[ignore = "red until sprint 2 is built; run with `--run-ignored only`"]
 fn sprint_02_script_passes_between_clones() {
     assert_script_passes(2);
 }

@@ -42,7 +42,11 @@ impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: BoardRenderer> Board<B, C, R
                     Err(trail_store::Error::MissingConfig.into())
                 }
             })?;
-        let mut index = OpIndex::load(index_path, unsaved, board.store)?;
+        let store = board.store;
+        let mut detector = Detector {
+            load: Some(move || OpIndex::load(index_path, unsaved, store)),
+            index: None,
+        };
         let mut changed_refs = 0;
         for ty in ORDER {
             let name = StoreRef::Entity(ty);
@@ -55,16 +59,15 @@ impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: BoardRenderer> Board<B, C, R
                     seconds: (now()? / 1000).try_into().expect("seconds fit i64"),
                 })
             };
-            let result =
-                board
-                    .lock
-                    .integrate(ty, tip, author, &mut Detector(&mut index), board.observer)?;
+            let result = board
+                .lock
+                .integrate(ty, tip, author, &mut detector, board.observer)?;
             match result {
                 Integration::Unchanged => {}
                 Integration::Adopted(receipt)
                 | Integration::FastForwarded(receipt)
                 | Integration::Merged(receipt) => {
-                    index.moved(board.store, ty, receipt.new)?;
+                    detector.index()?.moved(store, ty, receipt.new)?;
                     changed_refs += 1;
                 }
             }
@@ -78,9 +81,25 @@ impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: BoardRenderer> Board<B, C, R
     }
 }
 
-struct Detector<'a, I>(&'a mut OpIndex<I>);
+struct Detector<I, F> {
+    load: Option<F>,
+    index: Option<OpIndex<I>>,
+}
 
-impl<B: Backend<Id: FromStr>> MergeObserver<B> for Detector<'_, B::Id> {
+impl<I, F: FnOnce() -> Result<OpIndex<I>, trail_store::Error>> Detector<I, F> {
+    fn index(&mut self) -> Result<&mut OpIndex<I>, trail_store::Error> {
+        if let Some(load) = self.load.take() {
+            self.index = Some(load()?);
+        }
+        Ok(self.index.as_mut().expect("the first use loaded the index"))
+    }
+}
+
+impl<B, F> MergeObserver<B> for Detector<B::Id, F>
+where
+    B: Backend<Id: FromStr>,
+    F: FnOnce() -> Result<OpIndex<B::Id>, trail_store::Error>,
+{
     type Error = BoxError;
 
     fn augment(
@@ -89,7 +108,7 @@ impl<B: Backend<Id: FromStr>> MergeObserver<B> for Detector<'_, B::Id> {
         log: MergeLog<'_, B::Id>,
     ) -> Result<Vec<Record>, BoxError> {
         let merged = Log::new(log.entity_type, log.records.iter().cloned())?;
-        let causality = self.0.causality(store, log.ref_type, log.tips)?;
+        let causality = self.index()?.causality(store, log.ref_type, log.tips)?;
         Ok(trail_conflict::detect(&merged, log.added, &causality)?)
     }
 }

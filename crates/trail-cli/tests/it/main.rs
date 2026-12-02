@@ -7,6 +7,7 @@ mod init;
 mod opindex;
 mod projects;
 mod render;
+mod sharing;
 mod sync;
 mod tasks;
 

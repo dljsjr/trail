@@ -159,10 +159,32 @@ fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
 }
 
 #[test]
-fn a_failed_index_save_warns_once_even_when_sync_imports_an_edit() {
+fn an_up_to_date_sync_does_not_rebuild_a_missing_operation_index() {
+    let trail = Trail::initialized();
+    bare_remote(&trail, "origin");
+    new_task(&trail, "First");
+    trail.ok(&["sync"]);
+    let index = trail.dir.join(".git/trail/opindex");
+    fs::remove_file(&index).unwrap();
+
+    let report = trail.json(&["sync"]);
+
+    assert_eq!(report["integrated"], 0);
+    assert_eq!(report["pushed"], 0);
+    assert!(!index.exists());
+}
+
+#[test]
+fn a_failed_index_save_warns_once_even_when_sync_imports_and_integrates() {
     let local = Trail::initialized();
-    bare_remote(&local, "origin");
+    let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
+    local.ok(&["sync"]);
+    let other = Trail::default();
+    other.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    other.ok(&["sync"]);
+    other.ok(&["project", "create", "OTHER", "--name", "Other"]);
+    other.ok(&["sync"]);
     let file = local.dir.join(format!(".trail/tasks/APP/{task}.md"));
     let edited = fs::read_to_string(&file)
         .unwrap()
@@ -187,6 +209,7 @@ fn a_failed_index_save_warns_once_even_when_sync_imports_an_edit() {
         local.json(&["task", "show", &task])["title"],
         "Changed locally"
     );
+    assert_eq!(local.json(&["project", "show", "OTHER"])["name"], "Other");
 }
 
 #[test]
@@ -454,12 +477,12 @@ fn unknown_edit(entity: EntityId, value: &str) -> Record {
     Record::parse(bytes.as_bytes()).unwrap()
 }
 
-fn executable(path: &Path, script: &str) {
+pub(super) fn executable(path: &Path, script: &str) {
     fs::write(path, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn new_task(trail: &Trail, title: &str) -> String {
+pub(super) fn new_task(trail: &Trail, title: &str) -> String {
     trail.ok(&["project", "create", "APP", "--name", "App"]);
     trail.json(&["task", "create", "-p", "APP", "-t", title])["key"]
         .as_str()
@@ -467,7 +490,7 @@ fn new_task(trail: &Trail, title: &str) -> String {
         .to_owned()
 }
 
-fn bare_remote(trail: &Trail, name: &str) -> std::path::PathBuf {
+pub(super) fn bare_remote(trail: &Trail, name: &str) -> std::path::PathBuf {
     let remote = trail.fixture.bare_repo(name);
     trail.git(&["remote", "add", name, remote.to_str().unwrap()]);
     remote
