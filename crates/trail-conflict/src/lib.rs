@@ -23,6 +23,8 @@ pub enum Error {
     },
     #[error(transparent)]
     Causality(#[from] NotIntroduced),
+    #[error("No change comes before every side of `{part}` in item {entity}")]
+    NoBase { entity: EntityId, part: Part },
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
 }
@@ -123,7 +125,10 @@ fn observe(
     let mut appended = Vec::new();
     let mut value = None;
     if heads.len() >= 2 {
-        let base = base(&on, &heads, causality)?;
+        let base = base(&on, &heads, causality)?.ok_or_else(|| Error::NoBase {
+            entity: target.entity,
+            part: part.clone(),
+        })?;
         match sides(&heads, base).as_slice() {
             [side] if projection.value_for(part).as_ref() != Some(&side.value) => {
                 value = Some(side.assignment());
@@ -169,6 +174,8 @@ fn observe(
 /// (spec 12.4 rule 3).
 fn sides<'a, 'log>(heads: &[&'a Setting<'log>], base: &Setting) -> Vec<&'a Setting<'log>> {
     let mut sides: Vec<&Setting> = Vec::new();
+    // `==` on values is equality of their canonical bytes: an object keeps its
+    // members in canonical order, and a number is its IEEE double.
     for &head in heads {
         if head.value != base.value && sides.iter().all(|side| side.value != head.value) {
             sides.push(head);
@@ -284,20 +291,21 @@ fn heads<'a, 'log>(
 }
 
 /// The last operation of `on`, in log order, that every head causally follows.
+/// A causality that is right gives one: every head follows the create.
 fn base<'a, 'log>(
     on: &'a [Setting<'log>],
     heads: &[&Setting],
     causality: &impl Causality,
-) -> Result<&'a Setting<'log>, Error> {
+) -> Result<Option<&'a Setting<'log>>, Error> {
     'next: for candidate in on.iter().rev() {
         for head in heads {
             if !precedes(causality, candidate, head)? {
                 continue 'next;
             }
         }
-        return Ok(candidate);
+        return Ok(Some(candidate));
     }
-    unreachable!("every operation of a log follows its create")
+    Ok(None)
 }
 
 fn precedes(causality: &impl Causality, a: &Setting, b: &Setting) -> Result<bool, Error> {

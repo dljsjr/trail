@@ -1,5 +1,6 @@
 //! Heads, base, and simplification (spec 12.4).
 
+use trail_conflict::Error;
 use trail_op::OpKind;
 use trail_payload::{Assignment, Part, Payload, Resolution, Resolve};
 
@@ -158,5 +159,29 @@ fn heads_follow_causality_even_where_it_contradicts_log_order() {
     assert_eq!(
         conflict_of(&appended),
         (sorted(&[early, other]), scene.create)
+    );
+}
+
+#[test]
+fn a_causality_that_gives_a_part_no_base_is_an_internal_error() {
+    let mut scene = Scene::new();
+    let a = scene.status(2, r#""doing""#, &[]);
+    let b = scene.status(2, r#""done""#, &[]);
+    // Not even the create precedes the writes.
+    for past in scene.past.0.values_mut() {
+        past.clear();
+    }
+
+    let error = scene.merge(&[a], &[b]).unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            Error::NoBase {
+                part: Part::Field(_),
+                ..
+            }
+        ),
+        "{error:?}"
     );
 }
