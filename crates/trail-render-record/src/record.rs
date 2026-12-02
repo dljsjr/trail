@@ -36,7 +36,14 @@ pub struct Pinned {
     pub entity: EntityId,
     /// The tips this file still shows. `None` means Trail never recorded the file.
     pub base: Option<Tips>,
-    pub held: Option<Held>,
+    pub state: PinState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinState {
+    /// The file changed after it was checked. The next prelude checks it again.
+    PendingCheck,
+    Held(Held),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

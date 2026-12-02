@@ -219,9 +219,6 @@ fn backend(error: &trail_backend_gix::Error) -> Option<Advice> {
 
 fn render(error: &trail_render::Error) -> Option<Advice> {
     match error {
-        trail_render::Error::HandEdited { .. } => hint(
-            "Trail can't import edits to task files yet. Undo your edit, or delete the file and Trail will write it again.",
-        ),
         trail_render::Error::Record(trail_render_record::Error::NewerRecord { .. }) => {
             hint(UPDATE_TRAIL)
         }

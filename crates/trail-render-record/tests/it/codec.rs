@@ -1,4 +1,4 @@
-use trail_render_record::{DecodeError, Hash, Held, Pinned, Record};
+use trail_render_record::{DecodeError, Hash, Held, PinState, Pinned, Record};
 
 use crate::record;
 
@@ -30,13 +30,21 @@ fn a_pinned_file_preserves_its_base_and_held_hash_after_the_record_moves() {
         Pinned {
             entity,
             base: Some(base),
-            held: Some(Held {
+            state: PinState::Held(Held {
                 hash: Hash::of(b"a bad edit"),
                 reason: "The file doesn't start with a `---` line".into(),
             }),
         },
     );
 
+    record.pinned.insert(
+        "APP/PROJECT.md".into(),
+        Pinned {
+            entity: record.files["APP/PROJECT.md"].entity,
+            base: None,
+            state: PinState::PendingCheck,
+        },
+    );
     let encoded = record.encode();
     assert!(encoded.starts_with(b"trail-render-record 2\n{"));
     assert_eq!(Record::decode(&encoded), Ok(record));

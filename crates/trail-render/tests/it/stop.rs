@@ -207,18 +207,16 @@ fn a_page_edited_during_a_write_is_not_replaced_when_another_page_changes() {
     fs::write(&other, &edited).unwrap();
     let recorded = checkout.record().unwrap();
 
-    let error = checkout
-        .renderer
-        .after_write(&two_tasks("Moved"))
-        .unwrap_err();
+    checkout.renderer.after_write(&two_tasks("Moved")).unwrap();
 
-    assert!(
-        error.to_string().contains(other.to_str().unwrap()),
-        "{error}"
-    );
     assert_eq!(fs::read_to_string(&other).unwrap(), edited);
-    assert!(checkout.page(PAGE).contains("title: First"));
-    assert_eq!(checkout.record().unwrap(), recorded);
+    assert!(checkout.page(PAGE).contains("title: Moved"));
+    let after = checkout.record().unwrap();
+    assert_eq!(after.pinned[OTHER_PAGE].base.as_ref(), Some(&recorded.tips));
+    assert_eq!(
+        after.files[OTHER_PAGE].hash,
+        recorded.files[OTHER_PAGE].hash
+    );
 }
 
 #[test]
@@ -228,16 +226,13 @@ fn a_page_edited_during_a_write_is_not_removed() {
     let other = checkout.tasks_dir().join(OTHER_PAGE);
     fs::write(&other, "hand edit\n").unwrap();
 
-    let error = checkout
+    checkout
         .renderer
         .after_write(&board(vec![task("APP-abcd", "abcd", "First")], vec![]))
-        .unwrap_err();
+        .unwrap();
 
-    assert!(
-        error.to_string().contains(other.to_str().unwrap()),
-        "{error}"
-    );
     assert_eq!(fs::read_to_string(&other).unwrap(), "hand edit\n");
+    assert!(checkout.record().unwrap().pinned.contains_key(OTHER_PAGE));
 }
 
 #[test]
@@ -246,10 +241,7 @@ fn the_next_command_detects_a_page_edited_during_a_write() {
     checkout.renderer.before_read(None).unwrap();
     let other = checkout.tasks_dir().join(OTHER_PAGE);
     fs::write(&other, "hand edit\n").unwrap();
-    checkout
-        .renderer
-        .after_write(&two_tasks("Moved"))
-        .unwrap_err();
+    checkout.renderer.after_write(&two_tasks("Moved")).unwrap();
     checkout.restart();
 
     assert!(matches!(

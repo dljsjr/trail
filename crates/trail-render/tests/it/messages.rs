@@ -11,10 +11,6 @@ fn each_error_names_the_file_and_the_fix() {
         .unwrap_err();
     let cases = [
         (
-            Error::HandEdited { path: path.clone() },
-            "A task file was edited by hand: /work/repo/.trail/tasks/APP/APP-abcd.md".to_owned(),
-        ),
-        (
             Error::Page {
                 entity,
                 source: trail_page::Error::NoOpeningRule,

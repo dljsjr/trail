@@ -91,7 +91,7 @@ fn a_task_that_cites_a_renamed_task_is_rendered_again() {
 }
 
 #[test]
-fn a_missing_record_renders_every_file_over_what_is_there() {
+fn a_missing_record_never_overwrites_bytes_it_cannot_explain() {
     let mut checkout = Checkout::plain_git();
     let view = board(vec![task("APP-abcd", "abcd", "First")], vec![]);
     checkout.render(&view);
@@ -102,8 +102,12 @@ fn a_missing_record_renders_every_file_over_what_is_there() {
 
     checkout.render(&view);
 
-    assert!(checkout.page("APP/APP-abcd.md").contains("title: First"));
-    assert!(checkout.record().is_some());
+    assert_eq!(checkout.page("APP/APP-abcd.md"), "left behind");
+    assert!(
+        checkout.record().unwrap().pinned["APP/APP-abcd.md"]
+            .base
+            .is_none()
+    );
 }
 
 #[test]

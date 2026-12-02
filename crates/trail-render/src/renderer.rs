@@ -9,7 +9,9 @@ use trail_board::{
 };
 use trail_discover::Location;
 use trail_id::EntityId;
-use trail_render_record::{FileEntry, Hash, Held, Intent, Pinned, Record, RecordFile, Tips};
+use trail_render_record::{
+    FileEntry, Hash, Held, Intent, PinState, Pinned, Record, RecordFile, Tips,
+};
 
 use crate::Error;
 use crate::pages::pages;
@@ -97,7 +99,7 @@ impl BoardRenderer for Renderer {
                             Pinned {
                                 entity,
                                 base: base.as_ref().map(record_tips),
-                                held: Some(Held {
+                                state: PinState::Held(Held {
                                     hash,
                                     reason: reason.to_string(),
                                 }),
@@ -137,7 +139,7 @@ impl Target {
                 Some(hash) if known_hash(&record, path, hash) => {}
                 Some(hash) => {
                     if let Some(pin) = pin
-                        && let Some(saved) = &pin.held
+                        && let PinState::Held(saved) = &pin.state
                         && saved.hash == hash
                     {
                         held.push(ReadHeld {
@@ -229,38 +231,20 @@ impl Target {
         })
     }
 
-    /// A file that holds an unimported value is never replaced or removed
-    /// (SDD 4.6, E3 rule 4). A deleted file is not an edit: the next render
-    /// writes it again.
-    fn refuse_hand_edits<'a>(
+    fn can_replace(
         &self,
-        record: &Record,
-        paths: impl IntoIterator<Item = &'a String>,
+        old: &Record,
+        path: &str,
         accepted: &BTreeMap<String, Hash>,
-    ) -> Result<(), Error> {
-        for path in paths {
-            let file = self.tasks_dir.join(path);
-            let entry = record.files.get(path);
-            let intended = record
-                .intent
-                .as_ref()
-                .and_then(|intent| intent.files.get(path));
-            if entry.is_none() && intended.is_none() {
-                continue;
-            }
-            let current = match entry {
-                Some(entry) => entry.current_hash(&file)?,
-                None => Hash::of_file(&file)?,
-            };
-            if current.is_some_and(|hash| {
-                entry.is_none_or(|entry| hash != entry.hash)
-                    && Some(&hash) != intended
-                    && accepted.get(path) != Some(&hash)
-            }) {
-                return Err(Error::HandEdited { path: file });
-            }
-        }
-        Ok(())
+        expected: Option<Hash>,
+    ) -> Result<bool, Error> {
+        let file = self.tasks_dir.join(path);
+        let current = current_hash(&file, old.files.get(path), old.pinned.get(path))?;
+        Ok(current.is_none_or(|hash| {
+            known_hash(old, path, hash)
+                || accepted.get(path) == Some(&hash)
+                || expected == Some(hash)
+        }))
     }
 
     /// Writes the pages that differ from the recorded files and removes the
@@ -270,33 +254,31 @@ impl Target {
     fn render(&self, board: &BoardView, update: Option<RenderUpdate>) -> Result<(), Error> {
         let pages = pages(board)?;
         let tips = record_tips(&board.tips);
-        let old = self.record.load()?.unwrap_or_else(nothing_rendered);
-        let update = update.unwrap_or_else(|| RenderUpdate {
+        let old_record = self.record.load()?;
+        let first_render = old_record.is_none();
+        let old = old_record.unwrap_or_else(nothing_rendered);
+        let RenderUpdate {
+            accepted,
+            mut pinned,
+        } = update.unwrap_or_else(|| RenderUpdate {
             pinned: old.pinned.clone(),
             ..Default::default()
         });
-        let Plan {
-            mut kept,
-            mut to_write,
-            mut removed,
-        } = self.plan(&pages, &old.files)?;
-        for path in update.pinned.keys() {
-            to_write.remove(path);
-            removed.retain(|candidate| *candidate != path);
-            if let Some(entry) = old.files.get(path) {
-                kept.insert(path.clone(), entry.clone());
-            }
+        let muted: BTreeSet<_> = pinned.values().map(|pin| pin.entity).collect();
+        let mut plan = self.plan(&pages, &old.files)?;
+        plan.to_write
+            .retain(|path, _| !pinned.contains_key(path) && !muted.contains(&pages[path].entity));
+        plan.removed.retain(|path| !pinned.contains_key(*path));
+        for path in pinned.keys() {
+            keep_previous(&mut plan.kept, &old, path);
         }
-        self.refuse_hand_edits(
-            &old,
-            to_write.keys().chain(removed.iter().copied()),
-            &update.accepted,
-        )?;
+
         self.write_ignore_file()?;
-        if to_write.is_empty()
-            && removed.is_empty()
+        if !first_render
+            && plan.to_write.is_empty()
+            && plan.removed.is_empty()
             && tips == old.tips
-            && old.pinned == update.pinned
+            && old.pinned == pinned
             && old.intent.is_none()
         {
             return Ok(());
@@ -305,32 +287,46 @@ impl Target {
         self.record.save(&Record {
             intent: Some(Intent {
                 tips: tips.clone(),
-                files: to_write.clone(),
+                files: plan.to_write.clone(),
             }),
+            pinned: old
+                .pinned
+                .iter()
+                .chain(&pinned)
+                .map(|(path, pin)| (path.clone(), pin.clone()))
+                .collect(),
             ..old.clone()
         })?;
-        for path in removed {
-            self.remove(path)?;
+        for path in plan.removed {
+            if self.can_replace(&old, path, &accepted, None)? {
+                self.remove(path)?;
+            } else {
+                keep_previous(&mut plan.kept, &old, path);
+                pin_late(&mut pinned, &old, path, old.files[path].entity);
+            }
         }
-        for path in to_write.keys() {
-            trail_atomic_write::write(&self.tasks_dir.join(path), &pages[path].bytes)?;
-        }
-
         let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let mut files: BTreeMap<_, _> = kept
+        let mut files: BTreeMap<_, _> = plan
+            .kept
             .into_iter()
             .map(|(path, entry)| (path, entry.refreshed(now_ns)))
             .collect();
-        for (path, hash) in to_write {
-            let file = self.tasks_dir.join(&path);
-            let entry = FileEntry::of_file(pages[&path].entity, hash, &file, now_ns)?;
-            files.insert(path, entry);
+        for (path, hash) in plan.to_write {
+            let page = &pages[&path];
+            if self.can_replace(&old, &path, &accepted, Some(hash))? {
+                let file = self.tasks_dir.join(&path);
+                trail_atomic_write::write(&file, &page.bytes)?;
+                files.insert(path, FileEntry::of_file(page.entity, hash, &file, now_ns)?);
+            } else {
+                keep_previous(&mut files, &old, &path);
+                pin_late(&mut pinned, &old, &path, page.entity);
+            }
         }
         self.record.save(&Record {
             tips,
             intent: None,
             files,
-            pinned: update.pinned,
+            pinned,
         })?;
         Ok(())
     }
@@ -382,6 +378,35 @@ impl Target {
             _ => Ok(()),
         }
     }
+}
+
+fn keep_previous(kept: &mut BTreeMap<String, FileEntry>, old: &Record, path: &str) {
+    if let Some(entry) = old.files.get(path) {
+        kept.insert(path.to_owned(), entry.clone());
+    }
+}
+
+fn pin_late(
+    pinned: &mut BTreeMap<String, Pinned>,
+    old: &Record,
+    path: &str,
+    rendered_entity: EntityId,
+) {
+    let (entity, base) = if let Some(pin) = old.pinned.get(path) {
+        (pin.entity, pin.base.clone())
+    } else if let Some(entry) = old.files.get(path) {
+        (entry.entity, Some(old.tips.clone()))
+    } else {
+        (rendered_entity, None)
+    };
+    pinned.insert(
+        path.to_owned(),
+        Pinned {
+            entity,
+            base,
+            state: PinState::PendingCheck,
+        },
+    );
 }
 
 fn recorded_paths(record: &Record) -> BTreeSet<&String> {

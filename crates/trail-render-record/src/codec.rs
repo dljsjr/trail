@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
 
-use crate::{DecodeError, FileEntry, Held, Intent, Pinned, Record, Tips};
+use crate::{DecodeError, FileEntry, Held, Intent, PinState, Pinned, Record, Tips};
 
 const MAGIC: &str = "trail-render-record";
 const FORMAT: u64 = 2;
@@ -130,9 +130,10 @@ fn file((path, entry): (&String, &FileEntry)) -> Value {
 }
 
 fn pinned((path, file): (&String, &Pinned)) -> Value {
-    let held = file.held.as_ref().map_or(Value::Null, |held| {
-        object([("hash", text(held.hash)), ("reason", text(&held.reason))])
-    });
+    let held = match &file.state {
+        PinState::Held(held) => object([("hash", text(held.hash)), ("reason", text(&held.reason))]),
+        PinState::PendingCheck => Value::Null,
+    };
     object([
         ("base", file.base.as_ref().map_or(Value::Null, tips)),
         ("entity", text(file.entity)),
@@ -149,11 +150,11 @@ fn read_pinned(root: &Object) -> Result<BTreeMap<String, Pinned>, DecodeError> {
             Value::Null => None,
             value => Some(read_tips(value)?),
         };
-        let held = match member(item, "held")? {
-            Value::Null => None,
+        let state = match member(item, "held")? {
+            Value::Null => PinState::PendingCheck,
             value => {
                 let held = members(value, "held", ["hash", "reason"])?;
-                Some(Held {
+                PinState::Held(Held {
                     hash: parsed(held, "hash")?,
                     reason: string(held, "reason")?.to_owned(),
                 })
@@ -165,7 +166,7 @@ fn read_pinned(root: &Object) -> Result<BTreeMap<String, Pinned>, DecodeError> {
                 Pinned {
                     entity: parsed(item, "entity")?,
                     base,
-                    held,
+                    state,
                 },
             )
             .is_some()
