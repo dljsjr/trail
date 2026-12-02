@@ -13,7 +13,10 @@ layer = "storage"
 [dependencies]
 thiserror.workspace = true
 trail-fsync = { path = "../trail-fsync" }
+trail-git-config = { path = "../trail-git-config" }
 trail-layout = { path = "../trail-layout" }
 
 [dev-dependencies]
+trail-discover = { path = "../trail-discover" }
+trail-repo-check = { path = "../trail-repo-check" }
 trail-testkit = { path = "../trail-testkit" }

@@ -5,6 +5,7 @@ use std::{
 };
 
 use trail_fsync::Durability;
+use trail_git_config::ConfiguredRemote;
 use trail_layout::{RemoteName, STORE_REF_PREFIX};
 
 #[derive(Debug, thiserror::Error)]
@@ -47,18 +48,19 @@ impl From<Output> for GitExit {
     }
 }
 
-pub fn fetch(git_dir: &Path, remote: &RemoteName, durability: Durability) -> Result<(), Error> {
-    let output = fetch_command(git_dir, remote, durability)
+pub fn fetch(remote: &ConfiguredRemote<'_>, durability: Durability) -> Result<(), Error> {
+    let output = fetch_command(remote.git_dir(), remote.name(), durability)
+        .current_dir(remote.working_dir())
         .output()
         .map_err(|source| Error::FetchSpawn {
-            remote: remote.clone(),
+            remote: remote.name().clone(),
             source,
         })?;
     if output.status.success() {
         Ok(())
     } else {
         Err(Error::FetchFailed {
-            remote: remote.clone(),
+            remote: remote.name().clone(),
             source: output.into(),
         })
     }

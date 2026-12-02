@@ -1889,6 +1889,7 @@ dependencies = [
  "trail-discover",
  "trail-fsync",
  "trail-id",
+ "trail-layout",
  "trail-repo-check",
  "trail-testkit",
 ]
@@ -2171,8 +2172,11 @@ name = "trail-transport"
 version = "0.0.0"
 dependencies = [
  "thiserror",
+ "trail-discover",
  "trail-fsync",
+ "trail-git-config",
  "trail-layout",
+ "trail-repo-check",
  "trail-testkit",
 ]
 

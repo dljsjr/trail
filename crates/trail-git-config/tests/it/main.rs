@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+mod remote;
+
 use std::path::Path;
 use std::process::Command;
 

@@ -1,6 +1,8 @@
 use std::{fs, path::Path};
 
 use trail_fsync::Durability;
+use trail_git_config::remote;
+use trail_repo_check::{Checked, check};
 use trail_testkit::Fixture;
 use trail_transport::{Error, fetch};
 
@@ -14,12 +16,9 @@ fn a_failed_fetch_names_the_remote_and_retains_gits_diagnostic() {
         &["remote", "add", "fork", missing.to_str().unwrap()],
     );
 
-    let error = fetch(
-        &local.join(".git"),
-        &"fork".parse().unwrap(),
-        Durability::Off,
-    )
-    .unwrap_err();
+    let repo = checked(&local);
+    let remote = remote(&repo, &"fork".parse().unwrap()).unwrap();
+    let error = fetch(&remote, Durability::Off).unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -34,25 +33,62 @@ fn a_failed_fetch_names_the_remote_and_retains_gits_diagnostic() {
 }
 
 #[test]
+fn an_empty_remote_clears_stale_tracking_refs_without_needing_local_trail_data() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    f.bare_repo("remote");
+    f.git(&local, &["remote", "add", "fork", "../remote"]);
+    f.git(
+        &local,
+        &["update-ref", "refs/trail-remotes/fork/stale", "HEAD"],
+    );
+    let repo = checked(&local);
+    let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
+
+    fetch(&fork, Durability::Off).unwrap();
+
+    assert!(git_stdout(&f, &local, &["for-each-ref", "refs/trail-remotes/fork/"]).is_empty());
+}
+
+#[test]
+fn fetch_does_not_run_the_local_reference_transaction_hook() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let upstream = f.bare_repo("remote");
+    f.git(
+        &local,
+        &["push", upstream.to_str().unwrap(), "HEAD:refs/trail/config"],
+    );
+    f.git(&local, &["remote", "add", "fork", "../remote"]);
+    install_hook(&local.join(".git/hooks"), "reference-transaction", "exit 1");
+    let repo = checked(&local);
+    let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
+
+    fetch(&fork, Durability::Off).unwrap();
+
+    assert!(!git_stdout(&f, &local, &["for-each-ref", "refs/trail-remotes/fork/"]).is_empty());
+}
+
+#[test]
 fn fetch_updates_and_prunes_only_the_chosen_remotes_tracking_refs() {
     let f = Fixture::new();
     let local = f.git_repo("local");
     let source = f.git_repo("source");
-    let remote = f.bare_repo("remote");
+    let upstream = f.bare_repo("remote");
     f.git(&source, &["commit", "--allow-empty", "-m", "Publish"]);
     f.git(&source, &["tag", "published"]);
     f.git(
         &source,
         &[
             "push",
-            remote.to_str().unwrap(),
+            upstream.to_str().unwrap(),
             "HEAD:refs/trail/config",
             "HEAD:refs/trail/tasks",
             "HEAD:refs/heads/code",
             "refs/tags/published",
         ],
     );
-    f.git(&local, &["remote", "add", "fork", remote.to_str().unwrap()]);
+    f.git(&local, &["remote", "add", "fork", "../remote"]);
     f.git(
         &local,
         &[
@@ -80,7 +116,9 @@ fn fetch_updates_and_prunes_only_the_chosen_remotes_tracking_refs() {
     fs::write(&fetch_head, b"Existing FETCH_HEAD\n").unwrap();
     let before = outside_tracking(&f, &local);
 
-    fetch(&git_dir, &"fork".parse().unwrap(), Durability::Full).unwrap();
+    let repo = checked(&local);
+    let remote = remote(&repo, &"fork".parse().unwrap()).unwrap();
+    fetch(&remote, Durability::Full).unwrap();
 
     assert_eq!(outside_tracking(&f, &local), before);
     assert_eq!(fs::read(&fetch_head).unwrap(), b"Existing FETCH_HEAD\n");
@@ -93,6 +131,19 @@ fn fetch_updates_and_prunes_only_the_chosen_remotes_tracking_refs() {
             "{tip} commit\trefs/trail-remotes/fork/config\n{tip} commit\trefs/trail-remotes/fork/tasks"
         )
     );
+}
+
+fn install_hook(hooks: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::create_dir_all(hooks).unwrap();
+    let hook = hooks.join(name);
+    fs::write(&hook, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn checked(path: &Path) -> Checked {
+    check(trail_discover::discover(path).unwrap()).unwrap()
 }
 
 fn outside_tracking(f: &Fixture, repo: &Path) -> (Vec<String>, String) {

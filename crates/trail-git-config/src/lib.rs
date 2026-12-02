@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+mod configured_remote;
+
+pub use configured_remote::{ConfiguredRemote, remote};
+
 use std::path::{Path, PathBuf};
 
 use trail_fsync::{Durability, Syncer};
 use trail_id::{EntityId, ParseIdError};
+use trail_layout::RemoteName;
 use trail_repo_check::Checked;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -41,6 +46,21 @@ pub enum Error {
         key: &'static str,
         #[source]
         source: std::string::FromUtf8Error,
+    },
+    #[error("Git remote `{0}` isn't configured")]
+    UnconfiguredRemote(RemoteName),
+    #[error("Git setting `remote.{remote}.fetch` has an invalid refspec: `{}`", .refspec.escape_debug())]
+    FetchRefspec {
+        remote: RemoteName,
+        refspec: String,
+        #[source]
+        source: gix::Error,
+    },
+    #[error("Git setting `remote.{remote}.fetch` maps a pushed Trail ref outside `{prefix}`: `{}`", .refspec.escape_debug())]
+    PushTrackingRefspec {
+        remote: RemoteName,
+        prefix: String,
+        refspec: String,
     },
     #[error("Git setting `trail.identity` isn't a valid identity ID")]
     Identity(#[from] ParseIdError),
