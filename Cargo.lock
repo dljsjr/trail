@@ -2009,6 +2009,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-opindex"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-id",
+ "trail-op",
+]
+
+[[package]]
 name = "trail-output"
 version = "0.0.0"
 dependencies = [

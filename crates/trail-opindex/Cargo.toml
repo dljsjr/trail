@@ -1,0 +1,16 @@
+[package]
+name = "trail-opindex"
+description = "The operation index: which commits introduced each operation, and causality (SDD 7.3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+thiserror.workspace = true
+trail-id = { path = "../trail-id" }
+trail-op = { path = "../trail-op" }
