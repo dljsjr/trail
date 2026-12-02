@@ -11,7 +11,8 @@ mod payload;
 
 pub use decode::decode;
 pub use encode::{
-    encode_concurrent_conflict, encode_create, encode_resolve, encode_set_body, encode_set_field,
+    encode_concurrent_conflict, encode_create, encode_relation, encode_resolve, encode_set_body,
+    encode_set_field,
 };
 pub use error::Error;
 pub use names::{FieldName, InvalidFieldName, RelationType};

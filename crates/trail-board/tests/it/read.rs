@@ -26,10 +26,6 @@ impl BoardRenderer for DuringWrite {
         result
     }
 
-    fn before_write(&mut self) -> Result<(), RenderError> {
-        Ok(())
-    }
-
     fn after_write(&mut self, _: &BoardView) -> Result<(), RenderError> {
         Ok(())
     }

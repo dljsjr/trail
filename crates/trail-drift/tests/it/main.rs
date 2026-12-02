@@ -390,6 +390,33 @@ fn an_edited_body_cannot_store_a_carriage_return() {
     );
 }
 
+#[test]
+fn editing_or_replacing_a_conflict_block_holds_the_file() {
+    let text = task_text(
+        "title: First\n<<<<<<< conflict field priority: side 1 of 2\npriority: HIGH\n||||||| base\npriority: MEDIUM\n=======\npriority: LOW\n>>>>>>> conflict field priority: side 2 of 2",
+        "",
+    );
+    let base = read(&text);
+    let edited_values = read(&text.replace("priority: HIGH", "priority: MEDIUM"));
+    let plain = page("Edited title", "LOW");
+    for edited in [&edited_values, &plain] {
+        assert!(compare(edited, &base, &base).is_err());
+    }
+    let unedited_block = read(
+        &text
+            .replace("title: First", "title: Edited")
+            .replace("priority: HIGH", "priority: 'HIGH'"),
+    );
+    let edits = compare(&unedited_block, &base, &base).unwrap();
+    assert_eq!(
+        edits,
+        [Assignment::Field {
+            field: "title".parse().unwrap(),
+            value: Value::String("Edited".into()),
+        }]
+    );
+}
+
 fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
 }

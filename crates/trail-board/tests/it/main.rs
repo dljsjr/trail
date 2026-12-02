@@ -47,9 +47,6 @@ impl BoardRenderer for &mut RenderLog {
     fn before_read(&mut self) -> Result<(), RenderError> {
         Ok(())
     }
-    fn before_write(&mut self) -> Result<(), RenderError> {
-        Ok(())
-    }
     fn after_write(&mut self, board: &BoardView) -> Result<(), RenderError> {
         self.0.push(board.clone());
         Ok(())

@@ -30,7 +30,7 @@ fn board(fixture: &Fixture, root: &std::path::Path) -> GitBoard<Renderer> {
 }
 
 #[test]
-fn a_board_renders_its_tasks_and_refuses_every_command_after_a_hand_edit() {
+fn a_board_keeps_a_bad_edit_but_still_writes_other_tasks() {
     let fixture = Fixture::new();
     let root = fixture.git_repo("repo");
     let mut board = board(&fixture, &root);
@@ -50,8 +50,9 @@ fn a_board_renders_its_tasks_and_refuses_every_command_after_a_hand_edit() {
 
     fs::write(&page, "hand edit\n").unwrap();
 
-    let refused = board.task_create(&app, None, draft("Second")).unwrap_err();
-    assert!(matches!(refused, Error::CheckRender(_)));
+    board.task_create(&app, None, draft("Second")).unwrap();
+    let refused = board.task_reopen(&task.key.parse().unwrap()).unwrap_err();
+    assert!(matches!(refused, Error::HeldEdit { .. }));
     let read = board.task_show(&task.key.parse().unwrap()).unwrap_err();
     assert!(matches!(read, Error::CheckRender(_)));
     assert_eq!(fs::read_to_string(&page).unwrap(), "hand edit\n");

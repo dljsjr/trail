@@ -1,14 +1,14 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use trail_board::{BoardRenderer, BoardTips, BoardView, RenderError};
+use trail_board::{BoardRenderer, BoardView, DriftScan, RenderError, RenderUpdate, RenderedPages};
 use trail_discover::Location;
 use trail_render_record::{FileEntry, Hash, Intent, Record, RecordFile, Tips};
 
 use crate::Error;
-use crate::pages::{Page, pages};
+use crate::pages::pages;
 
 /// Git and jj ignore every file in the directory, this file included.
 const IGNORE_FILE: &[u8] = b"*\n";
@@ -43,19 +43,83 @@ impl BoardRenderer for Renderer {
             .map_err(Into::into)
     }
 
-    fn before_write(&mut self) -> Result<(), RenderError> {
-        self.before_read()
-    }
-
     fn after_write(&mut self, board: &BoardView) -> Result<(), RenderError> {
         self.target
             .as_ref()
-            .map_or(Ok(()), |target| target.render(board))
+            .map_or(Ok(()), |target| target.render(board, None))
             .map_err(Into::into)
+    }
+
+    fn pages(&self, board: &BoardView) -> Result<RenderedPages, RenderError> {
+        self.target
+            .as_ref()
+            .map_or_else(|| Ok(BTreeMap::new()), |_| pages(board))
+            .map_err(Into::into)
+    }
+
+    fn scan(&self, tip: &RenderedPages) -> Result<Option<DriftScan>, RenderError> {
+        self.target
+            .as_ref()
+            .map(|target| target.scan(tip))
+            .transpose()
+            .map_err(Into::into)
+    }
+
+    fn after_import(&mut self, board: &BoardView, update: RenderUpdate) -> Result<(), RenderError> {
+        if let Some(target) = &self.target {
+            target.render(board, Some(update))?;
+        }
+        Ok(())
     }
 }
 
 impl Target {
+    fn scan(&self, tip: &RenderedPages) -> Result<DriftScan, Error> {
+        let record = self.record.load()?;
+        let mut paths: BTreeSet<_> = tip.keys().collect();
+        if let Some(record) = &record {
+            paths.extend(record.files.keys());
+            paths.extend(record.pinned.keys());
+        }
+        let mut changed = BTreeMap::new();
+        for path in paths {
+            let entry = record.as_ref().and_then(|record| record.files.get(path));
+            let intended = record
+                .as_ref()
+                .and_then(|record| record.intent.as_ref())
+                .and_then(|intent| intent.files.get(path));
+            let file = self.tasks_dir.join(path);
+            let current = match entry {
+                Some(entry) => entry.current_hash(&file)?,
+                None => Hash::of_file(&file)?,
+            };
+            let Some(current) = current else { continue };
+            if entry.is_some_and(|entry| entry.hash == current) || intended == Some(&current) {
+                continue;
+            }
+            if entry.is_none()
+                && tip
+                    .get(path)
+                    .is_some_and(|page| Hash::of(&page.bytes) == current)
+            {
+                continue;
+            }
+            match std::fs::read(&file) {
+                Ok(bytes) => {
+                    changed.insert(path.clone(), bytes);
+                }
+                Err(source) if source.kind() == ErrorKind::NotFound => {}
+                Err(source) => {
+                    return Err(trail_render_record::Error::Io { path: file, source }.into());
+                }
+            }
+        }
+        Ok(DriftScan {
+            directory: self.tasks_dir.clone(),
+            record,
+            changed,
+        })
+    }
     /// Stops at the first rendered file that holds bytes that neither the
     /// record nor an interrupted render's intent accounts for.
     fn stop_on_hand_edit(&self) -> Result<(), Error> {
@@ -63,7 +127,11 @@ impl Target {
             return Ok(());
         };
         let intended = record.intent.iter().flat_map(|intent| intent.files.keys());
-        self.refuse_hand_edits(&record, record.files.keys().chain(intended))
+        self.refuse_hand_edits(
+            &record,
+            record.files.keys().chain(intended),
+            &BTreeMap::new(),
+        )
     }
 
     /// A file that holds an unimported value is never replaced or removed
@@ -73,6 +141,7 @@ impl Target {
         &self,
         record: &Record,
         paths: impl IntoIterator<Item = &'a String>,
+        accepted: &BTreeMap<String, Hash>,
     ) -> Result<(), Error> {
         for path in paths {
             let file = self.tasks_dir.join(path);
@@ -89,7 +158,9 @@ impl Target {
                 None => Hash::of_file(&file)?,
             };
             if current.is_some_and(|hash| {
-                entry.is_none_or(|entry| hash != entry.hash) && Some(&hash) != intended
+                entry.is_none_or(|entry| hash != entry.hash)
+                    && Some(&hash) != intended
+                    && accepted.get(path) != Some(&hash)
             }) {
                 return Err(Error::HandEdited { path: file });
             }
@@ -101,18 +172,38 @@ impl Target {
     /// recorded files that have no page now. The intent goes into the record
     /// first and the final record last, so that a crash in between leaves a
     /// record that explains every file on disk.
-    fn render(&self, board: &BoardView) -> Result<(), Error> {
+    fn render(&self, board: &BoardView, update: Option<RenderUpdate>) -> Result<(), Error> {
         let pages = pages(board)?;
-        let tips = tips(&board.tips);
+        let tips = board.tips.clone();
         let old = self.record.load()?.unwrap_or_else(nothing_rendered);
+        let update = update.unwrap_or_else(|| RenderUpdate {
+            pinned: old.pinned.clone(),
+            ..Default::default()
+        });
         let Plan {
-            kept,
-            to_write,
-            removed,
+            mut kept,
+            mut to_write,
+            mut removed,
         } = self.plan(&pages, &old.files)?;
-        self.refuse_hand_edits(&old, to_write.keys().chain(removed.iter().copied()))?;
+        for path in update.pinned.keys() {
+            to_write.remove(path);
+            removed.retain(|candidate| *candidate != path);
+            if let Some(entry) = old.files.get(path) {
+                kept.insert(path.clone(), entry.clone());
+            }
+        }
+        self.refuse_hand_edits(
+            &old,
+            to_write.keys().chain(removed.iter().copied()),
+            &update.accepted,
+        )?;
         self.write_ignore_file()?;
-        if to_write.is_empty() && removed.is_empty() && tips == old.tips {
+        if to_write.is_empty()
+            && removed.is_empty()
+            && tips == old.tips
+            && old.pinned == update.pinned
+            && old.intent.is_none()
+        {
             return Ok(());
         }
 
@@ -144,7 +235,7 @@ impl Target {
             tips,
             intent: None,
             files,
-            pinned: BTreeMap::new(),
+            pinned: update.pinned,
         })?;
         Ok(())
     }
@@ -159,7 +250,7 @@ impl Target {
 
     fn plan<'a>(
         &self,
-        pages: &BTreeMap<String, Page>,
+        pages: &RenderedPages,
         recorded: &'a BTreeMap<String, FileEntry>,
     ) -> Result<Plan<'a>, Error> {
         let mut kept = BTreeMap::new();
@@ -216,13 +307,5 @@ fn nothing_rendered() -> Record {
         intent: None,
         files: BTreeMap::new(),
         pinned: BTreeMap::new(),
-    }
-}
-
-fn tips(tips: &BoardTips) -> Tips {
-    Tips {
-        identities: tips.identities.clone(),
-        tasks: tips.tasks.clone(),
-        projects: tips.projects.clone(),
     }
 }

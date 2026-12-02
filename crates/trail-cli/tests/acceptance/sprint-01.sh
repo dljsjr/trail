@@ -57,14 +57,13 @@ board() {
   page="$d/.trail/tasks/APP/$b.md"
   grep -q 'IN PROGRESS' "$page" || fail "rendered page $page"
 
-  # A hand edit stops every command, which names the file and leaves it alone.
+  # A malformed page keeps its bytes and doesn't stop a write to another task.
   cp "$page" "$work/page.bak"
-  echo "hand edit" >>"$page"
-  if t task update "$a" --priority HIGH 2>"$work/err"; then fail "write after a hand edit in $d"; fi
-  grep -q "$b" "$work/err" || fail "the error does not name the edited file"
+  printf '%s\n' 'hand edit' >"$page"
+  t task update "$a" --priority HIGH 2>"$work/err"
+  grep -q "$b" "$work/err" || fail "the warning does not name the edited file"
   grep -q 'hand edit' "$page" || fail "the hand edit was overwritten"
   cp "$work/page.bak" "$page"
-  t task update "$a" --priority HIGH
 }
 
 # Plain Git.

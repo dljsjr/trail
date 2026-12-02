@@ -127,6 +127,10 @@ impl Vocabulary {
             .any(|closed| Some(closed.as_str()) == stored_status)
     }
 
+    pub fn relation_types(&self) -> &[RelationType] {
+        &self.relation_types
+    }
+
     pub fn task_identity_fields(&self) -> &[&str] {
         self.task_identity_fields
     }

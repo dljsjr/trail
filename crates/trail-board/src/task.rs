@@ -2,13 +2,16 @@ use trail_backend::Backend;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{BoardKeys, ProjectKey, TaskRef};
-use trail_op::{EntityType, OpKind};
+use trail_op::EntityType;
+use trail_payload::Assignment;
 use trail_task::{Changes, Draft, Edit, Patch};
 use trail_vocab::{TaskResolution, TaskStatus};
 
 use crate::{
-    Board, BoardRenderer, BoardView, Error, IdentityConfig, TaskView, project::resolve_project,
-    state::State, write::Command,
+    Board, BoardRenderer, BoardView, Error, IdentityConfig, TaskView,
+    project::resolve_project,
+    state::{Entity, State},
+    write::{Change, Command},
 };
 
 #[derive(Debug, Default)]
@@ -39,7 +42,11 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
                 })
                 .transpose()?;
             let create = draft.create(vocabulary, project, parent, author)?;
-            Ok(Command::create(EntityType::Task, create, "Create task")?)
+            Ok(Command {
+                ty: EntityType::Task,
+                change: Change::Create(create),
+                message: "Create task",
+            })
         })?;
         Ok(take_task(view, id))
     }
@@ -81,7 +88,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
                 return Err(Error::IdentityNotFound(assignee));
             }
             task_command(
-                &task.log,
+                task,
                 edit.plan(vocabulary, &task.projection.fields)?,
                 message,
             )
@@ -125,30 +132,24 @@ fn take_task(view: BoardView, id: EntityId) -> TaskView {
 }
 
 fn task_command<'a>(
-    previous: &'a trail_log::Log,
+    previous: &'a Entity,
     patch: Patch,
     message: &'static str,
 ) -> Result<Command<'a>, Error> {
-    let mut ops = patch
+    let mut assignments: Vec<_> = patch
         .fields
         .into_iter()
-        .map(|(field, value)| {
-            Ok((
-                OpKind::SetField,
-                trail_payload::encode_set_field(field, value)?,
-            ))
-        })
-        .collect::<Result<Vec<_>, trail_op::Error>>()?;
+        .map(|(field, value)| Assignment::Field { field, value })
+        .collect();
     if let Some(body) = patch.body {
-        ops.push((OpKind::SetBody, trail_payload::encode_set_body(body)?));
+        assignments.push(Assignment::Body(body));
     }
-    if ops.is_empty() {
+    if assignments.is_empty() {
         return Err(Error::EmptyUpdate);
     }
     Ok(Command {
         ty: EntityType::Task,
-        previous: Some(previous),
-        ops,
+        change: Change::Edit(previous, assignments),
         message,
     })
 }

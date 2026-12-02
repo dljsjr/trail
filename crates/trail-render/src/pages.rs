@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_board::{BoardView, ProjectView, TaskView};
+use trail_board::{BoardView, ProjectView, RenderedPage, RenderedPages, TaskView};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -10,16 +10,11 @@ use trail_payload::{FieldName, RelationType};
 
 use crate::{Error, conflicts::conflict_block};
 
-pub(crate) struct Page {
-    pub entity: EntityId,
-    pub bytes: Vec<u8>,
-}
-
 /// The page of every entity that has one, by path relative to the rendered
 /// task directory. An entity that holds operations this version does not
 /// understand, a task without a placement or times, and a project without a
 /// key or times have no page.
-pub(crate) fn pages(view: &BoardView) -> Result<BTreeMap<String, Page>, Error> {
+pub(crate) fn pages(view: &BoardView) -> Result<RenderedPages, Error> {
     let mut pages = BTreeMap::new();
     let mut by_key: BTreeMap<&str, Vec<(EntityId, ProjectPage)>> = BTreeMap::new();
     for project in &view.projects {
@@ -48,9 +43,12 @@ pub(crate) fn pages(view: &BoardView) -> Result<BTreeMap<String, Page>, Error> {
     Ok(pages)
 }
 
-fn rendered(entity: EntityId, page: Result<String, trail_page::Error>) -> Result<Page, Error> {
+fn rendered(
+    entity: EntityId,
+    page: Result<String, trail_page::Error>,
+) -> Result<RenderedPage, Error> {
     let text = page.map_err(|source| Error::Page { entity, source })?;
-    Ok(Page {
+    Ok(RenderedPage {
         entity,
         bytes: text.into_bytes(),
     })

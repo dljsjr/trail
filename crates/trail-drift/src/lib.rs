@@ -17,6 +17,8 @@ pub enum HeldReason {
     Placement,
     #[error("Renaming a project in its file isn't supported yet")]
     ProjectKey,
+    #[error("Trail can't import changes to a conflict block yet")]
+    ConflictBlock,
     #[error(transparent)]
     FieldName(#[from] InvalidFieldName),
     #[error("`{reference}` isn't a task reference")]
@@ -82,6 +84,14 @@ pub fn compare(
     tip: &Page,
     context: &PageContext<'_>,
 ) -> Result<Vec<Assignment>, HeldReason> {
+    if edited.blocks.len() != base.blocks.len()
+        || base
+            .blocks
+            .iter()
+            .any(|block| !edited.blocks.contains(block))
+    {
+        return Err(HeldReason::ConflictBlock);
+    }
     match context.kind {
         PageKind::Task if changed(placement(edited), placement(base), placement(tip)) => {
             return Err(HeldReason::Placement);

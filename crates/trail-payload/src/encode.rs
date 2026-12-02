@@ -4,7 +4,7 @@ use trail_id::OpId;
 use trail_jcs::{Object, Value, canonicalize_object};
 use trail_op::CanonicalObject;
 
-use crate::{Create, FieldName, PartValue, Placement, Resolution, Resolve, Target};
+use crate::{Create, FieldName, PartValue, Placement, Relation, Resolution, Resolve, Target};
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
     let fields = Object::new(
@@ -95,6 +95,13 @@ fn target_set(targets: &[Target]) -> Value {
 
 pub fn encode_set_body(body: String) -> Result<CanonicalObject, trail_op::Error> {
     encode_object(object([("body", Value::String(body))]))
+}
+
+pub fn encode_relation(relation: Relation) -> Result<CanonicalObject, trail_op::Error> {
+    encode_object(object([
+        ("relation", Value::String(relation.relation.to_string())),
+        ("peer", Value::String(relation.peer.to_string())),
+    ]))
 }
 
 impl From<Placement> for Value {

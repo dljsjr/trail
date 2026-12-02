@@ -10,11 +10,11 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
             if state.project_keys.values().any(|key| key == draft.key()) {
                 return Err(Error::DuplicateProject(draft.key().clone()));
             }
-            Ok(write::Command::create(
-                trail_op::EntityType::Project,
-                draft.create(),
-                "Create project",
-            )?)
+            Ok(write::Command {
+                ty: trail_op::EntityType::Project,
+                change: write::Change::Create(draft.create()),
+                message: "Create project",
+            })
         })?;
         Ok(view
             .projects

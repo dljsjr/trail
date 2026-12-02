@@ -35,6 +35,30 @@ impl State {
         let identities = store.snapshot(EntityType::Identity)?;
         let projects = store.snapshot(EntityType::Project)?;
         let tasks = store.snapshot(EntityType::Task)?;
+        Self::from_snapshots(store, identities, projects, tasks)
+    }
+
+    pub fn read_at<B: Backend>(
+        store: &Store<B>,
+        tips: &trail_render_record::Tips,
+    ) -> Result<Self, Error> {
+        let parse = |tip: &Option<String>| {
+            tip.as_ref()
+                .map(|id| id.parse().map_err(|_| Error::RecordedTip(id.clone())))
+                .transpose()
+        };
+        let identities = store.snapshot_at(EntityType::Identity, parse(&tips.identities)?)?;
+        let projects = store.snapshot_at(EntityType::Project, parse(&tips.projects)?)?;
+        let tasks = store.snapshot_at(EntityType::Task, parse(&tips.tasks)?)?;
+        Self::from_snapshots(store, identities, projects, tasks)
+    }
+
+    fn from_snapshots<B: Backend>(
+        store: &Store<B>,
+        identities: Snapshot<'_, B>,
+        projects: Snapshot<'_, B>,
+        tasks: Snapshot<'_, B>,
+    ) -> Result<Self, Error> {
         let tips = BoardTips {
             identities: identities.tip().map(|tip| tip.to_string()),
             tasks: tasks.tip().map(|tip| tip.to_string()),
@@ -56,6 +80,18 @@ impl State {
             minimum: store.config().min_key_length,
             tips,
         })
+    }
+
+    pub fn entity(&self, ty: EntityType, id: EntityId) -> Option<&Entity> {
+        match ty {
+            EntityType::Identity => self.identities.get(&id),
+            EntityType::Project => self.projects.get(&id),
+            EntityType::Task => self.tasks.get(&id),
+        }
+    }
+
+    pub fn tips(&self) -> &BoardTips {
+        &self.tips
     }
 
     pub fn writable_task(&self, id: EntityId) -> Result<&Entity, Error> {

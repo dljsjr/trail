@@ -150,7 +150,7 @@ impl Checkout {
     }
 
     pub fn render(&mut self, view: &BoardView) {
-        self.renderer.before_write().unwrap();
+        self.renderer.before_read().unwrap();
         self.renderer.after_write(view).unwrap();
     }
 }

@@ -3,6 +3,33 @@ use std::fs;
 use crate::Trail;
 
 #[test]
+fn a_locked_write_imports_an_edit_before_its_own_change() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let created = trail.json(&["task", "create", "-p", "APP", "-t", "Original"]);
+    let key = created["key"].as_str().unwrap();
+    let page = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
+    let original = fs::read_to_string(&page).unwrap();
+    fs::write(
+        &page,
+        original.replace("title: Original", "title: Edited in the file"),
+    )
+    .unwrap();
+
+    let updated = trail.json(&["task", "update", key, "--priority", "HIGH"]);
+
+    assert_eq!(updated["title"], "Edited in the file");
+    assert_eq!(updated["priority"], "HIGH");
+    let history = trail.json(&["task", "history", key]);
+    let history = history.as_array().unwrap();
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[1]["source"], "manual_edit");
+    assert_eq!(history[2]["source"], "command");
+    assert_eq!(history[1]["author"], history[2]["author"]);
+    assert!(fs::read_to_string(page).unwrap().contains("priority: HIGH"));
+}
+
+#[test]
 fn creating_a_task_renders_its_page_in_the_discovered_working_tree() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);

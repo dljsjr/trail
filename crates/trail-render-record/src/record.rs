@@ -6,7 +6,7 @@ use crate::{FileEntry, Hash};
 
 /// The tips of the entity refs that rendered files show, as the backend
 /// prints them. `None` means the ref does not exist.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Tips {
     pub identities: Option<String>,
     pub tasks: Option<String>,

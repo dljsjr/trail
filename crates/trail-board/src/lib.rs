@@ -1,6 +1,8 @@
 use std::{
+    collections::BTreeMap,
     error::Error as StdError,
     fmt::Display,
+    path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -13,6 +15,7 @@ use trail_store::{RefObserver, Store};
 use trail_vocab::Vocabulary;
 
 mod conflicts;
+mod drift;
 mod history;
 mod project;
 mod state;
@@ -70,6 +73,14 @@ pub enum Error {
     Task(#[from] trail_task::Error),
     #[error(transparent)]
     CheckRender(RenderError),
+    #[error("Trail's record of the task files has an invalid Git commit ID: {0}")]
+    RecordedTip(String),
+    #[error("Can't use this task file: {}", path.display())]
+    HeldEdit {
+        path: PathBuf,
+        #[source]
+        source: std::sync::Arc<drift::FileRefusal>,
+    },
     #[error("Saved your change, but couldn't update the task files")]
     Render(#[source] RenderError),
 }
@@ -83,21 +94,46 @@ pub trait IdentityConfig {
 
 pub type RenderError = Box<dyn StdError + Send + Sync>;
 
-/// The board owns command ordering. Writes call `before_write` under the
-/// clone lock before moving any ref and `after_write` after all commits, still
-/// under that lock. Reads call `before_read` before showing stored state,
-/// without the lock; when it fails, they take the lock and call it again.
+pub struct RenderedPage {
+    pub entity: EntityId,
+    pub bytes: Vec<u8>,
+}
+
+pub type RenderedPages = BTreeMap<String, RenderedPage>;
+
+pub struct DriftScan {
+    pub directory: PathBuf,
+    pub record: Option<trail_render_record::Record>,
+    pub changed: BTreeMap<String, Vec<u8>>,
+}
+
+#[derive(Default)]
+pub struct RenderUpdate {
+    pub accepted: BTreeMap<String, trail_render_record::Hash>,
+    pub pinned: BTreeMap<String, trail_render_record::Pinned>,
+}
+
+/// The board scans and updates files under the lock. Reads check for a
+/// mismatch before taking the lock.
 pub trait BoardRenderer {
     fn before_read(&mut self) -> Result<(), RenderError>;
-    fn before_write(&mut self) -> Result<(), RenderError>;
     fn after_write(&mut self, board: &BoardView) -> Result<(), RenderError>;
+
+    fn pages(&self, _: &BoardView) -> Result<RenderedPages, RenderError> {
+        Ok(BTreeMap::new())
+    }
+
+    fn scan(&self, _: &RenderedPages) -> Result<Option<DriftScan>, RenderError> {
+        Ok(None)
+    }
+
+    fn after_import(&mut self, _: &BoardView, _: RenderUpdate) -> Result<(), RenderError> {
+        Ok(())
+    }
 }
 
 impl BoardRenderer for () {
     fn before_read(&mut self) -> Result<(), RenderError> {
-        Ok(())
-    }
-    fn before_write(&mut self) -> Result<(), RenderError> {
         Ok(())
     }
     fn after_write(&mut self, _: &BoardView) -> Result<(), RenderError> {

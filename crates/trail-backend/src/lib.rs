@@ -59,7 +59,7 @@ impl<I> FromIterator<(Vec<u8>, I)> for TrackingTips<I> {
 }
 
 pub trait Backend {
-    type Id: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug + Display;
+    type Id: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug + Display + std::str::FromStr;
     type Error: Error + Send + Sync + 'static;
     type Guard<'a>
     where

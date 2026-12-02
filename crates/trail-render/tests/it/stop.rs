@@ -35,7 +35,7 @@ fn an_appended_line_stops_a_write_before_it_and_names_the_file() {
     fs::write(&page, &edited).unwrap();
     checkout.restart();
 
-    let error = checkout.renderer.before_write().unwrap_err();
+    let error = checkout.renderer.before_read().unwrap_err();
 
     assert!(
         error.to_string().contains(page.to_str().unwrap()),
@@ -65,7 +65,7 @@ fn an_edit_of_the_same_size_and_time_stops_a_command() {
     fs::write(&page, bytes.replace("First", "Fiest")).unwrap();
     set_modified(&page, written);
 
-    let error = checkout.renderer.before_write().unwrap_err();
+    let error = checkout.renderer.before_read().unwrap_err();
 
     assert!(
         error.to_string().contains(page.to_str().unwrap()),
@@ -81,7 +81,7 @@ fn a_new_modification_time_on_the_same_bytes_is_not_an_edit() {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000),
     );
 
-    checkout.renderer.before_write().unwrap();
+    checkout.renderer.before_read().unwrap();
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn a_deleted_file_does_not_stop_a_command() {
     let (mut checkout, page) = rendered_checkout();
     fs::remove_file(&page).unwrap();
 
-    checkout.renderer.before_write().unwrap();
+    checkout.renderer.before_read().unwrap();
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn a_damaged_record_stops_a_command_and_names_the_record() {
     let record = checkout.record_file();
     fs::write(record.path(), "garbage").unwrap();
 
-    let error = checkout.renderer.before_write().unwrap_err();
+    let error = checkout.renderer.before_read().unwrap_err();
 
     assert!(
         chain(error.as_ref()).contains(record.path().to_str().unwrap()),
@@ -113,7 +113,7 @@ fn the_next_command_renders_a_ref_move_whose_record_was_never_saved() {
     moved.fields.insert("title".parse().unwrap(), text("Moved"));
     checkout.restart();
 
-    checkout.renderer.before_write().unwrap();
+    checkout.renderer.before_read().unwrap();
     checkout
         .renderer
         .after_write(&board(vec![moved], vec![]))
@@ -143,7 +143,7 @@ fn a_file_written_by_an_interrupted_render_is_not_a_hand_edit() {
         .unwrap();
     checkout.restart();
 
-    checkout.renderer.before_write().unwrap();
+    checkout.renderer.before_read().unwrap();
     checkout.renderer.after_write(&view).unwrap();
 
     let record = checkout.record().unwrap();
@@ -182,7 +182,7 @@ fn an_edit_of_a_file_that_only_an_interrupted_render_created_stops_a_command() {
     fs::write(&edited, "hand edit\n").unwrap();
     checkout.restart();
 
-    let error = checkout.renderer.before_write().unwrap_err();
+    let error = checkout.renderer.before_read().unwrap_err();
 
     assert!(
         error.to_string().contains(edited.to_str().unwrap()),
@@ -209,7 +209,7 @@ fn checkout_with_two_pages() -> Checkout {
 #[test]
 fn a_page_edited_during_a_write_is_not_replaced_when_another_page_changes() {
     let mut checkout = checkout_with_two_pages();
-    checkout.renderer.before_write().unwrap();
+    checkout.renderer.before_read().unwrap();
     let other = checkout.tasks_dir().join(OTHER_PAGE);
     let edited = format!("{}hand edit\n", fs::read_to_string(&other).unwrap());
     fs::write(&other, &edited).unwrap();
@@ -232,7 +232,7 @@ fn a_page_edited_during_a_write_is_not_replaced_when_another_page_changes() {
 #[test]
 fn a_page_edited_during_a_write_is_not_removed() {
     let mut checkout = checkout_with_two_pages();
-    checkout.renderer.before_write().unwrap();
+    checkout.renderer.before_read().unwrap();
     let other = checkout.tasks_dir().join(OTHER_PAGE);
     fs::write(&other, "hand edit\n").unwrap();
 
@@ -251,7 +251,7 @@ fn a_page_edited_during_a_write_is_not_removed() {
 #[test]
 fn the_next_command_stops_on_a_page_edited_during_a_write() {
     let mut checkout = checkout_with_two_pages();
-    checkout.renderer.before_write().unwrap();
+    checkout.renderer.before_read().unwrap();
     let other = checkout.tasks_dir().join(OTHER_PAGE);
     fs::write(&other, "hand edit\n").unwrap();
     checkout
@@ -260,7 +260,7 @@ fn the_next_command_stops_on_a_page_edited_during_a_write() {
         .unwrap_err();
     checkout.restart();
 
-    let error = checkout.renderer.before_write().unwrap_err();
+    let error = checkout.renderer.before_read().unwrap_err();
 
     assert!(
         error.to_string().contains(other.to_str().unwrap()),

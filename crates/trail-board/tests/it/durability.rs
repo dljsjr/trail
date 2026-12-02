@@ -315,8 +315,11 @@ impl BoardRenderer for Drifted {
     fn before_read(&mut self) -> Result<(), RenderError> {
         Err(io::Error::other("APP/a.md was edited").into())
     }
-    fn before_write(&mut self) -> Result<(), RenderError> {
-        Err(io::Error::other("APP/a.md was edited").into())
+    fn scan(
+        &self,
+        _: &trail_board::RenderedPages,
+    ) -> Result<Option<trail_board::DriftScan>, RenderError> {
+        Err(io::Error::other("Couldn't read APP/a.md").into())
     }
     fn after_write(&mut self, _: &BoardView) -> Result<(), RenderError> {
         panic!("cannot render over drift")
@@ -324,7 +327,7 @@ impl BoardRenderer for Drifted {
 }
 
 #[test]
-fn rejects_drift_before_any_entity_ref_moves_or_results_are_shown() {
+fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
     let repo = Mem::default();
     let mut board = Board::init(
         repo.clone(),

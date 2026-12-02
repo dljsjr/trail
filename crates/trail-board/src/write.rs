@@ -2,60 +2,85 @@ use trail_backend::Backend;
 use trail_id::EntityId;
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
-use trail_payload::Create;
-use trail_store::{Locked, NewOperation, Txn};
+use trail_payload::{Assignment, Create};
+use trail_store::{Locked, NewOperation, RefObserver, Txn};
+use trail_vocab::Vocabulary;
 
 use crate::{
-    Board, BoardRenderer, BoardView, Error, IdentityConfig, commit_meta, now,
-    state::{State, text},
+    Board, BoardRenderer, BoardView, Error, IdentityConfig, Wait, commit_meta, now,
+    state::{Entity, State, text},
 };
 
 const CREATE_IDENTITY: &str = "Create identity";
 
 pub(crate) struct Command<'a> {
     pub ty: EntityType,
-    pub previous: Option<&'a Log>,
-    pub ops: Vec<(OpKind, CanonicalObject)>,
+    pub change: Change<'a>,
     pub message: &'static str,
 }
 
-impl Command<'_> {
-    pub fn create(
-        ty: EntityType,
-        create: Create,
-        message: &'static str,
-    ) -> Result<Self, trail_op::Error> {
-        Ok(Self {
-            ty,
-            previous: None,
-            ops: vec![(OpKind::Create, trail_payload::encode_create(create)?)],
-            message,
-        })
-    }
+pub(crate) enum Change<'a> {
+    Create(Create),
+    Edit(&'a Entity, Vec<Assignment>),
+}
 
+impl Change<'_> {
     fn stage<B: Backend>(
         self,
         txn: &mut Txn<'_, '_, B>,
+        ty: EntityType,
         author: Option<EntityId>,
         ts: u64,
+        source: Source,
     ) -> Result<EntityId, Error> {
-        let ops = self
-            .ops
+        let (previous, ops) = match self {
+            Self::Create(create) => (
+                None,
+                vec![(OpKind::Create, trail_payload::encode_create(create)?)],
+            ),
+            Self::Edit(entity, assignments) => (
+                Some(&entity.log),
+                assignments
+                    .into_iter()
+                    .map(encode)
+                    .collect::<Result<_, _>>()?,
+            ),
+        };
+        let ops = ops
             .into_iter()
             .map(|(kind, payload)| NewOperation {
-                entity_type: self.ty,
+                entity_type: ty,
                 kind,
                 payload,
                 author,
-                source: Source::Command,
+                source: source.clone(),
                 ts,
                 resolves: vec![],
                 meta: None,
             })
             .collect();
-        let staged = txn.append(self.previous.map(Log::entity), ops)?;
-        validate(self.ty, self.previous, staged)
+        let staged = txn.append(previous.map(Log::entity), ops)?;
+        validate(ty, previous, staged)
     }
+}
+
+fn encode(assignment: Assignment) -> Result<(OpKind, CanonicalObject), trail_op::Error> {
+    Ok(match assignment {
+        Assignment::Field { field, value } => (
+            OpKind::SetField,
+            trail_payload::encode_set_field(field, value)?,
+        ),
+        Assignment::Body(body) => (OpKind::SetBody, trail_payload::encode_set_body(body)?),
+        Assignment::Relation { relation, held } => (
+            if held {
+                OpKind::AddRelation
+            } else {
+                OpKind::RemoveRelation
+            },
+            trail_payload::encode_relation(relation)?,
+        ),
+        Assignment::Placement(_) => unreachable!("task moves are not supported yet"),
+    })
 }
 
 fn validate(ty: EntityType, previous: Option<&Log>, staged: &[Record]) -> Result<EntityId, Error> {
@@ -79,78 +104,170 @@ struct Author<'a, 'store, B: Backend> {
     pending: Option<Txn<'a, 'store, B>>,
 }
 
-fn author<'a, 'store, B: Backend>(
-    config: &impl IdentityConfig,
-    state: &State,
-    lock: &'a Locked<'store, B>,
-    ts: u64,
-) -> Result<Author<'a, 'store, B>, Error> {
-    if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
-        let projection = &state
-            .identities
-            .get(&id)
-            .ok_or(Error::MissingIdentity(id))?
-            .projection;
-        let (name, email) = match text(projection, "name") {
-            Some(name) => (
-                name.to_owned(),
-                text(projection, "email").unwrap_or_default().to_owned(),
-            ),
-            None => {
-                let user = config.user().map_err(Error::IdentityConfig)?;
-                (user.name().to_owned(), user.email().to_owned())
-            }
-        };
-        return Ok(Author {
+impl<'a, 'store, B: Backend> Author<'a, 'store, B> {
+    fn load(
+        config: &impl IdentityConfig,
+        state: &State,
+        lock: &'a Locked<'store, B>,
+        ts: u64,
+    ) -> Result<Self, Error> {
+        if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
+            let projection = &state
+                .identities
+                .get(&id)
+                .ok_or(Error::MissingIdentity(id))?
+                .projection;
+            let (name, email) = match text(projection, "name") {
+                Some(name) => (
+                    name.to_owned(),
+                    text(projection, "email").unwrap_or_default().to_owned(),
+                ),
+                None => {
+                    let user = config.user().map_err(Error::IdentityConfig)?;
+                    (user.name().to_owned(), user.email().to_owned())
+                }
+            };
+            return Ok(Self {
+                id,
+                name,
+                email,
+                pending: None,
+            });
+        }
+        let user = config.user().map_err(Error::IdentityConfig)?;
+        let mut txn = lock.txn(EntityType::Identity)?;
+        let id = Change::Create(user.create()).stage(
+            &mut txn,
+            EntityType::Identity,
+            None,
+            ts,
+            Source::Command,
+        )?;
+        Ok(Self {
             id,
-            name,
-            email,
-            pending: None,
-        });
+            name: user.name().into(),
+            email: user.email().into(),
+            pending: Some(txn),
+        })
     }
-    let user = config.user().map_err(Error::IdentityConfig)?;
-    let command = Command::create(EntityType::Identity, user.create(), CREATE_IDENTITY)?;
-    let mut txn = lock.txn(EntityType::Identity)?;
-    let id = command.stage(&mut txn, None, ts)?;
-    Ok(Author {
-        id,
-        name: user.name().into(),
-        email: user.email().into(),
-        pending: Some(txn),
-    })
+
+    fn commit_identity(
+        &mut self,
+        config: &impl IdentityConfig,
+        observer: &mut dyn RefObserver<B::Id>,
+        ts: u64,
+    ) -> Result<(), Error> {
+        if let Some(pending) = self.pending.take() {
+            self.commit(pending, observer, ts, CREATE_IDENTITY)?;
+            config.set_identity(self.id).map_err(Error::SaveIdentity)?;
+        }
+        Ok(())
+    }
+    fn commit(
+        &self,
+        txn: Txn<'_, '_, B>,
+        observer: &mut dyn RefObserver<B::Id>,
+        ts: u64,
+        message: &str,
+    ) -> Result<(), Error> {
+        txn.commit(&commit_meta(&self.name, &self.email, ts, message), observer)?;
+        Ok(())
+    }
+}
+
+pub(crate) struct LockedBoard<'a, B: Backend, C, R> {
+    pub store: &'a trail_store::Store<B>,
+    pub lock: Locked<'a, B>,
+    pub observer: &'a mut dyn RefObserver<B::Id>,
+    pub config: &'a C,
+    pub renderer: &'a mut R,
+    pub vocabulary: &'a Vocabulary,
+    pub notify: &'a Wait,
+    pub state: State,
+    pub held: crate::drift::HeldFiles,
+}
+
+impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
+    pub fn import(&mut self, edits: crate::drift::Edits) -> Result<(), Error> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let ts = now()?;
+        let mut author = Author::load(self.config, &self.state, &self.lock, ts)?;
+        let mut txns = Vec::new();
+        for (ty, group) in [
+            (EntityType::Project, edits.projects),
+            (EntityType::Task, edits.tasks),
+        ] {
+            if group.is_empty() {
+                continue;
+            }
+            let mut txn = self.lock.txn(ty)?;
+            for (entity, assignments) in group {
+                let existing = self
+                    .state
+                    .entity(ty, entity)
+                    .expect("planned file edit has an existing entity");
+                Change::Edit(existing, assignments).stage(
+                    &mut txn,
+                    ty,
+                    Some(author.id),
+                    ts,
+                    Source::ManualEdit,
+                )?;
+            }
+            txns.push(txn);
+        }
+        author.commit_identity(self.config, self.observer, ts)?;
+        for txn in txns {
+            author.commit(txn, self.observer, ts, "Import hand edits")?;
+        }
+        self.state = State::read(self.store)?;
+        Ok(())
+    }
 }
 
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
+    pub(crate) fn lock(&mut self) -> Result<LockedBoard<'_, B, C, R>, Error> {
+        let lock = self.store.lock(&self.waiting)?;
+        let state = State::read(&self.store)?;
+        let mut board = LockedBoard {
+            store: &self.store,
+            lock,
+            observer: self.observer.as_mut(),
+            config: &self.clone_config,
+            renderer: &mut self.renderer,
+            vocabulary: &self.vocabulary,
+            notify: &self.waiting,
+            state,
+            held: Default::default(),
+        };
+        board.prelude()?;
+        Ok(board)
+    }
+
     pub(crate) fn write(
         &mut self,
-        prepare: impl for<'a> FnOnce(
-            &'a State,
-            &trail_vocab::Vocabulary,
-            EntityId,
-        ) -> Result<Command<'a>, Error>,
+        prepare: impl for<'a> FnOnce(&'a State, &Vocabulary, EntityId) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, BoardView), Error> {
-        let lock = self.store.lock(&self.waiting)?;
-        self.renderer.before_write().map_err(Error::CheckRender)?;
+        let board = self.lock()?;
         let ts = now()?;
-        let state = State::read(&self.store)?;
-        let author = author(&self.clone_config, &state, &lock, ts)?;
-        let command = prepare(&state, &self.vocabulary, author.id)?;
-        let mut txn = lock.txn(command.ty)?;
-        let message = command.message;
-        let id = command.stage(&mut txn, Some(author.id), ts)?;
-
-        if let Some(pending) = author.pending {
-            let meta = commit_meta(&author.name, &author.email, ts, CREATE_IDENTITY);
-            pending.commit(&meta, self.observer.as_mut())?;
-            self.clone_config
-                .set_identity(author.id)
-                .map_err(Error::SaveIdentity)?;
+        let mut author = Author::load(board.config, &board.state, &board.lock, ts)?;
+        let command = prepare(&board.state, board.vocabulary, author.id)?;
+        if let Change::Edit(entity, _) = &command.change {
+            board.held.refuse(entity.log.entity())?;
         }
-        let meta = commit_meta(&author.name, &author.email, ts, message);
-        txn.commit(&meta, self.observer.as_mut())?;
+        let mut txn = board.lock.txn(command.ty)?;
+        let id =
+            command
+                .change
+                .stage(&mut txn, command.ty, Some(author.id), ts, Source::Command)?;
 
-        let view = State::read(&self.store)?.view();
-        self.renderer.after_write(&view).map_err(Error::Render)?;
+        author.commit_identity(board.config, board.observer, ts)?;
+        author.commit(txn, board.observer, ts, command.message)?;
+
+        let view = State::read(board.store)?.view();
+        board.renderer.after_write(&view).map_err(Error::Render)?;
         Ok((id, view))
     }
 }
