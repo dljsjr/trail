@@ -22,7 +22,7 @@ pub(crate) enum Entry<I> {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("Couldn't save Trail's local history index: {path}.")]
+#[error("Couldn't save Trail's local history index: {path}")]
 pub struct SaveError {
     path: PathBuf,
     #[source]

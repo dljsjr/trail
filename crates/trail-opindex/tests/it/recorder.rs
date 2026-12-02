@@ -97,7 +97,7 @@ fn a_file_that_cannot_be_written_is_reported_once_and_the_writes_go_on() {
     assert_eq!(
         *reports.borrow(),
         [format!(
-            "Couldn't save Trail's local history index: {}.",
+            "Couldn't save Trail's local history index: {}",
             history.index_path().display()
         )]
     );

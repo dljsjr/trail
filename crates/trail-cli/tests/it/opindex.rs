@@ -31,7 +31,7 @@ fn an_index_that_cannot_be_saved_is_a_warning_and_the_write_goes_on() {
     assert!(run.stdout.starts_with("APP: App\n"), "{}", run.stdout);
     let index = index.canonicalize().unwrap();
     let warning = format!(
-        "Warning: Couldn't save Trail's local history index: {}.\nCaused by: ",
+        "Warning: Couldn't save Trail's local history index: {}\nCaused by: ",
         index.display()
     );
     assert!(run.stderr.starts_with(&warning), "{}", run.stderr);
