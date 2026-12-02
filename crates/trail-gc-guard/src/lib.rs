@@ -51,16 +51,10 @@ impl Error {
     }
 }
 
-/// The `git gc` that a confirmation gave up on.
+/// The `git gc` that a confirmation gave up on, as `process N on HOST`.
 #[derive(Debug, thiserror::Error)]
 #[error("`git gc` ({0}) was still running after 10 minutes")]
-pub struct StillRunning(Gc);
-
-impl From<Gc> for StillRunning {
-    fn from(gc: Gc) -> Self {
-        Self(gc)
-    }
-}
+pub struct StillRunning(pub String);
 
 /// The `git gc` that a `gc.pid` file names.
 #[derive(Debug, PartialEq, Eq)]
@@ -136,7 +130,7 @@ fn wait(path: &Path, limit: Duration, waiting: &dyn Fn(&dyn Display)) -> Result<
         if start.elapsed() >= limit {
             return Err(Error::StillRunning {
                 path: path.to_owned(),
-                source: gc.into(),
+                source: StillRunning(gc.to_string()),
             });
         }
         thread::sleep(POLL_INTERVAL);
@@ -281,7 +275,7 @@ mod tests {
         assert_eq!(LIMIT, Duration::from_mins(10));
         let error = Error::StillRunning {
             path: PathBuf::from("/x/.git/gc.pid"),
-            source: Gc::parse("123 sonny").unwrap().into(),
+            source: StillRunning(Gc::parse("123 sonny").unwrap().to_string()),
         };
 
         assert_eq!(error.to_string(), "Couldn't confirm your change");

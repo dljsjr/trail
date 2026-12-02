@@ -1,5 +1,6 @@
 mod acceptance;
 mod errors;
+mod gc;
 mod history;
 mod init;
 mod projects;

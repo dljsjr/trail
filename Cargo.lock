@@ -1820,6 +1820,7 @@ dependencies = [
  "trail-config",
  "trail-discover",
  "trail-fsync",
+ "trail-gc-guard",
  "trail-git-config",
  "trail-id",
  "trail-identity",

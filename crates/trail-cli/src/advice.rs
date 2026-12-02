@@ -132,8 +132,20 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         | trail_store::Error::WrongRecord(_)
         | trail_store::Error::InvalidLog { .. }
         | trail_store::Error::Encode(_)
-        | trail_store::Error::MixedNode(_)
-        | trail_store::Error::Guard(_) => None,
+        | trail_store::Error::MixedNode(_) => None,
+        trail_store::Error::Guard(error) => gc_guard(error),
+    }
+}
+
+fn gc_guard(error: &trail_gc_guard::Error) -> Option<Advice> {
+    match error {
+        trail_gc_guard::Error::StillRunning { path, .. } => hint(format!(
+            "Your change may have been saved. Once `git gc` finishes, check before you run the command again. The `git gc` process file is {}.",
+            path.display()
+        )),
+        trail_gc_guard::Error::Lost { .. } => hint("Run the command again."),
+        trail_gc_guard::Error::Backend(error) => advice(error.as_ref()),
+        trail_gc_guard::Error::GcPid { .. } => None,
     }
 }
 
@@ -338,6 +350,32 @@ mod tests {
         }
         let damaged = trail_store::Error::WrongRecord("0".repeat(52).parse().unwrap());
         assert!(store(damaged).is_none());
+    }
+
+    #[test]
+    fn a_gc_wait_that_gave_up_says_that_the_change_may_be_saved() {
+        let given = store(trail_store::Error::Guard(
+            trail_gc_guard::Error::StillRunning {
+                path: PathBuf::from("/x/.git/gc.pid"),
+                source: trail_gc_guard::StillRunning("process 1 on host".to_owned()),
+            },
+        ));
+
+        assert_eq!(
+            given,
+            hint(
+                "Your change may have been saved. Once `git gc` finishes, check before you run the command again. The `git gc` process file is /x/.git/gc.pid."
+            )
+        );
+    }
+
+    #[test]
+    fn a_lost_write_says_to_run_the_command_again() {
+        let given = store(trail_store::Error::Guard(trail_gc_guard::Error::Lost {
+            name: trail_layout::StoreRef::Config,
+        }));
+
+        assert_eq!(given, hint("Run the command again."));
     }
 
     #[test]
