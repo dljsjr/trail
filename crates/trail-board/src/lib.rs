@@ -12,12 +12,14 @@ use trail_identity::Identity;
 use trail_store::Store;
 use trail_vocab::Vocabulary;
 
+mod history;
 mod project;
 mod state;
 mod task;
 mod view;
 mod write;
 
+pub use history::{Change, Content, Detail, Envelope, FieldValue, Set};
 pub use task::TaskFilter;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
 

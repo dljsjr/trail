@@ -113,7 +113,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     }
 }
 
-fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {
+pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {
     Ok(BoardKeys::new(&state.key_entries(), state.min_key_length()).resolve_task(reference)?)
 }
 

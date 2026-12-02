@@ -7,6 +7,7 @@ use trail_jcs::Value;
 use trail_keys::{BoardKeys, ProjectKey, TaskKeyEntry, unique_prefixes};
 use trail_log::Log;
 use trail_op::EntityType;
+use trail_payload::FieldName;
 use trail_projection::{Projection, project};
 use trail_store::{Snapshot, Store};
 
@@ -57,8 +58,7 @@ impl State {
     pub fn writable_task(&self, id: EntityId) -> Result<&Entity, Error> {
         let task = &self.tasks[&id];
         if task.log.holds_operations_not_understood() {
-            let mut keys =
-                BoardKeys::new(&self.key_entries(), self.min_key_length()).display_keys();
+            let mut keys = self.task_keys();
             let key = keys.remove(&id).expect("every task has a display key");
             return Err(Error::NewerData(key));
         }
@@ -86,8 +86,19 @@ impl State {
             .collect()
     }
 
+    pub fn task_keys(&self) -> BTreeMap<EntityId, String> {
+        BoardKeys::new(&self.key_entries(), self.min_key_length()).display_keys()
+    }
+
+    pub fn project_label(&self, id: EntityId) -> Label {
+        Label {
+            id,
+            name: self.project_keys.get(&id).map(ToString::to_string),
+        }
+    }
+
     pub fn view(&self) -> BoardView {
-        let keys = BoardKeys::new(&self.key_entries(), self.min_key_length()).display_keys();
+        let keys = self.task_keys();
         let identities = self.identity_labels();
         let tasks = self
             .tasks
@@ -109,7 +120,7 @@ impl State {
 
     /// The name of each identity that has one, with the shortest unique id
     /// prefix added when other identities share the name (storage spec 13.4).
-    fn identity_labels(&self) -> BTreeMap<EntityId, String> {
+    pub fn identity_labels(&self) -> BTreeMap<EntityId, String> {
         let mut by_name: BTreeMap<&str, Vec<EntityId>> = BTreeMap::new();
         for (&id, identity) in &self.identities {
             if let Some(name) = text(&identity.projection, "name") {
@@ -135,30 +146,23 @@ impl State {
         keys: &BTreeMap<EntityId, String>,
         identities: &BTreeMap<EntityId, String>,
     ) -> TaskView {
-        let task_label = |id| Label {
-            id,
-            name: keys.get(&id).cloned(),
-        };
-        let identity_label = |field| {
-            let id = text(task, field)?.parse().ok()?;
-            Some(Label {
-                id,
-                name: identities.get(&id).cloned(),
-            })
+        let identity_label = |name: &str| {
+            let name = name.parse().expect("known field names are valid");
+            identity_reference(&name, task.fields.get(&name)?, identities)
         };
         TaskView {
             id: task.entity,
             key: keys[&task.entity].clone(),
-            project: task.placement.as_ref().map(|p| Label {
-                id: p.project,
-                name: self.project_keys.get(&p.project).map(ToString::to_string),
-            }),
+            project: task
+                .placement
+                .as_ref()
+                .map(|p| self.project_label(p.project)),
             kind: task.placement.as_ref().map(|p| p.kind.clone()),
             parent: task
                 .placement
                 .as_ref()
                 .and_then(|p| p.parent)
-                .map(task_label),
+                .map(|id| task_label(id, keys)),
             assignee: identity_label("assignee"),
             reporter: identity_label("reporter"),
             fields: task.fields.clone(),
@@ -168,7 +172,7 @@ impl State {
                 .iter()
                 .map(|link| RelationView {
                     relation: link.relation.clone(),
-                    peer: task_label(link.peer),
+                    peer: task_label(link.peer, keys),
                 })
                 .collect(),
             created_at: task.created_at,
@@ -188,6 +192,33 @@ impl State {
             holds_newer_data: project.holds_newer_data,
         }
     }
+}
+
+pub(crate) fn task_label(id: EntityId, keys: &BTreeMap<EntityId, String>) -> Label {
+    Label {
+        id,
+        name: keys.get(&id).cloned(),
+    }
+}
+
+/// The identity that a field value names, if the field holds identities and the
+/// value is an id (storage spec 5.1).
+pub(crate) fn identity_reference(
+    field: &FieldName,
+    value: &Value,
+    names: &BTreeMap<EntityId, String>,
+) -> Option<Label> {
+    if !matches!(field.as_str(), "assignee" | "reporter") {
+        return None;
+    }
+    let Value::String(text) = value else {
+        return None;
+    };
+    let id = text.parse().ok()?;
+    Some(Label {
+        id,
+        name: names.get(&id).cloned(),
+    })
 }
 
 fn load<B: Backend>(
