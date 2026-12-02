@@ -20,6 +20,9 @@ const FIRST_SCANNED: &str = "junk 112\n";
 /// A `git gc --prune=now` held right after prune walked what the refs reach.
 /// When it resumes, it deletes the loose objects that no ref reached then,
 /// those of any later write included.
+///
+/// The hold is `gc.recentObjectsHook`, which prune runs between its walk and
+/// its deletions. It needs Git 2.42 or newer, and was checked with 2.56.1.
 pub struct FrozenGc {
     gc: Child,
     release: PathBuf,
@@ -48,7 +51,11 @@ impl Fixture {
             .unwrap();
         let mut frozen = FrozenGc { gc, release };
         within_limit("`git gc` never ran the hook", || {
-            assert_eq!(frozen.gc.try_wait().unwrap(), None, "`git gc` exited early");
+            assert_eq!(
+                frozen.gc.try_wait().unwrap(),
+                None,
+                "`git gc` exited without holding in `gc.recentObjectsHook`, which needs Git 2.42 or newer"
+            );
             walked.exists()
         });
         frozen
