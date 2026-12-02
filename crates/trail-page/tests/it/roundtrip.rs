@@ -92,6 +92,7 @@ fn page_with(title: &str, field: Value, peers: Vec<String>) -> TaskPage {
         updated_at_ms: 0,
         relations: vec![("related".parse::<RelationType>().unwrap(), peers)],
         body: String::new(),
+        conflicts: vec![],
     }
 }
 
@@ -203,6 +204,7 @@ proptest! {
             updated_at_ms: 2,
             relations: vec![("depends_on".parse::<RelationType>().unwrap(), peers.iter().cloned().collect())],
             body: body.clone(),
+            conflicts: vec![],
         };
 
         let read = read_back(&page);

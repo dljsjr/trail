@@ -88,6 +88,7 @@ fn task_page(task: &TaskView) -> Option<(String, TaskPage)> {
             .map(|(relation, peers)| (relation.clone(), peers))
             .collect(),
         body: task.body.clone(),
+        conflicts: Vec::new(),
     };
     Some((project.full(), page))
 }
@@ -120,6 +121,7 @@ fn project_page(project: &ProjectView) -> Option<(&ProjectKey, ProjectPage)> {
         created_at_ms: project.created_at?,
         updated_at_ms: project.updated_at?,
         body: project.body.clone(),
+        conflicts: Vec::new(),
     };
     Some((project.key.as_ref()?, page))
 }

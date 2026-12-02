@@ -1,5 +1,8 @@
+use std::fmt;
+
+use trail_id::OpId;
 use trail_jcs::Value;
-use trail_name::Name;
+use trail_name::{Name, TypeName};
 use trail_payload::FieldName;
 
 use crate::{
@@ -9,8 +12,8 @@ use crate::{
     scalar,
 };
 
-const MIN_MARKER: usize = 7;
-const MARKERS: &str = "<|=>+-";
+pub(crate) const MIN_MARKER: usize = 7;
+pub(crate) const MARKERS: &str = "<|=>+-";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BlockPart {
@@ -19,9 +22,22 @@ pub enum BlockPart {
     Body,
 }
 
+impl fmt::Display for BlockPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Field(name) if name.as_str() == "title" => f.write_str("title"),
+            Self::Field(name) => write!(f, "field {name}"),
+            Self::Placement => f.write_str("placement"),
+            Self::Body => f.write_str("body"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BlockLabel {
     Part(BlockPart),
+    Rule { name: String, id: OpId },
+    Note { kind: TypeName, id: OpId },
 }
 
 impl BlockLabel {
@@ -29,7 +45,9 @@ impl BlockLabel {
         match self {
             Self::Part(BlockPart::Field(name)) => [Some(name.as_str()), None, None],
             Self::Part(BlockPart::Placement) => ["project", "kind", "parent"].map(Some),
-            Self::Part(BlockPart::Body) => [None, None, None],
+            Self::Part(BlockPart::Body) | Self::Rule { .. } | Self::Note { .. } => {
+                [None, None, None]
+            }
         }
         .into_iter()
         .flatten()
@@ -42,6 +60,7 @@ pub enum BlockContent {
         base: BlockValue,
         sides: Vec<BlockValue>,
     },
+    Note,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +93,14 @@ fn read_block(first: Line<'_>, lines: &mut Lines<'_>, width: usize) -> Result<Pa
     let header = first.text[width..]
         .strip_prefix(" conflict ")
         .ok_or_else(bad)?;
+    if let Some(label) = read_note_label(header) {
+        let end = format!("{} conflict {header} ends", ">".repeat(width));
+        until(lines, &end, width).ok_or_else(bad)?;
+        return Ok(ParsedBlock {
+            label,
+            content: BlockContent::Note,
+        });
+    }
     let diff3_label = header.strip_suffix(": side 1 of 2");
     let title = diff3_label.unwrap_or(header);
     let part = read_part(title).ok_or_else(bad)?;
@@ -92,6 +119,32 @@ fn read_block(first: Line<'_>, lines: &mut Lines<'_>, width: usize) -> Result<Pa
     Ok(ParsedBlock {
         label: BlockLabel::Part(part),
         content: BlockContent::Sides { base, sides },
+    })
+}
+
+fn read_note_label(header: &str) -> Option<BlockLabel> {
+    let (label, id) = header.rsplit_once(' ')?;
+    if let Some(name) = label.strip_prefix("rule ") {
+        let name = if name.starts_with('"') {
+            let Value::String(name) = trail_jcs::parse(name.as_bytes()).ok()? else {
+                return None;
+            };
+            name
+        } else {
+            name.to_owned()
+        };
+        return Some(BlockLabel::Rule {
+            name,
+            id: id.parse().ok()?,
+        });
+    }
+    let kind = label.strip_prefix("note ")?;
+    if kind == "rule" {
+        return None;
+    }
+    Some(BlockLabel::Note {
+        kind: kind.parse().ok()?,
+        id: id.parse().ok()?,
     })
 }
 
@@ -226,6 +279,6 @@ pub(crate) fn looks_like_boundary(line: &str) -> bool {
     width >= MIN_MARKER && line[width..].starts_with(" conflict ")
 }
 
-fn run(line: &str, marker: char) -> usize {
+pub(crate) fn run(line: &str, marker: char) -> usize {
     line.chars().take_while(|&ch| ch == marker).count()
 }

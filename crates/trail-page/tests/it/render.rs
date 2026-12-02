@@ -1,5 +1,5 @@
 use trail_jcs::Value;
-use trail_page::{Error, ProjectPage, TaskPage};
+use trail_page::{ConflictBlock, Error, ProjectPage, TaskPage};
 use trail_payload::{FieldName, RelationType};
 
 fn field(name: &str) -> FieldName {
@@ -28,7 +28,36 @@ fn task() -> TaskPage {
         updated_at_ms: NOVEMBER_28_NOON,
         relations: vec![],
         body: String::new(),
+        conflicts: vec![],
     }
+}
+
+#[test]
+fn a_field_conflict_renders_in_field_order_even_if_the_projected_value_is_absent() {
+    let page = TaskPage {
+        fields: vec![
+            (field("status"), text("DONE")),
+            (field("assignee"), text("Someone")),
+        ],
+        conflicts: vec![ConflictBlock::Field {
+            name: field("priority"),
+            base: text("MEDIUM"),
+            sides: vec![text("HIGH"), Value::Null],
+        }],
+        ..task()
+    };
+    assert!(page.render().unwrap().contains(
+        "\
+assignee: Someone
+<<<<<<< conflict field priority: side 1 of 2
+priority: HIGH
+||||||| base
+priority: MEDIUM
+=======
+>>>>>>> conflict field priority: side 2 of 2
+status: DONE
+"
+    ));
 }
 
 #[test]
@@ -148,6 +177,7 @@ fn a_project_renders_its_fields_sorted_then_its_times() {
         created_at_ms: NOVEMBER_27,
         updated_at_ms: NOVEMBER_28_NOON,
         body: "About the app.".to_owned(),
+        conflicts: vec![],
     };
 
     assert_eq!(

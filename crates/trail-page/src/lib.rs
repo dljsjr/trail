@@ -13,4 +13,4 @@ pub use block::{BlockContent, BlockLabel, BlockPart, BlockValue, PagePlacement, 
 pub use error::{Error, ValueError};
 pub use model::{Entry, Frontmatter, Page};
 pub use parse::parse;
-pub use render::{ProjectPage, TaskPage};
+pub use render::{ConflictBlock, ProjectPage, TaskPage};

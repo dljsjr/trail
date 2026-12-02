@@ -1,6 +1,6 @@
 [package]
 name = "trail-page"
-description = "Rendering and parsing of task and project pages (storage spec 13.2 to 13.4, 13.7)."
+description = "Rendering and parsing of task and project pages (storage spec 13.2 to 13.5, 13.7)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ layer = "domain"
 
 [dependencies]
 thiserror.workspace = true
+trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-name = { path = "../trail-name" }
 trail-payload = { path = "../trail-payload" }

@@ -2028,6 +2028,7 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
+ "trail-id",
  "trail-jcs",
  "trail-name",
  "trail-payload",

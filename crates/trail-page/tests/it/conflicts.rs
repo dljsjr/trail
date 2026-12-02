@@ -84,6 +84,72 @@ Third body
 >>>>>>>> conflict body ends
 ";
 
+const NOTE_ID: &str = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
+
+#[test]
+fn a_rule_note_is_a_block_between_fields_and_its_text_has_no_meaning() {
+    let note = |message| {
+        format!(
+            "---\ntitle: Example\n<<<<<<< conflict rule future_rule {NOTE_ID}\n{message}\n>>>>>>> conflict rule future_rule {NOTE_ID} ends\nstatus: DONE\n---\n"
+        )
+    };
+    let original = parse(
+        &note("The first explanation.\n---\ntitle: Not another title"),
+        &relation_types(),
+    )
+    .unwrap();
+    let edited = parse(&note("A different explanation."), &relation_types()).unwrap();
+
+    assert_eq!(original.blocks.len(), 1);
+    assert_eq!(
+        original.blocks[0].label,
+        BlockLabel::Rule {
+            name: "future_rule".to_owned(),
+            id: NOTE_ID.parse().unwrap(),
+        }
+    );
+    assert_eq!(original.blocks[0].content, BlockContent::Note);
+    assert_eq!(original, edited);
+    assert_eq!(
+        original.frontmatter.get("status"),
+        Some(&Entry::Value(Value::String("DONE".to_owned())))
+    );
+}
+
+#[test]
+fn a_rule_name_with_a_line_break_can_be_quoted_on_one_marker_line() {
+    let label = format!(r#"rule "custom\ncheck" {NOTE_ID}"#);
+    let text =
+        format!("---\n<<<<<<< conflict {label}\nNote.\n>>>>>>> conflict {label} ends\n---\n");
+    let page = parse(&text, &relation_types()).unwrap();
+
+    assert_eq!(
+        page.blocks[0].label,
+        BlockLabel::Rule {
+            name: "custom\ncheck".to_owned(),
+            id: NOTE_ID.parse().unwrap()
+        }
+    );
+}
+
+#[test]
+fn a_note_can_name_a_future_kind_or_an_unshown_concurrent_conflict() {
+    for kind in ["future_kind", "concurrent"] {
+        let text = format!(
+            "---\n<<<<<<< conflict note {kind} {NOTE_ID}\nAnything here.\n>>>>>>> conflict note {kind} {NOTE_ID} ends\n---\n"
+        );
+        let page = parse(&text, &relation_types()).unwrap();
+        assert_eq!(
+            page.blocks[0].label,
+            BlockLabel::Note {
+                kind: kind.parse().unwrap(),
+                id: NOTE_ID.parse().unwrap()
+            }
+        );
+        assert_eq!(page.blocks[0].content, BlockContent::Note);
+    }
+}
+
 #[test]
 fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
     let text = format!("---\n---\n\n{SNAPSHOT_BODY}");

@@ -20,6 +20,8 @@ pub enum Error {
     InvalidConflictValue { line: usize },
     #[error("Line {line} is a list item outside a list")]
     ItemOutsideList { line: usize },
+    #[error("Can't write a conflict block with {count} sides")]
+    ConflictSideCount { count: usize },
     #[error("Couldn't write the value of field `{key}`")]
     UnwritableValue {
         key: String,
