@@ -62,6 +62,41 @@ fn a_removed_unknown_note_counts_only_if_every_recorded_rendering_showed_it() {
 }
 
 #[test]
+fn an_unchanged_body_block_from_the_alternate_rendering_is_not_an_empty_body_edit() {
+    let base = task("title: First", "Original body");
+    let conflicted = crate::task_text(
+        "title: First",
+        "<<<<<<< conflict body: side 1 of 2\nLeft\n||||||| base\nOriginal body\n=======\nRight\n>>>>>>> conflict body: side 2 of 2",
+    );
+    let parse = |text: &str| trail_page::parse(text, &[], true).unwrap();
+    let alternate = parse(&conflicted);
+    let edited = parse(&conflicted.replace("title: First", "title: Edited"));
+    let tip = task("title: First", "Later body");
+    let tasks = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &tasks,
+        identities: &[],
+    };
+    let context = PageContext {
+        kind: PageKind::Task,
+        base: keys,
+        tip: keys,
+        alternate: Some((&alternate, keys)),
+        vocabulary: &Vocabulary::format_1(),
+    };
+
+    let result = trail_drift::compare(&edited, &base, &tip, &context).unwrap();
+    assert!(result.replacements.is_empty());
+    assert_eq!(
+        result.assignments,
+        [Assignment::Field {
+            field: "title".parse().unwrap(),
+            value: Value::String("Edited".into())
+        }]
+    );
+}
+
+#[test]
 fn removing_a_field_block_without_a_plain_line_is_held() {
     let base = task(PRIORITY, "");
     let edited = task("title: First", "");

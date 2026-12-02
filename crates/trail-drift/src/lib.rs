@@ -161,15 +161,16 @@ pub fn compare(
         let field: FieldName = key.parse()?;
         let part = BlockPart::Field(field.clone());
         let replacement = replaced.contains(&part);
-        let prior_value = |page: &Page| !replacement || !has_part(page, &part);
         let known = [
-            prior_value(base).then(|| (value_at(base, key), context.base)),
-            (!replacement).then(|| (value_at(tip, key), context.tip)),
-            context
-                .alternate
-                .filter(|(page, _)| prior_value(page))
-                .map(|(page, keys)| (value_at(page, key), keys)),
-        ];
+            Some((base, context.base)),
+            (!replacement).then_some((tip, context.tip)),
+            context.alternate,
+        ]
+        .map(|prior| {
+            prior
+                .filter(|(page, _)| !has_part(page, &part))
+                .map(|(page, keys)| (value_at(page, key), keys))
+        });
         if known.iter().flatten().any(|(known, _)| value == *known) {
             continue;
         }
@@ -257,17 +258,11 @@ pub fn compare(
         }
     }
     let body_replaced = replaced.contains(&BlockPart::Body);
-    let body_changed = if body_replaced {
-        !plain_pages(base, alternate, &BlockPart::Body).any(|page| edited.body == page.body)
-    } else {
-        changed(
-            &edited.body,
-            &base.body,
-            &tip.body,
-            alternate.map(|page| &page.body),
-        )
-    };
-    if body_changed {
+    let body_unchanged = [Some(base), (!body_replaced).then_some(tip), alternate]
+        .into_iter()
+        .flatten()
+        .any(|page| !has_part(page, &BlockPart::Body) && edited.body == page.body);
+    if !has_part(edited, &BlockPart::Body) && !body_unchanged {
         let body = edited
             .body
             .parse::<trail_task::Body>()

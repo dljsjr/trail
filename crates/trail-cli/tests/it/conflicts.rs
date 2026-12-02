@@ -667,6 +667,88 @@ fn a_replacement_names_conflicts_that_are_open_at_the_tip_not_the_rendered_ones(
 }
 
 #[test]
+fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
+    let trail = repo();
+    let created = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Task",
+        "--desc",
+        "Original body",
+    ]);
+    let key = created["key"].as_str().unwrap();
+    let path = format!(".trail/tasks/APP/{key}.md");
+    let page = |dir: &std::path::Path| std::fs::read_to_string(dir.join(&path)).unwrap();
+    let run = |dir: &std::path::Path, args: &[&str]| {
+        let result = trail.run_in(dir, args);
+        assert_eq!(result.code, 0, "{args:?}: {}", result.stderr);
+        result.stdout
+    };
+    std::fs::write(
+        trail.dir.join(&path),
+        page(&trail.dir).replacen("title: Task\n", "title: Task\nmemo: Original\n", 1),
+    )
+    .unwrap();
+    trail.ok(&["task", "show", key]);
+    let remote = trail.fixture.bare_repo("remote");
+    trail.fixture.git(
+        &trail.dir,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    trail.ok(&["sync"]);
+    let linked = trail.fixture.git_worktree(&trail.dir, "linked");
+    run(&linked, &["sync"]);
+    let original = page(&linked);
+    assert!(original.contains("memo: Original\n"));
+    assert!(original.ends_with("\n\nOriginal body\n"));
+
+    trail.fixture.git(
+        trail.fixture.root(),
+        &["clone", "-q", remote.to_str().unwrap(), "other"],
+    );
+    let other = trail.fixture.root().join("other");
+    run(&other, &["sync"]);
+    for (dir, side) in [(&trail.dir, "Alpha"), (&other, "Beta")] {
+        let edited = page(dir)
+            .replace("memo: Original\n", &format!("memo: {side}\n"))
+            .replace("Original body", side);
+        std::fs::write(dir.join(&path), edited).unwrap();
+        run(dir, &["task", "show", key]);
+    }
+    trail.ok(&["sync"]);
+    run(&other, &["sync"]);
+    trail.ok(&["sync"]);
+    let conflicts = trail.json(&["task", "show", key])["conflicts"].clone();
+    assert_eq!(conflicts.as_array().unwrap().len(), 2);
+    assert_eq!(page(&linked), original);
+
+    let edited = original
+        .replace("memo: Original\n", "memo: null\n")
+        .replace("\n\nOriginal body\n", "\n");
+    std::fs::write(linked.join(&path), edited).unwrap();
+    let shown: serde_json::Value =
+        serde_json::from_str(&run(&linked, &["-f", "json", "task", "show", key])).unwrap();
+    assert_eq!(shown["conflicts"], json!([]));
+    assert_eq!(shown["body"], "");
+    let history: serde_json::Value =
+        serde_json::from_str(&run(&linked, &["-f", "json", "task", "history", key])).unwrap();
+    let history = history.as_array().unwrap();
+    for (field, value) in [("memo", json!(null)), ("body", json!(""))] {
+        let change = history[history.len() - 2..]
+            .iter()
+            .find(|change| change["set"].get(field).is_some())
+            .unwrap();
+        assert_eq!(change["set"][field], value);
+        assert_eq!(change["source"], "manual_edit");
+        assert_eq!(change["resolves"].as_array().unwrap().len(), 1);
+    }
+    assert!(!page(&linked).contains("<<<<<<<"));
+}
+
+#[test]
 fn task_show_json_lists_the_open_conflict_and_its_values() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);
