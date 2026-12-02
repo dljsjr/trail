@@ -1807,6 +1807,7 @@ name = "trail-board-git"
 version = "0.0.0"
 dependencies = [
  "thiserror",
+ "trail-backend",
  "trail-backend-gix",
  "trail-board",
  "trail-config",
@@ -1815,12 +1816,14 @@ dependencies = [
  "trail-git-config",
  "trail-id",
  "trail-identity",
+ "trail-layout",
  "trail-opindex",
  "trail-project",
  "trail-repo-check",
  "trail-store",
  "trail-task",
  "trail-testkit",
+ "trail-transport",
 ]
 
 [[package]]

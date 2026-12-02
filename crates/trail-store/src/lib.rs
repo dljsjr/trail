@@ -48,8 +48,12 @@ pub enum Error {
     MissingConfig,
     #[error("Neither this repository nor Git remote `{0}` has Trail data")]
     NoSyncStore(RemoteName),
-    #[error(transparent)]
-    ConfigMismatch(#[from] trail_config::ConfigMismatch),
+    #[error("Can't sync with Git remote `{remote}`")]
+    ConfigMismatch {
+        remote: RemoteName,
+        #[source]
+        source: trail_config::ConfigMismatch,
+    },
     #[error("Trail is already set up in this repository")]
     AlreadyInitialized,
     #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
@@ -232,12 +236,7 @@ impl<B: Backend> Store<B> {
             if local.is_none() {
                 shared::refuse_orphaned_refs(&backend)?;
             }
-            match compare(
-                remote,
-                local,
-                tracking.tip(name),
-                tracking.has_non_config_refs(),
-            )? {
+            match compare_config(remote, local, tracking)? {
                 ConfigMatch::Join(id) => {
                     let config = shared::read_at(&backend, id)?;
                     move_ref(&backend, &lock, name, None, id, Movement::Moved, observer)?;
@@ -253,6 +252,14 @@ impl<B: Backend> Store<B> {
         Ok((Self { backend, config }, joined))
     }
 
+    pub fn compare_config(
+        &self,
+        remote: &RemoteName,
+        tracking: &TrackingTips<B::Id>,
+    ) -> Result<ConfigMatch<B::Id>, Error> {
+        compare_config(remote, self.tip(StoreRef::Config)?, tracking)
+    }
+
     pub fn config(&self) -> Config {
         self.config
     }
@@ -260,6 +267,23 @@ impl<B: Backend> Store<B> {
     pub fn tip(&self, name: StoreRef) -> Result<Option<B::Id>, Error> {
         self.backend.tip(name).map_err(Error::backend)
     }
+}
+
+fn compare_config<I: Copy + Eq>(
+    remote: &RemoteName,
+    local: Option<I>,
+    tracking: &TrackingTips<I>,
+) -> Result<ConfigMatch<I>, Error> {
+    compare(
+        remote,
+        local,
+        tracking.tip(StoreRef::Config),
+        tracking.has_non_config_refs(),
+    )
+    .map_err(|source| Error::ConfigMismatch {
+        remote: remote.clone(),
+        source,
+    })
 }
 
 /// Reports a wait to the user.

@@ -38,6 +38,19 @@ pub fn run(cli: Cli) -> Result<String, Error> {
             warn(warning);
             Ok(format.initialized(&repository))
         }
+        Command::Sync { remote } => {
+            let (checked, renderer) = prepare(&directory)?;
+            let report = trail_board_git::sync(
+                checked,
+                renderer,
+                remote,
+                notify,
+                warn_unsaved,
+                warn,
+                report_notices,
+            )?;
+            Ok(format.synced(&report))
+        }
         Command::Project(command) => {
             with_board(&directory, |board| project(board, format, command))
         }
@@ -129,7 +142,12 @@ fn with_board(
 ) -> Result<String, Error> {
     let mut board = open(directory)?;
     let result = command(&mut board);
-    for notice in board.take_notices() {
+    report_notices(board.take_notices());
+    result
+}
+
+fn report_notices(notices: Vec<Notice>) {
+    for notice in notices {
         match notice {
             Notice::Held { path, reason } => {
                 eprintln!(
@@ -146,7 +164,6 @@ fn with_board(
             Notice::Skipped { key, reason, .. } => eprintln!("Warning: `{key}` skipped: {reason}."),
         }
     }
-    result
 }
 
 fn prepare(directory: &Path) -> Result<(Checked, Renderer), Error> {

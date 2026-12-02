@@ -77,6 +77,9 @@ fn cli(error: &Error) -> Option<Advice> {
 fn board_git(error: &trail_board_git::Error) -> Option<Advice> {
     match error {
         trail_board_git::Error::GitConfig(error) => git_config(error),
+        trail_board_git::Error::Transport(_)
+        | trail_board_git::Error::PushRejected { .. }
+        | trail_board_git::Error::RemoteName(_) => None,
         trail_board_git::Error::Backend(error) => backend(error),
         trail_board_git::Error::Store(error) => store(error),
         trail_board_git::Error::Board(error) => board(error),
@@ -123,6 +126,9 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
             hint("Run `trail init` to set it up.")
         }
         trail_store::Error::NewerConfig(_) => hint(UPDATE_TRAIL),
+        trail_store::Error::ConfigMismatch { remote, .. } => hint(format!(
+            "Check that `{remote}` is the Git remote you want to sync with."
+        )),
         trail_store::Error::RefMoved { .. } => hint("Run the command again."),
         trail_store::Error::Backend(error) => advice(error.as_ref()),
         trail_store::Error::MergeObserver { source, .. } => advice(source.as_ref()),
@@ -137,7 +143,6 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         | trail_store::Error::MergeAppend => Some(Advice::Bug),
         trail_store::Error::Prolly(_)
         | trail_store::Error::AlreadyInitialized
-        | trail_store::Error::ConfigMismatch(_)
         | trail_store::Error::TrackedStore(_)
         | trail_store::Error::OrphanedRefs { .. }
         | trail_store::Error::ConfigParents(_)

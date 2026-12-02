@@ -3,6 +3,7 @@ use std::{path::PathBuf, str::FromStr, sync::LazyLock};
 use clap::{Parser, Subcommand};
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
+use trail_layout::RemoteName;
 use trail_output::Format;
 use trail_task::{Body, Title};
 use trail_text::OneLine;
@@ -35,6 +36,11 @@ pub struct Cli {
 pub enum Command {
     /// Set up Trail in this repository
     Init,
+    /// Share Trail data with a Git remote
+    Sync {
+        /// Git remote [default: the Git setting trail.remote, or origin]
+        remote: Option<RemoteName>,
+    },
     /// Create, list, and show projects
     #[command(subcommand)]
     Project(ProjectCommand),

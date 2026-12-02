@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, path::Path, str::FromStr};
 
-use trail_board::{Change, ProjectView, TargetPart, TaskView};
+use trail_board::{Change, ProjectView, SyncReport, TargetPart, TaskView};
 use trail_jcs::Value;
 use trail_payload::FieldName;
 
@@ -38,6 +38,28 @@ impl Format {
         match self {
             Self::Text => format!("Initialized Trail in {}", repository.display()),
             Self::Json => json::initialized(repository).to_string(),
+        }
+    }
+
+    pub fn synced(self, report: &SyncReport) -> String {
+        match self {
+            Self::Text if report.joined => {
+                format!("Joined the Trail data on Git remote `{}`.", report.remote)
+            }
+            Self::Text if report.integrated == 0 && report.pushed == 0 => {
+                format!(
+                    "Trail data is up to date with Git remote `{}`.",
+                    report.remote
+                )
+            }
+            Self::Text => format!("Synced Trail data with Git remote `{}`.", report.remote),
+            Self::Json => serde_json::json!({
+                "remote": report.remote.as_str(),
+                "joined": report.joined,
+                "integrated": report.integrated,
+                "pushed": report.pushed,
+            })
+            .to_string(),
         }
     }
 

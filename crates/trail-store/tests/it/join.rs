@@ -141,7 +141,10 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
         } else {
             assert!(matches!(
                 result,
-                Err(Error::ConfigMismatch(ConfigMismatch::ForeignStore))
+                Err(Error::ConfigMismatch {
+                    source: ConfigMismatch::ForeignStore,
+                    ..
+                })
             ));
         }
     }

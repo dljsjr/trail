@@ -20,6 +20,7 @@ mod drift;
 mod history;
 mod project;
 mod state;
+mod sync;
 mod task;
 mod view;
 mod write;
@@ -27,6 +28,7 @@ mod write;
 pub use conflicts::{ConflictNote, ConflictNoteKind, ConflictSides, ConflictView, PlacementView};
 pub use drift::FileRefusal;
 pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
+pub use sync::{Integrated, SyncReport};
 pub use task::TaskFilter;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
 

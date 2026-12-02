@@ -1,4 +1,7 @@
-use std::{error::Error as StdError, fmt::Display};
+use std::{error::Error as StdError, fmt::Display, sync::Arc};
+
+mod sync;
+pub use sync::sync;
 
 use trail_board::{Board, BoardRenderer, IdentityConfig};
 
@@ -19,6 +22,15 @@ pub enum Error {
     #[error(transparent)]
     GitConfig(#[from] trail_git_config::Error),
     #[error(transparent)]
+    Transport(#[from] trail_transport::Error),
+    #[error("Git setting `trail.remote` isn't a valid remote name")]
+    RemoteName(#[source] trail_layout::RemoteNameError),
+    #[error("Git remote `{remote}` didn't accept all Trail changes")]
+    PushRejected {
+        remote: trail_layout::RemoteName,
+        report: trail_transport::PushReport,
+    },
+    #[error(transparent)]
     Backend(#[from] trail_backend_gix::Error),
     #[error(transparent)]
     Store(#[from] trail_store::Error),
@@ -29,7 +41,7 @@ pub enum Error {
 pub type GitBoard<R> = Board<Git, GitClone, R>;
 
 pub struct GitClone {
-    checked: Checked,
+    checked: Arc<Checked>,
     durability: Durability,
 }
 
@@ -89,7 +101,7 @@ fn git_components(checked: Checked) -> Result<(Git, GitClone, Option<PruneExpire
     Ok((
         backend,
         GitClone {
-            checked,
+            checked: Arc::new(checked),
             durability: settings.durability,
         },
         settings.prune_expire_warning,
