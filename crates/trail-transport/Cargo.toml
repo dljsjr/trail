@@ -1,0 +1,19 @@
+[package]
+description = "Fetch and push Trail refs with Git"
+name = "trail-transport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+thiserror.workspace = true
+trail-fsync = { path = "../trail-fsync" }
+trail-layout = { path = "../trail-layout" }
+
+[dev-dependencies]
+trail-testkit = { path = "../trail-testkit" }

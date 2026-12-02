@@ -1,5 +1,14 @@
-use trail_layout::{StoreRef, entity_path, parse_entity_directory, type_directory};
+use trail_layout::{RemoteName, StoreRef, entity_path, parse_entity_directory, type_directory};
 use trail_op::EntityType;
+
+#[test]
+fn remote_names_accept_ascii_letters_digits_dots_dashes_and_underscores() {
+    let name = "FoRk_2.post-build".parse::<RemoteName>().unwrap();
+    assert_eq!(name.to_string(), "FoRk_2.post-build");
+    for invalid in ["", "--upload-pack", "fork/team", "a b", "a\nb", "a:b", "é"] {
+        assert!(invalid.parse::<RemoteName>().is_err(), "{invalid:?}");
+    }
+}
 
 #[test]
 fn the_four_store_refs_have_fixed_names() {

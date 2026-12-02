@@ -2151,6 +2151,16 @@ name = "trail-timestamp"
 version = "0.0.0"
 
 [[package]]
+name = "trail-transport"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-fsync",
+ "trail-layout",
+ "trail-testkit",
+]
+
+[[package]]
 name = "trail-vocab"
 version = "0.0.0"
 dependencies = [

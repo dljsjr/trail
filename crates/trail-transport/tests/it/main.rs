@@ -1,0 +1,116 @@
+use std::{fs, path::Path};
+
+use trail_fsync::Durability;
+use trail_testkit::Fixture;
+use trail_transport::{Error, fetch};
+
+#[test]
+fn a_failed_fetch_names_the_remote_and_retains_gits_diagnostic() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let missing = f.root().join("absent.git");
+    f.git(
+        &local,
+        &["remote", "add", "fork", missing.to_str().unwrap()],
+    );
+
+    let error = fetch(
+        &local.join(".git"),
+        &"fork".parse().unwrap(),
+        Durability::Off,
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Couldn't fetch Trail data from Git remote `fork`"
+    );
+    let Error::FetchFailed { source, .. } = error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert!(!source.status.success());
+    assert!(source.stderr.contains("absent.git"), "{source:?}");
+}
+
+#[test]
+fn fetch_updates_and_prunes_only_the_chosen_remotes_tracking_refs() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let source = f.git_repo("source");
+    let remote = f.bare_repo("remote");
+    f.git(&source, &["commit", "--allow-empty", "-m", "Publish"]);
+    f.git(&source, &["tag", "published"]);
+    f.git(
+        &source,
+        &[
+            "push",
+            remote.to_str().unwrap(),
+            "HEAD:refs/trail/config",
+            "HEAD:refs/trail/tasks",
+            "HEAD:refs/heads/code",
+            "refs/tags/published",
+        ],
+    );
+    f.git(&local, &["remote", "add", "fork", remote.to_str().unwrap()]);
+    f.git(
+        &local,
+        &[
+            "config",
+            "--add",
+            "remote.fork.fetch",
+            "+refs/trail/*:refs/remotes/fork/trail/*",
+        ],
+    );
+    f.git(&local, &["config", "fetch.writeCommitGraph", "true"]);
+    f.git(&local, &["config", "fetch.pruneTags", "true"]);
+    f.git(&local, &["tag", "local-only"]);
+    f.git(&local, &["update-ref", "refs/trail/config", "HEAD"]);
+    f.git(
+        &local,
+        &["update-ref", "refs/trail-remotes/fork/stale", "HEAD"],
+    );
+    f.git(
+        &local,
+        &["update-ref", "refs/trail-remotes/fork-2/tasks", "HEAD"],
+    );
+    f.git(&local, &["pack-refs", "--all"]);
+    let git_dir = local.join(".git");
+    let fetch_head = git_dir.join("FETCH_HEAD");
+    fs::write(&fetch_head, b"Existing FETCH_HEAD\n").unwrap();
+    let before = outside_tracking(&f, &local);
+
+    fetch(&git_dir, &"fork".parse().unwrap(), Durability::Full).unwrap();
+
+    assert_eq!(outside_tracking(&f, &local), before);
+    assert_eq!(fs::read(&fetch_head).unwrap(), b"Existing FETCH_HEAD\n");
+    assert!(!git_dir.join("objects/info/commit-graphs").exists());
+    assert!(!git_dir.join("objects/info/commit-graph").exists());
+    let tip = git_stdout(&f, &source, &["rev-parse", "HEAD"]);
+    assert_eq!(
+        git_stdout(&f, &local, &["for-each-ref", "refs/trail-remotes/fork/"]),
+        format!(
+            "{tip} commit\trefs/trail-remotes/fork/config\n{tip} commit\trefs/trail-remotes/fork/tasks"
+        )
+    );
+}
+
+fn outside_tracking(f: &Fixture, repo: &Path) -> (Vec<String>, String) {
+    let refs = git_stdout(
+        f,
+        repo,
+        &["for-each-ref", "--format=%(refname) %(objectname)"],
+    );
+    let refs = refs
+        .lines()
+        .filter(|line| !line.starts_with("refs/trail-remotes/fork/"))
+        .map(str::to_owned)
+        .collect();
+    (refs, git_stdout(f, repo, &["status", "--porcelain"]))
+}
+
+fn git_stdout(f: &Fixture, repo: &Path, args: &[&str]) -> String {
+    String::from_utf8(f.git(repo, args).stdout)
+        .unwrap()
+        .trim_end()
+        .to_owned()
+}

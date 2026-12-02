@@ -1,8 +1,49 @@
-use std::fmt;
+use std::{fmt, str::FromStr};
 
 use trail_id::EntityId;
 use trail_name::TypeName;
 use trail_op::EntityType;
+
+pub const STORE_REF_PREFIX: &str = "refs/trail/";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteName(String);
+
+impl RemoteName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn tracking_prefix(&self) -> String {
+        format!("refs/trail-remotes/{self}/")
+    }
+}
+
+impl FromStr for RemoteName {
+    type Err = RemoteNameError;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        if name.is_empty()
+            || name.starts_with('-')
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            return Err(RemoteNameError);
+        }
+        Ok(Self(name.to_owned()))
+    }
+}
+
+impl fmt::Display for RemoteName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("must use one or more ASCII letters, digits, '.', '_' or '-', with no leading '-'")]
+pub struct RemoteNameError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreRef {

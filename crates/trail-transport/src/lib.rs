@@ -1,0 +1,170 @@
+use std::{
+    fmt, io,
+    path::Path,
+    process::{Command, ExitStatus, Output},
+};
+
+use trail_fsync::Durability;
+use trail_layout::{RemoteName, STORE_REF_PREFIX};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Couldn't start `git fetch` for remote `{remote}`")]
+    FetchSpawn {
+        remote: RemoteName,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Couldn't fetch Trail data from Git remote `{remote}`")]
+    FetchFailed {
+        remote: RemoteName,
+        #[source]
+        source: GitExit,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub struct GitExit {
+    pub status: ExitStatus,
+    pub stderr: String,
+}
+
+impl fmt::Display for GitExit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Git exited with {}", self.status)?;
+        let stderr = self.stderr.trim();
+        if !stderr.is_empty() {
+            write!(f, ": {}", stderr.escape_debug())?;
+        }
+        Ok(())
+    }
+}
+
+impl From<Output> for GitExit {
+    fn from(output: Output) -> Self {
+        Self {
+            status: output.status,
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
+pub fn fetch(git_dir: &Path, remote: &RemoteName, durability: Durability) -> Result<(), Error> {
+    let output = fetch_command(git_dir, remote, durability)
+        .output()
+        .map_err(|source| Error::FetchSpawn {
+            remote: remote.clone(),
+            source,
+        })?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(Error::FetchFailed {
+            remote: remote.clone(),
+            source: output.into(),
+        })
+    }
+}
+
+fn fetch_command(git_dir: &Path, remote: &RemoteName, durability: Durability) -> Command {
+    let local = format!("{STORE_REF_PREFIX}*");
+    let tracking = format!("{}*", remote.tracking_prefix());
+    let mut git = Command::new("git");
+    git.arg("--git-dir").arg(git_dir).args([
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "fetch.writeCommitGraph=false",
+    ]);
+    if durability != Durability::Off {
+        let method = if durability == Durability::Ordered && cfg!(target_os = "macos") {
+            "core.fsyncMethod=writeout-only"
+        } else {
+            "core.fsyncMethod=batch"
+        };
+        git.args(["-c", "core.fsync=objects,derived-metadata", "-c", method]);
+    }
+    git.args([
+        "fetch",
+        "--quiet",
+        "--refmap=",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--no-recurse-submodules",
+        "--no-filter",
+        "--no-auto-maintenance",
+        "--prune",
+    ]);
+    git.arg(format!("--negotiation-tip={local}"))
+        .arg(format!("--negotiation-tip={tracking}"))
+        .arg(remote.as_str())
+        .arg(format!("+{local}:{tracking}"));
+    git
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fetch_flushes_objects_but_not_tracking_refs_when_durability_is_on() {
+        let remote = "origin".parse().unwrap();
+        for (durability, method) in [
+            (Durability::Full, "core.fsyncMethod=batch"),
+            (
+                Durability::Ordered,
+                if cfg!(target_os = "macos") {
+                    "core.fsyncMethod=writeout-only"
+                } else {
+                    "core.fsyncMethod=batch"
+                },
+            ),
+        ] {
+            let command = fetch_command(Path::new("/repo/.git"), &remote, durability);
+            let args = command.get_args().collect::<Vec<_>>();
+            assert!(
+                args.windows(5).any(|args| args
+                    == [
+                        "-c",
+                        "core.fsync=objects,derived-metadata",
+                        "-c",
+                        method,
+                        "fetch"
+                    ]),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fetch_is_limited_to_the_named_remotes_tracking_namespace() {
+        let remote = "Fork-1".parse().unwrap();
+        let command = fetch_command(Path::new("/repo/.git"), &remote, Durability::Off);
+
+        assert_eq!(command.get_program(), "git");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [
+                "--git-dir",
+                "/repo/.git",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "fetch.writeCommitGraph=false",
+                "fetch",
+                "--quiet",
+                "--refmap=",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--no-recurse-submodules",
+                "--no-filter",
+                "--no-auto-maintenance",
+                "--prune",
+                "--negotiation-tip=refs/trail/*",
+                "--negotiation-tip=refs/trail-remotes/Fork-1/*",
+                "Fork-1",
+                "+refs/trail/*:refs/trail-remotes/Fork-1/*",
+            ]
+        );
+    }
+}
