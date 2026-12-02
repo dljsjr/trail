@@ -68,8 +68,6 @@ impl Edit {
             if vocabulary.is_closed(Some(status.as_str())) {
                 if let Some(resolution) = resolution {
                     patch.set_text("resolution", resolution.as_str());
-                } else {
-                    check_resolution(vocabulary, Some(status.as_str()), current.and_then(text))?;
                 }
             } else if current.is_some() {
                 patch.fields.push((field("resolution"), Value::Null));
@@ -87,11 +85,40 @@ impl Edit {
             patch.fields.push((field("assignee"), value));
         }
         patch.body = changes.body.map(|body| body.0);
+        check_resolution_change(
+            vocabulary,
+            |key| fields.get(&field(key)),
+            patch.fields.iter().map(|(field, value)| (field, value)),
+        )?;
         Ok(patch)
     }
 }
 
-pub fn check_resolution(
+pub fn check_resolution_change<'a>(
+    vocabulary: &Vocabulary,
+    current: impl Fn(&str) -> Option<&'a Value>,
+    changes: impl IntoIterator<Item = (&'a FieldName, &'a Value)>,
+) -> Result<(), Error> {
+    let status = current("status").and_then(text);
+    let resolution = current("resolution").and_then(text);
+    let (mut next_status, mut next_resolution) = (status, resolution);
+    let mut touches_resolution_rule = false;
+    for (field, value) in changes {
+        match field.as_str() {
+            "status" => next_status = text(value),
+            "resolution" => next_resolution = text(value),
+            _ => continue,
+        }
+        touches_resolution_rule = true;
+    }
+    if touches_resolution_rule {
+        check_resolution(vocabulary, next_status, next_resolution)
+    } else {
+        Ok(())
+    }
+}
+
+fn check_resolution(
     vocabulary: &Vocabulary,
     status: Option<&str>,
     resolution: Option<&str>,

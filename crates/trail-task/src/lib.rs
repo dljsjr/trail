@@ -4,9 +4,11 @@ use trail_text::OneLine;
 
 mod draft;
 mod edit;
+mod field;
 
 pub use draft::Draft;
-pub use edit::{Changes, Edit, Patch, check_resolution};
+pub use edit::{Changes, Edit, Patch, check_resolution_change};
+pub use field::{FieldValueError, read_field};
 
 fn field(name: &str) -> trail_payload::FieldName {
     name.parse().expect("known field names are valid")

@@ -7,9 +7,6 @@ use trail_page::{Entry, Page};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
 use trail_vocab::Vocabulary;
 
-mod field;
-pub use field::FieldError;
-
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum HeldReason {
     #[error("Field `{0}` was removed from the file")]
@@ -37,10 +34,16 @@ pub enum HeldReason {
     #[error("More than one identity matches `{0}`")]
     AmbiguousIdentity(String),
     #[error("Couldn't use the value of field `{field}`")]
-    FieldValue {
+    TaskField {
         field: FieldName,
         #[source]
-        source: FieldError,
+        source: trail_task::FieldValueError,
+    },
+    #[error("Couldn't use the value of field `{field}`")]
+    ProjectField {
+        field: FieldName,
+        #[source]
+        source: trail_project::FieldValueError,
     },
     #[error(transparent)]
     Resolution(#[from] trail_task::Error),
@@ -138,11 +141,18 @@ pub fn compare(
             }
             edited.map_or(Value::Null, |id| Value::String(id.to_string()))
         } else {
-            let normalized = field::normalize(context.kind, &field, value, context.vocabulary)
-                .map_err(|source| HeldReason::FieldValue {
-                    field: field.clone(),
-                    source,
-                })?;
+            let normalized = match context.kind {
+                PageKind::Task => trail_task::read_field(&field, value, context.vocabulary)
+                    .map_err(|source| HeldReason::TaskField {
+                        field: field.clone(),
+                        source,
+                    }),
+                PageKind::Project => trail_project::read_field(&field, value, context.vocabulary)
+                    .map_err(|source| HeldReason::ProjectField {
+                        field: field.clone(),
+                        source,
+                    }),
+            }?;
             if !changed(&normalized, old, latest) {
                 continue;
             }
@@ -151,7 +161,14 @@ pub fn compare(
         edits.push(Assignment::Field { field, value });
     }
     if matches!(context.kind, PageKind::Task) {
-        field::check_resolution(context.vocabulary, tip, &edits)?;
+        trail_task::check_resolution_change(
+            context.vocabulary,
+            |key| Some(value_at(tip, key)),
+            edits.iter().filter_map(|edit| match edit {
+                Assignment::Field { field, value } => Some((field, value)),
+                _ => None,
+            }),
+        )?;
     }
     let file_relations = relations(edited, |peer| {
         resolve_task(context.base.tasks, Some(context.tip.tasks), peer)

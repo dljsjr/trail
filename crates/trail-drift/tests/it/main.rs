@@ -296,6 +296,12 @@ fn changed_vocabulary_values_must_be_valid_and_are_stored_in_their_standard_form
     let already_low = page("Original", "LOW");
 
     let error = compare(&invalid, &base, &base).unwrap_err();
+    let cause = std::error::Error::source(&error).unwrap();
+    assert!(
+        !cause
+            .to_string()
+            .contains(&std::error::Error::source(cause).unwrap().to_string())
+    );
     assert_eq!(
         error.to_string(),
         "Couldn't use the value of field `priority`"
@@ -318,6 +324,14 @@ fn closing_a_task_with_a_hand_edit_needs_a_valid_resolution() {
 
     assert!(compare(&closed, &base, &base).is_err());
     assert_eq!(compare(&resolved, &base, &base).unwrap().len(), 2);
+
+    let reopened = task("title: First\nstatus: IN PROGRESS\nresolution: DONE", "");
+    let cleared = task("title: First\nstatus: IN PROGRESS\nresolution: null", "");
+    assert_eq!(
+        compare(&reopened, &resolved, &resolved).unwrap_err(),
+        HeldReason::Resolution(trail_task::Error::ResolutionOnOpenTask)
+    );
+    assert_eq!(compare(&cleared, &resolved, &resolved).unwrap().len(), 2);
 }
 
 #[test]

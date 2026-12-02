@@ -1870,8 +1870,8 @@ dependencies = [
  "trail-keys",
  "trail-page",
  "trail-payload",
+ "trail-project",
  "trail-task",
- "trail-text",
  "trail-vocab",
 ]
 
@@ -2049,6 +2049,7 @@ dependencies = [
 name = "trail-project"
 version = "0.0.0"
 dependencies = [
+ "thiserror",
  "trail-jcs",
  "trail-keys",
  "trail-payload",
