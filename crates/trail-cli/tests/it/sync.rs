@@ -101,6 +101,127 @@ fn init_then_sync_publishes_config_even_when_there_are_no_tasks_to_push() {
     assert_eq!(fresh.json(&["task", "list"]), serde_json::json!([]));
 }
 
+#[test]
+fn a_remote_with_trail_refs_but_no_config_cannot_be_joined_or_overwritten() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    new_task(&local, "Local");
+    local.git(&["push", "origin", "refs/trail/tasks"]);
+    let remote_before = store_refs(&local, &upstream);
+    let local_before = store_refs(&local, &local.dir);
+    let fresh = Trail::default();
+    fresh.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+
+    for trail in [&local, &fresh] {
+        let result = trail.run(&["sync"]);
+        assert_eq!(result.code, 1, "{}", result.stderr);
+        assert!(result.stdout.is_empty());
+        assert!(
+            result
+                .stderr
+                .contains("holds Trail data without Git ref `refs/trail/config`"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    assert_eq!(store_refs(&local, &upstream), remote_before);
+    assert_eq!(store_refs(&local, &local.dir), local_before);
+    assert!(store_refs(&fresh, &fresh.dir).is_empty());
+}
+
+#[test]
+fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    new_task(&local, "First");
+    local.ok(&["sync"]);
+    let before = store_refs(&local, &local.dir);
+    assert_eq!(store_refs(&local, &upstream), before);
+    local
+        .fixture
+        .git(&upstream, &["update-ref", "-d", "refs/trail/tasks"]);
+    local.git(&[
+        "update-ref",
+        "refs/trail-remotes/origin/tasks",
+        "refs/trail/tasks",
+    ]);
+
+    let report = local.json(&["sync"]);
+
+    assert_eq!(report["pushed"], 1);
+    assert_eq!(store_refs(&local, &upstream), before);
+    assert_eq!(store_refs(&local, &local.dir), before);
+}
+
+#[test]
+fn a_failed_index_save_warns_once_even_when_sync_imports_an_edit() {
+    let local = Trail::initialized();
+    bare_remote(&local, "origin");
+    let task = new_task(&local, "First");
+    let file = local.dir.join(format!(".trail/tasks/APP/{task}.md"));
+    let edited = fs::read_to_string(&file)
+        .unwrap()
+        .replace("title: First", "title: Changed locally");
+    fs::write(&file, edited).unwrap();
+    let index = local.dir.join(".git/trail/opindex");
+    fs::remove_file(&index).unwrap();
+    fs::create_dir(&index).unwrap();
+
+    let run = local.run(&["sync"]);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stderr
+            .matches("Warning: Couldn't save Trail's local history index")
+            .count(),
+        1,
+        "{}",
+        run.stderr
+    );
+    assert_eq!(
+        local.json(&["task", "show", &task])["title"],
+        "Changed locally"
+    );
+}
+
+#[test]
+fn adoption_and_fast_forward_record_tips_in_dependency_order() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "First");
+    local.ok(&["sync"]);
+    let fresh = Trail::default();
+    fresh.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    let index = fresh.dir.join(".git/trail/opindex");
+
+    fresh.ok(&["sync"]);
+
+    let adopted = fs::read_to_string(&index).unwrap();
+    let tips: Vec<_> = adopted
+        .lines()
+        .filter_map(|line| line.strip_prefix("T "))
+        .collect();
+    assert_eq!(
+        tips.iter()
+            .map(|line| line.split_whitespace().next().unwrap())
+            .collect::<Vec<_>>(),
+        ["identity", "project", "task"]
+    );
+    local.ok(&["task", "update", &task, "--priority", "HIGH"]);
+    local.ok(&["sync"]);
+    let expected = local.git(&["rev-parse", "refs/trail/tasks"]);
+
+    fresh.ok(&["sync"]);
+
+    let index = fs::read_to_string(index).unwrap();
+    assert!(
+        index
+            .lines()
+            .any(|line| line == format!("T task {expected}"))
+    );
+}
+
 fn new_task(trail: &Trail, title: &str) -> String {
     trail.ok(&["project", "create", "APP", "--name", "App"]);
     trail.json(&["task", "create", "-p", "APP", "-t", title])["key"]

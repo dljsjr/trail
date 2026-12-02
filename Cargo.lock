@@ -1792,6 +1792,7 @@ dependencies = [
  "trail-log",
  "trail-nonce",
  "trail-op",
+ "trail-opindex",
  "trail-page",
  "trail-payload",
  "trail-project",

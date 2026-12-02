@@ -1,4 +1,4 @@
-use std::{error::Error as StdError, fmt::Display, sync::Arc};
+use std::{error::Error as StdError, fmt::Display, path::PathBuf, sync::Arc};
 
 mod sync;
 pub use sync::sync;
@@ -91,8 +91,11 @@ pub fn init<R: BoardRenderer>(
 }
 
 fn recorder(checked: &Checked, unsaved: impl Fn(&SaveError) + 'static) -> Box<Recorder> {
-    let path = checked.location().common_dir().join("trail/opindex");
-    Box::new(Recorder::new(path, unsaved))
+    Box::new(Recorder::new(index_path(checked), unsaved))
+}
+
+fn index_path(checked: &Checked) -> PathBuf {
+    checked.location().common_dir().join("trail/opindex")
 }
 
 fn git_components(checked: Checked) -> Result<(Git, GitClone, Option<PruneExpireWarning>), Error> {

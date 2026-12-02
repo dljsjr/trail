@@ -1,4 +1,4 @@
-use std::{fmt::Display, sync::Arc};
+use std::{cell::Cell, fmt::Display, rc::Rc, sync::Arc};
 
 use trail_backend::Backend;
 use trail_board::{Board, BoardRenderer, Notice, SyncReport};
@@ -9,7 +9,7 @@ use trail_repo_check::Checked;
 use trail_store::Store;
 use trail_transport::PushRef;
 
-use crate::{Error, Git, GitClone, recorder};
+use crate::{Error, Git, GitClone, index_path, recorder};
 
 pub fn sync<R: BoardRenderer>(
     checked: Checked,
@@ -37,13 +37,24 @@ pub fn sync<R: BoardRenderer>(
     let backend = Git::open(&checked, settings.durability)?;
     let tracking = backend.tracking_tips(&name)?;
     let (store, joined) = Store::open_or_join(backend, &name, &tracking, &waiting, &mut ())?;
-    let observer = recorder(&checked, unsaved);
+    let warned = Cell::new(false);
+    let unsaved = Rc::new(move |error: &SaveError| {
+        if !warned.replace(true) {
+            unsaved(error);
+        }
+    });
+    let observer = recorder(&checked, {
+        let unsaved = Rc::clone(&unsaved);
+        move |error| unsaved(error)
+    });
     let clone = GitClone {
         checked: Arc::clone(&checked),
         durability: settings.durability,
     };
     let mut board = Board::open(store, clone, renderer, waiting).observing(observer);
-    let integrated = board.integrate(&name, &tracking);
+    let integrated = board.integrate(&name, &tracking, index_path(&checked), move |error| {
+        unsaved(error)
+    });
     notices(board.take_notices());
     let integrated = integrated?;
     let mut pushed = 0;
