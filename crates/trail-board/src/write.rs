@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
+
 use trail_backend::Backend;
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
-use trail_payload::{Assignment, Create, Part};
+use trail_payload::{Assignment, Create, Part, Resolution, Resolve, Target};
 use trail_store::{Locked, NewOperation, RefObserver, Txn};
 use trail_vocab::Vocabulary;
 
@@ -21,7 +23,13 @@ pub(crate) struct Command<'a> {
 
 pub(crate) enum Change<'a> {
     Create(Create),
-    Edit(&'a Entity, Vec<Assignment>),
+    Edit(&'a Entity, EntityEdits),
+}
+
+#[derive(Default)]
+pub(crate) struct EntityEdits {
+    pub assignments: Vec<Assignment>,
+    pub notes: BTreeMap<OpId, Vec<Target>>,
 }
 
 impl Change<'_> {
@@ -42,19 +50,30 @@ impl Change<'_> {
                     Vec::new(),
                 )],
             ),
-            Self::Edit(entity, assignments) => (
-                Some(&entity.log),
-                assignments
-                    .into_iter()
-                    .map(|assignment| {
-                        let mut resolves: Vec<_> =
-                            open_conflicts_for(entity, &assignment.part()).collect();
-                        resolves.sort_unstable();
-                        let (kind, payload) = encode(assignment)?;
-                        Ok::<_, trail_op::Error>((kind, payload, resolves))
-                    })
-                    .collect::<Result<_, _>>()?,
-            ),
+            Self::Edit(entity, edits) => {
+                let assignments = edits.assignments.into_iter().map(|assignment| {
+                    let mut resolves: Vec<_> =
+                        open_conflicts_for(entity, &assignment.part()).collect();
+                    resolves.sort_unstable();
+                    let (kind, payload) = encode(assignment)?;
+                    Ok::<_, trail_op::Error>((kind, payload, resolves))
+                });
+                let notes = edits.notes.into_iter().map(|(id, targets)| {
+                    let resolve = Resolve {
+                        parents: Vec::new(),
+                        resolution: Resolution::Closes(targets),
+                    };
+                    Ok((
+                        OpKind::Resolve,
+                        trail_payload::encode_resolve(&resolve)?,
+                        vec![id],
+                    ))
+                });
+                (
+                    Some(&entity.log),
+                    assignments.chain(notes).collect::<Result<_, _>>()?,
+                )
+            }
         };
         let ops = ops
             .into_iter()
@@ -231,19 +250,29 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
         let mut author = Author::load(self.config, &self.state, &self.lock, ts)?;
         let mut txns = Vec::new();
         for (ty, group) in [
+            (EntityType::Identity, edits.identities),
             (EntityType::Project, edits.projects),
             (EntityType::Task, edits.tasks),
         ] {
             if group.is_empty() {
                 continue;
             }
-            let mut txn = self.lock.txn(ty)?;
-            for (entity, assignments) in group {
+            let pending = if ty == EntityType::Identity {
+                author.pending.take()
+            } else {
+                None
+            };
+            let uses_pending = pending.is_some();
+            let mut txn = match pending {
+                Some(txn) => txn,
+                None => self.lock.txn(ty)?,
+            };
+            for (entity, edits) in group {
                 let existing = self
                     .state
                     .entity(ty, entity)
                     .expect("planned file edit has an existing entity");
-                Change::Edit(existing, assignments).stage(
+                Change::Edit(existing, edits).stage(
                     &mut txn,
                     ty,
                     Some(author.id),
@@ -251,7 +280,11 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
                     Source::ManualEdit,
                 )?;
             }
-            txns.push(txn);
+            if uses_pending {
+                author.pending = Some(txn);
+            } else {
+                txns.push(txn);
+            }
         }
         author.commit_identity(self.config, self.observer, ts)?;
         for txn in txns {

@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_id::EntityId;
+use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::{BoardKeys, InvalidTaskRef, ResolveError};
-use trail_page::{BlockLabel, BlockPart, Entry, Page};
+use trail_page::{BlockLabel, BlockPart, Entry, NoteLabel, Page};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
 use trail_vocab::Vocabulary;
 
@@ -17,7 +17,7 @@ pub enum HeldReason {
     Placement,
     #[error("Renaming a project in its file isn't supported yet")]
     ProjectKey,
-    #[error("Trail can't import changes to a conflict block yet")]
+    #[error("A conflict block was added or edited without removing its markers")]
     ConflictBlock,
     #[error(transparent)]
     FieldName(#[from] InvalidFieldName),
@@ -84,6 +84,7 @@ pub struct PageContext<'a> {
 pub struct ImportPlan {
     pub assignments: Vec<Assignment>,
     pub replacements: Vec<Assignment>,
+    pub removed_notes: Vec<OpId>,
 }
 
 pub fn compare(
@@ -93,7 +94,10 @@ pub fn compare(
     context: &PageContext<'_>,
 ) -> Result<ImportPlan, HeldReason> {
     let alternate = context.alternate.map(|(page, _)| page);
-    let replaced = replaced_parts(edited, base, alternate)?;
+    let BlockChanges {
+        replaced,
+        removed_notes,
+    } = block_changes(edited, base, alternate)?;
     match context.kind {
         PageKind::Task => {
             let file = placement(edited);
@@ -145,7 +149,10 @@ pub fn compare(
         }
     }
 
-    let mut plan = ImportPlan::default();
+    let mut plan = ImportPlan {
+        removed_notes: removed_notes.into_iter().collect(),
+        ..Default::default()
+    };
     for (name, entry) in edited.frontmatter.iter() {
         let Entry::Value(value) = entry else { continue };
         let key = name.as_str();
@@ -309,11 +316,17 @@ fn plain_pages<'a>(
         .filter(move |page| !has_part(page, part))
 }
 
-fn replaced_parts<'a>(
+#[derive(Default)]
+struct BlockChanges<'a> {
+    replaced: BTreeSet<&'a BlockPart>,
+    removed_notes: BTreeSet<OpId>,
+}
+
+fn block_changes<'a>(
     edited: &Page,
     base: &'a Page,
     alternate: Option<&'a Page>,
-) -> Result<BTreeSet<&'a BlockPart>, HeldReason> {
+) -> Result<BlockChanges<'a>, HeldReason> {
     let recorded = [Some(base), alternate];
     let mut kept = BTreeSet::new();
     for block in &edited.blocks {
@@ -326,7 +339,7 @@ fn replaced_parts<'a>(
             return Err(HeldReason::ConflictBlock);
         }
     }
-    let mut replaced = BTreeSet::new();
+    let mut changes = BlockChanges::default();
     for block in recorded.into_iter().flatten().flat_map(|page| &page.blocks) {
         if kept.contains(&block.label) {
             continue;
@@ -341,21 +354,21 @@ fn replaced_parts<'a>(
                     }
                     return Err(HeldReason::MissingField(name.to_string()));
                 }
-                replaced.insert(part);
+                changes.replaced.insert(part);
             }
             BlockLabel::Part(part @ (BlockPart::Body | BlockPart::Placement)) => {
-                replaced.insert(part);
+                changes.replaced.insert(part);
             }
-            _ => {
+            BlockLabel::Note(NoteLabel::Rule { id, .. } | NoteLabel::Kind { id, .. }) => {
                 let has_label =
                     |page: &Page| page.blocks.iter().any(|prior| prior.label == block.label);
                 if has_label(base) && alternate.is_none_or(has_label) {
-                    return Err(HeldReason::ConflictBlock);
+                    changes.removed_notes.insert(*id);
                 }
             }
         }
     }
-    Ok(replaced)
+    Ok(changes)
 }
 
 fn placement(page: &Page) -> [Option<&Entry>; 3] {

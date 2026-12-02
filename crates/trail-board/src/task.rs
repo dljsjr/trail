@@ -158,7 +158,13 @@ fn task_command<'a>(
     }
     Ok(Command {
         ty: EntityType::Task,
-        change: Change::Edit(previous, assignments),
+        change: Change::Edit(
+            previous,
+            crate::write::EntityEdits {
+                assignments,
+                ..Default::default()
+            },
+        ),
         message,
     })
 }

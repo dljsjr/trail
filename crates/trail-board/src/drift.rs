@@ -3,19 +3,19 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use trail_backend::Backend;
 use trail_drift::{IdentityKey, PageContext, PageKeys, PageKind};
 use trail_held_reason::{Diagnostic, RefusalKind};
-use trail_id::EntityId;
+use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::BoardKeys;
 use trail_op::EntityType;
 use trail_page::Page;
-use trail_payload::{Assignment, RelationType};
+use trail_payload::{Assignment, RelationType, Target};
 use trail_vocab::Vocabulary;
 
 use crate::{
     BoardRenderer, BoardTips, CheckedFile, Error, IdentityConfig, Notice, ReadHeld, RenderedPage,
     RenderedPages,
     state::{State, text},
-    write::{LockedBoard, open_conflicts_for},
+    write::{EntityEdits, LockedBoard, open_conflicts_for},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -32,6 +32,8 @@ pub enum FileRefusal {
     MissingTarget,
     #[error("The file's task or project has changes from a newer version of Trail")]
     NewerTarget,
+    #[error("Conflict {0} has changes from a newer version of Trail")]
+    NewerConflict(OpId),
     #[error(transparent)]
     PreviouslyHeld(Diagnostic),
 }
@@ -44,7 +46,7 @@ impl FileRefusal {
             Self::Edit(_) => RefusalKind::Edit,
             Self::MissingBase => RefusalKind::MissingBase,
             Self::MissingTarget => RefusalKind::MissingTarget,
-            Self::NewerTarget => RefusalKind::NewerTarget,
+            Self::NewerTarget | Self::NewerConflict(_) => RefusalKind::NewerTarget,
             Self::PreviouslyHeld(reason) => reason.kind,
         }
     }
@@ -116,27 +118,70 @@ impl HeldFiles {
     }
 }
 
-type Assignments = BTreeMap<EntityId, Vec<Assignment>>;
+type EditsByEntity = BTreeMap<EntityId, EntityEdits>;
 
 #[derive(Default)]
 pub(crate) struct Edits {
-    pub projects: Assignments,
-    pub tasks: Assignments,
+    pub identities: EditsByEntity,
+    pub projects: EditsByEntity,
+    pub tasks: EditsByEntity,
 }
 
 impl Edits {
     pub fn is_empty(&self) -> bool {
-        self.projects.is_empty() && self.tasks.is_empty()
+        self.identities.is_empty() && self.projects.is_empty() && self.tasks.is_empty()
     }
 
-    fn insert(&mut self, ty: EntityType, entity: EntityId, assignments: Vec<Assignment>) {
+    fn target(&mut self, ty: EntityType, entity: EntityId) -> &mut EntityEdits {
         match ty {
             EntityType::Project => &mut self.projects,
             EntityType::Task => &mut self.tasks,
-            EntityType::Identity => unreachable!("identities don't have files"),
+            EntityType::Identity => &mut self.identities,
         }
-        .insert(entity, assignments);
+        .entry(entity)
+        .or_default()
     }
+}
+
+struct FileEdit {
+    ty: EntityType,
+    assignments: Vec<Assignment>,
+    notes: Vec<NoteResolution>,
+}
+
+struct NoteResolution {
+    id: OpId,
+    ty: EntityType,
+    home: EntityId,
+    targets: Vec<Target>,
+}
+
+fn open_note(state: &State, id: OpId) -> Result<Option<NoteResolution>, FileRefusal> {
+    for (ty, entities) in [
+        (EntityType::Task, &state.tasks),
+        (EntityType::Project, &state.projects),
+        (EntityType::Identity, &state.identities),
+    ] {
+        for (&home, entity) in entities {
+            if let Some(open) = entity
+                .projection
+                .open_conflicts
+                .iter()
+                .find(|open| open.id == id)
+            {
+                if entity.projection.holds_newer_data {
+                    return Err(FileRefusal::NewerConflict(id));
+                }
+                return Ok(Some(NoteResolution {
+                    id,
+                    ty,
+                    home,
+                    targets: open.conflict.targets.clone(),
+                }));
+            }
+        }
+    }
+    Ok(None)
 }
 
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
@@ -193,9 +238,19 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
                 Err(FileRefusal::MissingBase)
             };
             let result = match result {
-                Ok((ty, assignments)) => {
+                Ok(FileEdit {
+                    ty,
+                    assignments,
+                    notes,
+                }) => {
                     if !assignments.is_empty() {
-                        edits.insert(ty, file.entity, assignments);
+                        edits.target(ty, file.entity).assignments = assignments;
+                    }
+                    for note in notes {
+                        edits
+                            .target(note.ty, note.home)
+                            .notes
+                            .insert(note.id, note.targets);
                     }
                     Ok(())
                 }
@@ -231,7 +286,7 @@ fn compare_file(
     tip: Materialized<'_>,
     intended: Option<Materialized<'_>>,
     vocabulary: &Vocabulary,
-) -> Result<(EntityType, Vec<Assignment>), FileRefusal> {
+) -> Result<FileEdit, FileRefusal> {
     let tip_pages = tip.pages;
     let base_pages = base.pages;
     let tip = tip.state;
@@ -331,10 +386,16 @@ fn compare_file(
         open_conflicts_for(latest, &part).next().is_some()
             || latest.projection.value_for(&part) != Some(assignment.clone().into())
     });
-    Ok((
+    let notes = plan
+        .removed_notes
+        .into_iter()
+        .filter_map(|id| open_note(tip, id).transpose())
+        .collect::<Result<_, _>>()?;
+    Ok(FileEdit {
         ty,
-        plan.assignments.into_iter().chain(replacements).collect(),
-    ))
+        assignments: plan.assignments.into_iter().chain(replacements).collect(),
+        notes,
+    })
 }
 
 fn page_of(pages: &RenderedPages, entity: EntityId) -> Option<&RenderedPage> {

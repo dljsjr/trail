@@ -314,6 +314,59 @@ fn replacing_status_uses_the_projected_resolution_even_when_it_has_a_block() {
 }
 
 #[test]
+fn a_note_removed_from_two_target_files_resolves_once_in_its_home_log() {
+    let trail = repo();
+    let home = Item::new(&trail, "Conflict home");
+    let peer = Item::new(&trail, "Conflict target");
+    let mut targets =
+        [home.id, peer.id].map(|entity| format!(r#"{{"entity":"{entity}","part":"body"}}"#));
+    targets.sort();
+    let note = home.record(OpKind::Conflict, 2, &format!(r#"{{"kind":"rule","metadata":{{"rule":"some_rule"}},"parents":["{}"],"targets":[{}]}}"#, home.id, targets.join(",")), vec![]);
+    let id = note.id();
+    append_records(|| trail.backend(), &[note]);
+    refresh_pages(&trail);
+    let label = format!("rule some_rule {id}");
+    for task in [&home, &peer] {
+        let edited = replace_block(&task_page(&trail, task), &label, "");
+        std::fs::write(task_file(&trail, task), edited).unwrap();
+    }
+
+    let shown = trail.json(&["task", "show", &peer.key]);
+    assert_eq!(shown["conflicts"], json!([]));
+    assert_eq!(
+        trail.json(&["task", "show", &home.key])["conflicts"],
+        json!([])
+    );
+    let store = trail_store::Store::open(trail.backend()).unwrap();
+    let tasks = store.snapshot(EntityType::Task).unwrap();
+    let logs = |item: &Item| {
+        tasks
+            .log(&"task".parse().unwrap(), item.id)
+            .unwrap()
+            .unwrap()
+            .records
+    };
+    assert_eq!(logs(&peer).len(), 1);
+    let records = logs(&home);
+    assert_eq!(records.len(), 3);
+    let trail_op::Form::Understood(resolve) = records[2].form() else {
+        panic!("Expected known resolve")
+    };
+    assert_eq!(resolve.source, Source::ManualEdit);
+    assert_eq!(resolve.kind, OpKind::Resolve);
+    assert_eq!(resolve.resolves, [id]);
+    let payload: serde_json::Value = serde_json::from_slice(resolve.payload.as_bytes()).unwrap();
+    assert_eq!(
+        payload,
+        serde_json::from_str::<serde_json::Value>(&format!(
+            r#"{{"parents":[],"targets":[{}]}}"#,
+            targets.join(",")
+        ))
+        .unwrap()
+    );
+}
+
+#[test]
 fn task_show_json_lists_the_open_conflict_and_its_values() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);
@@ -418,7 +471,7 @@ fn a_hand_edit_inside_a_rendered_body_conflict_is_held_without_writing_a_change(
     );
     assert!(
         run.stderr
-            .contains("Trail can't import changes to a conflict block yet")
+            .contains("A conflict block was added or edited without removing its markers")
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), edited);
     assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), before);
