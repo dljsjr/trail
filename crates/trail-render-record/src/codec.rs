@@ -2,19 +2,34 @@ use std::collections::BTreeMap;
 
 use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
 
-use crate::{DecodeError, FileEntry, Intent, Record, Tips};
+use crate::{DecodeError, FileEntry, Held, Intent, Pinned, Record, Tips};
 
 const MAGIC: &str = "trail-render-record";
-const FORMAT: u64 = 1;
+const FORMAT: u64 = 2;
 
 impl Record {
     pub fn encode(&self) -> Vec<u8> {
-        let object = object([
-            ("files", Value::Array(self.files.iter().map(file).collect())),
-            ("intent", self.intent.as_ref().map_or(Value::Null, intent)),
-            ("tips", tips(&self.tips)),
-        ]);
-        let mut bytes = format!("{MAGIC} {FORMAT}\n").into_bytes();
+        let files = Value::Array(self.files.iter().map(file).collect());
+        let intent = self.intent.as_ref().map_or(Value::Null, intent);
+        let tips = tips(&self.tips);
+        let (format, object) = if self.pinned.is_empty() {
+            (
+                1,
+                object([("files", files), ("intent", intent), ("tips", tips)]),
+            )
+        } else {
+            let pinned = Value::Array(self.pinned.iter().map(pinned).collect());
+            (
+                FORMAT,
+                object([
+                    ("files", files),
+                    ("intent", intent),
+                    ("pinned", pinned),
+                    ("tips", tips),
+                ]),
+            )
+        };
+        let mut bytes = format!("{MAGIC} {format}\n").into_bytes();
         bytes.extend(canonicalize(&object).expect("a record is not nested deeply"));
         bytes.push(b'\n');
         bytes
@@ -36,7 +51,17 @@ impl Record {
             return Err(DecodeError::Member("record"));
         };
         let record = Value::Object(record);
-        let record_members = members(&record, "record", ["files", "intent", "tips"])?;
+        let (record_members, pinned) = match version {
+            1 => (
+                members(&record, "record", ["files", "intent", "tips"])?,
+                BTreeMap::new(),
+            ),
+            FORMAT => {
+                let root = members(&record, "record", ["files", "intent", "pinned", "tips"])?;
+                (root, read_pinned(root)?)
+            }
+            _ => return Err(DecodeError::NoHeader),
+        };
         Ok(Record {
             tips: read_tips(member(record_members, "tips")?)?,
             intent: match member(record_members, "intent")? {
@@ -44,6 +69,7 @@ impl Record {
                 value => Some(read_intent(value)?),
             },
             files: read_files(member(record_members, "files")?)?,
+            pinned,
         })
     }
 }
@@ -101,6 +127,53 @@ fn file((path, entry): (&String, &FileEntry)) -> Value {
             ),
         ),
     ])
+}
+
+fn pinned((path, file): (&String, &Pinned)) -> Value {
+    let held = file.held.as_ref().map_or(Value::Null, |held| {
+        object([("hash", text(held.hash)), ("reason", text(&held.reason))])
+    });
+    object([
+        ("base", file.base.as_ref().map_or(Value::Null, tips)),
+        ("entity", text(file.entity)),
+        ("held", held),
+        ("path", text(path)),
+    ])
+}
+
+fn read_pinned(root: &Object) -> Result<BTreeMap<String, Pinned>, DecodeError> {
+    let mut pinned = BTreeMap::new();
+    for value in array(root, "pinned")? {
+        let item = members(value, "pinned", ["base", "entity", "held", "path"])?;
+        let base = match member(item, "base")? {
+            Value::Null => None,
+            value => Some(read_tips(value)?),
+        };
+        let held = match member(item, "held")? {
+            Value::Null => None,
+            value => {
+                let held = members(value, "held", ["hash", "reason"])?;
+                Some(Held {
+                    hash: parsed(held, "hash")?,
+                    reason: string(held, "reason")?.to_owned(),
+                })
+            }
+        };
+        if pinned
+            .insert(
+                string(item, "path")?.to_owned(),
+                Pinned {
+                    entity: parsed(item, "entity")?,
+                    base,
+                    held,
+                },
+            )
+            .is_some()
+        {
+            return Err(DecodeError::Member("pinned"));
+        }
+    }
+    Ok(pinned)
 }
 
 /// The object that `value` is, if it has exactly the members `names`.

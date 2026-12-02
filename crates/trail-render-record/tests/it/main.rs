@@ -34,6 +34,7 @@ fn record() -> Record {
             },
             files: [("APP/APP-abcd.md".to_owned(), Hash::of(b"new"))].into(),
         }),
+        pinned: Default::default(),
         files: [
             ("APP/APP-abcd.md".to_owned(), entry("a", b"old")),
             (

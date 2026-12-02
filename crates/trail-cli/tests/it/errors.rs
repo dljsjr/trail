@@ -534,7 +534,7 @@ fn a_task_file_record_from_a_newer_trail_says_to_update_trail() {
     let header = bytes.iter().position(|&byte| byte == b'\n').unwrap();
     std::fs::write(
         &record,
-        [b"trail-render-record 2".as_slice(), &bytes[header..]].concat(),
+        [b"trail-render-record 3".as_slice(), &bytes[header..]].concat(),
     )
     .unwrap();
 

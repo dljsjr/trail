@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use trail_id::EntityId;
+
 use crate::{FileEntry, Hash};
 
 /// The tips of the entity refs that rendered files show, as the backend
@@ -26,4 +28,19 @@ pub struct Record {
     pub tips: Tips,
     pub intent: Option<Intent>,
     pub files: BTreeMap<String, FileEntry>,
+    pub pinned: BTreeMap<String, Pinned>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pinned {
+    pub entity: EntityId,
+    /// The tips this file still shows. `None` means Trail never recorded the file.
+    pub base: Option<Tips>,
+    pub held: Option<Held>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub hash: Hash,
+    pub reason: String,
 }

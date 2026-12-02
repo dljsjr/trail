@@ -1,4 +1,4 @@
-use trail_render_record::{DecodeError, Record};
+use trail_render_record::{DecodeError, Hash, Held, Pinned, Record};
 
 use crate::record;
 
@@ -19,6 +19,30 @@ fn encoding_is_deterministic_and_starts_with_the_header() {
 }
 
 #[test]
+fn a_pinned_file_preserves_its_base_and_held_hash_after_the_record_moves() {
+    let mut record = record();
+    record.tips = record.intent.as_ref().unwrap().tips.clone();
+    let path = "APP/APP-abcd.md";
+    let entity = record.files[path].entity;
+    let base = crate::record().tips;
+    record.pinned.insert(
+        path.into(),
+        Pinned {
+            entity,
+            base: Some(base),
+            held: Some(Held {
+                hash: Hash::of(b"a bad edit"),
+                reason: "The file doesn't start with a `---` line".into(),
+            }),
+        },
+    );
+
+    let encoded = record.encode();
+    assert!(encoded.starts_with(b"trail-render-record 2\n{"));
+    assert_eq!(Record::decode(&encoded), Ok(record));
+}
+
+#[test]
 fn a_time_in_nanoseconds_survives_beyond_the_range_of_a_json_number() {
     let mut record = record();
     record
@@ -32,9 +56,9 @@ fn a_time_in_nanoseconds_survives_beyond_the_range_of_a_json_number() {
 #[test]
 fn a_record_of_a_newer_format_names_its_version() {
     let bytes = record().encode();
-    let newer = [b"trail-render-record 2\n".as_slice(), &bytes[22..]].concat();
+    let newer = [b"trail-render-record 3\n".as_slice(), &bytes[22..]].concat();
 
-    assert_eq!(Record::decode(&newer), Err(DecodeError::NewerVersion(2)));
+    assert_eq!(Record::decode(&newer), Err(DecodeError::NewerVersion(3)));
 }
 
 #[test]

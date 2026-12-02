@@ -144,6 +144,7 @@ impl Target {
             tips,
             intent: None,
             files,
+            pinned: BTreeMap::new(),
         })?;
         Ok(())
     }
@@ -214,6 +215,7 @@ fn nothing_rendered() -> Record {
         },
         intent: None,
         files: BTreeMap::new(),
+        pinned: BTreeMap::new(),
     }
 }
 
