@@ -1,9 +1,9 @@
 use std::{error::Error as StdError, fmt::Display};
 
-use trail_backend::{Backend, CommitMeta, Swap};
-use trail_config::{Config, MinKeyLength};
+use trail_backend::{Backend, CommitMeta, Swap, TrackingTips};
+use trail_config::{Config, ConfigMatch, MinKeyLength, compare};
 use trail_id::{EntityId, OpId};
-use trail_layout::StoreRef;
+use trail_layout::{RemoteName, StoreRef};
 use trail_op::{EntityType, OpKind, Record};
 
 mod added;
@@ -44,6 +44,10 @@ impl<I> RefObserver<I> for () {
 pub enum Error {
     #[error("Trail isn't set up in this repository")]
     MissingConfig,
+    #[error("Neither this repository nor Git remote `{0}` has Trail data")]
+    NoSyncStore(RemoteName),
+    #[error(transparent)]
+    ConfigMismatch(#[from] trail_config::ConfigMismatch),
     #[error("Trail is already set up in this repository")]
     AlreadyInitialized,
     #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
@@ -198,6 +202,45 @@ impl<B: Backend> Store<B> {
             shared::create(&backend, &lock, min_key_length, meta, observer)?
         };
         Ok(Self { backend, config })
+    }
+
+    pub fn open_or_join(
+        backend: B,
+        remote: &RemoteName,
+        tracking: &TrackingTips<B::Id>,
+        waiting: impl Fn(&dyn Display),
+        observer: &mut dyn RefObserver<B::Id>,
+    ) -> Result<(Self, bool), Error> {
+        let name = StoreRef::Config;
+        if let Some(id) = backend.tip(name).map_err(Error::backend)? {
+            let config = shared::read_at(&backend, id)?;
+            return Ok((Self { backend, config }, false));
+        }
+        let (config, joined) = {
+            let lock = HeldLock::acquire(&backend, waiting)?;
+            let local = backend.tip(name).map_err(Error::backend)?;
+            if local.is_none() {
+                shared::refuse_orphaned_refs(&backend)?;
+            }
+            match compare(
+                remote,
+                local,
+                tracking.tip(name),
+                tracking.has_non_config_refs(),
+            )? {
+                ConfigMatch::Join(id) => {
+                    let config = shared::read_at(&backend, id)?;
+                    move_ref(&backend, &lock, name, None, id, Movement::Moved, observer)?;
+                    (config, true)
+                }
+                ConfigMatch::Same(_) | ConfigMatch::Empty(_) => {
+                    let id = local.expect("the comparison found a local config");
+                    (shared::read_at(&backend, id)?, false)
+                }
+                ConfigMatch::NoStore => return Err(Error::NoSyncStore(remote.clone())),
+            }
+        };
+        Ok((Self { backend, config }, joined))
     }
 
     pub fn config(&self) -> Config {

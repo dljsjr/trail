@@ -12,6 +12,10 @@ pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
         .tip(REF)
         .map_err(Error::backend)?
         .ok_or(Error::MissingConfig)?;
+    read_at(backend, id)
+}
+
+pub(crate) fn read_at<B: Backend>(backend: &B, id: B::Id) -> Result<Config, Error> {
     let commit = backend.commit(id).map_err(Error::backend)?;
     if !commit.parents.is_empty() {
         return Err(Error::ConfigParents(id.to_string()));
@@ -37,6 +41,21 @@ pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
     })
 }
 
+pub(crate) fn refuse_orphaned_refs<B: Backend>(backend: &B) -> Result<(), Error> {
+    let mut orphaned = backend
+        .entity_tips()
+        .map_err(Error::backend)?
+        .into_iter()
+        .map(|(name, _)| name);
+    if let Some(first) = orphaned.next() {
+        return Err(Error::OrphanedRefs {
+            first,
+            rest: orphaned.collect(),
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn create<'a, B: Backend + 'a>(
     backend: &B,
     lock: &HeldLock<'a, B>,
@@ -50,17 +69,7 @@ pub(crate) fn create<'a, B: Backend + 'a>(
     if let Some(name) = backend.tracking_ref().map_err(Error::backend)? {
         return Err(Error::TrackedStore(name));
     }
-    let mut orphaned = backend
-        .entity_tips()
-        .map_err(Error::backend)?
-        .into_iter()
-        .map(|(name, _)| name);
-    if let Some(first) = orphaned.next() {
-        return Err(Error::OrphanedRefs {
-            first,
-            rest: orphaned.collect(),
-        });
-    }
+    refuse_orphaned_refs(backend)?;
     let config = Config {
         min_key_length,
         store: Nonce::generate(),

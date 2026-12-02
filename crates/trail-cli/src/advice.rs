@@ -108,7 +108,9 @@ fn board(error: &trail_board::Error) -> Option<Advice> {
 
 fn store(error: &trail_store::Error) -> Option<Advice> {
     match error {
-        trail_store::Error::MissingConfig => hint("Run `trail init` to set it up."),
+        trail_store::Error::MissingConfig | trail_store::Error::NoSyncStore(_) => {
+            hint("Run `trail init` to set it up.")
+        }
         trail_store::Error::NewerConfig(_) => hint(UPDATE_TRAIL),
         trail_store::Error::RefMoved { .. } => hint("Run the command again."),
         trail_store::Error::Backend(error) => advice(error.as_ref()),
@@ -123,6 +125,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         | trail_store::Error::MergeAppend => Some(Advice::Bug),
         trail_store::Error::Prolly(_)
         | trail_store::Error::AlreadyInitialized
+        | trail_store::Error::ConfigMismatch(_)
         | trail_store::Error::TrackedStore(_)
         | trail_store::Error::OrphanedRefs { .. }
         | trail_store::Error::ConfigParents(_)
