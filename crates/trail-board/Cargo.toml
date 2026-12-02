@@ -26,7 +26,6 @@ trail-page = { path = "../trail-page" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-projection = { path = "../trail-projection" }
-trail-render-record = { path = "../trail-render-record" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-vocab = { path = "../trail-vocab" }

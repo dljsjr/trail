@@ -119,7 +119,7 @@ fn a_bare_repository_renders_nothing() {
     let before = listing(&root);
     let mut checkout = Checkout::of(fixture, root.clone());
 
-    checkout.renderer.before_read().unwrap();
+    checkout.renderer.before_read(None).unwrap();
     checkout
         .renderer
         .after_write(&board(vec![task("APP-abcd", "abcd", "First")], vec![]))

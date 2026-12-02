@@ -3,6 +3,7 @@ use std::{
     error::Error as StdError,
     fmt::Display,
     path::PathBuf,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -24,6 +25,7 @@ mod view;
 mod write;
 
 pub use conflicts::{ConflictNote, ConflictNoteKind, ConflictSides, ConflictView, PlacementView};
+pub use drift::FileRefusal;
 pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
 pub use task::TaskFilter;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
@@ -97,26 +99,60 @@ pub type RenderError = Box<dyn StdError + Send + Sync>;
 pub struct RenderedPage {
     pub entity: EntityId,
     pub bytes: Vec<u8>,
+    pub body_in_conflict: bool,
 }
 
 pub type RenderedPages = BTreeMap<String, RenderedPage>;
 
-pub struct DriftScan {
-    pub directory: PathBuf,
-    pub record: Option<trail_render_record::Record>,
-    pub changed: BTreeMap<String, Vec<u8>>,
+#[derive(Debug)]
+pub enum ReadCheck {
+    Unchanged(Vec<ReadHeld>),
+    Changed,
 }
 
-#[derive(Default)]
-pub struct RenderUpdate {
-    pub accepted: BTreeMap<String, trail_render_record::Hash>,
-    pub pinned: BTreeMap<String, trail_render_record::Pinned>,
+#[derive(Debug)]
+pub struct ReadHeld {
+    pub entity: EntityId,
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+pub struct EditedFile {
+    pub relative: String,
+    pub entity: EntityId,
+    pub bytes: Vec<u8>,
+    pub base: Option<BoardTips>,
+}
+
+pub struct DriftScan {
+    pub directory: PathBuf,
+    pub recorded_tips: Vec<BoardTips>,
+    pub changed: Vec<EditedFile>,
+}
+
+pub struct CheckedFile {
+    pub file: EditedFile,
+    pub result: Result<(), Arc<FileRefusal>>,
+}
+
+pub enum Notice {
+    Held {
+        path: PathBuf,
+        reason: Arc<FileRefusal>,
+    },
+    Skipped {
+        key: String,
+        path: PathBuf,
+        reason: Arc<FileRefusal>,
+    },
 }
 
 /// The board scans and updates files under the lock. Reads check for a
 /// mismatch before taking the lock.
 pub trait BoardRenderer {
-    fn before_read(&mut self) -> Result<(), RenderError>;
+    fn before_read(&mut self, _: Option<EntityId>) -> Result<ReadCheck, RenderError> {
+        Ok(ReadCheck::Unchanged(Vec::new()))
+    }
     fn after_write(&mut self, board: &BoardView) -> Result<(), RenderError>;
 
     fn pages(&self, _: &BoardView) -> Result<RenderedPages, RenderError> {
@@ -127,15 +163,12 @@ pub trait BoardRenderer {
         Ok(None)
     }
 
-    fn after_import(&mut self, _: &BoardView, _: RenderUpdate) -> Result<(), RenderError> {
+    fn after_import(&mut self, _: &BoardView, _: Vec<CheckedFile>) -> Result<(), RenderError> {
         Ok(())
     }
 }
 
 impl BoardRenderer for () {
-    fn before_read(&mut self) -> Result<(), RenderError> {
-        Ok(())
-    }
     fn after_write(&mut self, _: &BoardView) -> Result<(), RenderError> {
         Ok(())
     }
@@ -148,6 +181,7 @@ pub struct Board<B: Backend, C, R> {
     renderer: R,
     vocabulary: Vocabulary,
     waiting: Wait,
+    notices: Vec<Notice>,
 }
 
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
@@ -184,6 +218,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
             renderer,
             vocabulary: Vocabulary::format_1(),
             waiting: Box::new(waiting),
+            notices: Vec::new(),
         }
     }
 
@@ -193,19 +228,43 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         self
     }
 
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
+    }
+
     pub fn vocabulary(&self) -> &Vocabulary {
         &self.vocabulary
     }
 
-    pub(crate) fn read(&mut self) -> Result<State, Error> {
-        if self.renderer.before_read().is_err() {
-            // A write that is in progress replaces files before it saves the
-            // record. Under the lock none is, so this check is the one that
-            // counts (SDD 4.3).
-            let _lock = self.store.lock(&self.waiting)?;
-            self.renderer.before_read().map_err(Error::CheckRender)?;
+    pub(crate) fn read(&mut self) -> Result<(State, drift::HeldFiles), Error> {
+        self.read_files(None, None)
+    }
+
+    fn read_files(
+        &mut self,
+        entity: Option<EntityId>,
+        state: Option<State>,
+    ) -> Result<(State, drift::HeldFiles), Error> {
+        match self
+            .renderer
+            .before_read(entity)
+            .map_err(Error::CheckRender)?
+        {
+            ReadCheck::Unchanged(held) => {
+                let state = match state {
+                    Some(state) => state,
+                    None => State::read(&self.store)?,
+                };
+                Ok((state, drift::HeldFiles::from_saved(held)))
+            }
+            ReadCheck::Changed => {
+                let locked = self.lock_for_read()?;
+                if entity.is_some() {
+                    locked.held.note_all(locked.notices, entity);
+                }
+                Ok((locked.state, locked.held))
+            }
         }
-        State::read(&self.store)
     }
 }
 

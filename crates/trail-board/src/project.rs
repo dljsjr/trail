@@ -24,7 +24,15 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     }
 
     pub fn project_list(&mut self) -> Result<Vec<ProjectView>, Error> {
-        let mut projects = self.read()?.view().projects;
+        let (state, held) = self.read()?;
+        let mut projects = state.view().projects;
+        projects.retain(|project| {
+            let key = project
+                .key
+                .as_ref()
+                .map_or_else(|| project.id.to_string(), ToString::to_string);
+            !held.skip(project.id, &key, &mut self.notices)
+        });
         projects.sort_by(|a, b| {
             a.key
                 .as_ref()
@@ -35,8 +43,10 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     }
 
     pub fn project_show(&mut self, key: &ProjectKey) -> Result<ProjectView, Error> {
-        let state = self.read()?;
+        let state = State::read(&self.store)?;
         let id = resolve_project(&state, key)?;
+        let (state, held) = self.read_files(Some(id), Some(state))?;
+        held.refuse(id)?;
         Ok(state
             .view()
             .projects

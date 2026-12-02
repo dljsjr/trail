@@ -312,8 +312,8 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
 struct Drifted;
 
 impl BoardRenderer for Drifted {
-    fn before_read(&mut self) -> Result<(), RenderError> {
-        Err(io::Error::other("APP/a.md was edited").into())
+    fn before_read(&mut self, _: Option<EntityId>) -> Result<trail_board::ReadCheck, RenderError> {
+        Err(io::Error::other("Couldn't read APP/a.md").into())
     }
     fn scan(
         &self,

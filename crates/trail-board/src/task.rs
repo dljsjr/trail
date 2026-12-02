@@ -96,14 +96,21 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         Ok(take_task(view, id))
     }
 
-    pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        let state = self.read()?;
+    pub(crate) fn read_task(&mut self, task: &TaskRef) -> Result<(State, EntityId), Error> {
+        let state = State::read(&self.store)?;
         let id = resolve_task(&state, task)?;
+        let (state, held) = self.read_files(Some(id), Some(state))?;
+        held.refuse(id)?;
+        Ok((state, id))
+    }
+
+    pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
+        let (state, id) = self.read_task(task)?;
         Ok(take_task(state.view(), id))
     }
 
     pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
-        let state = self.read()?;
+        let (state, held) = self.read()?;
         let parent = filter
             .parent
             .map(|reference| resolve_task(&state, reference))
@@ -115,6 +122,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
                 && filter.status.is_none_or(|wanted| matches!(task.fields.get(&status), Some(Value::String(value)) if value == wanted.as_str()))
                 && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         });
+        tasks.retain(|task| !held.skip(task.id, &task.key, &mut self.notices));
         tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
         Ok(tasks)
     }

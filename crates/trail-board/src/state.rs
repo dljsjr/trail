@@ -38,19 +38,30 @@ impl State {
         Self::from_snapshots(store, identities, projects, tasks)
     }
 
-    pub fn read_at<B: Backend>(
-        store: &Store<B>,
-        tips: &trail_render_record::Tips,
-    ) -> Result<Self, Error> {
-        let parse = |tip: &Option<String>| {
-            tip.as_ref()
-                .map(|id| id.parse().map_err(|_| Error::RecordedTip(id.clone())))
-                .transpose()
-        };
-        let identities = store.snapshot_at(EntityType::Identity, parse(&tips.identities)?)?;
-        let projects = store.snapshot_at(EntityType::Project, parse(&tips.projects)?)?;
-        let tasks = store.snapshot_at(EntityType::Task, parse(&tips.tasks)?)?;
+    pub fn read_at<B: Backend>(store: &Store<B>, tips: &BoardTips) -> Result<Self, Error> {
+        let identities = store.snapshot_at(EntityType::Identity, parse_tip(&tips.identities)?)?;
+        let projects = store.snapshot_at(EntityType::Project, parse_tip(&tips.projects)?)?;
+        let tasks = store.snapshot_at(EntityType::Task, parse_tip(&tips.tasks)?)?;
         Self::from_snapshots(store, identities, projects, tasks)
+    }
+
+    pub fn check_recorded_tips<B: Backend>(
+        store: &Store<B>,
+        recorded: &BoardTips,
+        current: &BoardTips,
+    ) -> Result<(), Error> {
+        for (recorded, current) in [
+            (&recorded.tasks, &current.tasks),
+            (&recorded.projects, &current.projects),
+            (&recorded.identities, &current.identities),
+        ] {
+            if recorded != current
+                && let Some(commit) = parse_tip(recorded)?
+            {
+                store.parents(commit)?;
+            }
+        }
+        Ok(())
     }
 
     fn from_snapshots<B: Backend>(
@@ -287,6 +298,12 @@ pub(crate) fn identity_reference(
         id,
         name: names.get(&id).cloned(),
     })
+}
+
+fn parse_tip<I: std::str::FromStr>(tip: &Option<String>) -> Result<Option<I>, Error> {
+    tip.as_ref()
+        .map(|id| id.parse().map_err(|_| Error::RecordedTip(id.clone())))
+        .transpose()
 }
 
 fn load<B: Backend>(

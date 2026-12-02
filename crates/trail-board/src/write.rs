@@ -7,7 +7,7 @@ use trail_store::{Locked, NewOperation, RefObserver, Txn};
 use trail_vocab::Vocabulary;
 
 use crate::{
-    Board, BoardRenderer, BoardView, Error, IdentityConfig, Wait, commit_meta, now,
+    Board, BoardRenderer, BoardView, Error, IdentityConfig, Notice, commit_meta, now,
     state::{Entity, State, text},
 };
 
@@ -182,12 +182,19 @@ pub(crate) struct LockedBoard<'a, B: Backend, C, R> {
     pub config: &'a C,
     pub renderer: &'a mut R,
     pub vocabulary: &'a Vocabulary,
-    pub notify: &'a Wait,
+    pub notices: &'a mut Vec<Notice>,
     pub state: State,
     pub held: crate::drift::HeldFiles,
 }
 
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
+    pub fn finish(&mut self) -> Result<BoardView, Error> {
+        self.state = State::read(self.store)?;
+        let view = self.state.view();
+        self.renderer.after_write(&view).map_err(Error::Render)?;
+        Ok(view)
+    }
+
     pub fn import(&mut self, edits: crate::drift::Edits) -> Result<(), Error> {
         if edits.is_empty() {
             return Ok(());
@@ -229,7 +236,28 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
 
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     pub(crate) fn lock(&mut self) -> Result<LockedBoard<'_, B, C, R>, Error> {
+        self.lock_with(|_, _| Ok(())).map(|(board, ())| board)
+    }
+
+    pub(crate) fn lock_with<T>(
+        &mut self,
+        check: impl FnOnce(&trail_store::Store<B>, &Locked<'_, B>) -> Result<T, Error>,
+    ) -> Result<(LockedBoard<'_, B, C, R>, T), Error> {
+        self.lock_before(check, true)
+    }
+
+    pub(crate) fn lock_for_read(&mut self) -> Result<LockedBoard<'_, B, C, R>, Error> {
+        self.lock_before(|_, _| Ok(()), false)
+            .map(|(board, ())| board)
+    }
+
+    fn lock_before<T>(
+        &mut self,
+        check: impl FnOnce(&trail_store::Store<B>, &Locked<'_, B>) -> Result<T, Error>,
+        warn: bool,
+    ) -> Result<(LockedBoard<'_, B, C, R>, T), Error> {
         let lock = self.store.lock(&self.waiting)?;
+        let checked = check(&self.store, &lock)?;
         let state = State::read(&self.store)?;
         let mut board = LockedBoard {
             store: &self.store,
@@ -238,19 +266,22 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
             config: &self.clone_config,
             renderer: &mut self.renderer,
             vocabulary: &self.vocabulary,
-            notify: &self.waiting,
+            notices: &mut self.notices,
             state,
             held: Default::default(),
         };
         board.prelude()?;
-        Ok(board)
+        if warn {
+            board.held.note_all(board.notices, None);
+        }
+        Ok((board, checked))
     }
 
     pub(crate) fn write(
         &mut self,
         prepare: impl for<'a> FnOnce(&'a State, &Vocabulary, EntityId) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, BoardView), Error> {
-        let board = self.lock()?;
+        let mut board = self.lock()?;
         let ts = now()?;
         let mut author = Author::load(board.config, &board.state, &board.lock, ts)?;
         let command = prepare(&board.state, board.vocabulary, author.id)?;
@@ -266,8 +297,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         author.commit_identity(board.config, board.observer, ts)?;
         author.commit(txn, board.observer, ts, command.message)?;
 
-        let view = State::read(board.store)?.view();
-        board.renderer.after_write(&view).map_err(Error::Render)?;
-        Ok((id, view))
+        drop(author);
+        Ok((id, board.finish()?))
     }
 }

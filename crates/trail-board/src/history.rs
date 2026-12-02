@@ -13,7 +13,6 @@ use trail_payload::{
 use crate::{
     Board, BoardRenderer, Error, IdentityConfig, Label,
     state::{State, identity_reference, task_label},
-    task::resolve_task,
 };
 
 /// One operation of a task's log.
@@ -105,8 +104,7 @@ pub enum FieldValue {
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     /// The changes of a task in log order (storage spec 7.1).
     pub fn task_history(&mut self, task: &TaskRef) -> Result<Vec<Change>, Error> {
-        let state = self.read()?;
-        let id = resolve_task(&state, task)?;
+        let (state, id) = self.read_task(task)?;
         let reader = Reader {
             tasks: state.task_keys(),
             identities: state.identity_labels(),

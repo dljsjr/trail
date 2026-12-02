@@ -54,6 +54,6 @@ fn a_board_keeps_a_bad_edit_but_still_writes_other_tasks() {
     let refused = board.task_reopen(&task.key.parse().unwrap()).unwrap_err();
     assert!(matches!(refused, Error::HeldEdit { .. }));
     let read = board.task_show(&task.key.parse().unwrap()).unwrap_err();
-    assert!(matches!(read, Error::CheckRender(_)));
+    assert!(matches!(read, Error::HeldEdit { .. }));
     assert_eq!(fs::read_to_string(&page).unwrap(), "hand edit\n");
 }

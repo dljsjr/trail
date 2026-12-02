@@ -8,7 +8,7 @@ use trail_output::Format;
 use trail_render::Renderer;
 use trail_repo_check::Checked;
 
-use trail_board::TaskFilter;
+use trail_board::{Notice, TaskFilter};
 use trail_task::{Changes, Draft};
 
 use crate::{
@@ -38,12 +38,18 @@ pub fn run(cli: Cli) -> Result<String, Error> {
             warn(warning);
             Ok(format.initialized(&repository))
         }
-        Command::Project(command) => project(&directory, format, command),
-        Command::Task(command) => task(&directory, format, command),
+        Command::Project(command) => {
+            with_board(&directory, |board| project(board, format, command))
+        }
+        Command::Task(command) => with_board(&directory, |board| task(board, format, command)),
     }
 }
 
-fn project(directory: &Path, format: Format, command: ProjectCommand) -> Result<String, Error> {
+fn project(
+    board: &mut GitBoard<Renderer>,
+    format: Format,
+    command: ProjectCommand,
+) -> Result<String, Error> {
     Ok(match command {
         ProjectCommand::Create {
             key,
@@ -52,15 +58,18 @@ fn project(directory: &Path, format: Format, command: ProjectCommand) -> Result<
             when_to_read,
         } => {
             let draft = trail_project::Draft::new(key, name, description, when_to_read, None);
-            format.project(&open(directory)?.project_create(draft)?)
+            format.project(&board.project_create(draft)?)
         }
-        ProjectCommand::List => format.projects(&open(directory)?.project_list()?),
-        ProjectCommand::Show { key } => format.project(&open(directory)?.project_show(&key)?),
+        ProjectCommand::List => format.projects(&board.project_list()?),
+        ProjectCommand::Show { key } => format.project(&board.project_show(&key)?),
     })
 }
 
-fn task(directory: &Path, format: Format, command: TaskCommand) -> Result<String, Error> {
-    let mut board = open(directory)?;
+fn task(
+    board: &mut GitBoard<Renderer>,
+    format: Format,
+    command: TaskCommand,
+) -> Result<String, Error> {
     Ok(match command {
         TaskCommand::Create {
             project,
@@ -112,6 +121,31 @@ fn task(directory: &Path, format: Format, command: TaskCommand) -> Result<String
         }
         TaskCommand::Reopen { task } => format.task(&board.task_reopen(&task)?),
     })
+}
+
+fn with_board(
+    directory: &Path,
+    command: impl FnOnce(&mut GitBoard<Renderer>) -> Result<String, Error>,
+) -> Result<String, Error> {
+    let mut board = open(directory)?;
+    let result = command(&mut board);
+    for notice in board.take_notices() {
+        match notice {
+            Notice::Held { path, reason } => {
+                eprintln!(
+                    "Warning: Couldn't import an edit to {}: {reason}.",
+                    path.display()
+                );
+                let mut cause = std::error::Error::source(reason.as_ref());
+                while let Some(error) = cause {
+                    eprintln!("Caused by: {error}");
+                    cause = error.source();
+                }
+            }
+            Notice::Skipped { key, reason, .. } => eprintln!("Warning: `{key}` skipped: {reason}."),
+        }
+    }
+    result
 }
 
 fn prepare(directory: &Path) -> Result<(Checked, Renderer), Error> {

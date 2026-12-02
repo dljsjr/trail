@@ -30,6 +30,29 @@ fn a_locked_write_imports_an_edit_before_its_own_change() {
 }
 
 #[test]
+fn show_imports_a_changed_task_file_before_printing_it() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let created = trail.json(&["task", "create", "-p", "APP", "-t", "Original"]);
+    let key = created["key"].as_str().unwrap();
+    let page = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
+    let original = fs::read_to_string(&page).unwrap();
+    fs::write(
+        &page,
+        original.replace("title: Original", "title: Edited on a read"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        trail.json(&["task", "show", key])["title"],
+        "Edited on a read"
+    );
+    let history = trail.json(&["task", "history", key]);
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[1]["source"], "manual_edit");
+}
+
+#[test]
 fn creating_a_task_renders_its_page_in_the_discovered_working_tree() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);

@@ -56,7 +56,12 @@ pub struct ProjectView {
     pub holds_newer_data: bool,
 }
 
-pub type BoardTips = trail_render_record::Tips;
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BoardTips {
+    pub identities: Option<String>,
+    pub tasks: Option<String>,
+    pub projects: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardView {

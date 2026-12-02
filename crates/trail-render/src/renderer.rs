@@ -3,9 +3,13 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use trail_board::{BoardRenderer, BoardView, DriftScan, RenderError, RenderUpdate, RenderedPages};
+use trail_board::{
+    BoardRenderer, BoardTips, BoardView, CheckedFile, DriftScan, EditedFile, ReadCheck, ReadHeld,
+    RenderError, RenderedPages,
+};
 use trail_discover::Location;
-use trail_render_record::{FileEntry, Hash, Intent, Record, RecordFile, Tips};
+use trail_id::EntityId;
+use trail_render_record::{FileEntry, Hash, Held, Intent, Pinned, Record, RecordFile, Tips};
 
 use crate::Error;
 use crate::pages::pages;
@@ -36,10 +40,13 @@ impl Renderer {
 }
 
 impl BoardRenderer for Renderer {
-    fn before_read(&mut self) -> Result<(), RenderError> {
+    fn before_read(&mut self, entity: Option<EntityId>) -> Result<ReadCheck, RenderError> {
         self.target
             .as_ref()
-            .map_or(Ok(()), Target::stop_on_hand_edit)
+            .map_or_else(
+                || Ok(ReadCheck::Unchanged(Vec::new())),
+                |target| target.check_read(entity),
+            )
             .map_err(Into::into)
     }
 
@@ -65,8 +72,40 @@ impl BoardRenderer for Renderer {
             .map_err(Into::into)
     }
 
-    fn after_import(&mut self, board: &BoardView, update: RenderUpdate) -> Result<(), RenderError> {
+    fn after_import(
+        &mut self,
+        board: &BoardView,
+        checked: Vec<CheckedFile>,
+    ) -> Result<(), RenderError> {
         if let Some(target) = &self.target {
+            let mut update = RenderUpdate::default();
+            for checked in checked {
+                let EditedFile {
+                    relative,
+                    entity,
+                    bytes,
+                    base,
+                } = checked.file;
+                let hash = Hash::of(&bytes);
+                match checked.result {
+                    Ok(()) => {
+                        update.accepted.insert(relative, hash);
+                    }
+                    Err(reason) => {
+                        update.pinned.insert(
+                            relative,
+                            Pinned {
+                                entity,
+                                base: base.as_ref().map(record_tips),
+                                held: Some(Held {
+                                    hash,
+                                    reason: reason.to_string(),
+                                }),
+                            },
+                        );
+                    }
+                }
+            }
             target.render(board, Some(update))?;
         }
         Ok(())
@@ -74,27 +113,66 @@ impl BoardRenderer for Renderer {
 }
 
 impl Target {
+    fn check_read(&self, scope: Option<EntityId>) -> Result<ReadCheck, Error> {
+        let Some(record) = self.record.load()? else {
+            return Ok(if self.tasks_dir.exists() {
+                ReadCheck::Changed
+            } else {
+                ReadCheck::Unchanged(Vec::new())
+            });
+        };
+        let mut held = Vec::new();
+        for path in recorded_paths(&record) {
+            let entry = record.files.get(path);
+            let pin = record.pinned.get(path);
+            let entity = pin
+                .map(|pin| pin.entity)
+                .or_else(|| entry.map(|entry| entry.entity));
+            if matches!((scope, entity), (Some(wanted), Some(actual)) if wanted != actual) {
+                continue;
+            }
+            let file = self.tasks_dir.join(path);
+            let current = current_hash(&file, entry, pin)?;
+            match current {
+                Some(hash) if known_hash(&record, path, hash) => {}
+                Some(hash) => {
+                    if let Some(pin) = pin
+                        && let Some(saved) = &pin.held
+                        && saved.hash == hash
+                    {
+                        held.push(ReadHeld {
+                            entity: pin.entity,
+                            path: file,
+                            reason: saved.reason.clone(),
+                        });
+                    } else {
+                        return Ok(ReadCheck::Changed);
+                    }
+                }
+                None if pin.is_some() => return Ok(ReadCheck::Changed),
+                None => {}
+            }
+        }
+        Ok(ReadCheck::Unchanged(held))
+    }
+
     fn scan(&self, tip: &RenderedPages) -> Result<DriftScan, Error> {
         let record = self.record.load()?;
         let mut paths: BTreeSet<_> = tip.keys().collect();
         if let Some(record) = &record {
-            paths.extend(record.files.keys());
-            paths.extend(record.pinned.keys());
+            paths.extend(recorded_paths(record));
         }
-        let mut changed = BTreeMap::new();
+        let mut changed = Vec::new();
         for path in paths {
             let entry = record.as_ref().and_then(|record| record.files.get(path));
-            let intended = record
-                .as_ref()
-                .and_then(|record| record.intent.as_ref())
-                .and_then(|intent| intent.files.get(path));
+            let pin = record.as_ref().and_then(|record| record.pinned.get(path));
             let file = self.tasks_dir.join(path);
-            let current = match entry {
-                Some(entry) => entry.current_hash(&file)?,
-                None => Hash::of_file(&file)?,
-            };
+            let current = current_hash(&file, entry, pin)?;
             let Some(current) = current else { continue };
-            if entry.is_some_and(|entry| entry.hash == current) || intended == Some(&current) {
+            if record
+                .as_ref()
+                .is_some_and(|record| known_hash(record, path, current))
+            {
                 continue;
             }
             if entry.is_none()
@@ -104,34 +182,51 @@ impl Target {
             {
                 continue;
             }
+            let Some(entity) = pin
+                .map(|pin| pin.entity)
+                .or_else(|| entry.map(|entry| entry.entity))
+                .or_else(|| tip.get(path).map(|page| page.entity))
+            else {
+                continue;
+            };
+            let base = match (pin, &record) {
+                (Some(pin), _) => pin.base.as_ref(),
+                (None, Some(record)) if entry.is_some() => Some(&record.tips),
+                (None, Some(record)) => record
+                    .intent
+                    .as_ref()
+                    .filter(|intent| intent.files.contains_key(path))
+                    .map(|intent| &intent.tips),
+                _ => None,
+            };
             match std::fs::read(&file) {
-                Ok(bytes) => {
-                    changed.insert(path.clone(), bytes);
-                }
+                Ok(bytes) => changed.push(EditedFile {
+                    relative: path.clone(),
+                    entity,
+                    bytes,
+                    base: base.map(board_tips),
+                }),
                 Err(source) if source.kind() == ErrorKind::NotFound => {}
                 Err(source) => {
                     return Err(trail_render_record::Error::Io { path: file, source }.into());
                 }
             }
         }
+        let recorded_tips = record
+            .iter()
+            .flat_map(|record| {
+                [&record.tips]
+                    .into_iter()
+                    .chain(record.intent.iter().map(|intent| &intent.tips))
+                    .chain(record.pinned.values().filter_map(|pin| pin.base.as_ref()))
+            })
+            .map(board_tips)
+            .collect();
         Ok(DriftScan {
             directory: self.tasks_dir.clone(),
-            record,
+            recorded_tips,
             changed,
         })
-    }
-    /// Stops at the first rendered file that holds bytes that neither the
-    /// record nor an interrupted render's intent accounts for.
-    fn stop_on_hand_edit(&self) -> Result<(), Error> {
-        let Some(record) = self.record.load()? else {
-            return Ok(());
-        };
-        let intended = record.intent.iter().flat_map(|intent| intent.files.keys());
-        self.refuse_hand_edits(
-            &record,
-            record.files.keys().chain(intended),
-            &BTreeMap::new(),
-        )
     }
 
     /// A file that holds an unimported value is never replaced or removed
@@ -174,7 +269,7 @@ impl Target {
     /// record that explains every file on disk.
     fn render(&self, board: &BoardView, update: Option<RenderUpdate>) -> Result<(), Error> {
         let pages = pages(board)?;
-        let tips = board.tips.clone();
+        let tips = record_tips(&board.tips);
         let old = self.record.load()?.unwrap_or_else(nothing_rendered);
         let update = update.unwrap_or_else(|| RenderUpdate {
             pinned: old.pinned.clone(),
@@ -287,6 +382,60 @@ impl Target {
             _ => Ok(()),
         }
     }
+}
+
+fn recorded_paths(record: &Record) -> BTreeSet<&String> {
+    record
+        .files
+        .keys()
+        .chain(record.pinned.keys())
+        .chain(record.intent.iter().flat_map(|intent| intent.files.keys()))
+        .collect()
+}
+
+fn known_hash(record: &Record, path: &str, hash: Hash) -> bool {
+    record
+        .files
+        .get(path)
+        .is_some_and(|entry| entry.hash == hash)
+        || record
+            .intent
+            .as_ref()
+            .and_then(|intent| intent.files.get(path))
+            == Some(&hash)
+}
+
+fn current_hash(
+    path: &std::path::Path,
+    entry: Option<&FileEntry>,
+    pin: Option<&Pinned>,
+) -> Result<Option<Hash>, trail_render_record::Error> {
+    match (entry, pin) {
+        (Some(entry), None) => entry.current_hash(path),
+        _ => Hash::of_file(path),
+    }
+}
+
+fn board_tips(tips: &Tips) -> BoardTips {
+    BoardTips {
+        identities: tips.identities.clone(),
+        tasks: tips.tasks.clone(),
+        projects: tips.projects.clone(),
+    }
+}
+
+fn record_tips(tips: &BoardTips) -> Tips {
+    Tips {
+        identities: tips.identities.clone(),
+        tasks: tips.tasks.clone(),
+        projects: tips.projects.clone(),
+    }
+}
+
+#[derive(Default)]
+struct RenderUpdate {
+    accepted: BTreeMap<String, Hash>,
+    pinned: BTreeMap<String, Pinned>,
 }
 
 /// What a render changes: the recorded files that are still right, the pages

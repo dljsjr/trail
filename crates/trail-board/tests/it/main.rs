@@ -44,9 +44,6 @@ fn project(key: &str) -> trail_project::Draft {
 struct RenderLog(Vec<BoardView>);
 
 impl BoardRenderer for &mut RenderLog {
-    fn before_read(&mut self) -> Result<(), RenderError> {
-        Ok(())
-    }
     fn after_write(&mut self, board: &BoardView) -> Result<(), RenderError> {
         self.0.push(board.clone());
         Ok(())

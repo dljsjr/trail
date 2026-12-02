@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt::Display, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use trail_backend::Backend;
 use trail_drift::{IdentityKey, PageContext, PageKeys, PageKind};
@@ -8,11 +8,11 @@ use trail_keys::BoardKeys;
 use trail_op::EntityType;
 use trail_page::Page;
 use trail_payload::{Assignment, RelationType};
-use trail_render_record::{Hash, Held, Pinned};
 use trail_vocab::Vocabulary;
 
 use crate::{
-    BoardRenderer, Error, IdentityConfig, RenderUpdate, RenderedPage, RenderedPages,
+    BoardRenderer, CheckedFile, Error, IdentityConfig, Notice, ReadHeld, RenderedPage,
+    RenderedPages,
     state::{State, text},
     write::LockedBoard,
 };
@@ -31,6 +31,8 @@ pub enum FileRefusal {
     MissingTarget,
     #[error("The file's task or project has changes from a newer version of Trail")]
     NewerTarget,
+    #[error("{0}")]
+    PreviouslyHeld(String),
 }
 
 #[derive(Default)]
@@ -42,6 +44,46 @@ struct HeldFile {
 }
 
 impl HeldFiles {
+    pub fn from_saved(held: Vec<ReadHeld>) -> Self {
+        Self(
+            held.into_iter()
+                .map(|held| {
+                    (
+                        held.entity,
+                        HeldFile {
+                            path: held.path,
+                            reason: Arc::new(FileRefusal::PreviouslyHeld(held.reason)),
+                        },
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    pub fn note_all(&self, notices: &mut Vec<Notice>, except: Option<EntityId>) {
+        for (&id, file) in &self.0 {
+            if except != Some(id) {
+                notices.push(Notice::Held {
+                    path: file.path.clone(),
+                    reason: file.reason.clone(),
+                });
+            }
+        }
+    }
+
+    pub fn skip(&self, entity: EntityId, key: &str, notices: &mut Vec<Notice>) -> bool {
+        if let Some(file) = self.0.get(&entity) {
+            notices.push(Notice::Skipped {
+                key: key.to_owned(),
+                path: file.path.clone(),
+                reason: file.reason.clone(),
+            });
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn refuse(&self, entity: EntityId) -> Result<(), Error> {
         match self.0.get(&entity) {
             Some(held) => Err(Error::HeldEdit {
@@ -51,31 +93,6 @@ impl HeldFiles {
             None => Ok(()),
         }
     }
-}
-
-struct HeldWarning<'a>(&'a HeldFile);
-
-impl Display for HeldWarning<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let HeldFile { path, reason } = self.0;
-        write!(
-            f,
-            "Warning: Couldn't import an edit to {}: {}.",
-            path.display(),
-            explanation(reason.as_ref())
-        )
-    }
-}
-
-fn explanation(error: &(dyn std::error::Error + 'static)) -> String {
-    let mut out = error.to_string();
-    let mut cause = error.source();
-    while let Some(error) = cause {
-        out.push_str(": ");
-        out.push_str(&error.to_string());
-        cause = error.source();
-    }
-    out
 }
 
 type Assignments = BTreeMap<EntityId, Vec<Assignment>>;
@@ -110,52 +127,37 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
         let Some(scan) = self.renderer.scan(&tip_pages).map_err(Error::CheckRender)? else {
             return Ok(());
         };
-        let mut bases = BTreeMap::new();
-        if let Some(record) = &scan.record {
-            let pins = record.pinned.values().filter_map(|pin| pin.base.as_ref());
-            for tips in [&record.tips]
-                .into_iter()
-                .chain(record.intent.iter().map(|intent| &intent.tips))
-                .chain(pins)
-            {
-                if tips != self.state.tips() && !bases.contains_key(tips) {
-                    let state = State::read_at(self.store, tips)?;
-                    let pages = self
-                        .renderer
-                        .pages(&state.view())
-                        .map_err(Error::CheckRender)?;
-                    bases.insert(tips.clone(), (state, pages));
-                }
-            }
+        for tips in &scan.recorded_tips {
+            State::check_recorded_tips(self.store, tips, self.state.tips())?;
         }
-        let mut updates = RenderUpdate::default();
+        let mut bases = BTreeMap::new();
         let mut edits = Edits::default();
-        for (path, bytes) in scan.changed {
-            let record = scan.record.as_ref();
-            let pin = record.and_then(|record| record.pinned.get(&path));
-            let entry = record.and_then(|record| record.files.get(&path));
-            let base_tips = match pin {
-                Some(pin) => pin.base.as_ref(),
-                None => entry.map(|_| &record.expect("a recorded file has a record").tips),
-            };
-            let base = base_tips.map(|tips| {
+        let mut checked = Vec::new();
+        for file in scan.changed {
+            let base = if let Some(tips) = &file.base {
                 if tips == self.state.tips() {
-                    (&self.state, &tip_pages)
+                    Some((&self.state, &tip_pages))
                 } else {
-                    let (state, pages) = &bases[tips];
-                    (state, pages)
+                    let (state, pages) = match bases.entry(tips.clone()) {
+                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                        std::collections::btree_map::Entry::Vacant(entry) => {
+                            let state = State::read_at(self.store, tips)?;
+                            let pages = self
+                                .renderer
+                                .pages(&state.view())
+                                .map_err(Error::CheckRender)?;
+                            entry.insert((state, pages))
+                        }
+                    };
+                    Some((&*state, &*pages))
                 }
-            });
-            let entity = pin
-                .map(|pin| pin.entity)
-                .or_else(|| entry.map(|entry| entry.entity))
-                .or_else(|| tip_pages.get(&path).map(|page| page.entity))
-                .expect("scanned path belongs to a rendered page");
-            let hash = Hash::of(&bytes);
+            } else {
+                None
+            };
             let result = match base {
                 Some((state, pages)) => compare_file(
-                    &bytes,
-                    entity,
+                    &file.bytes,
+                    file.entity,
                     state,
                     pages,
                     &self.state,
@@ -164,37 +166,28 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
                 ),
                 None => Err(FileRefusal::MissingBase),
             };
-            match result {
+            let result = match result {
                 Ok((ty, assignments)) => {
-                    updates.accepted.insert(path, hash);
                     if !assignments.is_empty() {
-                        edits.insert(ty, entity, assignments);
+                        edits.insert(ty, file.entity, assignments);
                     }
+                    Ok(())
                 }
                 Err(reason) => {
-                    updates.pinned.insert(
-                        path.clone(),
-                        Pinned {
-                            entity,
-                            base: base_tips.cloned(),
-                            held: Some(Held {
-                                hash,
-                                reason: explanation(&reason),
-                            }),
-                        },
-                    );
+                    let reason = Arc::new(reason);
                     let held = HeldFile {
-                        path: scan.directory.join(path),
-                        reason: Arc::new(reason),
+                        path: scan.directory.join(&file.relative),
+                        reason: reason.clone(),
                     };
-                    (self.notify)(&HeldWarning(&held));
-                    self.held.0.insert(entity, held);
+                    self.held.0.insert(file.entity, held);
+                    Err(reason)
                 }
-            }
+            };
+            checked.push(CheckedFile { file, result });
         }
         self.import(edits)?;
         self.renderer
-            .after_import(&self.state.view(), updates)
+            .after_import(&self.state.view(), checked)
             .map_err(Error::CheckRender)
     }
 }
@@ -245,7 +238,11 @@ fn compare_file(
     } else {
         Vec::new()
     };
-    let edited = trail_page::parse(std::str::from_utf8(bytes)?, &relations, false)?;
+    let edited = trail_page::parse(
+        std::str::from_utf8(bytes)?,
+        &relations,
+        base_page.body_in_conflict,
+    )?;
     let base_page = parse_rendered(base_page, &relations)?;
     let tip_page = parse_rendered(tip_page, &relations)?;
     let base_entries = base.key_entries();
@@ -282,7 +279,7 @@ fn parse_rendered(page: &RenderedPage, relations: &[RelationType]) -> Result<Pag
     Ok(trail_page::parse(
         std::str::from_utf8(&page.bytes)?,
         relations,
-        false,
+        page.body_in_conflict,
     )?)
 }
 

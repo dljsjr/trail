@@ -1795,7 +1795,6 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-projection",
- "trail-render-record",
  "trail-store",
  "trail-task",
  "trail-testkit",

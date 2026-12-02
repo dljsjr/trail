@@ -365,7 +365,7 @@ fn a_bad_identity_setting_names_the_setting_and_then_the_rule_that_it_breaks() {
 }
 
 #[test]
-fn a_hand_edited_task_file_stops_the_command_and_names_the_file() {
+fn a_held_task_is_skipped_and_warned_about_without_breaking_json() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
     let key = trail.json(&["task", "create", "-p", "APP", "-t", "Task"])["key"]
@@ -375,17 +375,15 @@ fn a_hand_edited_task_file_stops_the_command_and_names_the_file() {
     let page = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
     std::fs::write(&page, "edited\n").unwrap();
 
-    let run = trail.run(&["task", "list"]);
+    let run = trail.run(&["-f", "json", "task", "list"]);
 
-    assert_eq!(run.code, 1);
-    assert_eq!(run.stdout, "");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "[]\n");
     assert_eq!(
         run.stderr,
-        format!(
-            "Error: A task file was edited by hand: {}\nHint: Trail can't import edits to task files yet. Undo your edit, or delete the file and Trail will write it again.\n",
-            page.display()
-        )
+        format!("Warning: `{key}` skipped: The file doesn't start with a `---` line.\n")
     );
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), "edited\n");
 }
 
 #[test]

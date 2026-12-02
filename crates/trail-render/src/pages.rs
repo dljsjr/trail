@@ -5,7 +5,7 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{ProjectKey, unique_prefixes};
-use trail_page::{ProjectPage, TaskPage};
+use trail_page::{ConflictBlock, ProjectPage, TaskPage};
 use trail_payload::{FieldName, RelationType};
 
 use crate::{Error, conflicts::conflict_block};
@@ -30,14 +30,14 @@ pub(crate) fn pages(view: &BoardView) -> Result<RenderedPages, Error> {
         for (id, page) in projects {
             pages.insert(
                 format!("{key}/{}", file_names[&id]),
-                rendered(id, page.render())?,
+                rendered(id, page.render(), &page.conflicts)?,
             );
         }
     }
     for task in &view.tasks {
         if let Some((directory, page)) = task_page(task) {
             let path = format!("{directory}/{}.md", task.key);
-            pages.insert(path, rendered(task.id, page.render())?);
+            pages.insert(path, rendered(task.id, page.render(), &page.conflicts)?);
         }
     }
     Ok(pages)
@@ -46,11 +46,15 @@ pub(crate) fn pages(view: &BoardView) -> Result<RenderedPages, Error> {
 fn rendered(
     entity: EntityId,
     page: Result<String, trail_page::Error>,
+    conflicts: &[ConflictBlock],
 ) -> Result<RenderedPage, Error> {
     let text = page.map_err(|source| Error::Page { entity, source })?;
     Ok(RenderedPage {
         entity,
         bytes: text.into_bytes(),
+        body_in_conflict: conflicts
+            .iter()
+            .any(|block| matches!(block, ConflictBlock::Body { .. })),
     })
 }
 
