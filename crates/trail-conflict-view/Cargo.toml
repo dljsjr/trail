@@ -1,0 +1,23 @@
+[package]
+name = "trail-conflict-view"
+description = "The sides and base of open conflicts (storage spec 4.8, 12.5, 13.5)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "core"
+
+[dependencies]
+thiserror.workspace = true
+trail-id = { path = "../trail-id" }
+trail-log = { path = "../trail-log" }
+trail-name = { path = "../trail-name" }
+trail-payload = { path = "../trail-payload" }
+trail-projection = { path = "../trail-projection" }
+
+[dev-dependencies]
+trail-jcs = { path = "../trail-jcs" }
+trail-op = { path = "../trail-op" }
