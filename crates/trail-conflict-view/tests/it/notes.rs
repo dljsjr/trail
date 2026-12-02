@@ -21,7 +21,7 @@ fn an_unknown_kind_is_a_note_until_a_resolve_names_it() {
         vec![],
     );
     let id = note.id();
-    let view = |log: trail_log::Log| conflicts(&log, &project(&log).open_conflicts).unwrap();
+    let view = |log: trail_log::Log| conflicts(&log, &project(&log).open_conflicts);
     assert_eq!(
         view(log([first.clone(), note.clone()]))[&item],
         [ConflictView::Note(Note {
@@ -65,7 +65,7 @@ fn a_rule_conflict_is_a_note_on_each_distinct_target_not_only_its_home() {
     let id = rule.id();
     let log = log([first, rule]);
     let projection = project(&log);
-    let views = conflicts(&log, &projection.open_conflicts).unwrap();
+    let views = conflicts(&log, &projection.open_conflicts);
     let note = ConflictView::Note(Note {
         id,
         kind: NoteKind::Rule("future_rule".to_owned()),

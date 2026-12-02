@@ -1855,7 +1855,6 @@ dependencies = [
 name = "trail-conflict-view"
 version = "0.0.0"
 dependencies = [
- "thiserror",
  "trail-id",
  "trail-jcs",
  "trail-log",

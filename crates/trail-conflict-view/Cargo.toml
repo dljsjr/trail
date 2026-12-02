@@ -11,7 +11,6 @@ publish.workspace = true
 layer = "core"
 
 [dependencies]
-thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-log = { path = "../trail-log" }

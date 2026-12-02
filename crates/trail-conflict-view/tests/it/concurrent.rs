@@ -1,4 +1,4 @@
-use trail_conflict_view::{ConflictView, Error, Note, NoteKind, conflicts};
+use trail_conflict_view::{ConflictView, Note, NoteKind, conflicts};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_op::{OpKind, Record};
@@ -72,32 +72,32 @@ fn a_concurrent_conflict_on_an_unshown_part_is_a_note() {
     let log = log([first, relation, conflict]);
 
     assert_eq!(
-        conflicts(&log, &project(&log).open_conflicts).unwrap()[&item],
+        conflicts(&log, &project(&log).open_conflicts)[&item],
         [expected]
     );
 }
 
 #[test]
-fn a_recorded_conflict_without_two_distinct_nonbase_values_is_damaged_data() {
+fn a_recorded_conflict_without_two_distinct_nonbase_values_is_a_note() {
     let first = create();
     let item = first.entity();
     let one = setter(item, 2, r#""HIGH""#);
     let equal = setter(item, 3, r#""HIGH""#);
     let conflict = observation(item, 4, "field:priority", first.id(), &[&one, &equal]);
-    let expected = Error::TooFewSides {
-        conflict: conflict.id(),
-        part: "field:priority".parse().unwrap(),
-    };
+    let expected = ConflictView::Note(Note {
+        id: conflict.id(),
+        kind: NoteKind::Concurrent,
+    });
     let log = log([first, one, equal, conflict]);
 
     assert_eq!(
-        conflicts(&log, &project(&log).open_conflicts),
-        Err(expected)
+        conflicts(&log, &project(&log).open_conflicts)[&item],
+        [expected]
     );
 }
 
 #[test]
-fn a_named_change_that_does_not_set_the_part_is_damaged_data() {
+fn a_named_change_that_does_not_set_the_part_is_a_note() {
     let first = create();
     let item = first.entity();
     let wrong = record(
@@ -108,16 +108,15 @@ fn a_named_change_that_does_not_set_the_part_is_damaged_data() {
         vec![],
     );
     let conflict = observation(item, 3, "field:priority", first.id(), &[&wrong]);
-    let expected = Error::NoPartValue {
-        conflict: conflict.id(),
-        change: wrong.id(),
-        part: "field:priority".parse().unwrap(),
-    };
+    let expected = ConflictView::Note(Note {
+        id: conflict.id(),
+        kind: NoteKind::Concurrent,
+    });
     let log = log([first, wrong, conflict]);
 
     assert_eq!(
-        conflicts(&log, &project(&log).open_conflicts),
-        Err(expected)
+        conflicts(&log, &project(&log).open_conflicts)[&item],
+        [expected]
     );
 }
 
@@ -142,7 +141,7 @@ fn a_parent_or_base_this_version_cannot_read_becomes_a_concurrent_note() {
         });
         let log = log([first.clone(), side.clone(), foreign.clone(), conflict]);
         assert_eq!(
-            conflicts(&log, &project(&log).open_conflicts).unwrap()[&item],
+            conflicts(&log, &project(&log).open_conflicts)[&item],
             [expected]
         );
     }
@@ -184,7 +183,7 @@ fn one_block_unites_observations_against_their_own_bases_and_uses_the_newest_bas
     ];
     for records in [records.to_vec(), records.into_iter().rev().collect()] {
         let log = log(records);
-        let view = conflicts(&log, &project(&log).open_conflicts).unwrap();
+        let view = conflicts(&log, &project(&log).open_conflicts);
         assert_eq!(view[&item], expected);
     }
 }
@@ -217,7 +216,7 @@ fn a_conflict_reads_its_named_values_skipping_base_equal_and_duplicate_parents()
 
     let id = conflict.id();
     let log = log([first, low, another_low, high, empty, conflict]);
-    let view = conflicts(&log, &project(&log).open_conflicts).unwrap();
+    let view = conflicts(&log, &project(&log).open_conflicts);
 
     assert_eq!(
         view[&item],

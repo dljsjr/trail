@@ -33,23 +33,8 @@ pub enum NoteKind {
     Concurrent,
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum Error {
-    #[error("Trail data is damaged: conflict {conflict} has fewer than two sides for `{part}`")]
-    TooFewSides { conflict: OpId, part: Part },
-    #[error("Trail data is damaged: change {change} in conflict {conflict} doesn't set `{part}`")]
-    NoPartValue {
-        conflict: OpId,
-        change: OpId,
-        part: Part,
-    },
-}
-
-/// The conflicts of the projection of `log`, grouped by the entities they target.
-pub fn conflicts(
-    log: &Log,
-    open: &[OpenConflict],
-) -> Result<BTreeMap<EntityId, Vec<ConflictView>>, Error> {
+/// Groups `open` from the projection of `log` by the entities they target.
+pub fn conflicts(log: &Log, open: &[OpenConflict]) -> BTreeMap<EntityId, Vec<ConflictView>> {
     let mut views = BTreeMap::new();
     let mut groups: BTreeMap<Part, Group> = BTreeMap::new();
     let mut by_id: Option<BTreeMap<OpId, &Entry>> = None;
@@ -69,7 +54,7 @@ pub fn conflicts(
                         .map(|entry| (entry.record().id(), entry))
                         .collect()
                 });
-                let Some(observation) = Group::observe(entries, conflict, *base, part)? else {
+                let Some(observation) = Group::observe(entries, conflict, *base, part) else {
                     add_note(&mut views, conflict, NoteKind::Concurrent);
                     continue;
                 };
@@ -99,7 +84,7 @@ pub fn conflicts(
                     }),
             );
     }
-    Ok(views)
+    views
 }
 
 struct Group {
@@ -115,34 +100,24 @@ impl Group {
         conflict: &OpenConflict,
         base: OpId,
         part: &Part,
-    ) -> Result<Option<Self>, Error> {
-        let base_entry = entries[&base];
-        let Some(base_value) = named_value(base_entry, conflict.id, part)? else {
-            return Ok(None);
-        };
+    ) -> Option<Self> {
+        let value = |id| entries[id].understood()?.1.value_for(part);
+        let base_value = value(&base)?;
         let base_bytes = bytes(&base_value);
         let mut sides = BTreeMap::new();
         for id in &conflict.conflict.parents {
-            let Some(value) = named_value(entries[id], conflict.id, part)? else {
-                return Ok(None);
-            };
+            let value = value(id)?;
             let bytes = bytes(&value);
             if bytes != base_bytes {
                 sides.insert(bytes, value);
             }
         }
-        if sides.len() < 2 {
-            return Err(Error::TooFewSides {
-                conflict: conflict.id,
-                part: part.clone(),
-            });
-        }
-        Ok(Some(Self {
+        (sides.len() >= 2).then(|| Self {
             ids: BTreeSet::from([conflict.id]),
-            base_rank: (base_entry.record().lamport(), base),
+            base_rank: (entries[&base].record().lamport(), base),
             base: base_value,
             sides,
-        }))
+        })
     }
 
     fn merge(&mut self, other: Self) {
@@ -153,19 +128,6 @@ impl Group {
         self.ids.extend(other.ids);
         self.sides.extend(other.sides);
     }
-}
-
-fn named_value(entry: &Entry, conflict: OpId, part: &Part) -> Result<Option<PartValue>, Error> {
-    entry
-        .understood()
-        .map(|(_, payload)| {
-            payload.value_for(part).ok_or_else(|| Error::NoPartValue {
-                conflict,
-                change: entry.record().id(),
-                part: part.clone(),
-            })
-        })
-        .transpose()
 }
 
 fn bytes(value: &PartValue) -> Vec<u8> {
