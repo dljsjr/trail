@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use trail_backend::{BLOB_MODE, Backend, TREE_MODE};
 use trail_id::{EntityId, OpId};
@@ -18,6 +18,50 @@ pub(crate) struct Child<I> {
     pub name: ChunkName,
     pub id: I,
     pub kind: Kind,
+}
+
+pub(crate) struct Reusable<I>(BTreeMap<ChunkName, Vec<Child<I>>>);
+
+impl<I: Copy + Ord> Reusable<I> {
+    pub(crate) fn from_logs<B: Backend<Id = I>>(backend: &B, roots: [I; 2]) -> Result<Self, Error> {
+        let mut objects = BTreeMap::<_, Vec<_>>::new();
+        let mut pending = Vec::from(roots);
+        let mut seen = BTreeSet::new();
+        while let Some(tree) = pending.pop() {
+            if !seen.insert(tree) {
+                continue;
+            }
+            for child in read_node(backend, tree)? {
+                if child.kind == Kind::Index {
+                    pending.push(child.id);
+                }
+                objects.entry(child.name.clone()).or_default().push(child);
+            }
+        }
+        Ok(Self(objects))
+    }
+
+    pub(crate) fn find<B: Backend<Id = I>>(
+        &self,
+        backend: &B,
+        entry: &Entry,
+    ) -> Result<Option<I>, Error> {
+        for child in self.0.get(entry.name()).into_iter().flatten() {
+            let matches = match (entry, child.kind) {
+                (Entry::Chunk { bytes, .. }, Kind::Chunk) => {
+                    backend.blob(child.id).map_err(Error::backend)? == *bytes
+                }
+                (Entry::Index { entries, .. }, Kind::Index) => {
+                    read_entries(backend, child.id)? == *entries
+                }
+                _ => false,
+            };
+            if matches {
+                return Ok(Some(child.id));
+            }
+        }
+        Ok(None)
+    }
 }
 
 pub(crate) fn read<B: Backend>(

@@ -18,6 +18,7 @@ enum Base<I> {
 enum Edit<I> {
     Tree(TreeEdits<I>),
     Blob(Vec<u8>),
+    BlobRef(I),
 }
 
 impl<I: Copy> TreeEdits<I> {
@@ -48,8 +49,12 @@ impl<I: Copy> TreeEdits<I> {
     }
 
     pub fn graft<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>, tree: I) {
-        self.base = Base::Empty;
+        self.replace();
         self.descend(path).base = Base::Grafted(tree);
+    }
+
+    pub fn blob_ref(&mut self, name: &[u8], id: I) {
+        self.children.insert(name.to_vec(), Edit::BlobRef(id));
     }
 
     pub fn blob<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>, bytes: Vec<u8>) {
@@ -86,6 +91,7 @@ impl<I: Copy> TreeEdits<I> {
                     BLOB_MODE,
                     backend.write_blob(guard, &bytes).map_err(Error::backend)?,
                 ),
+                Edit::BlobRef(id) => (BLOB_MODE, id),
                 Edit::Tree(subtree) => (
                     TREE_MODE,
                     subtree.write(backend, guard, entries.get(&name).map(|&(_, id)| id))?,

@@ -196,17 +196,29 @@ fn union<B: Backend>(
         let united = Log::build(ours)?;
         let target = edits.descend(path());
         target.replace();
-        stage(target, united.entries());
+        let reusable = stored_log::Reusable::from_logs(backend, [old, change.new])?;
+        stage(backend, &reusable, target, united.entries())?;
     }
     Ok(edits)
 }
 
-fn stage<I: Copy>(target: &mut TreeEdits<I>, entries: &[Entry]) {
+fn stage<B: Backend>(
+    backend: &B,
+    reusable: &stored_log::Reusable<B::Id>,
+    target: &mut TreeEdits<B::Id>,
+    entries: &[Entry],
+) -> Result<(), Error> {
     for entry in entries {
-        let path = [entry.name().as_str().as_bytes()];
-        match entry {
-            Entry::Index { entries, .. } => stage(target.descend(path), entries),
-            Entry::Chunk { bytes, .. } => target.blob(path, bytes.clone()),
+        let name = entry.name().as_str().as_bytes();
+        let existing = reusable.find(backend, entry)?;
+        match (entry, existing) {
+            (Entry::Index { .. }, Some(id)) => target.graft([name], id),
+            (Entry::Chunk { .. }, Some(id)) => target.blob_ref(name, id),
+            (Entry::Index { entries, .. }, None) => {
+                stage(backend, reusable, target.descend([name]), entries)?
+            }
+            (Entry::Chunk { bytes, .. }, None) => target.blob([name], bytes.clone()),
         }
     }
+    Ok(())
 }

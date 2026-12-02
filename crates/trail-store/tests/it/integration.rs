@@ -92,6 +92,108 @@ fn absent_equal_or_older_tracking_tips_leave_the_local_ref_alone() {
 }
 
 #[test]
+fn a_merge_reuses_a_chunk_even_when_it_has_no_index_tree() {
+    use std::{
+        fs::File,
+        time::{Duration, UNIX_EPOCH},
+    };
+
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let backend = open_git(&path);
+    let store = initialized(open_git(&path));
+    let (_, task) = write(&store, None, create());
+    let id = task.entity();
+    let (base, _) = write(&store, Some(id), body(&"x".repeat(65_536)));
+    let (remote, _) = write(&store, Some(id), body("remote"));
+    reset(&backend, remote, base);
+    let (local, _) = write(&store, Some(id), body("local"));
+    let objects = fixture
+        .git(&path, &["ls-tree", "-r", &base.to_string()])
+        .stdout;
+    let first = std::str::from_utf8(&objects)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap();
+    let blob = first.split_whitespace().nth(2).unwrap();
+    let file = path.join(".git/objects").join(&blob[..2]).join(&blob[2..]);
+    let timestamp = UNIX_EPOCH + Duration::from_secs(123);
+    File::open(&file).unwrap().set_modified(timestamp).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+
+    let Integration::Merged(receipt) = lock
+        .integrate(TY, Some(remote), || Ok(author()), &mut (), &mut ())
+        .unwrap()
+    else {
+        panic!("expected a merge from {local}");
+    };
+
+    let merged = fixture
+        .git(&path, &["ls-tree", "-r", &receipt.new.to_string()])
+        .stdout;
+    assert!(std::str::from_utf8(&merged).unwrap().contains(blob));
+    assert_eq!(file.metadata().unwrap().modified().unwrap(), timestamp);
+}
+
+#[test]
+fn a_merge_reuses_existing_history_parts_and_index_trees() {
+    use std::{
+        fs::File,
+        time::{Duration, UNIX_EPOCH},
+    };
+
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    fixture.git(&path, &["config", "trail.durability", "off"]);
+    let backend = open_git(&path);
+    let store = initialized(open_git(&path));
+    let (_, task) = write(&store, None, create());
+    let id = task.entity();
+    let base = {
+        let lock = store.lock(|_| {}).unwrap();
+        let mut txn = lock.txn(TY).unwrap();
+        txn.append(Some(id), vec![body(&"x".repeat(65_536)); 130])
+            .unwrap();
+        txn.commit(&META, &mut ()).unwrap().new
+    };
+    let (remote, _) = write(&store, Some(id), body("remote"));
+    reset(&backend, remote, base);
+    write(&store, Some(id), body("local"));
+    let objects = fixture.git(&path, &["ls-tree", "-rt", REF.as_str()]).stdout;
+    let objects = std::str::from_utf8(&objects).unwrap();
+    let timestamp = UNIX_EPOCH + Duration::from_secs(123);
+    let old_objects = ["tree", "blob"].map(|kind| {
+        let head = objects
+            .lines()
+            .find_map(|line| {
+                let (head, name) = line.split_once('\t').unwrap();
+                let mut fields = head.split(' ');
+                let actual = fields.nth(1).unwrap();
+                (actual == kind && name.split('/').count() >= 5).then(|| fields.next().unwrap())
+            })
+            .unwrap();
+        let file = path.join(".git/objects").join(&head[..2]).join(&head[2..]);
+        let disk = File::open(&file).unwrap();
+        disk.set_modified(timestamp).unwrap();
+        file
+    });
+    let lock = store.lock(|_| {}).unwrap();
+
+    lock.integrate(TY, Some(remote), || Ok(author()), &mut (), &mut ())
+        .unwrap();
+
+    for object in old_objects {
+        assert_eq!(
+            object.metadata().unwrap().modified().unwrap(),
+            timestamp,
+            "{} was written again",
+            object.display()
+        );
+    }
+}
+
+#[test]
 fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     let backend = Mem::default();
     let store = initialized(backend.clone());
@@ -128,6 +230,83 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
         assert_eq!(
             location(&snapshot),
             location(&store.snapshot_at(TY, Some(tip)).unwrap())
+        );
+    }
+}
+
+#[test]
+fn two_sides_editing_different_entities_keep_their_original_log_trees() {
+    let backend = Mem::default();
+    let store = initialized(backend.clone());
+    let (_, first) = write(&store, None, create());
+    let (base, second) = write(&store, None, create());
+    let (remote, _) = write(&store, Some(first.entity()), body("remote"));
+    reset(&backend, remote, base);
+    let (local, _) = write(&store, Some(second.entity()), body("local"));
+    let lock = store.lock(|_| {}).unwrap();
+
+    lock.integrate(
+        TY,
+        Some(remote),
+        || Ok(author()),
+        &mut NoTwoSidedLogs,
+        &mut (),
+    )
+    .unwrap();
+
+    let merged = store.snapshot(TY).unwrap();
+    for (commit, id) in [(remote, first.entity()), (local, second.entity())] {
+        let side = store.snapshot_at(TY, Some(commit)).unwrap();
+        let tree = |snap: &trail_store::Snapshot<'_, Mem>| {
+            snap.locations()
+                .find(|&(_, entity, _)| entity == id)
+                .unwrap()
+                .2
+        };
+        assert_eq!(tree(&merged), tree(&side));
+    }
+}
+
+struct NoTwoSidedLogs;
+
+impl MergeObserver<Mem> for NoTwoSidedLogs {
+    type Error = std::convert::Infallible;
+
+    fn augment(
+        &mut self,
+        _: &Store<Mem>,
+        _: MergeLog<'_, u64>,
+    ) -> Result<Vec<Record>, Self::Error> {
+        panic!("neither log was changed on both sides");
+    }
+}
+
+#[test]
+fn independent_histories_keep_both_sides_without_a_common_parent() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let store = initialized(open_git(&path));
+    let (remote, theirs) = write(&store, None, create());
+    fixture.git(&path, &["update-ref", "-d", REF.as_str()]);
+    let (local, ours) = write(&store, None, create());
+    assert!(store.parents(remote).unwrap().is_empty());
+    assert!(store.parents(local).unwrap().is_empty());
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = lock
+        .integrate(TY, Some(remote), || Ok(author()), &mut (), &mut ())
+        .unwrap();
+
+    let Integration::Merged(receipt) = result else {
+        panic!("expected a merge, got {result:?}");
+    };
+    assert_eq!(store.parents(receipt.new).unwrap(), [local, remote]);
+    let snapshot = store.snapshot(TY).unwrap();
+    let ty = "task".parse().unwrap();
+    for task in [ours, theirs] {
+        assert_eq!(
+            snapshot.log(&ty, task.entity()).unwrap().unwrap().records,
+            [task]
         );
     }
 }
