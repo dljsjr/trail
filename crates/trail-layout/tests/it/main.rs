@@ -11,6 +11,13 @@ fn remote_names_accept_ascii_letters_digits_dots_dashes_and_underscores() {
 }
 
 #[test]
+fn a_remote_name_must_be_a_valid_tracking_ref_component() {
+    for invalid in [".x", "..", "a..b", "x.lock"] {
+        assert!(invalid.parse::<RemoteName>().is_err(), "{invalid:?}");
+    }
+}
+
+#[test]
 fn the_four_store_refs_have_fixed_names() {
     assert_eq!(StoreRef::Config.as_str(), "refs/trail/config");
     for (ty, name) in [

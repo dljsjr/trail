@@ -28,7 +28,8 @@ fn a_failed_fetch_names_the_remote_and_retains_gits_diagnostic() {
     let Error::FetchFailed { source, .. } = error else {
         panic!("unexpected error: {error:?}");
     };
-    assert!(!source.status.success());
+    assert_eq!(source.status.code(), Some(128));
+    assert_eq!(source.to_string(), "Git exited with status 128");
     assert!(source.stderr.contains("absent.git"), "{source:?}");
 }
 

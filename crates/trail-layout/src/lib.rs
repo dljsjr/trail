@@ -24,7 +24,9 @@ impl FromStr for RemoteName {
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         if name.is_empty()
-            || name.starts_with('-')
+            || name.starts_with(['-', '.'])
+            || name.contains("..")
+            || name.ends_with(".lock")
             || !name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
@@ -42,7 +44,9 @@ impl fmt::Display for RemoteName {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("must use one or more ASCII letters, digits, '.', '_' or '-', with no leading '-'")]
+#[error(
+    "must be nonempty and use only ASCII letters, digits, '.', '_' or '-'; a leading '-' or '.', '..', and a trailing '.lock' aren't allowed"
+)]
 pub struct RemoteNameError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

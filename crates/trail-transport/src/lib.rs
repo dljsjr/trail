@@ -31,12 +31,10 @@ pub struct GitExit {
 
 impl fmt::Display for GitExit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Git exited with {}", self.status)?;
-        let stderr = self.stderr.trim();
-        if !stderr.is_empty() {
-            write!(f, ": {}", stderr.escape_debug())?;
+        match self.status.code() {
+            Some(code) => write!(f, "Git exited with status {code}"),
+            None => write!(f, "Git didn't exit normally ({})", self.status),
         }
-        Ok(())
     }
 }
 
