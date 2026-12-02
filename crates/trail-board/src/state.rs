@@ -11,7 +11,10 @@ use trail_payload::FieldName;
 use trail_projection::{Projection, project};
 use trail_store::{Snapshot, Store};
 
-use crate::{BoardTips, BoardView, Error, Label, ProjectView, RelationView, TaskView};
+use crate::{
+    BoardTips, BoardView, ConflictView, Error, Label, ProjectView, RelationView, TaskView,
+    conflicts::ConflictLabels,
+};
 
 pub(crate) struct Entity {
     pub log: Log,
@@ -100,15 +103,41 @@ impl State {
     pub fn view(&self) -> BoardView {
         let keys = self.task_keys();
         let identities = self.identity_labels();
+        let labels = ConflictLabels {
+            state: self,
+            keys: &keys,
+            identities: &identities,
+        };
+        let mut conflicts = self.conflicts_by_target();
+        let mut take_conflicts = |id, task| {
+            conflicts
+                .remove(&id)
+                .into_iter()
+                .flatten()
+                .map(|conflict| labels.view(conflict, task))
+                .collect()
+        };
         let tasks = self
             .tasks
             .values()
-            .map(|task| self.task_view(&task.projection, &keys, &identities))
+            .map(|task| {
+                self.task_view(
+                    &task.projection,
+                    &keys,
+                    &identities,
+                    take_conflicts(task.projection.entity, true),
+                )
+            })
             .collect();
         let projects = self
             .projects
             .values()
-            .map(|project| self.project_view(&project.projection))
+            .map(|project| {
+                self.project_view(
+                    &project.projection,
+                    take_conflicts(project.projection.entity, false),
+                )
+            })
             .collect();
         BoardView {
             tasks,
@@ -145,6 +174,7 @@ impl State {
         task: &Projection,
         keys: &BTreeMap<EntityId, String>,
         identities: &BTreeMap<EntityId, String>,
+        conflicts: Vec<ConflictView>,
     ) -> TaskView {
         let identity_label = |name: &str| {
             let name = name.parse().expect("known field names are valid");
@@ -175,18 +205,20 @@ impl State {
                     peer: task_label(link.peer, keys),
                 })
                 .collect(),
+            conflicts,
             created_at: task.created_at,
             updated_at: task.updated_at,
             holds_newer_data: task.holds_newer_data,
         }
     }
 
-    fn project_view(&self, project: &Projection) -> ProjectView {
+    fn project_view(&self, project: &Projection, conflicts: Vec<ConflictView>) -> ProjectView {
         ProjectView {
             id: project.entity,
             key: self.project_keys.get(&project.entity).cloned(),
             fields: project.fields.clone(),
             body: project.body.clone(),
+            conflicts,
             created_at: project.created_at,
             updated_at: project.updated_at,
             holds_newer_data: project.holds_newer_data,

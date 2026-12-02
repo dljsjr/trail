@@ -1,4 +1,5 @@
 mod acceptance;
+mod conflicts;
 mod errors;
 mod gc;
 mod history;
@@ -39,6 +40,12 @@ impl Trail {
         let trail = Self::default();
         trail.ok(&["init"]);
         trail
+    }
+
+    fn backend(&self) -> trail_backend_gix::Git {
+        let checked =
+            trail_repo_check::check(trail_discover::discover(&self.dir).unwrap()).unwrap();
+        trail_backend_gix::Git::open(&checked, trail_fsync::Durability::Off).unwrap()
     }
 
     pub fn run_in(&self, cwd: &Path, args: &[&str]) -> Run {

@@ -6,6 +6,8 @@ use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_payload::{FieldName, RelationType};
 
+use crate::ConflictView;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     pub id: EntityId,
@@ -36,6 +38,7 @@ pub struct TaskView {
     pub fields: BTreeMap<FieldName, Value>,
     pub body: String,
     pub relations: Vec<RelationView>,
+    pub conflicts: Vec<ConflictView>,
     pub created_at: Option<u64>,
     pub updated_at: Option<u64>,
     pub holds_newer_data: bool,
@@ -47,6 +50,7 @@ pub struct ProjectView {
     pub key: Option<ProjectKey>,
     pub fields: BTreeMap<FieldName, Value>,
     pub body: String,
+    pub conflicts: Vec<ConflictView>,
     pub created_at: Option<u64>,
     pub updated_at: Option<u64>,
     pub holds_newer_data: bool,

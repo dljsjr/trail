@@ -1,8 +1,4 @@
-use std::path::Path;
-
 use serde_json::json;
-use trail_backend_gix::Git;
-use trail_fsync::Durability;
 use trail_id::{EntityId, OpId};
 use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Source};
@@ -130,12 +126,7 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
         vec![conflict.id()],
         &format!(r#"{{"parents":["{base}"],"targets":[{target}],"value":"LOW"}}"#),
     );
-    append_records(|| open_git(&trail.dir), &[edit, conflict, resolve]);
-}
-
-fn open_git(repository: &Path) -> Git {
-    let checked = trail_repo_check::check(trail_discover::discover(repository).unwrap()).unwrap();
-    Git::open(&checked, Durability::Off).unwrap()
+    append_records(|| trail.backend(), &[edit, conflict, resolve]);
 }
 
 #[test]

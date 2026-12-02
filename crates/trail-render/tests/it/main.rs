@@ -53,6 +53,7 @@ pub fn task(key: &str, id_prefix: &str, title: &str) -> TaskView {
         .into(),
         body: String::new(),
         relations: vec![],
+        conflicts: vec![],
         created_at: Some(CREATED),
         updated_at: Some(UPDATED),
         holds_newer_data: false,
@@ -79,6 +80,7 @@ pub fn project(key: &str, id_prefix: &str) -> ProjectView {
         ]
         .into(),
         body: String::new(),
+        conflicts: vec![],
         created_at: Some(CREATED),
         updated_at: Some(UPDATED),
         holds_newer_data: false,

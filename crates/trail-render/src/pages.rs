@@ -8,7 +8,7 @@ use trail_keys::{ProjectKey, unique_prefixes};
 use trail_page::{ProjectPage, TaskPage};
 use trail_payload::{FieldName, RelationType};
 
-use crate::Error;
+use crate::{Error, conflicts::conflict_block};
 
 pub(crate) struct Page {
     pub entity: EntityId,
@@ -88,7 +88,7 @@ fn task_page(task: &TaskView) -> Option<(String, TaskPage)> {
             .map(|(relation, peers)| (relation.clone(), peers))
             .collect(),
         body: task.body.clone(),
-        conflicts: Vec::new(),
+        conflicts: task.conflicts.iter().map(conflict_block).collect(),
     };
     Some((project.full(), page))
 }
@@ -121,7 +121,7 @@ fn project_page(project: &ProjectView) -> Option<(&ProjectKey, ProjectPage)> {
         created_at_ms: project.created_at?,
         updated_at_ms: project.updated_at?,
         body: project.body.clone(),
-        conflicts: Vec::new(),
+        conflicts: project.conflicts.iter().map(conflict_block).collect(),
     };
     Some((project.key.as_ref()?, page))
 }

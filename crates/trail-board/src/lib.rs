@@ -12,6 +12,7 @@ use trail_identity::Identity;
 use trail_store::{RefObserver, Store};
 use trail_vocab::Vocabulary;
 
+mod conflicts;
 mod history;
 mod project;
 mod state;
@@ -19,6 +20,7 @@ mod task;
 mod view;
 mod write;
 
+pub use conflicts::{ConflictNote, ConflictNoteKind, ConflictSides, ConflictView, PlacementView};
 pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
 pub use task::TaskFilter;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
