@@ -6,7 +6,7 @@ mod draft;
 mod edit;
 
 pub use draft::Draft;
-pub use edit::{Changes, Edit, Patch};
+pub use edit::{Changes, Edit, Patch, check_resolution};
 
 fn field(name: &str) -> trail_payload::FieldName {
     name.parse().expect("known field names are valid")
@@ -39,6 +39,8 @@ pub enum Error {
     ParentKind,
     #[error("A completed task needs a resolution")]
     ResolutionRequired,
+    #[error("An open task can't have a resolution")]
+    ResolutionOnOpenTask,
 }
 
 impl FromStr for Title {

@@ -17,4 +17,6 @@ trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-page = { path = "../trail-page" }
 trail-payload = { path = "../trail-payload" }
+trail-task = { path = "../trail-task" }
+trail-text = { path = "../trail-text" }
 trail-vocab = { path = "../trail-vocab" }

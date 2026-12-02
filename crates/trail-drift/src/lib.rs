@@ -7,6 +7,9 @@ use trail_page::{Entry, Page};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
 use trail_vocab::Vocabulary;
 
+mod field;
+pub use field::FieldError;
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum HeldReason {
     #[error("Field `{0}` was removed from the file")]
@@ -33,6 +36,16 @@ pub enum HeldReason {
     UnknownIdentity(String),
     #[error("More than one identity matches `{0}`")]
     AmbiguousIdentity(String),
+    #[error("Couldn't use the value of field `{field}`")]
+    FieldValue {
+        field: FieldName,
+        #[source]
+        source: FieldError,
+    },
+    #[error(transparent)]
+    Resolution(#[from] trail_task::Error),
+    #[error("The body {0}")]
+    Body(trail_task::Error),
 }
 
 #[derive(Clone, Copy)]
@@ -117,17 +130,28 @@ pub fn compare(
             }
             let edited = identity_id(value, context.base.identities)?;
             if !changed(
-                edited,
-                identity_id(old, context.base.identities)?,
-                identity_id(latest, context.tip.identities)?,
+                Some(edited),
+                identity_id(old, context.base.identities).ok(),
+                identity_id(latest, context.tip.identities).ok(),
             ) {
                 continue;
             }
             edited.map_or(Value::Null, |id| Value::String(id.to_string()))
         } else {
-            value.clone()
+            let normalized = field::normalize(context.kind, &field, value, context.vocabulary)
+                .map_err(|source| HeldReason::FieldValue {
+                    field: field.clone(),
+                    source,
+                })?;
+            if !changed(&normalized, old, latest) {
+                continue;
+            }
+            normalized
         };
         edits.push(Assignment::Field { field, value });
+    }
+    if matches!(context.kind, PageKind::Task) {
+        field::check_resolution(context.vocabulary, tip, &edits)?;
     }
     let file_relations = relations(edited, |peer| {
         resolve_task(context.base.tasks, Some(context.tip.tasks), peer)
@@ -144,7 +168,11 @@ pub fn compare(
         }
     }
     if changed(&edited.body, &base.body, &tip.body) {
-        edits.push(Assignment::Body(edited.body.clone()));
+        let body = edited
+            .body
+            .parse::<trail_task::Body>()
+            .map_err(HeldReason::Body)?;
+        edits.push(Assignment::Body(body.as_str().to_owned()));
     }
     Ok(edits)
 }

@@ -68,9 +68,8 @@ impl Edit {
             if vocabulary.is_closed(Some(status.as_str())) {
                 if let Some(resolution) = resolution {
                     patch.set_text("resolution", resolution.as_str());
-                } else if !matches!(current, Some(Value::String(word)) if vocabulary.is_task_resolution(word))
-                {
-                    return Err(Error::ResolutionRequired);
+                } else {
+                    check_resolution(vocabulary, Some(status.as_str()), current.and_then(text))?;
                 }
             } else if current.is_some() {
                 patch.fields.push((field("resolution"), Value::Null));
@@ -89,6 +88,26 @@ impl Edit {
         }
         patch.body = changes.body.map(|body| body.0);
         Ok(patch)
+    }
+}
+
+pub fn check_resolution(
+    vocabulary: &Vocabulary,
+    status: Option<&str>,
+    resolution: Option<&str>,
+) -> Result<(), Error> {
+    match (vocabulary.is_closed(status), resolution) {
+        (true, Some(word)) if vocabulary.is_task_resolution(word) => Ok(()),
+        (true, _) => Err(Error::ResolutionRequired),
+        (false, Some(_)) => Err(Error::ResolutionOnOpenTask),
+        (false, None) => Ok(()),
+    }
+}
+
+fn text(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(word) => Some(word),
+        _ => None,
     }
 }
 

@@ -288,6 +288,94 @@ fn project_details_can_be_edited_but_the_key_is_held() {
     );
 }
 
+#[test]
+fn changed_vocabulary_values_must_be_valid_and_are_stored_in_their_standard_form() {
+    let base = page("Original", "MEDIUM");
+    let invalid = page("Edited", "Urgent");
+    let low = page("Original", "low");
+    let already_low = page("Original", "LOW");
+
+    let error = compare(&invalid, &base, &base).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Couldn't use the value of field `priority`"
+    );
+    assert_eq!(
+        compare(&low, &base, &base).unwrap(),
+        [Assignment::Field {
+            field: "priority".parse().unwrap(),
+            value: Value::String("LOW".into()),
+        }]
+    );
+    assert!(compare(&low, &base, &already_low).unwrap().is_empty());
+}
+
+#[test]
+fn closing_a_task_with_a_hand_edit_needs_a_valid_resolution() {
+    let base = task("title: First\nstatus: IN PROGRESS", "");
+    let closed = task("title: First\nstatus: COMPLETE", "");
+    let resolved = task("title: First\nstatus: COMPLETE\nresolution: DONE", "");
+
+    assert!(compare(&closed, &base, &base).is_err());
+    assert_eq!(compare(&resolved, &base, &base).unwrap().len(), 2);
+}
+
+#[test]
+fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
+    let identities = ["abcd", "abce"].map(|prefix| IdentityKey {
+        id: id(prefix),
+        name: Some("Alice"),
+        aliases: &[],
+    });
+    let no_tasks = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &no_tasks,
+        identities: &identities,
+    };
+    let context = PageContext {
+        kind: PageKind::Task,
+        base: keys,
+        tip: keys,
+        vocabulary: &Vocabulary::format_1(),
+    };
+    let with_assignee = |value| task(&format!("title: First\nassignee: {value}"), "");
+    let assignee: trail_payload::FieldName = "assignee".parse().unwrap();
+    let base = with_assignee("Unknown old data");
+    let compare = |file| trail_drift::compare(&with_assignee(file), &base, &base, &context);
+
+    for (input, expected) in [
+        ("Alice", HeldReason::AmbiguousIdentity("Alice".into())),
+        ("Missing", HeldReason::UnknownIdentity("Missing".into())),
+        ("42", HeldReason::IdentityValue(assignee.clone())),
+    ] {
+        assert_eq!(compare(input).unwrap_err(), expected);
+    }
+    let full = identities[0].id.to_string();
+    for (input, value) in [
+        ("null", Value::Null),
+        (full.as_str(), Value::String(full.clone())),
+    ] {
+        assert_eq!(
+            compare(input).unwrap(),
+            [Assignment::Field {
+                field: assignee.clone(),
+                value
+            }]
+        );
+    }
+}
+
+#[test]
+fn an_edited_body_cannot_store_a_carriage_return() {
+    let base = task("title: First", "Original body");
+    let edited = task("title: Edited", "A broken\r line ending");
+
+    assert_eq!(
+        compare(&edited, &base, &base).unwrap_err(),
+        HeldReason::Body(trail_task::Error::Body)
+    );
+}
+
 fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
 }
