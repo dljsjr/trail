@@ -44,22 +44,28 @@ pub(crate) fn read_at<B: Backend>(backend: &B, id: B::Id) -> Result<Config, Erro
 }
 
 /// Refuses a repository without a config that has fetched a remote's Trail
-/// data, which only a sync can join (SDD D26).
+/// data, which only a sync can join (SDD D26). Names the remotes that a sync
+/// can name, and a ref itself only if no ref names such a remote.
 fn refuse_unjoined_data<B: Backend>(backend: &B) -> Result<(), Error> {
-    let remotes = backend
-        .tracking_refs()
-        .map_err(Error::backend)?
-        .into_iter()
-        .map(|name| RemoteName::of_tracking_ref(&name).map_err(|_| Error::TrackingRefName(name)))
-        .collect::<Result<BTreeSet<_>, _>>()?;
+    let mut remotes = BTreeSet::new();
+    let mut unnamed = None;
+    for name in backend.tracking_refs().map_err(Error::backend)? {
+        match RemoteName::of_tracking_ref(&name) {
+            Ok(remote) => {
+                remotes.insert(remote);
+            }
+            Err(_) => unnamed = Some(name),
+        }
+    }
     let mut remotes = remotes.into_iter();
-    if let Some(first) = remotes.next() {
-        return Err(Error::TrackedStore {
+    match (remotes.next(), unnamed) {
+        (Some(first), _) => Err(Error::TrackedStore {
             first,
             rest: remotes.collect(),
-        });
+        }),
+        (None, Some(name)) => Err(Error::TrackingRefName(name)),
+        (None, None) => Ok(()),
     }
-    Ok(())
 }
 
 pub(crate) fn refuse_orphaned_refs<B: Backend>(backend: &B) -> Result<(), Error> {

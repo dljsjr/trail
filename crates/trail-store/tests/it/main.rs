@@ -297,6 +297,22 @@ fn git_names_every_remote_whose_unjoined_data_stops_open_and_init() {
 }
 
 #[test]
+fn git_names_a_remote_it_can_sync_with_beside_a_ref_that_names_none() {
+    let refs = [
+        "refs/trail-remotes/@mirror/config",
+        "refs/trail-remotes/origin/config",
+    ];
+
+    for error in refusals_beside(&refs, false) {
+        assert!(
+            matches!(&error, Some(Error::TrackedStore { first, rest })
+                if first.as_str() == "origin" && rest.is_empty()),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
 fn git_refuses_a_tracking_ref_that_names_no_remote_trail_can_sync_with() {
     let name = "refs/trail-remotes/@mirror/config";
 
