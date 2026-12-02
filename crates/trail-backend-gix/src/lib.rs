@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod durability_tests;
+mod read_back;
 mod refs;
 
 use std::{
@@ -11,7 +12,7 @@ use std::{
 };
 
 use gix::error::ResultExt;
-use gix::objs::{Exists, Kind, Write, WriteTo};
+use gix::objs::{Kind, Write, WriteTo};
 use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TrackingTips};
 use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef};
@@ -82,6 +83,13 @@ pub enum Error {
     },
     #[error("Couldn't read Git {kind} {id}")]
     ReadObject {
+        kind: Kind,
+        id: gix::ObjectId,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("Trail data is damaged: couldn't read Git {kind} {id} back after saving it")]
+    ReadBack {
         kind: Kind,
         id: gix::ObjectId,
         #[source]
@@ -253,21 +261,11 @@ impl Backend for Git {
             .repo
             .find_commit(id)
             .map_err(|source| read_error(Kind::Commit, id, source))?;
-        let tree = commit
-            .iter()
-            .tree_id()
-            .map_err(|source| read_error(Kind::Commit, id, source))?;
-        // Do not parse the author, committer, or any other metadata.
-        let parents = commit
-            .data
-            .split(|&byte| byte == b'\n')
-            .skip(1)
-            .map_while(|line| line.strip_prefix(b"parent "))
-            .map(|hex| {
-                gix::ObjectId::from_hex(hex).map_err(|source| read_error(Kind::Commit, id, source))
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Commit { tree, parents })
+        decode_commit(&commit.data).map_err(|source| Error::ReadObject {
+            kind: Kind::Commit,
+            id,
+            source,
+        })
     }
 
     fn tree(&self, id: Self::Id) -> Result<Vec<Entry<Self::Id>>, Error> {
@@ -363,22 +361,23 @@ impl Backend for Git {
         Some(self.repo.common_dir().join("gc.pid"))
     }
 
-    fn read_back(&self, guard: &Self::Guard<'_>, _commit: Self::Id) -> Result<(), Error> {
-        let objects = self.repo.objects.store_ref().path();
-        // The repository's own view can still map a pack that a gc deleted.
-        let disk =
-            gix::odb::at(objects, gix::hash::Kind::Sha1).map_err(|source| Error::ObjectStore {
-                path: objects.to_owned(),
-                source,
-            })?;
-        let written = guard.written.take();
-        for (id, object) in &written {
-            if !disk.exists(id) {
-                self.write_known(object.kind, &object.bytes, *id)?;
-            }
-        }
-        Ok(())
+    fn read_back(&self, guard: &Self::Guard<'_>, commit: Self::Id) -> Result<(), Error> {
+        read_back::read_back(self, guard, commit)
     }
+}
+
+/// The tree and parents of a commit. Nothing else in it is parsed.
+fn decode_commit(
+    data: &[u8],
+) -> Result<Commit<gix::ObjectId>, Box<dyn std::error::Error + Send + Sync>> {
+    let tree = gix::objs::CommitRefIter::from_bytes(data, gix::hash::Kind::Sha1).tree_id()?;
+    let parents = data
+        .split(|&byte| byte == b'\n')
+        .skip(1)
+        .map_while(|line| line.strip_prefix(b"parent "))
+        .map(gix::ObjectId::from_hex)
+        .collect::<Result<_, _>>()?;
+    Ok(Commit { tree, parents })
 }
 
 fn read_error(

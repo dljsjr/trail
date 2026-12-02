@@ -105,8 +105,10 @@ pub trait Backend {
     /// that `git gc` can run in.
     fn gc_pid(&self) -> Option<PathBuf>;
 
-    /// Reads the object store as it is now, after a ref moved to `commit`.
-    /// Writes again, durably, each object written under `guard` that the store
-    /// no longer holds, from the bytes that the guard kept.
+    /// Reads back from the object store as it is now, after a ref moved to
+    /// `commit`: each object written under `guard`, then `commit`, its tree,
+    /// and its parents. An object written under `guard` that the store no
+    /// longer holds is written again, durably, from the bytes that the guard
+    /// kept. Any object that still can't be read is an error.
     fn read_back(&self, guard: &Self::Guard<'_>, commit: Self::Id) -> Result<(), Self::Error>;
 }

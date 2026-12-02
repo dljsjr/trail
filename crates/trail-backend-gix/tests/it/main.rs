@@ -118,6 +118,31 @@ fn git_reads_objects_and_moves_only_the_expected_ref() {
     );
 }
 
+fn refuses_to_confirm_a_commit_whose_parent_cannot_be_read<B: Backend>(backend: &B, gone: B::Id) {
+    let guard = backend.lock(|_| {}).unwrap();
+    let tree = backend.write_tree(&guard, vec![]).unwrap();
+    let commit = Commit {
+        tree,
+        parents: vec![gone],
+    };
+    let commit = backend.write_commit(&guard, commit, &META).unwrap();
+
+    assert!(backend.read_back(&guard, commit).is_err());
+}
+
+#[test]
+fn mem_refuses_to_confirm_a_commit_whose_parent_cannot_be_read() {
+    refuses_to_confirm_a_commit_whose_parent_cannot_be_read(&Mem::default(), u64::MAX);
+}
+
+#[test]
+fn git_refuses_to_confirm_a_commit_whose_parent_cannot_be_read() {
+    let fixture = Fixture::new();
+    let backend = open(&fixture.git_repo("repo"));
+    let gone = gix::ObjectId::from_hex(&[b'a'; 40]).unwrap();
+    refuses_to_confirm_a_commit_whose_parent_cannot_be_read(&backend, gone);
+}
+
 #[test]
 fn a_linked_worktree_waits_for_the_lock_of_its_common_directory() {
     let fixture = Fixture::new();

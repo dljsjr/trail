@@ -154,7 +154,13 @@ impl Backend for Mem {
         None
     }
 
-    fn read_back(&self, _guard: &Self::Guard<'_>, _commit: u64) -> Result<(), Error> {
+    fn read_back(&self, _guard: &Self::Guard<'_>, commit: u64) -> Result<(), Error> {
+        // Objects in memory are never lost, so there is nothing to write again.
+        let commit = self.commit(commit)?;
+        for parent in commit.parents {
+            self.commit(parent)?;
+        }
+        self.tree(commit.tree)?;
         Ok(())
     }
 }

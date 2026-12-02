@@ -1,4 +1,9 @@
-use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use trail_backend::BLOB_MODE;
 use trail_fsync::{Event, Method};
@@ -100,6 +105,150 @@ fn assert_write_order(mode: Durability, flush: Option<Method>) {
         expected.push((ref_directory, Some(method)));
     }
     assert_eq!(*observed.borrow(), expected, "{mode:?}");
+}
+
+#[test]
+fn read_back_writes_a_deleted_object_again_and_makes_it_durable() {
+    for (mode, flush) in [(Durability::Full, Some(FULL)), (Durability::Off, None)] {
+        let fixture = Fixture::new();
+        let path = fixture.git_repo("repo");
+        let objects = path.join(".git/objects");
+        let (backend, observed) = observe(&path, mode);
+        let guard = backend.lock(|_| unreachable!()).unwrap();
+        let blob = backend.write_blob(&guard, b"pruned\n").unwrap();
+        let entries = vec![Entry {
+            name: b"test".to_vec(),
+            mode: BLOB_MODE,
+            id: blob,
+        }];
+        let tree = backend.write_tree(&guard, entries).unwrap();
+        let commit = Commit {
+            tree,
+            parents: vec![],
+        };
+        let commit = backend.write_commit(&guard, commit, &META).unwrap();
+        backend
+            .compare_and_swap(&guard, StoreRef::Config, None, commit)
+            .unwrap();
+        let hex = blob.to_string();
+        let directory = objects.join(&hex[..2]);
+        let file = directory.join(&hex[2..]);
+        fs::remove_file(&file).unwrap();
+        observed.borrow_mut().clear();
+
+        backend.read_back(&guard, commit).unwrap();
+
+        assert!(file.exists(), "{mode:?}");
+        let expected = match flush {
+            Some(method) => vec![
+                (file, Some(OBJECT_WRITEOUT)),
+                (directory, Some(Method::Fsync)),
+                (objects.clone(), Some(Method::Fsync)),
+                (objects, Some(method)),
+            ],
+            None => vec![],
+        };
+        assert_eq!(*observed.borrow(), expected, "{mode:?}");
+    }
+}
+
+#[test]
+fn read_back_does_not_trust_a_pack_that_a_gc_deleted() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let (backend, _) = observe(&path, Durability::Off);
+    let guard = backend.lock(|_| unreachable!()).unwrap();
+    let blob = backend
+        .write_blob(&guard, b"packed, then dropped\n")
+        .unwrap();
+    let tree = backend.write_tree(&guard, vec![]).unwrap();
+    let commit = Commit {
+        tree,
+        parents: vec![],
+    };
+    let commit = backend.write_commit(&guard, commit, &META).unwrap();
+    let ids = fixture.root().join("ids");
+    fs::write(&ids, format!("{blob}\n")).unwrap();
+    let packed = fixture
+        .command("git", &path)
+        .args(["pack-objects", "-q", ".git/objects/pack/pack"])
+        .stdin(fs::File::open(ids).unwrap())
+        .output()
+        .unwrap();
+    assert!(packed.status.success());
+    fixture.git(&path, &["prune-packed"]);
+    let hex = blob.to_string();
+    let loose = path.join(".git/objects").join(&hex[..2]).join(&hex[2..]);
+    assert!(!loose.exists());
+    // The backend maps the pack now, and keeps it mapped after the file is gone.
+    assert_eq!(backend.blob(blob).unwrap(), b"packed, then dropped\n");
+    for entry in fs::read_dir(path.join(".git/objects/pack")).unwrap() {
+        fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+
+    backend.read_back(&guard, commit).unwrap();
+
+    assert!(loose.exists());
+}
+
+#[test]
+fn read_back_reports_a_parent_that_is_gone() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let (backend, _) = observe(&path, Durability::Off);
+    let guard = backend.lock(|_| unreachable!()).unwrap();
+    let tree = backend.write_tree(&guard, vec![]).unwrap();
+    let base = Commit {
+        tree,
+        parents: vec![],
+    };
+    let base = backend.write_commit(&guard, base, &META).unwrap();
+    backend.read_back(&guard, base).unwrap();
+    let next = Commit {
+        tree,
+        parents: vec![base],
+    };
+    let next = backend.write_commit(&guard, next, &META).unwrap();
+    fs::remove_file(loose_file(&path, base)).unwrap();
+
+    let error = backend.read_back(&guard, next).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!("Trail data is damaged: couldn't read Git commit {base} back after saving it")
+    );
+}
+
+#[test]
+fn read_back_reports_a_new_object_that_is_there_but_unreadable() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let (backend, _) = observe(&path, Durability::Off);
+    let guard = backend.lock(|_| unreachable!()).unwrap();
+    let blob = backend.write_blob(&guard, b"truncated\n").unwrap();
+    let tree = backend.write_tree(&guard, vec![]).unwrap();
+    let commit = Commit {
+        tree,
+        parents: vec![],
+    };
+    let commit = backend.write_commit(&guard, commit, &META).unwrap();
+    let file = loose_file(&path, blob);
+    // Loose objects are read-only.
+    fs::remove_file(&file).unwrap();
+    fs::write(&file, b"not zlib").unwrap();
+
+    let error = backend.read_back(&guard, commit).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!("Trail data is damaged: couldn't read Git blob {blob} back after saving it")
+    );
+    assert_eq!(fs::read(file).unwrap(), b"not zlib");
+}
+
+fn loose_file(repo: &Path, id: gix::ObjectId) -> PathBuf {
+    let hex = id.to_string();
+    repo.join(".git/objects").join(&hex[..2]).join(&hex[2..])
 }
 
 #[test]

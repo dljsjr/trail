@@ -27,6 +27,21 @@ fn each_error_names_what_trail_could_not_do_with_git() {
             "Couldn't read Git ref `refs/trail/config`".to_owned(),
         ),
         (
+            Error::ObjectStore {
+                path: path.clone(),
+                source: io::Error::other("bad"),
+            },
+            "Couldn't open the Git object store: /work/repo/.git".to_owned(),
+        ),
+        (
+            Error::ReadBack {
+                kind: Kind::Tree,
+                id,
+                source: "bad".into(),
+            },
+            format!("Trail data is damaged: couldn't read Git tree {id} back after saving it"),
+        ),
+        (
             Error::SymbolicRef(StoreRef::Config.to_string()),
             "Trail data is damaged: Git ref `refs/trail/config` points to another ref instead of a commit"
                 .to_owned(),
