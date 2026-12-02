@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use trail_drift::Diagnostic;
 use trail_id::EntityId;
 
 use crate::{FileEntry, Hash};
@@ -55,5 +56,5 @@ pub enum PinState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
     pub hash: Hash,
-    pub reason: String,
+    pub reason: Diagnostic,
 }

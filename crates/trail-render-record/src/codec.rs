@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
+use trail_drift::Diagnostic;
 use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
 
 use crate::{DecodeError, FileBase, FileEntry, Held, Intent, PinState, Pinned, Record, Tips};
 
 const MAGIC: &str = "trail-render-record";
-const FORMAT: u64 = 2;
+const FORMAT: u64 = 3;
 
 impl Record {
     pub fn encode(&self) -> Vec<u8> {
@@ -56,9 +57,9 @@ impl Record {
                 members(&record, "record", ["files", "intent", "tips"])?,
                 BTreeMap::new(),
             ),
-            FORMAT => {
+            2 | FORMAT => {
                 let root = members(&record, "record", ["files", "intent", "pinned", "tips"])?;
-                (root, read_pinned(root)?)
+                (root, read_pinned(root, version)?)
             }
             _ => return Err(DecodeError::NoHeader),
         };
@@ -131,7 +132,10 @@ fn file((path, entry): (&String, &FileEntry)) -> Value {
 
 fn pinned((path, file): (&String, &Pinned)) -> Value {
     let held = match &file.state {
-        PinState::Held(held) => object([("hash", text(held.hash)), ("reason", text(&held.reason))]),
+        PinState::Held(held) => object([
+            ("hash", text(held.hash)),
+            ("reason", diagnostic(&held.reason)),
+        ]),
         PinState::PendingCheck => Value::Null,
     };
     object([
@@ -150,7 +154,34 @@ fn pinned((path, file): (&String, &Pinned)) -> Value {
     ])
 }
 
-fn read_pinned(root: &Object) -> Result<BTreeMap<String, Pinned>, DecodeError> {
+fn diagnostic(reason: &Diagnostic) -> Value {
+    object([
+        ("kind", text(reason.kind.as_str())),
+        (
+            "messages",
+            Value::Array(reason.messages().map(text).collect()),
+        ),
+    ])
+}
+
+fn read_diagnostic(value: &Value) -> Result<Diagnostic, DecodeError> {
+    let reason = members(value, "reason", ["kind", "messages"])?;
+    let kind = parsed(reason, "kind")?;
+    let [head, causes @ ..] = array(reason, "messages")? else {
+        return Err(DecodeError::Member("messages"));
+    };
+    let message = |value: &Value| match value {
+        Value::String(text) => Ok(text.clone()),
+        _ => Err(DecodeError::Member("messages")),
+    };
+    Ok(Diagnostic::new(
+        kind,
+        message(head)?,
+        causes.iter().map(message).collect::<Result<_, _>>()?,
+    ))
+}
+
+fn read_pinned(root: &Object, version: u64) -> Result<BTreeMap<String, Pinned>, DecodeError> {
     let mut pinned = BTreeMap::new();
     for value in array(root, "pinned")? {
         let item = members(value, "pinned", ["base", "entity", "held", "path"])?;
@@ -171,10 +202,16 @@ fn read_pinned(root: &Object) -> Result<BTreeMap<String, Pinned>, DecodeError> {
             Value::Null => PinState::PendingCheck,
             value => {
                 let held = members(value, "held", ["hash", "reason"])?;
-                PinState::Held(Held {
-                    hash: parsed(held, "hash")?,
-                    reason: string(held, "reason")?.to_owned(),
-                })
+                let hash = parsed(held, "hash")?;
+                if version == 2 {
+                    string(held, "reason")?;
+                    PinState::PendingCheck
+                } else {
+                    PinState::Held(Held {
+                        hash,
+                        reason: read_diagnostic(member(held, "reason")?)?,
+                    })
+                }
             }
         };
         if pinned

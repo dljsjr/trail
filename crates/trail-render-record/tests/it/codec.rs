@@ -1,3 +1,4 @@
+use trail_drift::{Diagnostic, RefusalKind};
 use trail_render_record::{DecodeError, FileBase, Hash, Held, PinState, Pinned, Record};
 
 use crate::record;
@@ -18,8 +19,7 @@ fn encoding_is_deterministic_and_starts_with_the_header() {
     assert!(bytes.ends_with(b"}\n"));
 }
 
-#[test]
-fn a_pinned_file_preserves_its_base_and_held_hash_after_the_record_moves() {
+fn pinned_record() -> Record {
     let mut record = record();
     record.tips = record.intent.as_ref().unwrap().tips.clone();
     let path = "APP/APP-abcd.md";
@@ -35,7 +35,11 @@ fn a_pinned_file_preserves_its_base_and_held_hash_after_the_record_moves() {
             }),
             state: PinState::Held(Held {
                 hash: Hash::of(b"a bad edit"),
-                reason: "The file doesn't start with a `---` line".into(),
+                reason: Diagnostic::new(
+                    RefusalKind::Page,
+                    "Couldn't read field `name`".into(),
+                    vec!["The field has no value".into()],
+                ),
             }),
         },
     );
@@ -48,9 +52,48 @@ fn a_pinned_file_preserves_its_base_and_held_hash_after_the_record_moves() {
             state: PinState::PendingCheck,
         },
     );
+    record
+}
+
+#[test]
+fn a_pinned_file_preserves_its_base_hash_and_diagnostic_after_the_record_moves() {
+    let record = pinned_record();
     let encoded = record.encode();
-    assert!(encoded.starts_with(b"trail-render-record 2\n{"));
+    assert!(encoded.starts_with(b"trail-render-record 3\n{"));
     assert_eq!(Record::decode(&encoded), Ok(record));
+}
+
+#[test]
+fn a_v2_held_file_keeps_its_base_and_is_checked_again() {
+    let mut expected = pinned_record();
+    let v3 = String::from_utf8(expected.encode()).unwrap();
+    let diagnostic =
+        r#"{"kind":"page","messages":["Couldn't read field `name`","The field has no value"]}"#;
+    assert!(v3.contains(diagnostic));
+    let v2 = v3
+        .replacen("trail-render-record 3", "trail-render-record 2", 1)
+        .replace(diagnostic, r#""Legacy message""#);
+    expected.pinned.get_mut("APP/APP-abcd.md").unwrap().state = PinState::PendingCheck;
+
+    assert_eq!(Record::decode(v2.as_bytes()), Ok(expected));
+}
+
+#[test]
+fn a_v3_held_diagnostic_needs_a_known_kind_and_at_least_one_message() {
+    assert_eq!(
+        damaged_record(pinned_record(), (r#""kind":"page""#, r#""kind":"future""#)),
+        DecodeError::Member("kind"),
+    );
+    assert_eq!(
+        damaged_record(
+            pinned_record(),
+            (
+                r#""messages":["Couldn't read field `name`","The field has no value"]"#,
+                r#""messages":[]"#
+            )
+        ),
+        DecodeError::Member("messages"),
+    );
 }
 
 #[test]
@@ -67,9 +110,9 @@ fn a_time_in_nanoseconds_survives_beyond_the_range_of_a_json_number() {
 #[test]
 fn a_record_of_a_newer_format_names_its_version() {
     let bytes = record().encode();
-    let newer = [b"trail-render-record 3\n".as_slice(), &bytes[22..]].concat();
+    let newer = [b"trail-render-record 4\n".as_slice(), &bytes[22..]].concat();
 
-    assert_eq!(Record::decode(&newer), Err(DecodeError::NewerVersion(3)));
+    assert_eq!(Record::decode(&newer), Err(DecodeError::NewerVersion(4)));
 }
 
 #[test]

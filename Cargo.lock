@@ -2199,6 +2199,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "trail-atomic-write",
+ "trail-drift",
  "trail-id",
  "trail-jcs",
 ]

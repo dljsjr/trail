@@ -89,13 +89,13 @@ fn a_record_from_a_newer_trail_says_to_update_trail_and_not_to_delete_the_record
     let header = b"trail-render-record 1\n".len();
     fs::write(
         file.path(),
-        [b"trail-render-record 3\n".as_slice(), &bytes[header..]].concat(),
+        [b"trail-render-record 4\n".as_slice(), &bytes[header..]].concat(),
     )
     .unwrap();
 
     let error = file.load().unwrap_err();
 
-    assert!(matches!(error, Error::NewerRecord { version: 3, .. }));
+    assert!(matches!(error, Error::NewerRecord { version: 4, .. }));
     assert_eq!(
         error.to_string(),
         format!(

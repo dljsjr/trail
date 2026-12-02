@@ -163,6 +163,31 @@ fn a_read_of_an_unchanged_held_file_does_not_wait_for_the_write_lock() {
     assert!(!run.stderr.contains("Waiting"));
 }
 
+#[test]
+fn a_saved_held_reason_prints_every_cause_without_the_write_lock() {
+    let (trail, key, page) = task_page("First");
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("priority: MEDIUM", "priority: URGENT");
+    fs::write(&page, text).unwrap();
+    let args = ["task", "show", &key];
+    let first = trail.run(&args);
+    assert_eq!(first.code, 1);
+    assert!(
+        first
+            .stderr
+            .contains("The value isn't in Trail's vocabulary"),
+        "{}",
+        first.stderr
+    );
+    assert!(first.stderr.contains("must be"), "{}", first.stderr);
+
+    let saved = run_while_write_locked(&trail, &args);
+
+    assert_eq!(saved.code, first.code);
+    assert_eq!(saved.stderr, first.stderr);
+}
+
 fn run_while_write_locked(trail: &Trail, args: &[&str]) -> Run {
     let guard = trail_lock::Lock::default()
         .acquire(&trail.dir.join(".git/trail/lock"), |_| {})
@@ -383,6 +408,10 @@ fn a_task_with_newer_data_holds_an_edit_and_keeps_the_file() {
         "{}",
         run.stderr
     );
+    assert!(run.stderr.contains("Hint: Update Trail."), "{}", run.stderr);
+    let saved = run_while_write_locked(&trail, &["task", "show", &key]);
+    assert_eq!(saved.code, 1);
+    assert_eq!(saved.stderr, run.stderr);
     assert_eq!(fs::read_to_string(page).unwrap(), edit);
     assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
 }

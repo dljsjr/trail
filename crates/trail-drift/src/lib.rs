@@ -7,6 +7,10 @@ use trail_page::{Entry, Page};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
 use trail_vocab::Vocabulary;
 
+mod diagnostic;
+
+pub use diagnostic::{Diagnostic, RefusalKind, UnknownRefusalKind};
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum HeldReason {
     #[error("Field `{0}` was removed from the file")]

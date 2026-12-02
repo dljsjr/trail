@@ -13,8 +13,15 @@ use trail_repo_check::Refusal;
 use crate::Error;
 
 const UPDATE_TRAIL: &str = "Update Trail.";
-pub(crate) const FIX_TASK_FILE: &str =
-    "Fix the task file, or delete it and Trail will write it again.";
+const FIX_TASK_FILE: &str = "Fix the task file, or delete it and Trail will write it again.";
+
+pub(crate) fn held_hint(reason: &trail_board::FileRefusal) -> &'static str {
+    if reason.kind() == trail_board::RefusalKind::NewerTarget {
+        UPDATE_TRAIL
+    } else {
+        FIX_TASK_FILE
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Advice {
@@ -85,7 +92,7 @@ fn board(error: &trail_board::Error) -> Option<Advice> {
             hint("Give at least one field to change, such as `--status` or `--title`.")
         }
         trail_board::Error::NewerData(_) => hint("Update Trail to change this task."),
-        trail_board::Error::HeldEdit { .. } => hint(FIX_TASK_FILE),
+        trail_board::Error::HeldEdit { source, .. } => hint(held_hint(source)),
         trail_board::Error::Resolve(ResolveError::NotFound(_)) => {
             hint("Run `trail task list` to see the tasks.")
         }

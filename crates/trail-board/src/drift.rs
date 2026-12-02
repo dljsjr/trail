@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use trail_backend::Backend;
-use trail_drift::{IdentityKey, PageContext, PageKeys, PageKind};
+use trail_drift::{Diagnostic, IdentityKey, PageContext, PageKeys, PageKind, RefusalKind};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::BoardKeys;
@@ -31,8 +31,26 @@ pub enum FileRefusal {
     MissingTarget,
     #[error("The file's task or project has changes from a newer version of Trail")]
     NewerTarget,
-    #[error("{0}")]
-    PreviouslyHeld(String),
+    #[error(transparent)]
+    PreviouslyHeld(Diagnostic),
+}
+
+impl FileRefusal {
+    pub fn kind(&self) -> RefusalKind {
+        match self {
+            Self::Encoding(_) => RefusalKind::Encoding,
+            Self::Page(_) => RefusalKind::Page,
+            Self::Edit(_) => RefusalKind::Edit,
+            Self::MissingBase => RefusalKind::MissingBase,
+            Self::MissingTarget => RefusalKind::MissingTarget,
+            Self::NewerTarget => RefusalKind::NewerTarget,
+            Self::PreviouslyHeld(reason) => reason.kind,
+        }
+    }
+
+    pub fn diagnostic(&self) -> Diagnostic {
+        Diagnostic::capture(self.kind(), self)
+    }
 }
 
 #[derive(Default)]

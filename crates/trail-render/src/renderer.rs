@@ -104,7 +104,7 @@ impl BoardRenderer for Renderer {
                                 }),
                                 state: PinState::Held(Held {
                                     hash,
-                                    reason: reason.to_string(),
+                                    reason: reason.diagnostic(),
                                 }),
                             },
                         );

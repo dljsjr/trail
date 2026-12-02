@@ -12,7 +12,7 @@ use trail_board::{Notice, TaskFilter};
 use trail_task::{Changes, Draft};
 
 use crate::{
-    advice::{Advice, FIX_TASK_FILE, advice},
+    advice::{Advice, advice, held_hint},
     args::{Cli, Command, ProjectCommand, TaskCommand},
     error::Error,
 };
@@ -141,7 +141,7 @@ fn with_board(
                     eprintln!("Caused by: {error}");
                     cause = error.source();
                 }
-                eprintln!("Hint: {FIX_TASK_FILE}");
+                eprintln!("Hint: {}", held_hint(&reason));
             }
             Notice::Skipped { key, reason, .. } => eprintln!("Warning: `{key}` skipped: {reason}."),
         }
