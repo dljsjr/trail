@@ -21,6 +21,15 @@ trail-payload = { path = "../trail-payload" }
 trail-projection = { path = "../trail-projection" }
 
 [dev-dependencies]
+trail-backend = { path = "../trail-backend" }
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-config = { path = "../trail-config" }
+trail-discover = { path = "../trail-discover" }
+trail-fsync = { path = "../trail-fsync" }
+trail-layout = { path = "../trail-layout" }
+trail-repo-check = { path = "../trail-repo-check" }
+trail-store = { path = "../trail-store" }
+trail-testkit = { path = "../trail-testkit" }
 proptest.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-nonce = { path = "../trail-nonce" }

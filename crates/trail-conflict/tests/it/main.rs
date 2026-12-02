@@ -6,3 +6,4 @@ mod record;
 mod scene;
 mod sim;
 mod stale;
+mod stored;

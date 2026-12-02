@@ -1883,8 +1883,14 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
+ "trail-backend",
+ "trail-backend-gix",
+ "trail-config",
+ "trail-discover",
+ "trail-fsync",
  "trail-id",
  "trail-jcs",
+ "trail-layout",
  "trail-log",
  "trail-name",
  "trail-nonce",
@@ -1892,6 +1898,9 @@ dependencies = [
  "trail-opindex",
  "trail-payload",
  "trail-projection",
+ "trail-repo-check",
+ "trail-store",
+ "trail-testkit",
 ]
 
 [[package]]
