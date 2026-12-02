@@ -5,6 +5,36 @@ const FORMAT: u64 = 1;
 pub const FILE_NAME: &[u8] = b"config.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigMatch<I> {
+    Same,
+    Empty,
+    /// Validate this tracking config commit before adopting it locally.
+    Join(I),
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ConfigMismatch {
+    #[error("The Git remote holds different Trail data")]
+    ForeignStore,
+    #[error("The Git remote holds Trail data without Git ref `refs/trail/config`")]
+    MissingRemoteConfig,
+}
+
+pub fn compare<I: Eq>(
+    local: Option<I>,
+    tracking: Option<I>,
+    has_non_config_refs: bool,
+) -> Result<ConfigMatch<I>, ConfigMismatch> {
+    match (local, tracking) {
+        (Some(local), Some(tracking)) if local == tracking => Ok(ConfigMatch::Same),
+        (Some(_), Some(_)) => Err(ConfigMismatch::ForeignStore),
+        (None, Some(tracking)) => Ok(ConfigMatch::Join(tracking)),
+        (_, None) if has_non_config_refs => Err(ConfigMismatch::MissingRemoteConfig),
+        (_, None) => Ok(ConfigMatch::Empty),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MinKeyLength(u8);
 
 impl MinKeyLength {

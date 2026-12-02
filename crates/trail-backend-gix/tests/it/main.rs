@@ -142,6 +142,50 @@ fn a_linked_worktree_waits_for_the_lock_of_its_common_directory() {
 }
 
 #[test]
+fn tracking_tips_use_the_selected_remote_and_read_loose_and_packed_refs() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    let backend = open(&repo);
+    let old = exercise_cas(&backend);
+    for name in [
+        "refs/trail-remotes/fork/config",
+        "refs/trail-remotes/fork/tasks",
+        "refs/trail-remotes/fork-2/projects",
+    ] {
+        fixture.git(&repo, &["update-ref", name, &old.to_string()]);
+    }
+    fixture.git(&repo, &["pack-refs", "--all"]);
+    fixture.git(
+        &repo,
+        &["update-ref", "refs/trail-remotes/fork/tasks", "HEAD"],
+    );
+    let head = fixture.git(&repo, &["rev-parse", "HEAD"]);
+    let head = std::str::from_utf8(&head.stdout).unwrap().trim();
+
+    let tips = backend.tracking_tips(&"fork".parse().unwrap()).unwrap();
+
+    assert_eq!(tips.tip(StoreRef::Config), Some(old));
+    assert_eq!(tips.tip(TASKS).unwrap().to_string(), head);
+    assert_eq!(tips.tip(StoreRef::Entity(EntityType::Project)), None);
+    assert!(tips.has_non_config_refs());
+}
+
+#[test]
+fn a_tracking_namespace_with_only_an_unrecognized_ref_is_not_empty() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    fixture.git(
+        &repo,
+        &["update-ref", "refs/trail-remotes/fork/future/data", "HEAD"],
+    );
+
+    let tips = open(&repo).tracking_tips(&"fork".parse().unwrap()).unwrap();
+
+    assert!(tips.has_non_config_refs());
+    assert_eq!(tips.tip(StoreRef::Config), None);
+}
+
+#[test]
 fn reads_loose_before_a_fresh_packed_ref_snapshot() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");

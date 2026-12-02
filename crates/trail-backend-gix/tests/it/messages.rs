@@ -21,13 +21,13 @@ fn each_error_names_what_trail_could_not_do_with_git() {
         ),
         (
             Error::ReadRef {
-                name: StoreRef::Config,
+                name: StoreRef::Config.to_string(),
                 source: "bad".into(),
             },
             "Couldn't read Git ref `refs/trail/config`".to_owned(),
         ),
         (
-            Error::SymbolicRef(StoreRef::Config),
+            Error::SymbolicRef(StoreRef::Config.to_string()),
             "Trail data is damaged: Git ref `refs/trail/config` points to another ref instead of a commit"
                 .to_owned(),
         ),

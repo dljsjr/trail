@@ -4,7 +4,7 @@ use gix::{
     ObjectId,
     lock::acquire::Fail,
     refs::{
-        Target,
+        FullNameRef, Target,
         file::loose,
         transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog},
     },
@@ -15,17 +15,18 @@ use trail_layout::StoreRef;
 
 use crate::Error;
 
-pub(crate) fn tip(repo: &gix::Repository, name: StoreRef) -> Result<Option<ObjectId>, Error> {
-    let path = repo.common_dir().join(name.as_str());
+pub(crate) fn tip(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<ObjectId>, Error> {
+    let relative =
+        gix::path::from_byte_slice(name.as_bstr()).map_err(|source| read_error(name, source))?;
+    let path = repo.common_dir().join(relative);
     match fs::read(path) {
         Ok(bytes) => {
-            let full_name: &gix::refs::FullNameRef = name.as_str().try_into().unwrap();
             let reference =
-                loose::Reference::try_from_path(full_name.to_owned(), &bytes, repo.object_hash())
+                loose::Reference::try_from_path(name.to_owned(), &bytes, repo.object_hash())
                     .map_err(|source| read_error(name, source))?;
             return match reference.target {
                 Target::Object(id) => Ok(Some(id)),
-                Target::Symbolic(_) => Err(Error::SymbolicRef(name)),
+                Target::Symbolic(_) => Err(Error::SymbolicRef(name.as_bstr().to_string())),
             };
         }
         Err(err)
@@ -43,7 +44,7 @@ pub(crate) fn tip(repo: &gix::Repository, name: StoreRef) -> Result<Option<Objec
         return Ok(None);
     };
     let reference = packed
-        .try_find(name.as_str())
+        .try_find(name.as_bstr())
         .map_err(|source| read_error(name, source))?;
     Ok(reference.map(|reference| reference.target()))
 }
@@ -56,7 +57,7 @@ pub(crate) fn swap(
     syncer: &Syncer<'_>,
 ) -> Result<Swap<ObjectId>, Error> {
     const LAST_ATTEMPT: usize = 20;
-    let full_name: &gix::refs::FullNameRef = name.as_str().try_into().unwrap();
+    let full_name: &FullNameRef = name.as_str().try_into().unwrap();
     let edit = RefEdit {
         name: full_name.to_owned(),
         deref: false,
@@ -82,7 +83,7 @@ pub(crate) fn swap(
         for dir in directory.ancestors().take_while(|dir| *dir != common) {
             if dir
                 .try_exists()
-                .map_err(|source| read_error(name, source))?
+                .map_err(|source| read_error(full_name, source))?
             {
                 break;
             }
@@ -98,7 +99,7 @@ pub(crate) fn swap(
         {
             Ok(prepared) => {
                 // The packed-refs snapshot used by prepare may predate a git pack-refs.
-                let actual = tip(repo, name)?;
+                let actual = tip(repo, full_name)?;
                 if actual != expected {
                     return Ok(Swap::Stale { actual });
                 }
@@ -122,7 +123,7 @@ pub(crate) fn swap(
                 let mismatch =
                     source.is_conflict() || (expected.is_some() && source.is_not_found());
                 if mismatch {
-                    let actual = tip(repo, name)?;
+                    let actual = tip(repo, full_name)?;
                     if actual != expected {
                         return Ok(Swap::Stale { actual });
                     }
@@ -143,9 +144,9 @@ pub(crate) fn swap(
     unreachable!()
 }
 
-fn read_error(name: StoreRef, source: impl std::error::Error + Send + Sync + 'static) -> Error {
+fn read_error(name: &FullNameRef, source: impl std::error::Error + Send + Sync + 'static) -> Error {
     Error::ReadRef {
-        name,
+        name: name.as_bstr().to_string(),
         source: Box::new(source),
     }
 }
@@ -178,7 +179,8 @@ mod tests {
             .unwrap();
         let packed = repo.refs.cached_packed_buffer().unwrap().unwrap();
         assert!(packed.try_find(name.as_str()).unwrap().is_none());
-        assert_eq!(tip(&repo, name).unwrap(), Some(expected));
+        let full_name = name.as_str().try_into().unwrap();
+        assert_eq!(tip(&repo, full_name).unwrap(), Some(expected));
 
         fixture.git(&path, &["commit", "--allow-empty", "-m", "Next commit"]);
         let new = repo.head_id().unwrap().detach();
@@ -193,6 +195,6 @@ mod tests {
             .unwrap(),
             Swap::Moved
         );
-        assert_eq!(tip(&repo, name).unwrap(), Some(new));
+        assert_eq!(tip(&repo, full_name).unwrap(), Some(new));
     }
 }

@@ -4,8 +4,8 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TREE_MODE};
-use trail_layout::StoreRef;
+use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TREE_MODE, TrackingTips};
+use trail_layout::{RemoteName, StoreRef};
 
 /// Clones share objects, refs, and the writer lock.
 #[derive(Clone, Default)]
@@ -66,6 +66,10 @@ impl Backend for Mem {
 
     fn tracking_ref(&self) -> Result<Option<String>, Error> {
         Ok(None)
+    }
+
+    fn tracking_tips(&self, _remote: &RemoteName) -> Result<TrackingTips<u64>, Error> {
+        Ok(std::iter::empty().collect())
     }
 
     fn tip(&self, name: StoreRef) -> Result<Option<u64>, Error> {

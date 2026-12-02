@@ -1,4 +1,43 @@
-use trail_config::{Config, Error, MinKeyLength};
+use trail_config::{Config, ConfigMatch, ConfigMismatch, Error, MinKeyLength, compare};
+
+#[test]
+fn the_same_config_tip_means_the_same_store() {
+    assert_eq!(compare(Some(2), Some(2), true), Ok(ConfigMatch::Same));
+}
+
+#[test]
+fn different_config_tips_mean_different_stores() {
+    let error = compare(Some(2), Some(3), false).unwrap_err();
+    assert_eq!(error, ConfigMismatch::ForeignStore);
+    assert_eq!(
+        error.to_string(),
+        "The Git remote holds different Trail data"
+    );
+}
+
+#[test]
+fn joining_returns_the_tracking_config_tip_when_local_config_is_absent() {
+    assert_eq!(compare(None, Some(3), true), Ok(ConfigMatch::Join(3)));
+}
+
+#[test]
+fn a_remote_with_other_trail_refs_but_no_config_is_refused() {
+    for local in [None, Some(2)] {
+        let error = compare(local, None, true).unwrap_err();
+        assert_eq!(error, ConfigMismatch::MissingRemoteConfig);
+        assert_eq!(
+            error.to_string(),
+            "The Git remote holds Trail data without Git ref `refs/trail/config`"
+        );
+    }
+}
+
+#[test]
+fn a_remote_without_any_trail_refs_is_empty() {
+    for local in [None, Some(2)] {
+        assert_eq!(compare(local, None, false), Ok(ConfigMatch::Empty));
+    }
+}
 
 const GOOD: &[u8] =
     b"{\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n";

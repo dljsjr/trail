@@ -1,6 +1,6 @@
-use std::{error::Error, fmt::Display};
+use std::{collections::BTreeMap, error::Error, fmt::Display};
 
-use trail_layout::StoreRef;
+use trail_layout::{RemoteName, STORE_REF_PREFIX, StoreRef};
 use trail_op::EntityType;
 
 pub const BLOB_MODE: u16 = 0o100644;
@@ -33,6 +33,26 @@ pub enum Swap<I> {
     Stale { actual: Option<I> },
 }
 
+#[derive(Debug)]
+pub struct TrackingTips<I>(BTreeMap<Vec<u8>, I>);
+
+impl<I: Copy> TrackingTips<I> {
+    pub fn tip(&self, name: StoreRef) -> Option<I> {
+        let suffix = name.as_str().strip_prefix(STORE_REF_PREFIX).unwrap();
+        self.0.get(suffix.as_bytes()).copied()
+    }
+
+    pub fn has_non_config_refs(&self) -> bool {
+        self.0.len() > usize::from(self.tip(StoreRef::Config).is_some())
+    }
+}
+
+impl<I> FromIterator<(Vec<u8>, I)> for TrackingTips<I> {
+    fn from_iter<T: IntoIterator<Item = (Vec<u8>, I)>>(iter: T) -> Self {
+        Self(iter.into_iter().collect())
+    }
+}
+
 pub trait Backend {
     type Id: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug + Display;
     type Error: Error + Send + Sync + 'static;
@@ -43,6 +63,7 @@ pub trait Backend {
     fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Self::Error>;
 
     fn tracking_ref(&self) -> Result<Option<String>, Self::Error>;
+    fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<Self::Id>, Self::Error>;
     fn tip(&self, name: StoreRef) -> Result<Option<Self::Id>, Self::Error>;
     fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Self::Error>;
     fn tree(&self, id: Self::Id) -> Result<Vec<Entry<Self::Id>>, Self::Error>;

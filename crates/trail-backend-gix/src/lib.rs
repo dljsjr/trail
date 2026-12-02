@@ -4,10 +4,11 @@ mod refs;
 
 use std::{cell::RefCell, collections::BTreeSet, fmt::Display, fs, io, path::PathBuf};
 
+use gix::error::ResultExt;
 use gix::objs::{Kind, Write, WriteTo};
-use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap};
+use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TrackingTips};
 use trail_fsync::{Durability, Syncer};
-use trail_layout::StoreRef;
+use trail_layout::{RemoteName, StoreRef};
 use trail_repo_check::Checked;
 
 pub struct Git {
@@ -46,14 +47,14 @@ pub enum Error {
     Durability(#[from] trail_fsync::Error),
     #[error("Couldn't read the Git refs under `refs/trail-remotes/`")]
     TrackingRefs(#[source] gix::Error),
-    #[error("Couldn't read Git ref `{name}`")]
+    #[error("Couldn't read Git ref `{}`", .name.escape_debug())]
     ReadRef {
-        name: StoreRef,
+        name: String,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("Trail data is damaged: Git ref `{0}` points to another ref instead of a commit")]
-    SymbolicRef(StoreRef),
+    #[error("Trail data is damaged: Git ref `{}` points to another ref instead of a commit", .0.escape_debug())]
+    SymbolicRef(String),
     #[error("Couldn't update Git ref `{name}`")]
     MoveRef {
         name: StoreRef,
@@ -182,8 +183,36 @@ impl Backend for Git {
             .map_err(Error::TrackingRefs)
     }
 
+    fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<Self::Id>, Error> {
+        let prefix = remote.tracking_prefix();
+        let packed = self
+            .repo
+            .refs
+            .open_packed_buffer()
+            .map_err(Error::TrackingRefs)?;
+        let refs = self
+            .repo
+            .refs
+            .iter_prefixed_packed(
+                prefix.as_bytes().try_into().map_err(Error::TrackingRefs)?,
+                packed.as_ref(),
+            )
+            .or_error()
+            .map_err(Error::TrackingRefs)?;
+        let mut tips = Vec::new();
+        for reference in refs {
+            let reference = reference.map_err(Error::TrackingRefs)?;
+            let name = reference.name.as_ref();
+            if let Some(id) = refs::tip(&self.repo, name)? {
+                let suffix = name.as_bstr().strip_prefix(prefix.as_bytes()).unwrap();
+                tips.push((suffix.to_vec(), id));
+            }
+        }
+        Ok(tips.into_iter().collect())
+    }
+
     fn tip(&self, name: StoreRef) -> Result<Option<Self::Id>, Error> {
-        refs::tip(&self.repo, name)
+        refs::tip(&self.repo, name.as_str().try_into().unwrap())
     }
 
     fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Error> {
