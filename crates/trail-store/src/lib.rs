@@ -219,6 +219,8 @@ impl<'a, B: Backend> HeldLock<'a, B> {
 }
 
 /// The commit routine's last steps: every store ref moves here (invariant 8).
+/// When the gc guard fails, the ref may have moved although the observer did
+/// not hear of it, so no observer may count on hearing of every movement.
 fn move_ref<'a, B: Backend + 'a>(
     backend: &B,
     lock: &HeldLock<'a, B>,
@@ -233,7 +235,7 @@ fn move_ref<'a, B: Backend + 'a>(
         .map_err(Error::backend)?
     {
         Swap::Moved => {
-            trail_gc_guard::confirm(backend, &lock.guard, new, &lock.waiting)?;
+            trail_gc_guard::confirm(backend, &lock.guard, name, new, &lock.waiting)?;
             observer.moved(name, old, new, appended);
             Ok(())
         }

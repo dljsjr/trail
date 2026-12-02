@@ -88,7 +88,7 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("Trail data is damaged: couldn't read Git {kind} {id} back after saving it")]
+    #[error("Trail data is damaged: couldn't read Git {kind} {id} after saving your change")]
     ReadBack {
         kind: Kind,
         id: gix::ObjectId,

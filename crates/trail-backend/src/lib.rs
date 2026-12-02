@@ -1,4 +1,9 @@
-use std::{collections::BTreeMap, error::Error, fmt::Display, path::PathBuf};
+use std::{
+    collections::{BTreeMap, HashSet, VecDeque},
+    error::Error,
+    fmt::Display,
+    path::PathBuf,
+};
 
 use trail_layout::{RemoteName, STORE_REF_PREFIX, StoreRef};
 use trail_op::EntityType;
@@ -68,6 +73,21 @@ pub trait Backend {
     fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Self::Error>;
     fn tree(&self, id: Self::Id) -> Result<Vec<Entry<Self::Id>>, Self::Error>;
     fn blob(&self, id: Self::Id) -> Result<Vec<u8>, Self::Error>;
+
+    /// Whether `descendant` is `ancestor`, or reaches it through parents.
+    fn is_ancestor(&self, ancestor: Self::Id, descendant: Self::Id) -> Result<bool, Self::Error> {
+        let mut seen = HashSet::from([descendant]);
+        // Nearest first: the ancestor that is asked about is usually close.
+        let mut pending = VecDeque::from([descendant]);
+        while let Some(id) = pending.pop_front() {
+            if id == ancestor {
+                return Ok(true);
+            }
+            let parents = self.commit(id)?.parents;
+            pending.extend(parents.into_iter().filter(|&parent| seen.insert(parent)));
+        }
+        Ok(false)
+    }
 
     fn entity_tips(&self) -> Result<Vec<(StoreRef, Self::Id)>, Self::Error> {
         let mut tips = Vec::new();

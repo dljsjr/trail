@@ -39,7 +39,7 @@ fn each_error_names_what_trail_could_not_do_with_git() {
                 id,
                 source: "bad".into(),
             },
-            format!("Trail data is damaged: couldn't read Git tree {id} back after saving it"),
+            format!("Trail data is damaged: couldn't read Git tree {id} after saving your change"),
         ),
         (
             Error::SymbolicRef(StoreRef::Config.to_string()),

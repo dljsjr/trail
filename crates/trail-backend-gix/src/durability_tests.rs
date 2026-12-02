@@ -215,7 +215,7 @@ fn read_back_reports_a_parent_that_is_gone() {
 
     assert_eq!(
         error.to_string(),
-        format!("Trail data is damaged: couldn't read Git commit {base} back after saving it")
+        format!("Trail data is damaged: couldn't read Git commit {base} after saving your change")
     );
 }
 
@@ -241,7 +241,7 @@ fn read_back_reports_a_new_object_that_is_there_but_unreadable() {
 
     assert_eq!(
         error.to_string(),
-        format!("Trail data is damaged: couldn't read Git blob {blob} back after saving it")
+        format!("Trail data is damaged: couldn't read Git blob {blob} after saving your change")
     );
     assert_eq!(fs::read(file).unwrap(), b"not zlib");
 }

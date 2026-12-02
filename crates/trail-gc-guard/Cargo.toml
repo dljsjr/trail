@@ -11,5 +11,10 @@ publish.workspace = true
 layer = "storage"
 
 [dependencies]
+rustix = { workspace = true, features = ["process", "system"] }
 thiserror.workspace = true
 trail-backend = { path = "../trail-backend" }
+trail-layout = { path = "../trail-layout" }
+
+[dev-dependencies]
+tempfile.workspace = true

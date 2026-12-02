@@ -1872,8 +1872,11 @@ dependencies = [
 name = "trail-gc-guard"
 version = "0.0.0"
 dependencies = [
+ "rustix",
+ "tempfile",
  "thiserror",
  "trail-backend",
+ "trail-layout",
 ]
 
 [[package]]
