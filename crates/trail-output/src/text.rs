@@ -5,7 +5,7 @@ use trail_board::{
 use trail_jcs::Value;
 use trail_payload::ConflictKind;
 
-use crate::{field, json, part_name};
+use crate::{field, json};
 
 pub fn task(task: &TaskView) -> String {
     let stored = |name| field(&task.fields, name).map(shown);
@@ -153,7 +153,7 @@ fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> String {
     let targets: Vec<String> = targets
         .iter()
         .map(|ConflictTarget { task, part }| {
-            let target = format!("{} {}", task.full(), part_name(part));
+            let target = format!("{} {}", task.full(), part_label(part));
             match part {
                 TargetPart::Relation { peer, .. } => format!("{target} {}", peer.full()),
                 _ => target,
@@ -161,6 +161,15 @@ fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> String {
         })
         .collect();
     format!("Recorded a conflict{kind}: {}", targets.join(", "))
+}
+
+fn part_label(part: &TargetPart) -> &str {
+    match part {
+        TargetPart::Field(name) => name.as_str(),
+        TargetPart::Body => "body",
+        TargetPart::Placement => "placement",
+        TargetPart::Relation { relation, .. } => relation.as_str(),
+    }
 }
 
 fn heading(envelope: &Envelope) -> String {

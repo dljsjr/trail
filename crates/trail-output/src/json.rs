@@ -6,9 +6,9 @@ use trail_board::{
     FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
 };
 use trail_jcs::Value;
-use trail_payload::{ConflictKind, FieldName};
+use trail_payload::{ConflictKind, FieldName, Part};
 
-use crate::{field, part_name};
+use crate::field;
 
 pub fn initialized(repository: &Path) -> Json {
     json!({"path": repository.display().to_string()})
@@ -41,12 +41,10 @@ pub fn task_show(view: &TaskView) -> Json {
 }
 
 fn open_conflict(view: &ConflictView) -> Json {
-    match view {
-        ConflictView::Field { name, values } => {
-            conflict_sides(&format!("field:{name}"), values, field_value)
-        }
-        ConflictView::Body(values) => conflict_sides("body", values, |body| json!(body)),
-        ConflictView::Placement(values) => conflict_sides("placement", values, |placement| {
+    let mut output = match view {
+        ConflictView::Field { values, .. } => conflict_sides(values, field_value),
+        ConflictView::Body(values) => conflict_sides(values, |body| json!(body)),
+        ConflictView::Placement(values) => conflict_sides(values, |placement| {
             json!({
                 "project": placement.project.full(),
                 "kind": placement.kind,
@@ -61,13 +59,20 @@ fn open_conflict(view: &ConflictView) -> Json {
                 ConflictNoteKind::Concurrent => json!({"kind": "concurrent", "id": id}),
             }
         }
+    };
+    if let Some(part) = view.part() {
+        output["part"] = part_name(part);
     }
+    output
 }
 
-fn conflict_sides<T>(part: &str, values: &ConflictSides<T>, show: impl Fn(&T) -> Json) -> Json {
+fn part_name(part: Part) -> Json {
+    Json::String(part.to_string())
+}
+
+fn conflict_sides<T>(values: &ConflictSides<T>, show: impl Fn(&T) -> Json) -> Json {
     json!({
         "kind": "concurrent",
-        "part": part,
         "ids": values.ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "base": show(&values.base),
         "sides": values.sides.iter().map(show).collect::<Vec<_>>(),
@@ -117,7 +122,7 @@ fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> Json {
     let targets: Vec<Json> = targets
         .iter()
         .map(|ConflictTarget { task, part }| {
-            let mut target = json!({"task": task.full(), "part": part_name(part)});
+            let mut target = json!({"task": task.full(), "part": part_name(part.part())});
             if let TargetPart::Relation { peer, .. } = part {
                 target["peer"] = json!(peer.full());
             }

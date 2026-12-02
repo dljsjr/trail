@@ -105,6 +105,27 @@ fn priority_conflict(trail: &Trail) -> (Item, OpId) {
 }
 
 #[test]
+fn show_and_history_use_the_same_storage_part_for_a_conflict() {
+    let trail = repo();
+    let (task, conflict) = priority_conflict(&trail);
+    let id = conflict.to_string();
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    let history = trail.json(&["task", "history", &task.key]);
+
+    let shown = &shown["conflicts"][0];
+    assert_eq!(shown["ids"], json!([id]));
+    let history = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|change| change["id"] == id)
+        .unwrap();
+    assert_eq!(shown["part"], "field:priority");
+    assert_eq!(history["conflict"]["targets"][0]["part"], shown["part"]);
+}
+
+#[test]
 fn setting_a_part_names_all_its_open_conflicts_and_leaves_other_parts_open() {
     let trail = repo();
     let (task, first_id) = priority_conflict(&trail);
@@ -941,6 +962,7 @@ fn a_placement_conflict_uses_the_normal_project_and_parent_labels() {
         vec![],
     );
     let conflict = task.conflict("placement", &[&bug, &child]);
+    let placement_conflict = conflict.id();
     append_records(|| trail.backend(), &[bug, child, conflict]);
     refresh_pages(&trail);
 
@@ -964,6 +986,42 @@ fn a_placement_conflict_uses_the_normal_project_and_parent_labels() {
             {"project":"APP", "kind":"SUBTASK", "parent":parent.key},
         ])
     );
+
+    let field = |value| {
+        task.record(
+            OpKind::SetField,
+            4,
+            &format!(r#"{{"field":"placement","value":"{value}"}}"#),
+            vec![],
+        )
+    };
+    let first = field("first");
+    let second = field("second");
+    let conflict = task.conflict("field:placement", &[&first, &second]);
+    let field_conflict = conflict.id();
+    append_records(|| trail.backend(), &[first, second, conflict]);
+    let shown = trail.json(&["task", "show", &task.key]);
+    let history = trail.json(&["task", "history", &task.key]);
+    for (id, part) in [
+        (placement_conflict, "placement"),
+        (field_conflict, "field:placement"),
+    ] {
+        let id = id.to_string();
+        let shown = shown["conflicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|conflict| conflict["ids"] == json!([id]))
+            .unwrap();
+        let written = history
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|change| change["id"] == id)
+            .unwrap();
+        assert_eq!(shown["part"], part);
+        assert_eq!(written["conflict"]["targets"][0]["part"], shown["part"]);
+    }
 }
 
 #[test]

@@ -7,7 +7,8 @@ use trail_keys::TaskRef;
 use trail_log::Entry;
 use trail_op::{Form, Source};
 use trail_payload::{
-    Assignment, ConflictKind, Create, FieldName, Part, Payload, Placement, RelationType, Target,
+    Assignment, ConflictKind, Create, FieldName, Part, Payload, Placement, Relation, RelationType,
+    Target,
 };
 
 use crate::{
@@ -73,6 +74,20 @@ pub enum TargetPart {
     Body,
     Placement,
     Relation { relation: RelationType, peer: Label },
+}
+
+impl TargetPart {
+    pub fn part(&self) -> Part {
+        match self {
+            Self::Field(name) => Part::Field(name.clone()),
+            Self::Body => Part::Body,
+            Self::Placement => Part::Placement,
+            Self::Relation { relation, peer } => Part::Relation(Relation {
+                relation: relation.clone(),
+                peer: peer.id,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

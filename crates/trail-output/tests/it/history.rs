@@ -231,8 +231,8 @@ fn a_merges_conflict_and_resolve_in_json_have_no_author() {
             "rule": "open_subtask_of_closed_parent",
             "targets": [
                 {"task": "APP-abcd", "part": "placement"},
-                {"task": "APP-ef01", "part": "status"},
-                {"task": "APP-abcd", "part": "related", "peer": "APP-gh23"},
+                {"task": "APP-ef01", "part": "field:status"},
+                {"task": "APP-abcd", "part": format!("relation:related:{TASK_ID}"), "peer": "APP-gh23"},
             ],
         })
     );

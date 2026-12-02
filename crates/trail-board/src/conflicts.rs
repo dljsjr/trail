@@ -22,6 +22,17 @@ pub enum ConflictView {
     Note(ConflictNote),
 }
 
+impl ConflictView {
+    pub fn part(&self) -> Option<Part> {
+        match self {
+            Self::Field { name, .. } => Some(Part::Field(name.clone())),
+            Self::Body(_) => Some(Part::Body),
+            Self::Placement(_) => Some(Part::Placement),
+            Self::Note(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConflictSides<T> {
     pub ids: Vec<OpId>,

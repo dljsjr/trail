@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, path::Path, str::FromStr};
 
-use trail_board::{Change, ProjectView, SyncReport, TargetPart, TaskView};
+use trail_board::{Change, ProjectView, SyncReport, TaskView};
 use trail_jcs::Value;
 use trail_payload::FieldName;
 
@@ -108,14 +108,4 @@ impl Format {
 
 fn field<'a>(fields: &'a BTreeMap<FieldName, Value>, name: &str) -> Option<&'a Value> {
     fields.get(&name.parse().expect("known field names are valid"))
-}
-
-/// What a conflict target is called: the member that `task show` names it by.
-fn part_name(part: &TargetPart) -> &str {
-    match part {
-        TargetPart::Field(name) => name.as_str(),
-        TargetPart::Body => "body",
-        TargetPart::Placement => "placement",
-        TargetPart::Relation { relation, .. } => relation.as_str(),
-    }
 }
