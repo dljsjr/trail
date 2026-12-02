@@ -15,7 +15,7 @@ use gix::error::ResultExt;
 use gix::objs::{Kind, Write, WriteTo};
 use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TrackingTips};
 use trail_fsync::{Durability, Syncer};
-use trail_layout::{RemoteName, StoreRef};
+use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
 use trail_repo_check::Checked;
 
 pub struct Git {
@@ -214,14 +214,16 @@ impl Backend for Git {
         })
     }
 
-    fn tracking_ref(&self) -> Result<Option<String>, Error> {
+    fn tracking_refs(&self) -> Result<Vec<String>, Error> {
         let refs = self.repo.references().map_err(Error::TrackingRefs)?;
-        refs.prefixed(b"refs/trail-remotes/".as_slice())
+        refs.prefixed(TRACKING_ROOT.as_bytes())
             .map_err(Error::TrackingRefs)?
-            .next()
-            .transpose()
-            .map(|reference| reference.map(|reference| reference.name().as_bstr().to_string()))
-            .map_err(Error::TrackingRefs)
+            .map(|reference| {
+                reference
+                    .map(|reference| reference.name().as_bstr().to_string())
+                    .map_err(Error::TrackingRefs)
+            })
+            .collect()
     }
 
     fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<Self::Id>, Error> {

@@ -39,8 +39,6 @@ type Wait = Box<dyn Fn(&dyn Display)>;
 pub enum Error {
     #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error("This repository already has Trail data from a remote, and Trail can't use it yet")]
-    TrackedStore(#[source] trail_store::Error),
     #[error("The history of item {entity} isn't valid")]
     Log {
         entity: EntityId,
@@ -204,13 +202,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         let user = clone_config.user().map_err(Error::IdentityConfig)?;
         let now = now()?;
         let meta = commit_meta(user.name(), user.email(), now, "Initialize Trail");
-        let store =
-            Store::init(backend, minimum, &meta, &waiting, &mut ()).map_err(
-                |error| match error {
-                    trail_store::Error::TrackedStore(_) => Error::TrackedStore(error),
-                    _ => Error::Store(error),
-                },
-            )?;
+        let store = Store::init(backend, minimum, &meta, &waiting, &mut ())?;
         Ok(Self::open(store, clone_config, renderer, waiting))
     }
 

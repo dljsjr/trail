@@ -247,30 +247,64 @@ fn git_refuses_to_reinitialize_the_store() {
     assert_eq!(store.config().encode(), GOOD_CONFIG);
 }
 
-#[test]
-fn git_init_refuses_to_replace_a_tracked_store() {
+/// What `init` and `open` each say about a repository with these refs.
+fn refusals_beside(refs: &[&str], packed: bool) -> [Option<Error>; 2] {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
-    let tracked = "refs/trail-remotes/upstream/team/config";
-    fixture.git(&path, &["update-ref", tracked, "HEAD"]);
+    for name in refs {
+        fixture.git(&path, &["update-ref", name, "HEAD"]);
+    }
+    if packed {
+        fixture.git(&path, &["pack-refs", "--all"]);
+    }
+    let mut observer = Observer(Vec::new());
+    let init = Store::init(
+        open_git(&path),
+        MinKeyLength::default(),
+        &META,
+        |_| {},
+        &mut observer,
+    )
+    .err();
+    assert!(observer.0.is_empty());
+    assert_eq!(open_git(&path).tip(StoreRef::Config).unwrap(), None);
+    [init, Store::open(open_git(&path)).err()]
+}
 
+#[test]
+fn git_names_every_remote_whose_unjoined_data_stops_open_and_init() {
+    let refs = [
+        "refs/trail-remotes/upstream/config",
+        "refs/trail-remotes/upstream/tasks",
+        "refs/trail-remotes/fork/tasks",
+    ];
     for packed in [false, true] {
-        if packed {
-            fixture.git(&path, &["pack-refs", "--all"]);
+        for error in refusals_beside(&refs[..2], packed) {
+            assert!(
+                matches!(&error, Some(Error::TrackedStore { first, rest })
+                    if first.as_str() == "upstream" && rest.is_empty()),
+                "packed {packed}: {error:?}"
+            );
         }
-        let mut observer = Observer(Vec::new());
-        let error = Store::init(
-            open_git(&path),
-            MinKeyLength::default(),
-            &META,
-            |_| {},
-            &mut observer,
-        )
-        .err()
-        .expect("tracking refs must prevent initialization");
-        assert!(error.to_string().contains(tracked), "{error}");
-        assert!(observer.0.is_empty());
-        assert_eq!(open_git(&path).tip(StoreRef::Config).unwrap(), None);
+        for error in refusals_beside(&refs, packed) {
+            assert!(
+                matches!(&error, Some(Error::TrackedStore { first, rest })
+                    if first.as_str() == "fork" && rest.len() == 1 && rest[0].as_str() == "upstream"),
+                "packed {packed}: {error:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn git_refuses_a_tracking_ref_that_names_no_remote_trail_can_sync_with() {
+    let name = "refs/trail-remotes/@mirror/config";
+
+    for error in refusals_beside(&[name], false) {
+        assert!(
+            matches!(&error, Some(Error::TrackingRefName(named)) if named == name),
+            "{error:?}"
+        );
     }
 }
 

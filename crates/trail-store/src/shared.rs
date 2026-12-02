@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
+
 use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry};
 use trail_config::{Config, FILE_NAME, MinKeyLength};
-use trail_layout::StoreRef;
+use trail_layout::{RemoteName, StoreRef};
 use trail_nonce::Nonce;
 
 use crate::{Error, HeldLock, Movement, RefObserver, move_ref};
@@ -8,10 +10,10 @@ use crate::{Error, HeldLock, Movement, RefObserver, move_ref};
 const REF: StoreRef = StoreRef::Config;
 
 pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
-    let id = backend
-        .tip(REF)
-        .map_err(Error::backend)?
-        .ok_or(Error::MissingConfig)?;
+    let Some(id) = backend.tip(REF).map_err(Error::backend)? else {
+        refuse_unjoined_data(backend)?;
+        return Err(Error::MissingConfig);
+    };
     read_at(backend, id)
 }
 
@@ -41,6 +43,25 @@ pub(crate) fn read_at<B: Backend>(backend: &B, id: B::Id) -> Result<Config, Erro
     })
 }
 
+/// Refuses a repository without a config that has fetched a remote's Trail
+/// data, which only a sync can join (SDD D26).
+fn refuse_unjoined_data<B: Backend>(backend: &B) -> Result<(), Error> {
+    let remotes = backend
+        .tracking_refs()
+        .map_err(Error::backend)?
+        .into_iter()
+        .map(|name| RemoteName::of_tracking_ref(&name).map_err(|_| Error::TrackingRefName(name)))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let mut remotes = remotes.into_iter();
+    if let Some(first) = remotes.next() {
+        return Err(Error::TrackedStore {
+            first,
+            rest: remotes.collect(),
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn refuse_orphaned_refs<B: Backend>(backend: &B) -> Result<(), Error> {
     let mut orphaned = backend
         .entity_tips()
@@ -66,9 +87,7 @@ pub(crate) fn create<'a, B: Backend + 'a>(
     if backend.tip(REF).map_err(Error::backend)?.is_some() {
         return Err(Error::AlreadyInitialized);
     }
-    if let Some(name) = backend.tracking_ref().map_err(Error::backend)? {
-        return Err(Error::TrackedStore(name));
-    }
+    refuse_unjoined_data(backend)?;
     refuse_orphaned_refs(backend)?;
     let config = Config {
         min_key_length,

@@ -6,7 +6,10 @@ use trail_op::EntityType;
 
 pub const STORE_REF_PREFIX: &str = "refs/trail/";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Where fetches put the refs of remotes (storage spec 9.6).
+pub const TRACKING_ROOT: &str = "refs/trail-remotes/";
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RemoteName(String);
 
 impl RemoteName {
@@ -15,7 +18,17 @@ impl RemoteName {
     }
 
     pub fn tracking_prefix(&self) -> String {
-        format!("refs/trail-remotes/{self}/")
+        format!("{TRACKING_ROOT}{self}/")
+    }
+
+    /// The remote whose copy of a ref the tracking ref `name`, a name under
+    /// [`TRACKING_ROOT`], is.
+    pub fn of_tracking_ref(name: &str) -> Result<Self, RemoteNameError> {
+        name.strip_prefix(TRACKING_ROOT)
+            .and_then(|rest| rest.split_once('/'))
+            .ok_or(RemoteNameError)?
+            .0
+            .parse()
     }
 }
 

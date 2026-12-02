@@ -67,7 +67,8 @@ pub trait Backend {
 
     fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Self::Error>;
 
-    fn tracking_ref(&self) -> Result<Option<String>, Self::Error>;
+    /// The names of the refs under `refs/trail-remotes/`.
+    fn tracking_refs(&self) -> Result<Vec<String>, Self::Error>;
     fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<Self::Id>, Self::Error>;
     fn tip(&self, name: StoreRef) -> Result<Option<Self::Id>, Self::Error>;
     fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Self::Error>;

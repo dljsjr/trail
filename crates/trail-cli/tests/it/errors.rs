@@ -158,6 +158,55 @@ fn a_repository_without_trail_data_says_how_to_set_it_up() {
 }
 
 #[test]
+fn fetched_trail_data_that_was_never_joined_names_the_sync_that_joins_it() {
+    let trail = Trail::default();
+    let fetched = ["update-ref", "refs/trail-remotes/origin/config", "HEAD"];
+    trail.git(&fetched);
+
+    for args in [&["task", "list"][..], &["init"]] {
+        let run = trail.run(args);
+
+        assert_eq!(run.code, 1, "{args:?}");
+        assert_eq!(run.stdout, "");
+        assert_eq!(
+            run.stderr,
+            "Error: Trail isn't set up in this repository, but Git remote `origin` has Trail data\nHint: Run `trail sync origin` to join it.\n"
+        );
+    }
+}
+
+#[test]
+fn fetched_trail_data_of_several_remotes_asks_which_one_to_join() {
+    let trail = Trail::default();
+    trail.git(&["update-ref", "refs/trail-remotes/origin/config", "HEAD"]);
+    trail.git(&["update-ref", "refs/trail-remotes/fork/config", "HEAD"]);
+
+    for args in [&["task", "list"][..], &["init"]] {
+        let run = trail.run(args);
+
+        assert_eq!(run.code, 1, "{args:?}");
+        assert_eq!(
+            run.stderr,
+            "Error: Trail isn't set up in this repository, but Git remotes `fork` and `origin` have Trail data\nHint: Run `trail sync <remote>` with the remote to join.\n"
+        );
+    }
+}
+
+#[test]
+fn a_fetched_ref_of_no_remote_trail_can_sync_with_says_how_to_delete_it() {
+    let trail = Trail::default();
+    trail.git(&["update-ref", "refs/trail-remotes/@mirror/config", "HEAD"]);
+
+    let run = trail.run(&["task", "list"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        "Error: Trail isn't set up in this repository, and Git ref `refs/trail-remotes/@mirror/config` isn't from a remote that Trail can sync with\nHint: Delete it with `git update-ref -d refs/trail-remotes/@mirror/config`.\n"
+    );
+}
+
+#[test]
 fn a_second_init_says_that_trail_is_already_set_up() {
     let trail = Trail::initialized();
 

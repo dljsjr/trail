@@ -58,8 +58,19 @@ pub enum Error {
     AlreadyInitialized,
     #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
     NewerConfig(u64),
-    #[error("Git ref `{0}` exists")]
-    TrackedStore(String),
+    #[error(
+        "Trail isn't set up in this repository, but Git {} Trail data",
+        holders(first, rest)
+    )]
+    TrackedStore {
+        first: RemoteName,
+        rest: Vec<RemoteName>,
+    },
+    #[error(
+        "Trail isn't set up in this repository, and Git ref `{}` isn't from a remote that Trail can sync with",
+        .0.escape_debug()
+    )]
+    TrackingRefName(String),
     #[error(
         "Trail data is damaged: Git ref `{config}` is missing, but {}",
         existing(*first, rest),
@@ -182,12 +193,28 @@ fn article(word: &str) -> &'static str {
 
 /// The refs that exist, as an English list with its verb.
 fn existing(first: StoreRef, rest: &[StoreRef]) -> String {
+    let verb = if rest.is_empty() { "exists" } else { "exist" };
+    format!("{} {verb}", list(&first, rest))
+}
+
+/// The remotes, as an English list between its noun and its verb.
+fn holders(first: &RemoteName, rest: &[RemoteName]) -> String {
+    let (noun, verb) = if rest.is_empty() {
+        ("remote", "has")
+    } else {
+        ("remotes", "have")
+    };
+    format!("{noun} {} {verb}", list(first, rest))
+}
+
+/// An English list of names, each in backticks.
+fn list<T: Display>(first: &T, rest: &[T]) -> String {
     match rest {
-        [] => format!("`{first}` exists"),
-        [second] => format!("`{first}` and `{second}` exist"),
+        [] => format!("`{first}`"),
+        [second] => format!("`{first}` and `{second}`"),
         [middle @ .., last] => {
             let middle: String = middle.iter().map(|name| format!(", `{name}`")).collect();
-            format!("`{first}`{middle}, and `{last}` exist")
+            format!("`{first}`{middle}, and `{last}`")
         }
     }
 }

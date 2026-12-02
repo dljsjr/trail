@@ -145,8 +145,8 @@ impl Backend for CountingBlobs {
     fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Self::Error> {
         self.inner.lock(waiting)
     }
-    fn tracking_ref(&self) -> Result<Option<String>, Self::Error> {
-        self.inner.tracking_ref()
+    fn tracking_refs(&self) -> Result<Vec<String>, Self::Error> {
+        self.inner.tracking_refs()
     }
     fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<Self::Id>, Self::Error> {
         self.inner.tracking_tips(remote)

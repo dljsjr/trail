@@ -23,8 +23,22 @@ fn each_error_says_what_is_wrong_with_the_setup() {
             "This repository's Trail data was written by a newer version of Trail (format 2)",
         ),
         (
-            Error::TrackedStore("refs/trail-remotes/origin/config".to_owned()),
-            "Git ref `refs/trail-remotes/origin/config` exists",
+            Error::TrackedStore {
+                first: "origin".parse().unwrap(),
+                rest: vec![],
+            },
+            "Trail isn't set up in this repository, but Git remote `origin` has Trail data",
+        ),
+        (
+            Error::TrackedStore {
+                first: "fork".parse().unwrap(),
+                rest: vec!["origin".parse().unwrap()],
+            },
+            "Trail isn't set up in this repository, but Git remotes `fork` and `origin` have Trail data",
+        ),
+        (
+            Error::TrackingRefName("refs/trail-remotes/@mirror/config".to_owned()),
+            "Trail isn't set up in this repository, and Git ref `refs/trail-remotes/@mirror/config` isn't from a remote that Trail can sync with",
         ),
         (
             Error::OrphanedRefs {

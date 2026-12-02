@@ -160,6 +160,14 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         trail_store::Error::MissingConfig | trail_store::Error::NoSyncStore(_) => {
             hint("Run `trail init` to set it up.")
         }
+        trail_store::Error::TrackedStore { first, rest } => match rest.as_slice() {
+            [] => hint(format!("Run `trail sync {first}` to join it.")),
+            _ => hint("Run `trail sync <remote>` with the remote to join."),
+        },
+        trail_store::Error::TrackingRefName(name) => hint(format!(
+            "Delete it with `git update-ref -d {}`.",
+            name.escape_debug()
+        )),
         trail_store::Error::NewerConfig(_) => hint(UPDATE_TRAIL),
         trail_store::Error::ConfigMismatch { remote, .. } => hint(format!(
             "Check that `{remote}` is the Git remote you want to sync with."
@@ -180,7 +188,6 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         | trail_store::Error::MergeAppend => Some(Advice::Bug),
         trail_store::Error::Prolly(_)
         | trail_store::Error::AlreadyInitialized
-        | trail_store::Error::TrackedStore(_)
         | trail_store::Error::OrphanedRefs { .. }
         | trail_store::Error::ConfigParents(_)
         | trail_store::Error::ConfigTree { .. }

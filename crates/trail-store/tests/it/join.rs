@@ -178,3 +178,31 @@ fn candidate<B: Backend>(backend: &B, bytes: &[u8]) -> B::Id {
         )
         .unwrap()
 }
+
+/// A fetch without a sync leaves tracking refs and no local config, which stops
+/// `open` but must not stop the sync that joins.
+#[test]
+fn git_joins_in_the_state_that_open_refuses() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    Store::init(open_git(&path), Default::default(), &META, |_| {}, &mut ()).unwrap();
+    let config = open_git(&path).tip(StoreRef::Config).unwrap().unwrap();
+    let local = StoreRef::Config.as_str();
+    fixture.git(
+        &path,
+        &["update-ref", "refs/trail-remotes/origin/config", local],
+    );
+    fixture.git(&path, &["update-ref", "-d", local]);
+    let origin = "origin".parse().unwrap();
+    assert!(matches!(
+        Store::open(open_git(&path)),
+        Err(Error::TrackedStore { .. })
+    ));
+    let tracking = open_git(&path).tracking_tips(&origin).unwrap();
+
+    let (_, joined) =
+        Store::open_or_join(open_git(&path), &origin, &tracking, |_| {}, &mut ()).unwrap();
+
+    assert!(joined);
+    assert_eq!(open_git(&path).tip(StoreRef::Config).unwrap(), Some(config));
+}

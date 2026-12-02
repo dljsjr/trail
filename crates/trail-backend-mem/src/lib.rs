@@ -65,8 +65,8 @@ impl Backend for Mem {
         Ok(self.0.lock.lock().unwrap())
     }
 
-    fn tracking_ref(&self) -> Result<Option<String>, Error> {
-        Ok(None)
+    fn tracking_refs(&self) -> Result<Vec<String>, Error> {
+        Ok(Vec::new())
     }
 
     fn tracking_tips(&self, _remote: &RemoteName) -> Result<TrackingTips<u64>, Error> {
