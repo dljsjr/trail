@@ -30,7 +30,7 @@ fn task(fields: &str, body: &str) -> Page {
 }
 
 fn read(text: &str) -> Page {
-    parse(text, &["related".parse().unwrap()]).unwrap()
+    parse(text, &["related".parse().unwrap()], false).unwrap()
 }
 
 fn task_text(fields: &str, body: &str) -> String {
