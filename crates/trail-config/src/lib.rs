@@ -7,6 +7,7 @@ pub const FILE_NAME: &[u8] = b"config.json";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigMatch<I> {
     Same,
+    /// The remote has no Trail refs. A push of local data must include its config.
     Empty,
     /// Validate this tracking config commit before adopting it locally.
     Join(I),

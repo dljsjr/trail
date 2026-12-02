@@ -28,8 +28,13 @@ pub enum Rejection {
     Other,
 }
 
+/// Push the local Trail refs without force. The caller must compare the local
+/// config with the remote's tracking config first (storage spec §10.3).
+/// A ref refusal is reported in `PushReport`, including any refs Git accepted.
 pub fn push(remote: &ConfiguredRemote<'_>) -> Result<PushReport, Error> {
-    remote.check_push_tracking()?;
+    remote
+        .check_push_tracking()
+        .map_err(Error::UnsafePushTracking)?;
     let name = remote.name();
     let output = push_command(remote.git_dir(), name)
         .current_dir(remote.working_dir())

@@ -27,7 +27,7 @@ pub enum Error {
         source: GitExit,
     },
     #[error(transparent)]
-    UnsafePushTracking(#[from] trail_git_config::Error),
+    UnsafePushTracking(trail_git_config::Error),
     #[error("Couldn't start `git push` for remote `{remote}`")]
     PushSpawn {
         remote: RemoteName,

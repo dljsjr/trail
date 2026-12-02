@@ -172,6 +172,34 @@ fn unsafe_tracking_configuration_stops_push_before_it_reaches_the_remote() {
 }
 
 #[test]
+fn a_remote_only_trail_ref_survives_push() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let upstream = f.bare_repo("remote");
+    f.git(&local, &["remote", "add", "fork", "../remote"]);
+    f.git(&local, &["update-ref", "refs/trail/config", "HEAD"]);
+    f.git(
+        &local,
+        &[
+            "push",
+            "fork",
+            "refs/trail/config",
+            "HEAD:refs/trail/projects",
+        ],
+    );
+    let projects = git_stdout(&f, &upstream, &["rev-parse", "refs/trail/projects"]);
+    let repo = checked(&local);
+    let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
+
+    push(&fork).unwrap();
+
+    assert_eq!(
+        git_stdout(&f, &upstream, &["rev-parse", "refs/trail/projects"]),
+        projects
+    );
+}
+
+#[test]
 fn push_publishes_all_trail_refs_to_an_empty_remote_without_sending_code() {
     let f = Fixture::new();
     let local = f.git_repo("local");
