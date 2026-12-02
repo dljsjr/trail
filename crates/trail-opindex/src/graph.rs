@@ -31,9 +31,8 @@ impl<I: Copy + Eq + Hash> Graph<I> {
         self.positions.get(&id).copied()
     }
 
-    /// Adds a commit whose parents the graph holds, with the operations that
-    /// it introduced.
-    pub fn add(&mut self, id: I, parents: &[I], introduced: impl IntoIterator<Item = OpId>) {
+    /// Adds a commit whose parents the graph holds, and returns where it is.
+    pub fn add(&mut self, id: I, parents: &[I]) -> usize {
         let parents: Vec<usize> = parents
             .iter()
             .map(|parent| self.positions[parent])
@@ -49,12 +48,11 @@ impl<I: Copy + Eq + Hash> Graph<I> {
             generation,
         });
         self.positions.insert(id, position);
-        for operation in introduced {
-            self.introducers
-                .entry(operation)
-                .or_default()
-                .push(position);
-        }
+        position
+    }
+
+    pub fn introduce(&mut self, operation: OpId, commit: usize) {
+        self.introducers.entry(operation).or_default().push(commit);
     }
 
     pub fn introducers(&self, operation: OpId) -> &[usize] {

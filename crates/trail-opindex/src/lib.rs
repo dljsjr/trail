@@ -2,10 +2,10 @@
 //! (storage spec 12.1), and the causal order that follows from them (12.2).
 
 mod causality;
-mod error;
+mod file;
 mod graph;
 mod index;
 
 pub use causality::{Causality, NotIntroduced};
-pub use error::Error;
+pub use file::SaveError;
 pub use index::{History, OpIndex};

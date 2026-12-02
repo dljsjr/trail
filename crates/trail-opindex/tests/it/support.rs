@@ -53,7 +53,7 @@ impl History {
     }
 
     pub fn index(&self) -> OpIndex<Id> {
-        OpIndex::load(&self.index_path(), &self.store).unwrap()
+        OpIndex::load(self.index_path(), |error| panic!("{error}"), &self.store).unwrap()
     }
 
     pub fn tip(&self) -> Id {

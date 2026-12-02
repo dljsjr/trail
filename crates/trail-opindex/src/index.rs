@@ -1,15 +1,24 @@
-use std::{collections::HashSet, hash::Hash, path::Path};
+use std::{collections::HashSet, fmt::Display, hash::Hash, path::PathBuf, str::FromStr};
 
 use trail_backend::Backend;
 use trail_id::OpId;
+use trail_layout::StoreRef;
 use trail_op::{EntityType, Record};
-use trail_store::Store;
+use trail_store::{Error, Store};
 
-use crate::{Causality, Error, NotIntroduced, graph::Graph};
+use crate::{
+    Causality, NotIntroduced, SaveError,
+    file::{Entry, File},
+    graph::Graph,
+};
 
 /// The index of a clone, loaded.
 pub struct OpIndex<I> {
     graph: Graph<I>,
+    /// The commit that each entity ref was last indexed at.
+    tips: Vec<(EntityType, I)>,
+    unsaved: Vec<Entry<I>>,
+    file: File,
 }
 
 /// The causal order within the histories of the two tips of a merge.
@@ -19,11 +28,48 @@ pub struct History<'a, I> {
     within: Vec<bool>,
 }
 
-impl<I: Copy + Eq + Hash> OpIndex<I> {
-    pub fn load<B: Backend<Id = I>>(_path: &Path, _store: &Store<B>) -> Result<Self, Error> {
-        Ok(Self {
+impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
+    /// Reads the index file at `path` and adds what the local refs hold that
+    /// it lacks. A file that isn't a consistent history of those refs is
+    /// built again from them (SDD 7.3). `report` hears of a file that can't
+    /// be saved.
+    pub fn load<B: Backend<Id = I>>(
+        path: PathBuf,
+        report: impl Fn(&SaveError) + 'static,
+        store: &Store<B>,
+    ) -> Result<Self, Error> {
+        let mut index = Self {
             graph: Graph::new(),
-        })
+            tips: Vec::new(),
+            unsaved: Vec::new(),
+            file: File::new(path, report),
+        };
+        let consistent = match index.file.read() {
+            Some(blocks) => index.replay(store, blocks)? && index.advance_to_refs(store)?,
+            None => false,
+        };
+        if consistent {
+            index.save();
+        } else {
+            index.rebuild(store)?;
+        }
+        Ok(index)
+    }
+
+    /// Takes in what moved the ref of `ty` to `tip`: a fast-forward, an
+    /// adoption, or a merge.
+    pub fn moved<B: Backend<Id = I>>(
+        &mut self,
+        store: &Store<B>,
+        ty: EntityType,
+        tip: I,
+    ) -> Result<(), Error> {
+        if self.advance(store, ty, tip)? {
+            self.save();
+        } else {
+            self.rebuild(store)?;
+        }
+        Ok(())
     }
 
     pub fn causality<B: Backend<Id = I>>(
@@ -36,10 +82,121 @@ impl<I: Copy + Eq + Hash> OpIndex<I> {
             self.walk(store, ty, tips[0])?,
             self.walk(store, ty, tips[1])?,
         ];
+        self.save();
         Ok(History {
             within: self.graph.reachable(&tips),
             graph: &self.graph,
         })
+    }
+
+    /// Takes in the records of a file, and walks what a write recorded on top
+    /// of commits that the file lacks. Whether they are a consistent history.
+    fn replay<B: Backend<Id = I>>(
+        &mut self,
+        store: &Store<B>,
+        blocks: Vec<Vec<Entry<I>>>,
+    ) -> Result<bool, Error> {
+        for block in blocks {
+            let written = block.iter().find_map(|entry| match entry {
+                Entry::Tip { ty, .. } => Some(*ty),
+                _ => None,
+            });
+            for entry in block {
+                match entry {
+                    Entry::Commit { id, parents } => {
+                        for &parent in &parents {
+                            if self.graph.position(parent).is_none() {
+                                // A recorded commit that Git no longer holds
+                                // is left over from a rewrite.
+                                let Some(ty) = written else {
+                                    return Ok(false);
+                                };
+                                if self.walk(store, ty, parent).is_err() {
+                                    return Ok(false);
+                                }
+                            }
+                        }
+                        self.graph.add(id, &parents);
+                    }
+                    Entry::Introduced { operation, commit } => {
+                        let Some(commit) = self.graph.position(commit) else {
+                            return Ok(false);
+                        };
+                        self.graph.introduce(operation, commit);
+                    }
+                    Entry::Tip { ty, commit } => {
+                        if !self.follows(ty, commit) {
+                            return Ok(false);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Records that the ref of `ty` was at `commit`. Whether that is a commit
+    /// the index holds that descends from where the ref was before.
+    fn follows(&mut self, ty: EntityType, commit: I) -> bool {
+        let Some(position) = self.graph.position(commit) else {
+            return false;
+        };
+        let before = self.tips.iter().position(|&(of, _)| of == ty);
+        let descends = before.is_none_or(|before| {
+            let before = self
+                .graph
+                .position(self.tips[before].1)
+                .expect("a held tip");
+            before == position || self.graph.is_proper_ancestor(before, position)
+        });
+        match before {
+            Some(before) => self.tips[before].1 = commit,
+            None => self.tips.push((ty, commit)),
+        }
+        descends
+    }
+
+    /// Walks the ref of `ty` to `tip`. Whether the ref only moved forward.
+    fn advance<B: Backend<Id = I>>(
+        &mut self,
+        store: &Store<B>,
+        ty: EntityType,
+        tip: I,
+    ) -> Result<bool, Error> {
+        self.walk(store, ty, tip)?;
+        if self.tips.contains(&(ty, tip)) {
+            return Ok(true);
+        }
+        self.unsaved.push(Entry::Tip { ty, commit: tip });
+        Ok(self.follows(ty, tip))
+    }
+
+    fn advance_to_refs<B: Backend<Id = I>>(&mut self, store: &Store<B>) -> Result<bool, Error> {
+        for ty in EntityType::ALL {
+            if let Some(tip) = store.tip(StoreRef::Entity(ty))?
+                && !self.advance(store, ty, tip)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Builds the index again from the local refs and replaces the file.
+    fn rebuild<B: Backend<Id = I>>(&mut self, store: &Store<B>) -> Result<(), Error> {
+        self.graph = Graph::new();
+        self.tips.clear();
+        self.unsaved.clear();
+        let forward = self.advance_to_refs(store)?;
+        assert!(forward, "a new index has no tip that a ref could leave");
+        self.file.replace(&std::mem::take(&mut self.unsaved));
+        Ok(())
+    }
+
+    fn save(&mut self) {
+        if !self.unsaved.is_empty() {
+            self.file.append(&std::mem::take(&mut self.unsaved));
+        }
     }
 
     /// Adds `tip` and every commit before it that the index lacks, and returns
@@ -64,8 +221,16 @@ impl<I: Copy + Eq + Hash> OpIndex<I> {
                     .filter(|&&parent| self.graph.position(parent).is_none()),
             );
             if pending.len() == before {
-                self.graph
-                    .add(commit, &parents, introduced(store, ty, commit, &parents)?);
+                let introduced = introduced(store, ty, commit, &parents)?;
+                let position = self.graph.add(commit, &parents);
+                self.unsaved.push(Entry::Commit {
+                    id: commit,
+                    parents,
+                });
+                for operation in introduced {
+                    self.graph.introduce(operation, position);
+                    self.unsaved.push(Entry::Introduced { operation, commit });
+                }
                 pending.pop();
             }
         }

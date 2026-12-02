@@ -2025,8 +2025,10 @@ dependencies = [
 name = "trail-opindex"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "tempfile",
  "thiserror",
+ "trail-atomic-write",
  "trail-backend",
  "trail-backend-gix",
  "trail-config",
