@@ -1,6 +1,6 @@
 [package]
 name = "trail-testkit"
-description = "Real Git and jj repository fixtures for Trail tests"
+description = "Real Git and jj repository fixtures, and unchecked log records, for Trail tests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +12,8 @@ layer = "none"
 
 [dependencies]
 tempfile.workspace = true
+trail-backend = { path = "../trail-backend" }
+trail-layout = { path = "../trail-layout" }
+trail-op = { path = "../trail-op" }
+trail-prolly = { path = "../trail-prolly" }
+trail-store = { path = "../trail-store" }

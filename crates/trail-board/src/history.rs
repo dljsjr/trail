@@ -5,8 +5,10 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::TaskRef;
 use trail_log::Entry;
-use trail_op::Source;
-use trail_payload::{FieldName, Payload, Placement};
+use trail_op::{Form, Source};
+use trail_payload::{
+    Assignment, ConflictKind, Create, FieldName, Part, Payload, Placement, RelationType, Target,
+};
 
 use crate::{
     Board, BoardRenderer, Error, IdentityConfig, Label,
@@ -20,12 +22,24 @@ pub struct Change {
     pub id: OpId,
     /// The payload kind as stored.
     pub op: String,
+    /// The conflicts that the change closes (storage spec 12.7).
+    pub resolves: Vec<OpId>,
     pub content: Content,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Content {
-    Understood { envelope: Envelope, detail: Detail },
+    Understood {
+        envelope: Envelope,
+        detail: Detail,
+    },
+    /// A newer version of Trail wrote the payload (storage spec 15.2).
+    NewerPayload {
+        envelope: Envelope,
+    },
+    /// A newer version of Trail wrote the envelope, so only the operation's
+    /// kind and what it resolves can be read (storage spec 15.2).
+    NewerEnvelope,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +53,25 @@ pub struct Envelope {
 pub enum Detail {
     /// The parts that the change sets. A `create` sets every part.
     Sets(Vec<Set>),
+    /// A recorded conflict, which sets nothing.
+    Conflict {
+        kind: ConflictKind,
+        targets: Vec<ConflictTarget>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConflictTarget {
+    pub task: Label,
+    pub part: TargetPart,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetPart {
+    Field(FieldName),
+    Body,
+    Placement,
+    Relation { relation: RelationType, peer: Label },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +82,11 @@ pub enum Set {
         value: FieldValue,
     },
     Body(String),
+    Relation {
+        relation: RelationType,
+        peer: Label,
+        held: bool,
+    },
     Placement {
         project: Label,
         kind: String,
@@ -90,38 +128,94 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn change(&self, entry: &Entry) -> Change {
-        let (operation, payload) = entry.understood().expect("understood");
-        Change {
-            id: entry.record().id(),
-            op: operation.kind.as_str().to_owned(),
-            content: Content::Understood {
-                envelope: Envelope {
+        let record = entry.record();
+        let (op, content) = match record.form() {
+            Form::NotUnderstood(foreign) => (foreign.op.clone(), Content::NewerEnvelope),
+            Form::Understood(operation) => {
+                let envelope = Envelope {
                     source: operation.source.clone(),
                     author: operation.author.map(|id| self.identity(id)),
                     time: operation.ts,
-                },
-                detail: self.detail(payload),
-            },
+                };
+                let content = match entry.understood() {
+                    Some((_, payload)) => Content::Understood {
+                        envelope,
+                        detail: self.detail(payload),
+                    },
+                    None => Content::NewerPayload { envelope },
+                };
+                (operation.kind.as_str().to_owned(), content)
+            }
+        };
+        Change {
+            id: record.id(),
+            op,
+            resolves: record.resolves().to_vec(),
+            content,
         }
     }
 
     fn detail(&self, payload: &Payload) -> Detail {
-        Detail::Sets(match payload {
-            Payload::Create(create) => {
-                let placement = create
-                    .placement
-                    .as_ref()
-                    .map(|placement| self.placement(placement));
-                let fields = create
-                    .fields
+        match payload {
+            Payload::Create(create) => Detail::Sets(self.initial(create)),
+            Payload::Conflict(conflict) => Detail::Conflict {
+                kind: conflict.kind.clone(),
+                targets: conflict
+                    .targets
                     .iter()
-                    .map(|(name, value)| self.field(name, value));
-                let body = (!create.body.is_empty()).then(|| Set::Body(create.body.clone()));
-                placement.into_iter().chain(fields).chain(body).collect()
-            }
-            Payload::SetField { field, value } => vec![self.field(field, value)],
-            _ => unimplemented!(),
-        })
+                    .map(|target| self.target(target))
+                    .collect(),
+            },
+            _ => Detail::Sets(
+                payload
+                    .assignment()
+                    .map(|assignment| self.set(assignment))
+                    .into_iter()
+                    .collect(),
+            ),
+        }
+    }
+
+    fn initial(&self, create: &Create) -> Vec<Set> {
+        let placement = create
+            .placement
+            .as_ref()
+            .map(|placement| self.placement(placement));
+        let fields = create
+            .fields
+            .iter()
+            .map(|(name, value)| self.field(name, value));
+        let body = (!create.body.is_empty()).then(|| Set::Body(create.body.clone()));
+        placement.into_iter().chain(fields).chain(body).collect()
+    }
+
+    fn set(&self, assignment: Assignment) -> Set {
+        match assignment {
+            Assignment::Field { field, value } => self.field(&field, &value),
+            Assignment::Body(body) => Set::Body(body),
+            Assignment::Relation { relation, held } => Set::Relation {
+                peer: task_label(relation.peer, &self.tasks),
+                relation: relation.relation,
+                held,
+            },
+            Assignment::Placement(placement) => self.placement(&placement),
+        }
+    }
+
+    fn target(&self, target: &Target) -> ConflictTarget {
+        let part = match &target.part {
+            Part::Field(name) => TargetPart::Field(name.clone()),
+            Part::Body => TargetPart::Body,
+            Part::Placement => TargetPart::Placement,
+            Part::Relation(relation) => TargetPart::Relation {
+                relation: relation.relation.clone(),
+                peer: task_label(relation.peer, &self.tasks),
+            },
+        };
+        ConflictTarget {
+            task: task_label(target.entity, &self.tasks),
+            part,
+        }
     }
 
     fn placement(&self, placement: &Placement) -> Set {

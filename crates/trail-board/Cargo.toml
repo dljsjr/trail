@@ -30,3 +30,5 @@ trail-vocab = { path = "../trail-vocab" }
 [dev-dependencies]
 trail-backend-mem = { path = "../trail-backend-mem" }
 trail-layout = { path = "../trail-layout" }
+trail-nonce = { path = "../trail-nonce" }
+trail-testkit = { path = "../trail-testkit" }

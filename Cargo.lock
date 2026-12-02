@@ -1767,12 +1767,14 @@ dependencies = [
  "trail-keys",
  "trail-layout",
  "trail-log",
+ "trail-nonce",
  "trail-op",
  "trail-payload",
  "trail-project",
  "trail-projection",
  "trail-store",
  "trail-task",
+ "trail-testkit",
  "trail-vocab",
 ]
 
@@ -2130,6 +2132,11 @@ name = "trail-testkit"
 version = "0.0.0"
 dependencies = [
  "tempfile",
+ "trail-backend",
+ "trail-layout",
+ "trail-op",
+ "trail-prolly",
+ "trail-store",
 ]
 
 [[package]]

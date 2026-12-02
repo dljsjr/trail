@@ -19,7 +19,7 @@ mod task;
 mod view;
 mod write;
 
-pub use history::{Change, Content, Detail, Envelope, FieldValue, Set};
+pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
 pub use task::TaskFilter;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
 

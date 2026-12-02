@@ -3,6 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod records;
+
+pub use records::append_records;
+
 pub struct Fixture {
     _directory: tempfile::TempDir,
     root: PathBuf,
