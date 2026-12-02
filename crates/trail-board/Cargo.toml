@@ -16,6 +16,7 @@ trail-backend = { path = "../trail-backend" }
 trail-config = { path = "../trail-config" }
 trail-conflict-view = { path = "../trail-conflict-view" }
 trail-drift = { path = "../trail-drift" }
+trail-held-reason = { path = "../trail-held-reason" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-jcs = { path = "../trail-jcs" }

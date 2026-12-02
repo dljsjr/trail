@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_drift::Diagnostic;
+use trail_held_reason::Diagnostic;
 use trail_id::EntityId;
 
 use crate::{FileEntry, Hash};

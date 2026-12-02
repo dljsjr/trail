@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_drift::Diagnostic;
+use trail_held_reason::Diagnostic;
 use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
 
 use crate::{DecodeError, FileBase, FileEntry, Held, Intent, PinState, Pinned, Record, Tips};

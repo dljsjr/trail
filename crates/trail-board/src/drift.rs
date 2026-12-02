@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use trail_backend::Backend;
-use trail_drift::{Diagnostic, IdentityKey, PageContext, PageKeys, PageKind, RefusalKind};
+use trail_drift::{IdentityKey, PageContext, PageKeys, PageKind};
+use trail_held_reason::{Diagnostic, RefusalKind};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::BoardKeys;

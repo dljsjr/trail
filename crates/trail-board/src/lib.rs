@@ -28,7 +28,6 @@ pub use conflicts::{ConflictNote, ConflictNoteKind, ConflictSides, ConflictView,
 pub use drift::FileRefusal;
 pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
 pub use task::TaskFilter;
-pub use trail_drift::RefusalKind;
 pub use view::{BoardTips, BoardView, Label, ProjectView, RelationView, TaskView};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
@@ -117,7 +116,7 @@ pub enum ReadCheck {
 pub struct ReadHeld {
     pub entity: EntityId,
     pub path: PathBuf,
-    pub reason: trail_drift::Diagnostic,
+    pub reason: trail_held_reason::Diagnostic,
 }
 
 pub struct EditedFile {

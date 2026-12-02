@@ -5,6 +5,7 @@
 use std::error::Error as StdError;
 
 use trail_git_config::PruneExpireWarning;
+use trail_held_reason::RefusalKind;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
 use trail_opindex::NotIntroduced;
@@ -16,7 +17,7 @@ const UPDATE_TRAIL: &str = "Update Trail.";
 const FIX_TASK_FILE: &str = "Fix the task file, or delete it and Trail will write it again.";
 
 pub(crate) fn held_hint(reason: &trail_board::FileRefusal) -> &'static str {
-    if reason.kind() == trail_board::RefusalKind::NewerTarget {
+    if reason.kind() == RefusalKind::NewerTarget {
         UPDATE_TRAIL
     } else {
         FIX_TASK_FILE

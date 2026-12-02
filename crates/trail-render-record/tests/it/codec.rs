@@ -1,4 +1,4 @@
-use trail_drift::{Diagnostic, RefusalKind};
+use trail_held_reason::{Diagnostic, RefusalKind};
 use trail_render_record::{DecodeError, FileBase, Hash, Held, PinState, Pinned, Record};
 
 use crate::record;
