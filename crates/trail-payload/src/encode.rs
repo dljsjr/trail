@@ -1,7 +1,7 @@
 use trail_jcs::{Object, Value};
 use trail_op::CanonicalObject;
 
-use crate::{Create, FieldName};
+use crate::{Create, FieldName, Placement};
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
     let fields = Object::new(
@@ -16,17 +16,7 @@ pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error>
         members.push(("body", Value::String(create.body)));
     }
     if let Some(placement) = create.placement {
-        let parent = placement
-            .parent
-            .map_or(Value::Null, |id| Value::String(id.to_string()));
-        members.push((
-            "placement",
-            Value::Object(object([
-                ("kind", Value::String(placement.kind)),
-                ("parent", parent),
-                ("project", Value::String(placement.project.to_string())),
-            ])),
-        ));
+        members.push(("placement", placement.into()));
     }
     encode_object(object(members))
 }
@@ -43,6 +33,19 @@ pub fn encode_set_field(
 
 pub fn encode_set_body(body: String) -> Result<CanonicalObject, trail_op::Error> {
     encode_object(object([("body", Value::String(body))]))
+}
+
+impl From<Placement> for Value {
+    fn from(placement: Placement) -> Self {
+        let parent = placement
+            .parent
+            .map_or(Value::Null, |id| Value::String(id.to_string()));
+        Value::Object(object([
+            ("kind", Value::String(placement.kind)),
+            ("parent", parent),
+            ("project", Value::String(placement.project.to_string())),
+        ]))
+    }
 }
 
 fn object<'a>(members: impl IntoIterator<Item = (&'a str, Value)>) -> Object {

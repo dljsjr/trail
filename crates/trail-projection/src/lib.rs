@@ -7,7 +7,9 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Log;
 use trail_name::TypeName;
-use trail_payload::{Assignment, Conflict, FieldName, Payload, Placement, Relation};
+use trail_payload::{
+    Assignment, Conflict, FieldName, Part, PartValue, Payload, Placement, Relation,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projection {
@@ -77,6 +79,19 @@ pub fn project(log: &Log) -> Projection {
 }
 
 impl Projection {
+    /// The value of `part`; `None` for the placement of an entity that has
+    /// none.
+    pub fn value_for(&self, part: &Part) -> Option<PartValue> {
+        Some(match part {
+            Part::Field(field) => {
+                PartValue::Field(self.fields.get(field).cloned().unwrap_or(Value::Null))
+            }
+            Part::Body => PartValue::Body(self.body.clone()),
+            Part::Relation(relation) => PartValue::Relation(self.relations.contains(relation)),
+            Part::Placement => PartValue::Placement(self.placement.clone()?),
+        })
+    }
+
     fn apply(&mut self, assignment: Assignment) {
         match assignment {
             Assignment::Field {

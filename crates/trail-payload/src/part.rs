@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{fmt, str::FromStr};
 
 use crate::{Part, Relation};
 
@@ -26,5 +26,19 @@ impl FromStr for Part {
             relation: relation.parse().map_err(|_| InvalidPart)?,
             peer: peer.parse().map_err(|_| InvalidPart)?,
         }))
+    }
+}
+
+/// The form of storage spec 4.8, which `from_str` reads.
+impl fmt::Display for Part {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Part::Body => f.write_str("body"),
+            Part::Placement => f.write_str("placement"),
+            Part::Field(field) => write!(f, "field:{field}"),
+            Part::Relation(Relation { relation, peer }) => {
+                write!(f, "relation:{relation}:{peer}")
+            }
+        }
     }
 }

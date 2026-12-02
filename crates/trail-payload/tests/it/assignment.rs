@@ -97,3 +97,34 @@ fn the_operations_that_set_no_part_give_none() {
         None
     );
 }
+
+#[test]
+fn an_assignment_names_the_part_that_it_sets() {
+    for (assignment, part) in [
+        (
+            Assignment::Field {
+                field: "status".parse().unwrap(),
+                value: Value::Null,
+            },
+            "field:status".to_owned(),
+        ),
+        (Assignment::Body(String::new()), "body".to_owned()),
+        (
+            Assignment::Relation {
+                relation: relation(),
+                held: false,
+            },
+            format!("relation:related:{}", id(4)),
+        ),
+        (
+            Assignment::Placement(Placement {
+                kind: "TASK".to_owned(),
+                parent: None,
+                project: id(2).parse().unwrap(),
+            }),
+            "placement".to_owned(),
+        ),
+    ] {
+        assert_eq!(assignment.part().to_string(), part);
+    }
+}

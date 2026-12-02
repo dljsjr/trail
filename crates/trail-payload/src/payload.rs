@@ -33,6 +33,32 @@ pub struct Create {
     pub placement: Option<Placement>,
 }
 
+/// The JSON form of a part's value (storage spec 4.8). Two values of a part
+/// are equal when these have the same canonical bytes.
+impl From<PartValue> for Value {
+    fn from(value: PartValue) -> Self {
+        match value {
+            PartValue::Field(value) => value,
+            PartValue::Body(body) => Value::String(body),
+            PartValue::Relation(held) => Value::Bool(held),
+            PartValue::Placement(placement) => placement.into(),
+        }
+    }
+}
+
+impl Create {
+    fn value_for(&self, part: &Part) -> Option<PartValue> {
+        Some(match part {
+            Part::Field(field) => {
+                PartValue::Field(self.fields.get(field).cloned().unwrap_or(Value::Null))
+            }
+            Part::Body => PartValue::Body(self.body.clone()),
+            Part::Relation(_) => PartValue::Relation(false),
+            Part::Placement => PartValue::Placement(self.placement.clone()?),
+        })
+    }
+}
+
 /// A relation from the entity that holds it to `peer` (storage spec 4.6).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Relation {
@@ -50,12 +76,21 @@ pub struct Placement {
 }
 
 /// A part of an entity (storage spec 4.8).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
     Field(FieldName),
     Body,
     Relation(Relation),
     Placement,
+}
+
+/// What a part holds (storage spec 4.8). A field without a value holds `null`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PartValue {
+    Field(Value),
+    Body(String),
+    Relation(bool),
+    Placement(Placement),
 }
 
 /// A part of an entity, named by a conflict or a resolve.
@@ -72,6 +107,28 @@ pub enum Assignment {
     Body(String),
     Relation { relation: Relation, held: bool },
     Placement(Placement),
+}
+
+impl Assignment {
+    pub fn part(&self) -> Part {
+        match self {
+            Assignment::Field { field, .. } => Part::Field(field.clone()),
+            Assignment::Body(_) => Part::Body,
+            Assignment::Relation { relation, .. } => Part::Relation(relation.clone()),
+            Assignment::Placement(_) => Part::Placement,
+        }
+    }
+}
+
+impl From<Assignment> for PartValue {
+    fn from(assignment: Assignment) -> Self {
+        match assignment {
+            Assignment::Field { value, .. } => PartValue::Field(value),
+            Assignment::Body(body) => PartValue::Body(body),
+            Assignment::Relation { held, .. } => PartValue::Relation(held),
+            Assignment::Placement(placement) => PartValue::Placement(placement),
+        }
+    }
 }
 
 /// A recorded disagreement (storage spec 4.9). It changes no part.
@@ -108,6 +165,18 @@ pub enum Resolution {
 }
 
 impl Payload {
+    /// The value that this payload gives `part`, if it sets it. A `create`
+    /// sets every part that its type has to its initial value.
+    pub fn value_for(&self, part: &Part) -> Option<PartValue> {
+        match self {
+            Payload::Create(create) => create.value_for(part),
+            _ => self
+                .assignment()
+                .filter(|assignment| assignment.part() == *part)
+                .map(PartValue::from),
+        }
+    }
+
     /// The part this payload sets, and its new value (storage spec 4.8). A
     /// `create` sets every part, and a `conflict` or a `resolve` without a
     /// value sets none.
