@@ -16,11 +16,22 @@ fn require_tool(tool: &str) {
 
 #[test]
 fn sprint_01_script_passes_in_every_repository_kind() {
+    assert_script_passes(1);
+}
+
+#[test]
+#[ignore = "red until sprint 2 is built; run with `--run-ignored only`"]
+fn sprint_02_script_passes_between_clones() {
+    assert_script_passes(2);
+}
+
+fn assert_script_passes(sprint: u8) {
     for tool in ["git", "jj", "jq"] {
         require_tool(tool);
     }
     let fixture = Fixture::new();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/acceptance/sprint-01.sh");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("tests/acceptance/sprint-{sprint:02}.sh"));
 
     let output = fixture
         .command("sh", fixture.root())
@@ -31,7 +42,7 @@ fn sprint_01_script_passes_in_every_repository_kind() {
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && stdout.ends_with("sprint 1 acceptance: ok\n"),
+        output.status.success() && stdout.ends_with(&format!("sprint {sprint} acceptance: ok\n")),
         "{}\nstdout:\n{}\nstderr:\n{}",
         output.status,
         stdout,
