@@ -7,7 +7,6 @@ use trail_jcs::Value;
 use trail_keys::{BoardKeys, ProjectKey, TaskKeyEntry, unique_prefixes};
 use trail_log::Log;
 use trail_op::EntityType;
-use trail_payload::FieldName;
 use trail_projection::{Projection, project};
 use trail_store::{Snapshot, Store};
 
@@ -150,10 +149,12 @@ impl State {
     pub fn view(&self) -> BoardView {
         let keys = self.task_keys();
         let identities = self.identity_labels();
+        let vocabulary = trail_vocab::Vocabulary::format_1();
         let labels = ConflictLabels {
             state: self,
             keys: &keys,
             identities: &identities,
+            vocabulary: &vocabulary,
         };
         let mut conflicts = self.conflicts_by_target();
         let mut take_conflicts = |id, task| {
@@ -225,7 +226,7 @@ impl State {
     ) -> TaskView {
         let identity_label = |name: &str| {
             let name = name.parse().expect("known field names are valid");
-            identity_reference(&name, task.fields.get(&name)?, identities)
+            identity_reference(task.fields.get(&name)?, identities)
         };
         TaskView {
             id: task.entity,
@@ -280,16 +281,11 @@ pub(crate) fn task_label(id: EntityId, keys: &BTreeMap<EntityId, String>) -> Lab
     }
 }
 
-/// The identity that a field value names, if the field holds identities and the
-/// value is an id (storage spec 5.1).
+/// The label of the id in an identity field (storage spec 5.1).
 pub(crate) fn identity_reference(
-    field: &FieldName,
     value: &Value,
     names: &BTreeMap<EntityId, String>,
 ) -> Option<Label> {
-    if !matches!(field.as_str(), "assignee" | "reporter") {
-        return None;
-    }
     let Value::String(text) = value else {
         return None;
     };

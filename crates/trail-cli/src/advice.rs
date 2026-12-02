@@ -13,6 +13,8 @@ use trail_repo_check::Refusal;
 use crate::Error;
 
 const UPDATE_TRAIL: &str = "Update Trail.";
+pub(crate) const FIX_TASK_FILE: &str =
+    "Fix the task file, or delete it and Trail will write it again.";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Advice {
@@ -83,9 +85,7 @@ fn board(error: &trail_board::Error) -> Option<Advice> {
             hint("Give at least one field to change, such as `--status` or `--title`.")
         }
         trail_board::Error::NewerData(_) => hint("Update Trail to change this task."),
-        trail_board::Error::HeldEdit { .. } => {
-            hint("Fix the task file, or delete it and Trail will write it again.")
-        }
+        trail_board::Error::HeldEdit { .. } => hint(FIX_TASK_FILE),
         trail_board::Error::Resolve(ResolveError::NotFound(_)) => {
             hint("Run `trail task list` to see the tasks.")
         }

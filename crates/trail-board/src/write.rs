@@ -279,15 +279,21 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
 
     pub(crate) fn write(
         &mut self,
-        prepare: impl for<'a> FnOnce(&'a State, &Vocabulary, EntityId) -> Result<Command<'a>, Error>,
+        prepare: impl for<'a> FnOnce(
+            &'a State,
+            &Vocabulary,
+            EntityId,
+            &crate::drift::HeldFiles,
+        ) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, BoardView), Error> {
         let mut board = self.lock()?;
         let ts = now()?;
         let mut author = Author::load(board.config, &board.state, &board.lock, ts)?;
-        let command = prepare(&board.state, board.vocabulary, author.id)?;
-        if let Change::Edit(entity, _) = &command.change {
-            board.held.refuse(entity.log.entity())?;
-        }
+        let command = prepare(&board.state, board.vocabulary, author.id, &board.held).inspect_err(|error| {
+            if let Error::HeldEdit { path, .. } = error {
+                board.notices.retain(|notice| !matches!(notice, Notice::Held { path: warned, .. } if warned == path));
+            }
+        })?;
         let mut txn = board.lock.txn(command.ty)?;
         let id =
             command

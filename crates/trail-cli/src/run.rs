@@ -12,7 +12,7 @@ use trail_board::{Notice, TaskFilter};
 use trail_task::{Changes, Draft};
 
 use crate::{
-    advice::{Advice, advice},
+    advice::{Advice, FIX_TASK_FILE, advice},
     args::{Cli, Command, ProjectCommand, TaskCommand},
     error::Error,
 };
@@ -133,14 +133,15 @@ fn with_board(
         match notice {
             Notice::Held { path, reason } => {
                 eprintln!(
-                    "Warning: Couldn't import an edit to {}: {reason}.",
+                    "Warning: Couldn't import an edit to a task file: {}.",
                     path.display()
                 );
-                let mut cause = std::error::Error::source(reason.as_ref());
+                let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(reason.as_ref());
                 while let Some(error) = cause {
                     eprintln!("Caused by: {error}");
                     cause = error.source();
                 }
+                eprintln!("Hint: {FIX_TASK_FILE}");
             }
             Notice::Skipped { key, reason, .. } => eprintln!("Warning: `{key}` skipped: {reason}."),
         }

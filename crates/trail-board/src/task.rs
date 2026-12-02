@@ -28,7 +28,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         parent: Option<&TaskRef>,
         draft: Draft,
     ) -> Result<TaskView, Error> {
-        let (id, view) = self.write(|state, vocabulary, author| {
+        let (id, view) = self.write(|state, vocabulary, author, _| {
             let project = resolve_project(state, project)?;
             let parent = parent
                 .map(|reference| {
@@ -77,8 +77,9 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         message: &'static str,
         edit: impl FnOnce(EntityId) -> Edit,
     ) -> Result<TaskView, Error> {
-        let (id, view) = self.write(|state, vocabulary, author| {
+        let (id, view) = self.write(|state, vocabulary, author, held| {
             let id = resolve_task(state, task)?;
+            held.refuse(id, "change task", task.as_str())?;
             let task = state.writable_task(id)?;
             let edit = edit(author);
             if let Edit::Update(changes) = &edit
@@ -100,7 +101,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         let state = State::read(&self.store)?;
         let id = resolve_task(&state, task)?;
         let (state, held) = self.read_files(Some(id), Some(state))?;
-        held.refuse(id)?;
+        held.refuse(id, "read task", task.as_str())?;
         Ok((state, id))
     }
 

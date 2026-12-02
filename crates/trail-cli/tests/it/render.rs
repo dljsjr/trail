@@ -1,8 +1,8 @@
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
 
-use trail_render_record::{Intent, Record, RecordFile};
+use trail_render_record::{FileBase, Intent, PinState, Pinned, Record, RecordFile};
 
-use crate::Trail;
+use crate::{Run, Trail};
 
 fn task_page(title: &str) -> (Trail, String, PathBuf) {
     let trail = Trail::initialized();
@@ -15,10 +15,14 @@ fn task_page(title: &str) -> (Trail, String, PathBuf) {
     (trail, key, path)
 }
 
+fn record(trail: &Trail) -> RecordFile {
+    RecordFile::for_working_tree(&trail.dir.join(".git"), &trail.dir)
+}
+
 #[test]
 fn an_edit_after_an_interrupted_render_uses_both_recorded_renderings() {
     let (trail, key, path) = task_page("Original");
-    let record = RecordFile::for_working_tree(&trail.dir.join(".git"), &trail.dir);
+    let record = record(&trail);
     let first = record.load().unwrap().unwrap();
     trail.ok(&[
         "task",
@@ -83,6 +87,304 @@ fn the_first_import_without_a_local_identity_records_both_writes_in_the_index() 
     let identity_line = format!("T identity {identities_tip}");
     let task_line = format!("T task {tasks_tip}");
     assert!(index.find(&identity_line).unwrap() < index.find(&task_line).unwrap());
+}
+
+#[test]
+fn a_pending_check_uses_the_old_base_and_does_not_repeat_an_import() {
+    let (trail, key, page) = task_page("First");
+    let record = record(&trail);
+    let old = record.load().unwrap().unwrap();
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("title: First", "title: Imported");
+    fs::write(&page, &text).unwrap();
+    assert_eq!(trail.json(&["task", "show", &key])["title"], "Imported");
+
+    let mut current = record.load().unwrap().unwrap();
+    let relative = format!("APP/{key}.md");
+    current
+        .files
+        .insert(relative.clone(), old.files[&relative].clone());
+    current.pinned.insert(
+        relative.clone(),
+        Pinned {
+            entity: old.files[&relative].entity,
+            base: Some(FileBase {
+                rendered: old.tips,
+                intended: None,
+            }),
+            state: PinState::PendingCheck,
+        },
+    );
+    record.save(&current).unwrap();
+    fs::write(&page, format!("{text}\nLate body edit\n")).unwrap();
+
+    let shown = trail.json(&["task", "show", &key]);
+
+    assert_eq!(shown["title"], "Imported");
+    assert_eq!(shown["body"], "Late body edit");
+    let history = trail.json(&["task", "history", &key]);
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    assert_eq!(history[2]["source"], "manual_edit");
+    assert_eq!(history[2]["set"]["body"], "Late body edit");
+}
+
+#[test]
+fn a_read_after_import_does_not_wait_for_the_write_lock() {
+    let (trail, key, page) = task_page("First");
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("title: First", "title: Edited");
+    fs::write(&page, text).unwrap();
+    assert_eq!(trail.json(&["task", "show", &key])["title"], "Edited");
+    let run = run_while_write_locked(&trail, &["task", "show", &key]);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    assert!(run.stdout.contains("Edited"));
+}
+
+#[test]
+fn a_read_of_an_unchanged_held_file_does_not_wait_for_the_write_lock() {
+    let (trail, key, page) = task_page("First");
+    fs::write(&page, "invalid page").unwrap();
+    assert_eq!(trail.run(&["task", "show", &key]).code, 1);
+
+    let run = run_while_write_locked(&trail, &["task", "show", &key]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr
+            .contains("The file doesn't start with a `---` line"),
+        "{}",
+        run.stderr
+    );
+    assert!(!run.stderr.contains("Waiting"));
+}
+
+fn run_while_write_locked(trail: &Trail, args: &[&str]) -> Run {
+    let guard = trail_lock::Lock::default()
+        .acquire(&trail.dir.join(".git/trail/lock"), |_| {})
+        .unwrap();
+    std::thread::scope(|scope| {
+        let (sent, received) = mpsc::channel();
+        scope.spawn(move || sent.send(trail.run(args)).unwrap());
+        let result = received.recv_timeout(Duration::from_secs(10));
+        drop(guard);
+        result.expect("an unchanged file must not make a read wait for the write lock")
+    })
+}
+
+#[test]
+fn show_of_a_clean_task_does_not_import_an_edit_to_another_task() {
+    let (trail, key, page) = task_page("First");
+    let next = trail.json(&["task", "create", "-p", "APP", "-t", "Second"]);
+    let other = next["key"].as_str().unwrap();
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("title: First", "title: Edited");
+    fs::write(&page, text).unwrap();
+    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+
+    let shown = trail.json(&["task", "show", other]);
+
+    assert_eq!(shown["title"], "Second");
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+    assert_eq!(trail.json(&["task", "show", &key])["title"], "Edited");
+}
+
+#[test]
+fn a_project_show_imports_a_project_file_edit() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "Application"]);
+    let page = trail.dir.join(".trail/tasks/APP/PROJECT.md");
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("name: Application", "name: Program");
+    fs::write(&page, text).unwrap();
+
+    let shown = trail.json(&["project", "show", "APP"]);
+
+    assert_eq!(shown["name"], "Program");
+    assert!(fs::read_to_string(page).unwrap().contains("name: Program"));
+}
+
+#[test]
+fn a_task_with_explicitly_cleared_title_and_status_still_renders_and_prints() {
+    let (trail, key, page) = task_page("First");
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("title: First", "title: null")
+        .replace("status: NOT STARTED", "status: null");
+    fs::write(&page, text).unwrap();
+
+    let shown = trail.json(&["task", "show", &key]);
+
+    assert!(shown["title"].is_null());
+    assert!(shown["status"].is_null());
+    let stored = fs::read_to_string(page).unwrap();
+    assert!(stored.contains("title: null"));
+    assert!(!stored.contains("status:"));
+    trail.ok(&["task", "list"]);
+    trail.ok(&["task", "show", &key]);
+}
+
+#[test]
+fn a_failed_locked_write_still_reports_held_files() {
+    let (trail, key, page) = task_page("First");
+    let second = trail.json(&["task", "create", "-p", "APP", "-t", "Second"]);
+    let other = trail.dir.join(format!(
+        ".trail/tasks/APP/{}.md",
+        second["key"].as_str().unwrap()
+    ));
+    fs::write(&page, "bad first file").unwrap();
+    fs::write(&other, "bad second file").unwrap();
+
+    let run = trail.run(&["task", "update", &key, "--priority", "HIGH"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr.contains(&format!(
+            "Warning: Couldn't import an edit to a task file: {}.",
+            other.display()
+        )),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr
+            .contains("Caused by: The file doesn't start with a `---` line")
+    );
+    assert!(
+        run.stderr
+            .contains("Hint: Fix the task file, or delete it and Trail will write it again.")
+    );
+    assert_eq!(fs::read_to_string(page).unwrap(), "bad first file");
+    assert_eq!(fs::read_to_string(other).unwrap(), "bad second file");
+}
+
+#[test]
+fn a_locked_command_refuses_a_render_record_with_an_unreadable_tip() {
+    let (trail, key, _) = task_page("First");
+    let record = record(&trail);
+    let mut current = record.load().unwrap().unwrap();
+    let before = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    let missing = "f".repeat(40);
+    current.tips.tasks = Some(missing.clone());
+    record.save(&current).unwrap();
+
+    let run = trail.run(&["task", "update", &key, "--priority", "HIGH"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert!(run.stderr.contains(&missing));
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), before);
+}
+
+#[test]
+fn a_file_edit_is_committed_even_if_the_command_it_precedes_is_refused() {
+    let (trail, key, page) = task_page("First");
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("title: First", "title: Kept");
+    fs::write(&page, text).unwrap();
+
+    let run = trail.run(&["project", "create", "APP", "--name", "Duplicate"]);
+
+    assert_eq!(run.code, 1);
+    assert!(run.stderr.contains("Project `APP` already exists"));
+    assert_eq!(run.stdout, "");
+    assert!(fs::read_to_string(&page).unwrap().contains("title: Kept"));
+    let history = trail.json(&["task", "history", &key]);
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[1]["source"], "manual_edit");
+}
+
+#[test]
+fn list_imports_a_file_before_filtering_the_task() {
+    let (trail, key, page) = task_page("First");
+    let text = fs::read_to_string(&page)
+        .unwrap()
+        .replace("status: NOT STARTED", "status: IN PROGRESS");
+    fs::write(&page, text).unwrap();
+
+    let listed = trail.json(&["task", "list", "--status", "IN PROGRESS"]);
+
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["key"], key);
+    assert_eq!(listed[0]["status"], "IN PROGRESS");
+}
+
+#[test]
+fn deleting_a_held_file_unblocks_its_task_without_importing_anything() {
+    let (trail, key, page) = task_page("First");
+    fs::write(&page, "invalid page").unwrap();
+    assert_eq!(trail.run(&["task", "show", &key]).code, 1);
+    fs::remove_file(&page).unwrap();
+
+    assert_eq!(trail.json(&["task", "show", &key])["title"], "First");
+    assert!(page.exists());
+    assert_eq!(
+        trail
+            .json(&["task", "history", &key])
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_task_with_newer_data_holds_an_edit_and_keeps_the_file() {
+    use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Source};
+
+    let (trail, key, page) = task_page("First");
+    let view = trail.json(&["task", "show", &key]);
+    let newer = Operation {
+        entity_type: EntityType::Task,
+        kind: OpKind::SetBody,
+        entity: Some(view["id"].as_str().unwrap().parse().unwrap()),
+        lamport: 2,
+        author: Some(view["reporter"]["id"].as_str().unwrap().parse().unwrap()),
+        nonce: Some(trail_nonce::Nonce::generate()),
+        ts: 1_796_000_000_000,
+        source: Source::Command,
+        resolves: vec![],
+        meta: None,
+        payload: CanonicalObject::from_bytes(br#"{"body":"example"}"#).unwrap(),
+    }
+    .encode()
+    .unwrap();
+    let bytes = std::str::from_utf8(newer.as_bytes())
+        .unwrap()
+        .replace(r#""op":"set_body""#, r#""op":"future_change""#);
+    let newer = trail_op::Record::parse(bytes.as_bytes()).unwrap();
+    trail_testkit::append_records(
+        || {
+            let checked =
+                trail_repo_check::check(trail_discover::discover(&trail.dir).unwrap()).unwrap();
+            trail_backend_gix::Git::open(&checked, trail_fsync::Durability::Off).unwrap()
+        },
+        &[newer],
+    );
+    let edit = fs::read_to_string(&page)
+        .unwrap()
+        .replace("title: First", "title: Edited");
+    fs::write(&page, &edit).unwrap();
+    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+
+    let run = trail.run(&["task", "show", &key]);
+
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("newer version of Trail"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read_to_string(page).unwrap(), edit);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
 }
 
 #[test]

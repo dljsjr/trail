@@ -84,9 +84,11 @@ impl HeldFiles {
         }
     }
 
-    pub fn refuse(&self, entity: EntityId) -> Result<(), Error> {
+    pub fn refuse(&self, entity: EntityId, action: &'static str, key: &str) -> Result<(), Error> {
         match self.0.get(&entity) {
             Some(held) => Err(Error::HeldEdit {
+                action,
+                key: key.to_owned(),
                 path: held.path.clone(),
                 source: held.reason.clone(),
             }),

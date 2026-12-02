@@ -109,6 +109,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
             tasks: state.task_keys(),
             identities: state.identity_labels(),
             state: &state,
+            vocabulary: self.vocabulary(),
         };
         Ok(state.tasks[&id]
             .log
@@ -122,6 +123,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
 /// Turns operations into changes that name things by their current labels.
 struct Reader<'a> {
     state: &'a State,
+    vocabulary: &'a trail_vocab::Vocabulary,
     tasks: BTreeMap<EntityId, String>,
     identities: BTreeMap<EntityId, String>,
 }
@@ -227,8 +229,16 @@ impl Reader<'_> {
     }
 
     fn field(&self, name: &FieldName, value: &Value) -> Set {
-        let value = identity_reference(name, value, &self.identities)
-            .map_or_else(|| FieldValue::Value(value.clone()), FieldValue::Identity);
+        let identity = if self
+            .vocabulary
+            .task_identity_fields()
+            .contains(&name.as_str())
+        {
+            identity_reference(value, &self.identities)
+        } else {
+            None
+        };
+        let value = identity.map_or_else(|| FieldValue::Value(value.clone()), FieldValue::Identity);
         Set::Field {
             name: name.clone(),
             value,

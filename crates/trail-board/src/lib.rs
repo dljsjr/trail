@@ -77,8 +77,10 @@ pub enum Error {
     CheckRender(RenderError),
     #[error("Trail's record of the task files has an invalid Git commit ID: {0}")]
     RecordedTip(String),
-    #[error("Can't use this task file: {}", path.display())]
+    #[error("Can't {action} `{key}` while its file has an edit Trail can't import: {}", path.display())]
     HeldEdit {
+        action: &'static str,
+        key: String,
         path: PathBuf,
         #[source]
         source: std::sync::Arc<drift::FileRefusal>,
