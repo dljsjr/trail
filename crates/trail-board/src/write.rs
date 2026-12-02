@@ -47,7 +47,9 @@ impl Change<'_> {
                 assignments
                     .into_iter()
                     .map(|assignment| {
-                        let resolves = resolves_for(entity, &assignment.part());
+                        let mut resolves: Vec<_> =
+                            open_conflicts_for(entity, &assignment.part()).collect();
+                        resolves.sort_unstable();
                         let (kind, payload) = encode(assignment)?;
                         Ok::<_, trail_op::Error>((kind, payload, resolves))
                     })
@@ -72,22 +74,22 @@ impl Change<'_> {
     }
 }
 
-fn resolves_for(entity: &Entity, part: &Part) -> Vec<OpId> {
+pub(crate) fn open_conflicts_for<'a>(
+    entity: &'a Entity,
+    part: &'a Part,
+) -> impl Iterator<Item = OpId> + 'a {
     let own = entity.log.entity();
-    let mut ids: Vec<_> = entity
+    entity
         .projection
         .open_conflicts
         .iter()
-        .filter(|open| {
+        .filter(move |open| {
             open.conflict
                 .targets
                 .iter()
                 .any(|target| target.entity == own && &target.part == part)
         })
         .map(|open| open.id)
-        .collect();
-    ids.sort_unstable();
-    ids
 }
 
 fn encode(assignment: Assignment) -> Result<(OpKind, CanonicalObject), trail_op::Error> {

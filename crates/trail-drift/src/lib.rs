@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{BoardKeys, InvalidTaskRef, ResolveError};
-use trail_page::{Entry, Page};
+use trail_page::{BlockLabel, BlockPart, Entry, Page};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
 use trail_vocab::Vocabulary;
 
@@ -79,23 +79,20 @@ pub struct PageContext<'a> {
     pub vocabulary: &'a Vocabulary,
 }
 
+#[derive(Debug, Default, PartialEq)]
+pub struct ImportPlan {
+    pub assignments: Vec<Assignment>,
+    pub replacements: Vec<Assignment>,
+}
+
 pub fn compare(
     edited: &Page,
     base: &Page,
     tip: &Page,
     context: &PageContext<'_>,
-) -> Result<Vec<Assignment>, HeldReason> {
+) -> Result<ImportPlan, HeldReason> {
     let alternate = context.alternate.map(|(page, _)| page);
-    let same_blocks = |other: &Page| {
-        edited.blocks.len() == other.blocks.len()
-            && other
-                .blocks
-                .iter()
-                .all(|block| edited.blocks.contains(block))
-    };
-    if !same_blocks(base) && !alternate.is_some_and(same_blocks) {
-        return Err(HeldReason::ConflictBlock);
-    }
+    let replaced = replaced_fields(edited, base, alternate)?;
     match context.kind {
         PageKind::Task
             if changed(
@@ -143,14 +140,28 @@ pub fn compare(
         }
     }
 
-    let mut edits = Vec::new();
+    let mut plan = ImportPlan::default();
     for (name, entry) in edited.frontmatter.iter() {
         let Entry::Value(value) = entry else { continue };
         let key = name.as_str();
-        let old = value_at(base, key);
-        let latest = value_at(tip, key);
-        let alternate_value = alternate.map(|page| value_at(page, key));
-        if !changed(value, old, latest, alternate_value) {
+        if ["project", "kind", "parent", "created_at", "updated_at"].contains(&key) {
+            continue;
+        }
+        let replacement = replaced.contains(key);
+        let prior_value = |page: &Page| {
+            !replacement || !page.blocks.iter().any(|block| {
+                matches!(&block.label, BlockLabel::Part(BlockPart::Field(field)) if field.as_str() == key)
+            })
+        };
+        let known = [
+            prior_value(base).then(|| (value_at(base, key), context.base)),
+            (!replacement).then(|| (value_at(tip, key), context.tip)),
+            context
+                .alternate
+                .filter(|(page, _)| prior_value(page))
+                .map(|(page, keys)| (value_at(page, key), keys)),
+        ];
+        if known.iter().flatten().any(|(known, _)| value == *known) {
             continue;
         }
         let field: FieldName = key.parse()?;
@@ -169,14 +180,11 @@ pub fn compare(
                 }
                 (id, _) => id?,
             };
-            if !changed(
-                Some(edited),
-                identity_id(old, context.base.identities).ok(),
-                identity_id(latest, context.tip.identities).ok(),
-                context
-                    .alternate
-                    .map(|(page, keys)| identity_id(value_at(page, key), keys.identities).ok()),
-            ) {
+            if known
+                .iter()
+                .flatten()
+                .any(|(known, keys)| identity_id(known, keys.identities).ok() == Some(edited))
+            {
                 continue;
             }
             edited.map_or(Value::Null, |id| Value::String(id.to_string()))
@@ -193,21 +201,33 @@ pub fn compare(
                         source,
                     }),
             }?;
-            if !changed(&normalized, old, latest, alternate_value) {
+            if known
+                .iter()
+                .flatten()
+                .any(|(known, _)| &normalized == *known)
+            {
                 continue;
             }
             normalized
         };
-        edits.push(Assignment::Field { field, value });
+        let assignment = Assignment::Field { field, value };
+        if replacement {
+            plan.replacements.push(assignment);
+        } else {
+            plan.assignments.push(assignment);
+        }
     }
     if matches!(context.kind, PageKind::Task) {
         trail_task::check_resolution_change(
             context.vocabulary,
             |key| Some(value_at(tip, key)),
-            edits.iter().filter_map(|edit| match edit {
-                Assignment::Field { field, value } => Some((field, value)),
-                _ => None,
-            }),
+            plan.assignments
+                .iter()
+                .chain(&plan.replacements)
+                .filter_map(|edit| match edit {
+                    Assignment::Field { field, value } => Some((field, value)),
+                    _ => None,
+                }),
         )?;
     }
     let file_relations = relations(edited, |peer| {
@@ -235,7 +255,7 @@ pub fn compare(
                 .as_ref()
                 .is_none_or(|relations| held != relations.contains(relation))
         {
-            edits.push(Assignment::Relation {
+            plan.assignments.push(Assignment::Relation {
                 relation: relation.clone(),
                 held,
             });
@@ -251,9 +271,54 @@ pub fn compare(
             .body
             .parse::<trail_task::Body>()
             .map_err(HeldReason::Body)?;
-        edits.push(Assignment::Body(body.as_str().to_owned()));
+        plan.assignments
+            .push(Assignment::Body(body.as_str().to_owned()));
     }
-    Ok(edits)
+    Ok(plan)
+}
+
+fn replaced_fields<'a>(
+    edited: &Page,
+    base: &'a Page,
+    alternate: Option<&'a Page>,
+) -> Result<BTreeSet<&'a str>, HeldReason> {
+    let recorded = [Some(base), alternate];
+    let mut kept = BTreeSet::new();
+    for block in &edited.blocks {
+        if !kept.insert(&block.label)
+            || !recorded
+                .iter()
+                .flatten()
+                .any(|page| page.blocks.contains(block))
+        {
+            return Err(HeldReason::ConflictBlock);
+        }
+    }
+    let mut replaced = BTreeSet::new();
+    for block in recorded.into_iter().flatten().flat_map(|page| &page.blocks) {
+        if kept.contains(&block.label) {
+            continue;
+        }
+        let BlockLabel::Part(BlockPart::Field(name)) = &block.label else {
+            let has_label =
+                |page: &Page| page.blocks.iter().any(|prior| prior.label == block.label);
+            if has_label(base) && alternate.is_none_or(has_label) {
+                return Err(HeldReason::ConflictBlock);
+            }
+            continue;
+        };
+        if !matches!(edited.frontmatter.get(name.as_str()), Some(Entry::Value(_))) {
+            if alternate.is_some_and(|page| {
+                !page.blocks.iter().any(|prior| prior.label == block.label)
+                    && page.frontmatter.get(name.as_str()).is_none()
+            }) {
+                continue;
+            }
+            return Err(HeldReason::MissingField(name.to_string()));
+        }
+        replaced.insert(name.as_str());
+    }
+    Ok(replaced)
 }
 
 fn placement(page: &Page) -> [Option<&Entry>; 3] {

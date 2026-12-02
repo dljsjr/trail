@@ -15,7 +15,7 @@ use crate::{
     BoardRenderer, BoardTips, CheckedFile, Error, IdentityConfig, Notice, ReadHeld, RenderedPage,
     RenderedPages,
     state::{State, text},
-    write::LockedBoard,
+    write::{LockedBoard, open_conflicts_for},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -324,9 +324,15 @@ fn compare_file(
         alternate,
         vocabulary,
     };
+    let plan = trail_drift::compare(&edited, &base_page, &tip_page, &context)?;
+    let replacements = plan.replacements.into_iter().filter(|assignment| {
+        let part = assignment.part();
+        open_conflicts_for(latest, &part).next().is_some()
+            || latest.projection.value_for(&part) != Some(assignment.clone().into())
+    });
     Ok((
         ty,
-        trail_drift::compare(&edited, &base_page, &tip_page, &context)?,
+        plan.assignments.into_iter().chain(replacements).collect(),
     ))
 }
 

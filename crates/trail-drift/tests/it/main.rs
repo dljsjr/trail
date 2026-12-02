@@ -1,4 +1,4 @@
-use trail_drift::{HeldReason, IdentityKey, PageContext, PageKeys, PageKind};
+use trail_drift::{HeldReason, IdentityKey, ImportPlan, PageContext, PageKeys, PageKind};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{BoardKeys, TaskKeyEntry};
@@ -7,6 +7,10 @@ use trail_payload::{Assignment, Relation};
 use trail_vocab::Vocabulary;
 
 fn compare(edited: &Page, base: &Page, tip: &Page) -> Result<Vec<Assignment>, HeldReason> {
+    plan(edited, base, tip).map(|plan| plan.assignments)
+}
+
+fn plan(edited: &Page, base: &Page, tip: &Page) -> Result<ImportPlan, HeldReason> {
     let no_keys = BoardKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &no_keys,
@@ -169,7 +173,9 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         held,
     });
     assert_eq!(
-        trail_drift::compare(&file, &base, &tip, &context).unwrap(),
+        trail_drift::compare(&file, &base, &tip, &context)
+            .unwrap()
+            .assignments,
         expected
     );
 }
@@ -252,7 +258,9 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
     let file = task("title: First\nreporter: Ali\nassignee: Carol (ca)", "");
 
     assert_eq!(
-        trail_drift::compare(&file, &base, &tip, &context).unwrap(),
+        trail_drift::compare(&file, &base, &tip, &context)
+            .unwrap()
+            .assignments,
         [Assignment::Field {
             field: "assignee".parse().unwrap(),
             value: Value::String(carol.to_string())
@@ -284,7 +292,9 @@ fn project_details_can_be_edited_but_the_key_is_held() {
         HeldReason::ProjectKey
     );
     assert_eq!(
-        trail_drift::compare(&new_name, &base, &base, &context).unwrap(),
+        trail_drift::compare(&new_name, &base, &base, &context)
+            .unwrap()
+            .assignments,
         [Assignment::Field {
             field: "name".parse().unwrap(),
             value: Value::String("Program".into())
@@ -375,7 +385,7 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         (full.as_str(), Value::String(full.clone())),
     ] {
         assert_eq!(
-            compare(input).unwrap(),
+            compare(input).unwrap().assignments,
             [Assignment::Field {
                 field: assignee.clone(),
                 value
@@ -396,25 +406,42 @@ fn an_edited_body_cannot_store_a_carriage_return() {
 }
 
 #[test]
-fn editing_or_replacing_a_conflict_block_holds_the_file() {
+fn editing_inside_conflict_markers_holds_the_file() {
     let text = task_text(
         "title: First\n<<<<<<< conflict field priority: side 1 of 2\npriority: HIGH\n||||||| base\npriority: MEDIUM\n=======\npriority: LOW\n>>>>>>> conflict field priority: side 2 of 2",
         "",
     );
     let base = read(&text);
     let edited_values = read(&text.replace("priority: HIGH", "priority: MEDIUM"));
-    let plain = page("Edited title", "LOW");
-    for edited in [&edited_values, &plain] {
-        assert!(compare(edited, &base, &base).is_err());
-    }
+    assert_eq!(
+        compare(&edited_values, &base, &base).unwrap_err(),
+        HeldReason::ConflictBlock
+    );
+    let plain = page("Edited", "LOW");
+    let replacement = plan(&plain, &base, &base).unwrap();
+    assert_eq!(
+        replacement.replacements,
+        [Assignment::Field {
+            field: "priority".parse().unwrap(),
+            value: Value::String("LOW".into()),
+        }]
+    );
+    assert_eq!(
+        replacement.assignments,
+        [Assignment::Field {
+            field: "title".parse().unwrap(),
+            value: Value::String("Edited".into()),
+        }]
+    );
     let unedited_block = read(
         &text
             .replace("title: First", "title: Edited")
             .replace("priority: HIGH", "priority: 'HIGH'"),
     );
-    let edits = compare(&unedited_block, &base, &base).unwrap();
+    let unchanged = plan(&unedited_block, &base, &base).unwrap();
+    assert!(unchanged.replacements.is_empty());
     assert_eq!(
-        edits,
+        unchanged.assignments,
         [Assignment::Field {
             field: "title".parse().unwrap(),
             value: Value::String("Edited".into()),

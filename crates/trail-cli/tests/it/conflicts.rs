@@ -199,6 +199,66 @@ fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_rendering() {
     assert!(task_page(&trail, &task).contains("priority: HIGH\n"));
 }
 
+fn resolve_priority(task: &Item, id: OpId, value: &str) -> Record {
+    task.record(OpKind::Resolve, 4, &format!(r#"{{"parents":[],"targets":[{{"entity":"{}","part":"field:priority"}}],"value":"{value}"}}"#, task.id), vec![id])
+}
+
+fn replace_block(text: &str, label: &str, plain: &str) -> String {
+    let (before, rest) = text
+        .split_once(&format!("<<<<<<< conflict {label}"))
+        .unwrap();
+    let (_, end) = rest.split_once("\n>>>>>>>").unwrap();
+    let (_, after) = end.split_once('\n').unwrap();
+    format!("{before}{plain}{after}")
+}
+
+#[test]
+fn replacing_a_field_block_with_the_projected_value_imports_one_resolving_write() {
+    let trail = repo();
+    let (task, id) = priority_conflict(&trail);
+    refresh_pages(&trail);
+    let before = trail.json(&["task", "show", &task.key]);
+    let selected = before["priority"].as_str().unwrap();
+    let edited = replace_block(
+        &task_page(&trail, &task),
+        "field priority",
+        &format!("priority: {selected}\n"),
+    );
+    std::fs::write(task_file(&trail, &task), edited).unwrap();
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["priority"], selected);
+    assert_eq!(shown["conflicts"], json!([]));
+    let history = trail.json(&["task", "history", &task.key]);
+    let records = history.as_array().unwrap();
+    assert_eq!(records.len(), 5);
+    assert_eq!(records[4]["source"], "manual_edit");
+    assert_eq!(records[4]["set"], json!({"priority":selected}));
+    assert_eq!(records[4]["resolves"], json!([id.to_string()]));
+    assert!(!task_page(&trail, &task).contains("<<<<<<<"));
+}
+
+#[test]
+fn replacing_a_stale_block_with_the_already_resolved_value_imports_nothing() {
+    let trail = repo();
+    let (task, id) = priority_conflict(&trail);
+    refresh_pages(&trail);
+    append_records(|| trail.backend(), &[resolve_priority(&task, id, "LOW")]);
+    let edited = replace_block(
+        &task_page(&trail, &task),
+        "field priority",
+        "priority: LOW\n",
+    );
+    std::fs::write(task_file(&trail, &task), edited).unwrap();
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["priority"], "LOW");
+    assert_eq!(shown["conflicts"], json!([]));
+    let history = trail.json(&["task", "history", &task.key]);
+    assert_eq!(history.as_array().unwrap().len(), 5);
+    assert_eq!(history[4]["op"], "resolve");
+}
+
 #[test]
 fn task_show_json_lists_the_open_conflict_and_its_values() {
     let trail = repo();
