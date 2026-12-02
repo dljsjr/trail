@@ -83,9 +83,7 @@ impl Projection {
     /// none.
     pub fn value_for(&self, part: &Part) -> Option<PartValue> {
         Some(match part {
-            Part::Field(field) => {
-                PartValue::Field(self.fields.get(field).cloned().unwrap_or(Value::Null))
-            }
+            Part::Field(field) => PartValue::field(self.fields.get(field)),
             Part::Body => PartValue::Body(self.body.clone()),
             Part::Relation(relation) => PartValue::Relation(self.relations.contains(relation)),
             Part::Placement => PartValue::Placement(self.placement.clone()?),

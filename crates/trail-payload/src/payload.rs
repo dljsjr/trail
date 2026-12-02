@@ -49,9 +49,7 @@ impl From<PartValue> for Value {
 impl Create {
     fn value_for(&self, part: &Part) -> Option<PartValue> {
         Some(match part {
-            Part::Field(field) => {
-                PartValue::Field(self.fields.get(field).cloned().unwrap_or(Value::Null))
-            }
+            Part::Field(field) => PartValue::field(self.fields.get(field)),
             Part::Body => PartValue::Body(self.body.clone()),
             Part::Relation(_) => PartValue::Relation(false),
             Part::Placement => PartValue::Placement(self.placement.clone()?),
@@ -91,6 +89,13 @@ pub enum PartValue {
     Body(String),
     Relation(bool),
     Placement(Placement),
+}
+
+impl PartValue {
+    /// The value of a field that holds `value`, or has none.
+    pub fn field(value: Option<&Value>) -> Self {
+        PartValue::Field(value.cloned().unwrap_or(Value::Null))
+    }
 }
 
 /// A part of an entity, named by a conflict or a resolve.

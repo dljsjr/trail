@@ -1,7 +1,10 @@
-use trail_jcs::{Object, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+use trail_id::OpId;
+use trail_jcs::{Object, Value, canonicalize_object};
 use trail_op::CanonicalObject;
 
-use crate::{Create, FieldName, Placement};
+use crate::{Create, FieldName, PartValue, Placement, Resolution, Resolve, Target};
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
     let fields = Object::new(
@@ -29,6 +32,65 @@ pub fn encode_set_field(
         ("field", Value::String(field.as_str().into())),
         ("value", value),
     ]))
+}
+
+/// A `conflict` of kind `concurrent` (storage spec 4.9, 12.5): the parts of
+/// a log that its heads `parents` set differently since `base`.
+pub fn encode_concurrent_conflict(
+    target: &Target,
+    parents: &[OpId],
+    base: OpId,
+) -> Result<CanonicalObject, trail_op::Error> {
+    encode_object(object([
+        ("kind", Value::String("concurrent".into())),
+        ("parents", id_set(parents)),
+        ("targets", target_set(std::slice::from_ref(target))),
+        (
+            "metadata",
+            Value::Object(object([("base", Value::String(base.to_string()))])),
+        ),
+    ]))
+}
+
+/// A `resolve` (storage spec 4.10).
+pub fn encode_resolve(resolve: &Resolve) -> Result<CanonicalObject, trail_op::Error> {
+    let (targets, value) = match &resolve.resolution {
+        Resolution::Closes(targets) => (target_set(targets), None),
+        Resolution::Sets { entity, assignment } => {
+            let target = Target {
+                entity: *entity,
+                part: assignment.part(),
+            };
+            let value = Value::from(PartValue::from(assignment.clone()));
+            (target_set(&[target]), Some(value))
+        }
+    };
+    let mut members = vec![("parents", id_set(&resolve.parents)), ("targets", targets)];
+    members.extend(value.map(|value| ("value", value)));
+    encode_object(object(members))
+}
+
+/// Ids as a set (storage spec 3.1 rule 3). Their text form sorts as their
+/// canonical bytes do.
+fn id_set(ids: &[OpId]) -> Value {
+    let ids: BTreeSet<String> = ids.iter().map(OpId::to_string).collect();
+    Value::Array(ids.into_iter().map(Value::String).collect())
+}
+
+/// Targets as a set, sorted by their canonical bytes.
+fn target_set(targets: &[Target]) -> Value {
+    let targets: BTreeMap<Vec<u8>, Value> = targets
+        .iter()
+        .map(|target| {
+            let target = object([
+                ("entity", Value::String(target.entity.to_string())),
+                ("part", Value::String(target.part.to_string())),
+            ]);
+            let bytes = canonicalize_object(&target).expect("a target is not deep");
+            (bytes, Value::Object(target))
+        })
+        .collect();
+    Value::Array(targets.into_values().collect())
 }
 
 pub fn encode_set_body(body: String) -> Result<CanonicalObject, trail_op::Error> {
