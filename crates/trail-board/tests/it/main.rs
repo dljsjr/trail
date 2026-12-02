@@ -1,6 +1,7 @@
 mod durability;
 mod history;
 mod messages;
+mod observer;
 mod projects;
 mod read;
 mod tasks;

@@ -1,8 +1,9 @@
-use std::{fmt::Display, path::Path};
+use std::{error::Error as _, fmt::Display, iter, path::Path};
 
 use trail_board_git::GitBoard;
 use trail_config::MinKeyLength;
 use trail_git_config::PruneExpireWarning;
+use trail_opindex::SaveError;
 use trail_output::Format;
 use trail_render::Renderer;
 use trail_repo_check::Checked;
@@ -27,8 +28,13 @@ pub fn run(cli: Cli) -> Result<String, Error> {
         Command::Init => {
             let (checked, renderer) = prepare(&directory)?;
             let repository = checked.location().common_dir().to_owned();
-            let (_, warning) =
-                trail_board_git::init(checked, MinKeyLength::default(), renderer, notify)?;
+            let (_, warning) = trail_board_git::init(
+                checked,
+                MinKeyLength::default(),
+                renderer,
+                notify,
+                warn_unsaved,
+            )?;
             warn(warning);
             Ok(format.initialized(&repository))
         }
@@ -116,13 +122,20 @@ fn prepare(directory: &Path) -> Result<(Checked, Renderer), Error> {
 
 fn open(directory: &Path) -> Result<GitBoard<Renderer>, Error> {
     let (checked, renderer) = prepare(directory)?;
-    let (board, warning) = trail_board_git::open(checked, renderer, notify)?;
+    let (board, warning) = trail_board_git::open(checked, renderer, notify, warn_unsaved)?;
     warn(warning);
     Ok(board)
 }
 
 fn notify(message: &dyn Display) {
     eprintln!("{message}");
+}
+
+fn warn_unsaved(error: &SaveError) {
+    eprintln!("Warning: {error}");
+    for cause in iter::successors(error.source(), |&cause| cause.source()) {
+        eprintln!("Caused by: {cause}");
+    }
 }
 
 fn warn(warning: Option<PruneExpireWarning>) {

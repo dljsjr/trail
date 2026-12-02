@@ -8,6 +8,7 @@ use trail_fsync::Durability;
 use trail_git_config::PruneExpireWarning;
 use trail_id::EntityId;
 use trail_identity::Identity;
+use trail_opindex::{Recorder, SaveError};
 use trail_repo_check::Checked;
 use trail_store::Store;
 
@@ -51,16 +52,17 @@ impl IdentityConfig for GitClone {
     }
 }
 
+/// `unsaved` hears of the operation index if a write can't record itself in it.
 pub fn open<R: BoardRenderer>(
     checked: Checked,
     renderer: R,
     waiting: impl Fn(&dyn Display) + 'static,
+    unsaved: impl Fn(&SaveError) + 'static,
 ) -> Result<(GitBoard<R>, Option<PruneExpireWarning>), Error> {
+    let recorder = recorder(&checked, unsaved);
     let (backend, clone, warning) = git_components(checked)?;
-    Ok((
-        Board::open(Store::open(backend)?, clone, renderer, waiting),
-        warning,
-    ))
+    let board = Board::open(Store::open(backend)?, clone, renderer, waiting);
+    Ok((board.observing(recorder), warning))
 }
 
 pub fn init<R: BoardRenderer>(
@@ -68,12 +70,17 @@ pub fn init<R: BoardRenderer>(
     minimum: MinKeyLength,
     renderer: R,
     waiting: impl Fn(&dyn Display) + 'static,
+    unsaved: impl Fn(&SaveError) + 'static,
 ) -> Result<(GitBoard<R>, Option<PruneExpireWarning>), Error> {
+    let recorder = recorder(&checked, unsaved);
     let (backend, clone, warning) = git_components(checked)?;
-    Ok((
-        Board::init(backend, clone, renderer, minimum, waiting)?,
-        warning,
-    ))
+    let board = Board::init(backend, clone, renderer, minimum, waiting)?;
+    Ok((board.observing(recorder), warning))
+}
+
+fn recorder(checked: &Checked, unsaved: impl Fn(&SaveError) + 'static) -> Box<Recorder> {
+    let path = checked.location().common_dir().join("trail/opindex");
+    Box::new(Recorder::new(path, unsaved))
 }
 
 fn git_components(checked: Checked) -> Result<(Git, GitClone, Option<PruneExpireWarning>), Error> {

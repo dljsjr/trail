@@ -141,13 +141,13 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
 
         if let Some(pending) = author.pending {
             let meta = commit_meta(&author.name, &author.email, ts, CREATE_IDENTITY);
-            pending.commit(&meta, &mut ())?;
+            pending.commit(&meta, self.observer.as_mut())?;
             self.clone_config
                 .set_identity(author.id)
                 .map_err(Error::SaveIdentity)?;
         }
         let meta = commit_meta(&author.name, &author.email, ts, message);
-        txn.commit(&meta, &mut ())?;
+        txn.commit(&meta, self.observer.as_mut())?;
 
         let view = State::read(&self.store)?.view();
         self.renderer.after_write(&view).map_err(Error::Render)?;

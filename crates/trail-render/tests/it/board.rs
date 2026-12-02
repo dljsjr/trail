@@ -24,7 +24,7 @@ fn board(fixture: &Fixture, root: &std::path::Path) -> GitBoard<Renderer> {
     let location = trail_discover::discover(root).unwrap();
     let renderer = Renderer::for_working_tree(&location);
     let checked = trail_repo_check::check(location).unwrap();
-    trail_board_git::init(checked, Default::default(), renderer, |_| {})
+    trail_board_git::init(checked, Default::default(), renderer, |_| {}, |_| {})
         .unwrap()
         .0
 }

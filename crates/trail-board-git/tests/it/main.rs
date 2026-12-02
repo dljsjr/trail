@@ -18,7 +18,8 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
     const CHILD: &str = "TRAIL_TEST_GIT_BOARD_CHILD";
     if std::env::var_os(CHILD).is_some() {
         let path = Path::new(".");
-        let (mut board, warning) = init(checked(path), Default::default(), (), |_| {}).unwrap();
+        let (mut board, warning) =
+            init(checked(path), Default::default(), (), |_| {}, |_| {}).unwrap();
         assert!(warning.is_none());
         assert!(
             trail_git_config::read(&checked(path))
@@ -32,7 +33,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
             .unwrap()
             .identity
             .unwrap();
-        let (mut reopened, _) = open(checked(path), (), |_| {}).unwrap();
+        let (mut reopened, _) = open(checked(path), (), |_| {}, |_| {}).unwrap();
         let task = reopened
             .task_create(
                 &"APP".parse().unwrap(),

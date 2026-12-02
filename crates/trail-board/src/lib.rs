@@ -9,7 +9,7 @@ use trail_backend::{Backend, CommitMeta};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
-use trail_store::Store;
+use trail_store::{RefObserver, Store};
 use trail_vocab::Vocabulary;
 
 mod history;
@@ -103,8 +103,9 @@ impl BoardRenderer for () {
     }
 }
 
-pub struct Board<B, C, R> {
+pub struct Board<B: Backend, C, R> {
     store: Store<B>,
+    observer: Box<dyn RefObserver<B::Id>>,
     clone_config: C,
     renderer: R,
     vocabulary: Vocabulary,
@@ -140,11 +141,18 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     ) -> Self {
         Self {
             store,
+            observer: Box::new(()),
             clone_config,
             renderer,
             vocabulary: Vocabulary::format_1(),
             waiting: Box::new(waiting),
         }
+    }
+
+    /// Has `observer` hear of every ref movement of the board's writes.
+    pub fn observing(mut self, observer: Box<dyn RefObserver<B::Id>>) -> Self {
+        self.observer = observer;
+        self
     }
 
     pub fn vocabulary(&self) -> &Vocabulary {

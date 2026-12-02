@@ -72,7 +72,7 @@ fn renders_the_board_and_prints_a_task_id_for_the_timing_commands() {
     );
     let checked = trail_repo_check::check(trail_discover::discover(&repo).unwrap()).unwrap();
     let renderer = trail_render::Renderer::for_working_tree(checked.location());
-    let (mut board, _) = trail_board_git::open(checked, renderer, |_| {}).unwrap();
+    let (mut board, _) = trail_board_git::open(checked, renderer, |_| {}, |_| {}).unwrap();
     let task = board.task_show(&probe.parse().unwrap()).unwrap();
     assert_eq!(task.id.to_string(), probe);
     assert_eq!(task.body.len(), 797);

@@ -3,6 +3,7 @@ mod errors;
 mod gc;
 mod history;
 mod init;
+mod opindex;
 mod projects;
 mod render;
 mod tasks;
@@ -83,7 +84,7 @@ impl Trail {
         commit
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    pub fn git(&self, args: &[&str]) -> String {
         self.git_with_input(args, "")
     }
 

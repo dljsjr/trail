@@ -45,7 +45,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
             file: File::new(path, report),
         };
         let consistent = match index.file.read() {
-            Some(blocks) => index.replay(store, blocks)? && index.advance_to_refs(store)?,
+            Some(entries) => index.replay(entries) && index.advance_to_refs(store)?,
             None => false,
         };
         if consistent {
@@ -89,50 +89,28 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
         })
     }
 
-    /// Takes in the records of a file, and walks what a write recorded on top
-    /// of commits that the file lacks. Whether they are a consistent history.
-    fn replay<B: Backend<Id = I>>(
-        &mut self,
-        store: &Store<B>,
-        blocks: Vec<Vec<Entry<I>>>,
-    ) -> Result<bool, Error> {
-        for block in blocks {
-            let written = block.iter().find_map(|entry| match entry {
-                Entry::Tip { ty, .. } => Some(*ty),
-                _ => None,
-            });
-            for entry in block {
-                match entry {
-                    Entry::Commit { id, parents } => {
-                        for &parent in &parents {
-                            if self.graph.position(parent).is_none() {
-                                // A recorded commit that Git no longer holds
-                                // is left over from a rewrite.
-                                let Some(ty) = written else {
-                                    return Ok(false);
-                                };
-                                if self.walk(store, ty, parent).is_err() {
-                                    return Ok(false);
-                                }
-                            }
-                        }
-                        self.graph.add(id, &parents);
-                    }
-                    Entry::Introduced { operation, commit } => {
-                        let Some(commit) = self.graph.position(commit) else {
-                            return Ok(false);
-                        };
-                        self.graph.introduce(operation, commit);
-                    }
-                    Entry::Tip { ty, commit } => {
-                        if !self.follows(ty, commit) {
-                            return Ok(false);
-                        }
-                    }
+    /// Takes in the records of a file. Whether they are a consistent history,
+    /// which records each commit once and after its parents. A write that
+    /// appended to a file that lacked its parent breaks that.
+    fn replay(&mut self, entries: impl IntoIterator<Item = Entry<I>>) -> bool {
+        entries.into_iter().all(|entry| match entry {
+            Entry::Commit { id, parents } => {
+                let added = self.graph.position(id).is_none()
+                    && parents
+                        .iter()
+                        .all(|&parent| self.graph.position(parent).is_some());
+                if added {
+                    self.graph.add(id, &parents);
                 }
+                added
             }
-        }
-        Ok(true)
+            Entry::Introduced { operation, commit } => {
+                let commit = self.graph.position(commit);
+                commit.inspect(|&commit| self.graph.introduce(operation, commit));
+                commit.is_some()
+            }
+            Entry::Tip { ty, commit } => self.follows(ty, commit),
+        })
     }
 
     /// Records that the ref of `ty` was at `commit`. Whether that is a commit

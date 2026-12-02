@@ -46,9 +46,9 @@ impl File {
         }
     }
 
-    /// The blocks that the file holds, none if there is no file, or `None` if
+    /// The records that the file holds, none if there is no file, or `None` if
     /// the file can't be read as an index of this format.
-    pub fn read<I: FromStr>(&self) -> Option<Vec<Vec<Entry<I>>>> {
+    pub fn read<I: FromStr>(&self) -> Option<Vec<Entry<I>>> {
         match fs::read_to_string(&self.path) {
             Ok(text) => parse(&text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Vec::new()),
@@ -129,8 +129,8 @@ fn end_of(lines: &str) -> String {
     format!("E {}\n", blake3::hash(lines.as_bytes()).to_hex())
 }
 
-fn parse<I: FromStr>(text: &str) -> Option<Vec<Vec<Entry<I>>>> {
-    let mut blocks = Vec::new();
+/// The records of every block, if each block is whole.
+fn parse<I: FromStr>(text: &str) -> Option<Vec<Entry<I>>> {
     let mut entries = Vec::new();
     let mut lines = String::new();
     for line in text.strip_prefix(HEADER)?.split_inclusive('\n') {
@@ -139,13 +139,12 @@ fn parse<I: FromStr>(text: &str) -> Option<Vec<Vec<Entry<I>>>> {
                 return None;
             }
             lines.clear();
-            blocks.push(std::mem::take(&mut entries));
         } else {
             entries.push(entry(line.strip_suffix('\n')?)?);
             lines.push_str(line);
         }
     }
-    lines.is_empty().then_some(blocks)
+    lines.is_empty().then_some(entries)
 }
 
 fn entry<I: FromStr>(line: &str) -> Option<Entry<I>> {

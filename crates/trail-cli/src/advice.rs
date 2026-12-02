@@ -7,6 +7,7 @@ use std::error::Error as StdError;
 use trail_git_config::PruneExpireWarning;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
+use trail_opindex::NotIntroduced;
 use trail_repo_check::Refusal;
 
 use crate::Error;
@@ -41,6 +42,9 @@ pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     }
     if let Some(error) = error.downcast_ref::<trail_identity::Error>() {
         return identity(error);
+    }
+    if error.is::<NotIntroduced>() {
+        return Some(Advice::Bug);
     }
     if let Some(warning) = error.downcast_ref::<PruneExpireWarning>() {
         return hint(prune_expire(warning));
@@ -322,6 +326,15 @@ mod tests {
             given,
             hint("Your change wasn't made. Run the command again once this is fixed.")
         );
+    }
+
+    #[test]
+    fn a_merge_that_asks_about_a_change_of_neither_history_is_a_bug() {
+        let operation = "0".repeat(52).parse().unwrap();
+
+        let given = advice(&trail_opindex::NotIntroduced(operation));
+
+        assert_eq!(given, Some(Advice::Bug));
     }
 
     #[test]

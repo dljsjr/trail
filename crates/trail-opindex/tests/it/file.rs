@@ -1,8 +1,9 @@
 use std::fs;
 
+use trail_opindex::{Recorder, SaveError};
 use trail_testkit::merge_commit;
 
-use crate::support::{History, TASKS, open};
+use crate::support::{History, TASKS, body, open};
 
 fn read(history: &History) -> String {
     fs::read_to_string(history.index_path()).unwrap()
@@ -142,4 +143,22 @@ fn a_clean_merge_introduces_nothing() {
         .count();
     assert_eq!(introductions, 0);
     assert!(lines_about(&read(&history), &merge.to_string()) > 0);
+}
+
+/// A clone's first write records itself before anything loaded the index, on
+/// top of a history that the file lacks.
+#[test]
+fn a_write_recorded_on_top_of_commits_the_file_lacks_is_taken_in_once() {
+    let history = History::new();
+    let task = history.create().entity();
+    history.change(task, &["unrecorded"]);
+    let mut recorder = Recorder::new(history.index_path(), |error: &SaveError| panic!("{error}"));
+    history.write(Some(task), &[body("recorded")], &mut recorder);
+
+    history.index();
+
+    let saved = read(&history);
+    assert_eq!(saved, rebuilt(&history));
+    history.index();
+    assert_eq!(read(&history), saved);
 }

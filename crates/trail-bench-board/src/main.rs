@@ -91,7 +91,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
     init_git(path)?;
     let key = "BENCH".parse()?;
     let checked = trail_repo_check::check(trail_discover::discover(path)?)?;
-    let (mut board, _) = trail_board_git::init(checked, Default::default(), (), |_| {})?;
+    let (mut board, _) = trail_board_git::init(checked, Default::default(), (), |_| {}, |_| {})?;
     let project = board.project_create(trail_project::Draft::new(
         key,
         "Benchmark board".parse()?,
@@ -132,7 +132,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
     }
     let (id, body) = probe.expect("the first task reserved a body update to render the board");
     let renderer = Renderer::for_working_tree(checked.location());
-    let (mut board, _) = trail_board_git::open(checked, renderer, |_| {})?;
+    let (mut board, _) = trail_board_git::open(checked, renderer, |_| {}, |_| {})?;
     board.task_update(
         &id.to_string().parse()?,
         Changes {

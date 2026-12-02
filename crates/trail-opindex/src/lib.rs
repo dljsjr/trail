@@ -5,7 +5,9 @@ mod causality;
 mod file;
 mod graph;
 mod index;
+mod recorder;
 
 pub use causality::{Causality, NotIntroduced};
 pub use file::SaveError;
 pub use index::{History, OpIndex};
+pub use recorder::Recorder;
