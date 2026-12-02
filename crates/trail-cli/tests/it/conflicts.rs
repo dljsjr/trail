@@ -46,6 +46,7 @@ impl Item {
     }
 
     fn conflict(&self, part: &str, parents: &[&Record]) -> Record {
+        let lamport = 1 + parents.iter().map(|record| record.lamport()).max().unwrap();
         let mut ids: Vec<_> = parents.iter().map(|record| record.id()).collect();
         ids.sort();
         let parents = ids
@@ -54,7 +55,7 @@ impl Item {
             .collect::<Vec<_>>()
             .join(",");
         self.record(
-            OpKind::Conflict, 3,
+            OpKind::Conflict, lamport,
             &format!(r#"{{"kind":"concurrent","metadata":{{"base":"{id}"}},"parents":[{parents}],"targets":[{{"entity":"{id}","part":"{part}"}}]}}"#, id=self.id),
             vec![],
         )
@@ -71,9 +72,12 @@ fn refresh_pages(trail: &Trail) {
     trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
 }
 
+fn task_file(trail: &Trail, task: &Item) -> std::path::PathBuf {
+    trail.dir.join(format!(".trail/tasks/APP/{}.md", task.key))
+}
+
 fn task_page(trail: &Trail, task: &Item) -> String {
-    let path = trail.dir.join(format!(".trail/tasks/APP/{}.md", task.key));
-    std::fs::read_to_string(path).unwrap()
+    std::fs::read_to_string(task_file(trail, task)).unwrap()
 }
 
 fn priority_conflict(trail: &Trail) -> (Item, OpId) {
@@ -94,6 +98,105 @@ fn priority_conflict(trail: &Trail) -> (Item, OpId) {
     let id = conflict.id();
     append_records(|| trail.backend(), &[low, high, conflict]);
     (task, id)
+}
+
+#[test]
+fn setting_a_part_names_all_its_open_conflicts_and_leaves_other_parts_open() {
+    let trail = repo();
+    let (task, first_id) = priority_conflict(&trail);
+    let [one, two, three, four] = [
+        (OpKind::SetField, r#"{"field":"priority","value":"HIGH"}"#),
+        (OpKind::SetField, r#"{"field":"priority","value":"LOW"}"#),
+        (OpKind::SetBody, r#"{"body":"First"}"#),
+        (OpKind::SetBody, r#"{"body":"Second"}"#),
+    ]
+    .map(|(kind, payload)| task.record(kind, 3, payload, vec![]));
+    let priority = task.conflict("field:priority", &[&one, &two]);
+    let body = task.conflict("body", &[&three, &four]);
+    let body_id = body.id().to_string();
+    let mut resolved = [first_id, priority.id()];
+    resolved.sort();
+    append_records(|| trail.backend(), &[one, two, three, four, priority, body]);
+
+    trail.ok(&["task", "update", &task.key, "--priority", "MEDIUM"]);
+    let history = trail.json(&["task", "history", &task.key]);
+    let last = history.as_array().unwrap().last().unwrap();
+    assert_eq!(last["op"], "set_field");
+    assert_eq!(last["resolves"], json!(resolved.map(|id| id.to_string())));
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["conflicts"].as_array().unwrap().len(), 1);
+    assert_eq!(shown["conflicts"][0]["part"], "body");
+    assert_eq!(shown["conflicts"][0]["ids"], json!([body_id]));
+}
+
+#[test]
+fn setting_the_projected_value_still_records_a_resolution() {
+    let trail = repo();
+    let (task, conflict) = priority_conflict(&trail);
+    let current = trail.json(&["task", "show", &task.key]);
+    let priority = current["priority"].as_str().unwrap();
+
+    trail.ok(&["task", "update", &task.key, "--priority", priority]);
+    let history = trail.json(&["task", "history", &task.key]);
+    let last = history.as_array().unwrap().last().unwrap();
+    assert_eq!(last["set"], json!({"priority":priority}));
+    assert_eq!(last["resolves"], json!([conflict.to_string()]));
+    assert_eq!(
+        trail.json(&["task", "show", &task.key])["conflicts"],
+        json!([])
+    );
+}
+
+#[test]
+fn resolving_an_unknown_kind_checks_targets_not_the_kind_or_home_log_alone() {
+    let trail = repo();
+    let task = Item::new(&trail, "Unknown kind");
+    let other = Item::new(&trail, "Other task");
+    let note = |target: EntityId| {
+        task.record(OpKind::Conflict, 2, &format!(r#"{{"kind":"future_kind","metadata":{{}},"parents":["{}"],"targets":[{{"entity":"{target}","part":"field:priority"}}]}}"#, task.id), vec![])
+    };
+    let local = note(task.id);
+    let not_local = note(other.id);
+    let resolve = local.id().to_string();
+    let keep = not_local.id().to_string();
+    append_records(|| trail.backend(), &[local, not_local]);
+
+    trail.ok(&["task", "update", &task.key, "--priority", "LOW"]);
+    let history = trail.json(&["task", "history", &task.key]);
+    assert_eq!(
+        history.as_array().unwrap().last().unwrap()["resolves"],
+        json!([resolve])
+    );
+    assert_eq!(
+        trail.json(&["task", "show", &task.key])["conflicts"],
+        json!([])
+    );
+    assert_eq!(
+        trail.json(&["task", "show", &other.key])["conflicts"],
+        json!([{"kind":"future_kind", "id":keep}])
+    );
+}
+
+#[test]
+fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_rendering() {
+    let trail = repo();
+    let (task, conflict) = priority_conflict(&trail);
+    let page = task_page(&trail, &task);
+    assert!(page.contains("priority: MEDIUM\n"));
+    std::fs::write(
+        task_file(&trail, &task),
+        page.replace("priority: MEDIUM\n", "priority: HIGH\n"),
+    )
+    .unwrap();
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["priority"], "HIGH");
+    assert_eq!(shown["conflicts"], json!([]));
+    let history = trail.json(&["task", "history", &task.key]);
+    let last = history.as_array().unwrap().last().unwrap();
+    assert_eq!(last["source"], "manual_edit");
+    assert_eq!(last["resolves"], json!([conflict.to_string()]));
+    assert!(task_page(&trail, &task).contains("priority: HIGH\n"));
 }
 
 #[test]

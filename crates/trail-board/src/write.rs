@@ -1,8 +1,8 @@
 use trail_backend::Backend;
-use trail_id::EntityId;
+use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
-use trail_payload::{Assignment, Create};
+use trail_payload::{Assignment, Create, Part};
 use trail_store::{Locked, NewOperation, RefObserver, Txn};
 use trail_vocab::Vocabulary;
 
@@ -36,32 +36,58 @@ impl Change<'_> {
         let (previous, ops) = match self {
             Self::Create(create) => (
                 None,
-                vec![(OpKind::Create, trail_payload::encode_create(create)?)],
+                vec![(
+                    OpKind::Create,
+                    trail_payload::encode_create(create)?,
+                    Vec::new(),
+                )],
             ),
             Self::Edit(entity, assignments) => (
                 Some(&entity.log),
                 assignments
                     .into_iter()
-                    .map(encode)
+                    .map(|assignment| {
+                        let resolves = resolves_for(entity, &assignment.part());
+                        let (kind, payload) = encode(assignment)?;
+                        Ok::<_, trail_op::Error>((kind, payload, resolves))
+                    })
                     .collect::<Result<_, _>>()?,
             ),
         };
         let ops = ops
             .into_iter()
-            .map(|(kind, payload)| NewOperation {
+            .map(|(kind, payload, resolves)| NewOperation {
                 entity_type: ty,
                 kind,
                 payload,
                 author,
                 source: source.clone(),
                 ts,
-                resolves: vec![],
+                resolves,
                 meta: None,
             })
             .collect();
         let staged = txn.append(previous.map(Log::entity), ops)?;
         validate(ty, previous, staged)
     }
+}
+
+fn resolves_for(entity: &Entity, part: &Part) -> Vec<OpId> {
+    let own = entity.log.entity();
+    let mut ids: Vec<_> = entity
+        .projection
+        .open_conflicts
+        .iter()
+        .filter(|open| {
+            open.conflict
+                .targets
+                .iter()
+                .any(|target| target.entity == own && &target.part == part)
+        })
+        .map(|open| open.id)
+        .collect();
+    ids.sort_unstable();
+    ids
 }
 
 fn encode(assignment: Assignment) -> Result<(OpKind, CanonicalObject), trail_op::Error> {
