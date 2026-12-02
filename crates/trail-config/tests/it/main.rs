@@ -1,8 +1,24 @@
-use trail_config::{Config, ConfigMatch, ConfigMismatch, Error, MinKeyLength, compare};
+use trail_config::{Config, ConfigMatch, ConfigMismatch, Error, MinKeyLength};
+
+fn compare<I: Eq>(
+    local: Option<I>,
+    tracking: Option<I>,
+    has_non_config_refs: bool,
+) -> Result<ConfigMatch<I>, ConfigMismatch> {
+    trail_config::compare(
+        &"origin".parse().unwrap(),
+        local,
+        tracking,
+        has_non_config_refs,
+    )
+}
 
 #[test]
 fn the_same_config_tip_means_the_same_store() {
-    assert_eq!(compare(Some(2), Some(2), true), Ok(ConfigMatch::Same));
+    let ConfigMatch::Same(permit) = compare(Some(2), Some(2), true).unwrap() else {
+        panic!("the same config should permit a push");
+    };
+    assert_eq!(permit.remote().as_str(), "origin");
 }
 
 #[test]
@@ -34,9 +50,15 @@ fn a_remote_with_other_trail_refs_but_no_config_is_refused() {
 
 #[test]
 fn a_remote_without_any_trail_refs_is_empty() {
-    for local in [None, Some(2)] {
-        assert_eq!(compare(local, None, false), Ok(ConfigMatch::Empty));
-    }
+    let ConfigMatch::Empty(permit) = compare(Some(2), None, false).unwrap() else {
+        panic!("an empty remote should permit a push");
+    };
+    assert_eq!(permit.remote().as_str(), "origin");
+}
+
+#[test]
+fn neither_side_having_trail_refs_is_not_a_store_to_share() {
+    assert_eq!(compare::<u64>(None, None, false), Ok(ConfigMatch::NoStore));
 }
 
 const GOOD: &[u8] =

@@ -5,7 +5,7 @@ use trail_git_config::remote;
 use trail_testkit::Fixture;
 use trail_transport::{PushRef, fetch, push};
 
-use crate::{checked, git_stdout};
+use crate::{checked, git_stdout, permit};
 
 #[test]
 fn fetch_uses_the_checked_repo_even_when_git_dir_points_elsewhere() {
@@ -114,7 +114,7 @@ fn round_trip(jj_mode: Option<&str>) {
         f.git(&local, &["--git-dir", git_dir, "update-ref", name, oid]);
     }
 
-    let report = push(&origin).unwrap();
+    let report = push(&origin, permit(origin.name())).unwrap();
 
     assert_eq!(
         report.refs,

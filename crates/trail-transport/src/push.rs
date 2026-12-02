@@ -1,5 +1,6 @@
 use std::{path::Path, process::Command};
 
+use trail_config::PushPermit;
 use trail_git_config::ConfiguredRemote;
 use trail_layout::{RemoteName, STORE_REF_PREFIX};
 
@@ -28,14 +29,20 @@ pub enum Rejection {
     Other,
 }
 
-/// Push the local Trail refs without force. The caller must compare the local
-/// config with the remote's tracking config first (storage spec §10.3).
-/// A ref refusal is reported in `PushReport`, including any refs Git accepted.
-pub fn push(remote: &ConfiguredRemote<'_>) -> Result<PushReport, Error> {
+/// Push the local Trail refs without force after comparing the config with
+/// the remote (storage spec §10.3). Ref refusals are reported in `PushReport`,
+/// along with any refs Git accepted.
+pub fn push(remote: &ConfiguredRemote<'_>, permit: PushPermit) -> Result<PushReport, Error> {
+    let name = remote.name();
+    if permit.remote() != name {
+        return Err(Error::PushPermitMismatch {
+            remote: name.clone(),
+            compared: permit.remote().clone(),
+        });
+    }
     remote
         .check_push_tracking()
         .map_err(Error::UnsafePushTracking)?;
-    let name = remote.name();
     let output = push_command(remote.git_dir(), name)
         .current_dir(remote.working_dir())
         .output()

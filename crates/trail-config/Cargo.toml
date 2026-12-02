@@ -13,4 +13,5 @@ layer = "storage"
 [dependencies]
 thiserror.workspace = true
 trail-jcs = { path = "../trail-jcs" }
+trail-layout = { path = "../trail-layout" }
 trail-nonce = { path = "../trail-nonce" }

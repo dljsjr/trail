@@ -2,7 +2,27 @@ use trail_git_config::remote;
 use trail_testkit::Fixture;
 use trail_transport::{Error, PushRef, Rejection, push};
 
-use crate::{checked, git_stdout, install_hook};
+use crate::{checked, git_stdout, install_hook, permit};
+
+#[test]
+fn a_permit_for_another_remote_cannot_send_trail_data() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let fork = f.bare_repo("fork");
+    f.git(&local, &["remote", "add", "fork", "../fork"]);
+    f.git(&local, &["update-ref", "refs/trail/config", "HEAD"]);
+    let repo = checked(&local);
+    let target = remote(&repo, &"fork".parse().unwrap()).unwrap();
+
+    let error = push(&target, permit(&"origin".parse().unwrap())).unwrap_err();
+
+    assert!(matches!(error, Error::PushPermitMismatch { .. }));
+    assert_eq!(
+        error.to_string(),
+        "Can't push to Git remote `fork` after comparing Trail data with `origin`"
+    );
+    assert!(git_stdout(&f, &fork, &["for-each-ref"]).is_empty());
+}
 
 #[test]
 fn a_push_that_never_reaches_the_remote_is_a_transport_error() {
@@ -13,7 +33,7 @@ fn a_push_that_never_reaches_the_remote_is_a_transport_error() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    let error = push(&fork).unwrap_err();
+    let error = push(&fork, permit(fork.name())).unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -41,7 +61,7 @@ fn a_remote_hook_refusal_is_not_reported_as_a_moved_remote() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    let report = push(&fork).unwrap();
+    let report = push(&fork, permit(fork.name())).unwrap();
 
     assert_eq!(
         report.refs,
@@ -76,7 +96,7 @@ fn an_unknown_remote_tip_is_also_reported_as_a_moved_remote() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    let report = push(&fork).unwrap();
+    let report = push(&fork, permit(fork.name())).unwrap();
 
     assert_eq!(
         report.refs,
@@ -108,7 +128,7 @@ fn a_push_reports_the_moved_ref_and_keeps_other_refs_that_were_accepted() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    let report = push(&fork).unwrap();
+    let report = push(&fork, permit(fork.name())).unwrap();
 
     assert_eq!(
         report.refs,
@@ -146,7 +166,7 @@ fn already_shared_refs_are_reported_separately() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    let report = push(&fork).unwrap();
+    let report = push(&fork, permit(fork.name())).unwrap();
 
     assert_eq!(
         report.refs,
@@ -165,7 +185,7 @@ fn unsafe_tracking_configuration_stops_push_before_it_reaches_the_remote() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    let error = push(&fork).unwrap_err();
+    let error = push(&fork, permit(fork.name())).unwrap_err();
 
     assert!(matches!(error, Error::UnsafePushTracking(_)));
     assert!(git_stdout(&f, &upstream, &["for-each-ref"]).is_empty());
@@ -191,7 +211,7 @@ fn a_remote_only_trail_ref_survives_push() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    push(&fork).unwrap();
+    push(&fork, permit(fork.name())).unwrap();
 
     assert_eq!(
         git_stdout(&f, &upstream, &["rev-parse", "refs/trail/projects"]),
@@ -222,7 +242,7 @@ fn push_publishes_all_trail_refs_to_an_empty_remote_without_sending_code() {
     let repo = checked(&local);
     let fork = remote(&repo, &"fork".parse().unwrap()).unwrap();
 
-    let report = push(&fork).unwrap();
+    let report = push(&fork, permit(fork.name())).unwrap();
 
     assert_eq!(
         report.refs,

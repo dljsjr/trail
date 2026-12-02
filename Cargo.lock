@@ -1850,6 +1850,7 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-jcs",
+ "trail-layout",
  "trail-nonce",
 ]
 
@@ -2227,6 +2228,7 @@ name = "trail-transport"
 version = "0.0.0"
 dependencies = [
  "thiserror",
+ "trail-config",
  "trail-discover",
  "trail-fsync",
  "trail-git-config",

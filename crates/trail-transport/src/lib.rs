@@ -28,6 +28,11 @@ pub enum Error {
     },
     #[error(transparent)]
     UnsafePushTracking(trail_git_config::Error),
+    #[error("Can't push to Git remote `{remote}` after comparing Trail data with `{compared}`")]
+    PushPermitMismatch {
+        remote: RemoteName,
+        compared: RemoteName,
+    },
     #[error("Couldn't start `git push` for remote `{remote}`")]
     PushSpawn {
         remote: RemoteName,
