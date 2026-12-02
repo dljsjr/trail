@@ -1,7 +1,7 @@
 use trail_jcs::Value;
-use trail_page::{BlockContent, BlockLabel, BlockPart, BlockValue, Entry, Error, parse};
+use trail_page::{BlockContent, BlockLabel, BlockPart, BlockValue, Entry, Error, PagePlacement};
 
-use crate::relation_types;
+use crate::{parse, relation_types};
 
 // The diff3 example in storage spec 13.5, followed by an ordinary field.
 const DIFF3_FIELD: &str = "\
@@ -14,9 +14,101 @@ priority: LOW
 >>>>>>> conflict field priority: side 2 of 2
 ";
 
+const DIFF3_BODY: &str = "\
+<<<<<<< conflict body: side 1 of 2
+Our body
+
+||||||| base
+=======
+Their body
+>>>>>>> conflict body: side 2 of 2
+";
+
 #[test]
-fn a_placement_block_occupies_all_three_placement_keys() {
-    let block = "\
+fn only_a_body_that_was_in_conflict_is_read_as_a_body_block() {
+    let text = format!("---\n---\n\n{DIFF3_BODY}");
+    let ordinary = trail_page::parse(&text, &relation_types(), false).unwrap();
+    let conflicted = trail_page::parse(&text, &relation_types(), true).unwrap();
+
+    assert_eq!(ordinary.body, DIFF3_BODY.trim_end_matches('\n'));
+    assert!(ordinary.blocks.is_empty());
+    assert!(conflicted.body.is_empty());
+    assert_eq!(conflicted.blocks.len(), 1);
+    assert_eq!(
+        conflicted.blocks[0].label,
+        BlockLabel::Part(BlockPart::Body)
+    );
+    assert_eq!(
+        conflicted.blocks[0].content,
+        BlockContent::Sides {
+            base: BlockValue::Body(String::new()),
+            sides: vec![
+                BlockValue::Body("Our body\n".to_owned()),
+                BlockValue::Body("Their body".to_owned())
+            ],
+        }
+    );
+}
+
+#[test]
+fn plain_text_beside_a_body_block_does_not_replace_the_block() {
+    for body in [
+        format!("intro\n{DIFF3_BODY}"),
+        format!("{DIFF3_BODY}outro\n"),
+    ] {
+        let text = format!("---\n---\n\n{body}");
+        assert!(matches!(
+            trail_page::parse(&text, &relation_types(), true),
+            Err(Error::MisplacedConflict { .. })
+        ));
+    }
+    let text =
+        "---\n---\n\nA plain replacement, even with literal markers\n<<<<<<<<< ordinary text\n";
+    let plain = trail_page::parse(text, &relation_types(), true).unwrap();
+    assert!(plain.blocks.is_empty());
+    assert_eq!(
+        plain.body,
+        "A plain replacement, even with literal markers\n<<<<<<<<< ordinary text"
+    );
+}
+
+const SNAPSHOT_BODY: &str = "\
+<<<<<<<< conflict body
+++++++++ side 1 of 3
+<<<<<<< ordinary marker text
+-------- base
+---
+++++++++ side 2 of 3
+++++++++ side 3 of 3
+Third body
+>>>>>>>> conflict body ends
+";
+
+#[test]
+fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
+    let text = format!("---\n---\n\n{SNAPSHOT_BODY}");
+    let lf = trail_page::parse(&text, &relation_types(), true).unwrap();
+    let crlf = trail_page::parse(
+        &text.trim_end_matches('\n').replace('\n', "\r\n"),
+        &relation_types(),
+        true,
+    )
+    .unwrap();
+    assert_eq!(lf, crlf);
+    assert_eq!(
+        lf.blocks[0].content,
+        BlockContent::Sides {
+            base: BlockValue::Body("---".to_owned()),
+            sides: vec![
+                BlockValue::Body("<<<<<<< ordinary marker text".to_owned()),
+                BlockValue::Body(String::new()),
+                BlockValue::Body("Third body".to_owned())
+            ],
+        }
+    );
+}
+
+const DIFF3_PLACEMENT: &str = "\
 <<<<<<< conflict placement: side 1 of 2
 project: APP
 kind: TASK
@@ -29,17 +121,59 @@ kind: SUBTASK
 parent: WEB-abcd
 >>>>>>> conflict placement: side 2 of 2
 ";
-    let text = format!("---\n{block}---\n");
+
+#[test]
+fn a_placement_block_occupies_all_three_placement_keys() {
+    let text = format!("---\n{DIFF3_PLACEMENT}---\n");
     let page = parse(&text, &relation_types()).unwrap();
-    assert_eq!(page.blocks.len(), 1);
+    let placement = |project: &str, kind: &str, parent: Option<&str>| {
+        BlockValue::Placement(PagePlacement {
+            project: project.to_owned(),
+            kind: kind.to_owned(),
+            parent: parent.map(str::to_owned),
+        })
+    };
+    assert_eq!(
+        page.blocks[0].content,
+        BlockContent::Sides {
+            base: placement("WEB", "TASK", None),
+            sides: vec![
+                placement("APP", "TASK", None),
+                placement("WEB", "SUBTASK", Some("WEB-abcd"))
+            ],
+        }
+    );
 
     for key in ["project", "kind", "parent"] {
-        let text = format!("---\n{block}{key}: duplicate\n---\n");
+        let text = format!("---\n{DIFF3_PLACEMENT}{key}: duplicate\n---\n");
         assert_eq!(
             parse(&text, &relation_types()),
             Err(Error::DuplicateKey(key.to_owned()))
         );
     }
+}
+
+#[test]
+fn an_invalid_placement_inside_a_block_is_refused() {
+    for side in [
+        "kind: TASK",
+        "project: APP",
+        "project: APP\nkind: TASK\nother: some value",
+        "project: APP\nkind: true",
+        "project: APP\nkind: TASK\nparent: true",
+    ] {
+        let block = DIFF3_PLACEMENT.replace("project: APP\nkind: TASK", side);
+        assert_eq!(
+            parse(&format!("---\n{block}---\n"), &relation_types()),
+            Err(Error::InvalidConflictValue { line: 2 }),
+            "{side}"
+        );
+    }
+    let block = DIFF3_PLACEMENT.replace("project: APP", "project: APP\nproject: WEB");
+    assert_eq!(
+        parse(&format!("---\n{block}---\n"), &relation_types()),
+        Err(Error::DuplicateKey("project".to_owned()))
+    );
 }
 
 #[test]
@@ -89,7 +223,10 @@ fn a_diff3_field_block_reads_the_same_values_with_wider_markers_and_quoted_scala
         .fold(DIFF3_FIELD.to_owned(), |block, marker| {
             block.replace(&marker.repeat(7), &marker.repeat(12))
         })
-        .replace("priority: MEDIUM", "priority: \"MEDIUM\"");
+        .replace(
+            "priority: MEDIUM",
+            "\n# base comment\npriority: \"MEDIUM\" # inline comment",
+        );
 
     assert_eq!(render(DIFF3_FIELD), render(&alternate));
 }

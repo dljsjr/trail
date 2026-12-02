@@ -33,6 +33,10 @@ fn every_error_names_the_problem_in_plain_words() {
             "The conflict block on line 2 has invalid markers",
         ),
         (
+            Error::MisplacedConflict { line: 4 },
+            "The conflict block on line 4 is in the wrong place",
+        ),
+        (
             Error::InvalidConflictValue { line: 2 },
             "The conflict block on line 2 has an invalid value",
         ),

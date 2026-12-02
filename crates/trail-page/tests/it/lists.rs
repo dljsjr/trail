@@ -1,6 +1,6 @@
-use trail_page::{Entry, Error, ValueError, parse};
+use trail_page::{Entry, Error, ValueError};
 
-use crate::relation_types;
+use crate::{parse, relation_types};
 
 fn list_of(frontmatter: &str) -> Vec<String> {
     let page = parse(&format!("---\n{frontmatter}\n---\n"), &relation_types()).unwrap();

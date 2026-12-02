@@ -2,34 +2,65 @@ use trail_name::Name;
 use trail_payload::RelationType;
 
 use crate::{
-    Entry, Error, Frontmatter, Page, ParsedBlock, ValueError, block,
+    BlockLabel, BlockPart, Entry, Error, Frontmatter, Page, ParsedBlock, ValueError, block,
     lines::{Line, Lines},
     scalar,
 };
 
 /// Reads a page. `relation_types` names the keys whose values are lists of
-/// task references.
-pub fn parse(text: &str, relation_types: &[RelationType]) -> Result<Page, Error> {
+/// task references. When the last rendering had a body block, read that block
+/// separately from the body text.
+pub fn parse(
+    text: &str,
+    relation_types: &[RelationType],
+    body_in_conflict: bool,
+) -> Result<Page, Error> {
     let mut lines = Lines::new(text);
     lines
         .next()
         .filter(|line| line.text == "---")
         .ok_or(Error::NoOpeningRule)?;
-    let (frontmatter, blocks) = parse_frontmatter(&mut lines, relation_types)?;
+    let (frontmatter, mut blocks) = parse_frontmatter(&mut lines, relation_types)?;
+    let body = parse_body(lines, body_in_conflict, &mut blocks)?;
     Ok(Page {
         frontmatter,
-        body: parse_body(lines.remaining)?,
+        body,
         blocks,
     })
 }
 
-fn parse_body(rest: &str) -> Result<String, Error> {
-    if rest.is_empty() {
+fn parse_body(
+    mut lines: Lines<'_>,
+    body_in_conflict: bool,
+    blocks: &mut Vec<ParsedBlock>,
+) -> Result<String, Error> {
+    if lines.remaining.is_empty() {
         return Ok(String::new());
     }
-    let rest = rest.replace("\r\n", "\n");
-    let body = rest.strip_prefix('\n').ok_or(Error::NoBlankLine)?;
-    Ok(body.strip_suffix('\n').unwrap_or(body).to_owned())
+    let blank = lines
+        .next()
+        .filter(|line| line.text.is_empty())
+        .ok_or(Error::NoBlankLine)?;
+    let raw = lines.remaining;
+    if body_in_conflict
+        && let Some(first) = lines
+            .by_ref()
+            .find(|line| block::looks_like_boundary(line.text))
+    {
+        let misplaced = || Error::MisplacedConflict { line: first.number };
+        if first.number != blank.number + 1 {
+            return Err(misplaced());
+        }
+        let block = block::read(first, &mut lines)
+            .ok_or(Error::MalformedConflict { line: first.number })??;
+        if block.label != BlockLabel::Part(BlockPart::Body) || !lines.remaining.is_empty() {
+            return Err(misplaced());
+        }
+        blocks.push(block);
+        return Ok(String::new());
+    }
+    let body = raw.replace("\r\n", "\n");
+    Ok(body.strip_suffix('\n').unwrap_or(&body).to_owned())
 }
 
 fn parse_frontmatter(
@@ -46,7 +77,11 @@ fn parse_frontmatter(
         }
         let (text, line_number) = (line.text, line.number);
         if let Some(block) = block::read(line, lines) {
-            blocks.push(block?);
+            let block = block?;
+            if block.label == BlockLabel::Part(BlockPart::Body) {
+                return Err(Error::MisplacedConflict { line: line.number });
+            }
+            blocks.push(block);
             list_is_open = false;
             continue;
         }

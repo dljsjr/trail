@@ -1,9 +1,9 @@
 use proptest::prelude::*;
 use trail_jcs::{Number, Object, Value};
-use trail_page::{Entry, Page, TaskPage, parse};
+use trail_page::{Entry, Page, TaskPage};
 use trail_payload::{FieldName, RelationType};
 
-use crate::relation_types;
+use crate::{parse, relation_types};
 
 const AWKWARD: &[&str] = &[
     "",

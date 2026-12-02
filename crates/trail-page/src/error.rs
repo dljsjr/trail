@@ -14,6 +14,8 @@ pub enum Error {
     InvalidLine { line: usize },
     #[error("The conflict block on line {line} has invalid markers")]
     MalformedConflict { line: usize },
+    #[error("The conflict block on line {line} is in the wrong place")]
+    MisplacedConflict { line: usize },
     #[error("The conflict block on line {line} has an invalid value")]
     InvalidConflictValue { line: usize },
     #[error("Line {line} is a list item outside a list")]

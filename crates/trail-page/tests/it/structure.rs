@@ -1,7 +1,7 @@
 use trail_jcs::Value;
-use trail_page::{Entry, Error, ValueError, parse};
+use trail_page::{Entry, Error, ValueError};
 
-use crate::relation_types;
+use crate::{parse, relation_types};
 
 fn refused(text: &str) -> Error {
     parse(text, &relation_types()).unwrap_err()

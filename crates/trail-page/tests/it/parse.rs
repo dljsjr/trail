@@ -1,7 +1,7 @@
 use trail_jcs::Value;
-use trail_page::{Entry, parse};
+use trail_page::Entry;
 
-use crate::relation_types;
+use crate::{parse, relation_types};
 
 fn string(text: &str) -> Entry {
     Entry::Value(Value::String(text.to_owned()))
