@@ -2012,9 +2012,19 @@ dependencies = [
 name = "trail-opindex"
 version = "0.0.0"
 dependencies = [
+ "tempfile",
  "thiserror",
+ "trail-backend",
+ "trail-backend-gix",
+ "trail-config",
+ "trail-discover",
+ "trail-git-config",
  "trail-id",
+ "trail-layout",
  "trail-op",
+ "trail-repo-check",
+ "trail-store",
+ "trail-testkit",
 ]
 
 [[package]]
@@ -2176,7 +2186,9 @@ version = "0.0.0"
 dependencies = [
  "tempfile",
  "trail-backend",
+ "trail-id",
  "trail-layout",
+ "trail-name",
  "trail-op",
  "trail-prolly",
  "trail-store",

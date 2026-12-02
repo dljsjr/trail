@@ -14,3 +14,15 @@ layer = "storage"
 thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-op = { path = "../trail-op" }
+trail-backend = { path = "../trail-backend" }
+trail-store = { path = "../trail-store" }
+
+[dev-dependencies]
+tempfile.workspace = true
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-config = { path = "../trail-config" }
+trail-discover = { path = "../trail-discover" }
+trail-git-config = { path = "../trail-git-config" }
+trail-layout = { path = "../trail-layout" }
+trail-repo-check = { path = "../trail-repo-check" }
+trail-testkit = { path = "../trail-testkit" }

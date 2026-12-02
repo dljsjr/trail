@@ -7,6 +7,7 @@ use trail_id::EntityId;
 use trail_layout::{RemoteName, StoreRef, entity_path};
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_store::{NewOperation, Store};
+use trail_testkit::merge_commit;
 
 use crate::META;
 
@@ -88,6 +89,46 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
         sorted(appended)
     );
     assert_eq!(store.added(TASKS, Some(second), second).unwrap(), []);
+}
+
+#[test]
+fn a_merge_adds_to_each_parent_what_the_other_one_brought() {
+    let repository = Mem::default();
+    let store = Store::init(
+        repository.clone(),
+        MinKeyLength::default(),
+        &META,
+        |_| {},
+        &mut (),
+    )
+    .unwrap();
+    let (base, created) = commit(&store, vec![(None, vec![create()])]);
+    let task = created[0].entity();
+    let (left, left_appended) = commit(&store, vec![(Some(task), vec![body("left")])]);
+    reset(&repository, base);
+    let (right, right_appended) = commit(&store, vec![(Some(task), vec![body("right")])]);
+
+    let merge = merge_commit(|| repository.clone(), TASKS, left, &[]);
+
+    assert_eq!(store.parents(merge).unwrap(), [right, left]);
+    assert_eq!(
+        store.added(TASKS, Some(right), merge).unwrap(),
+        left_appended
+    );
+    assert_eq!(
+        store.added(TASKS, Some(left), merge).unwrap(),
+        right_appended
+    );
+}
+
+fn reset(repository: &Mem, commit: u64) {
+    let guard = repository.lock(|_| {}).unwrap();
+    let name = StoreRef::Entity(TASKS);
+    let old = repository.tip(name).unwrap();
+    let swap = repository
+        .compare_and_swap(&guard, name, old, commit)
+        .unwrap();
+    assert_eq!(swap, Swap::Moved);
 }
 
 /// Delegates to the in-memory backend and counts the blobs read.
