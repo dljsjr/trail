@@ -6,7 +6,7 @@ use crate::{Board, BoardRenderer, Error, IdentityConfig, ProjectView, state::Sta
 
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
-        let (id, view) = self.write(|state, _, _, _| {
+        let (id, view) = self.write(|state, _, _| {
             if state.project_keys.values().any(|key| key == draft.key()) {
                 return Err(Error::DuplicateProject(draft.key().clone()));
             }
@@ -46,7 +46,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
         let state = State::read(&self.store)?;
         let id = resolve_project(&state, key)?;
         let (state, held) = self.read_files(Some(id), Some(state))?;
-        held.refuse(id, "read project", key.as_str())?;
+        held.refuse(id, "read project", || key.as_str().to_owned())?;
         Ok(state
             .view()
             .projects

@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+mod tests;
+
 use trail_backend::Backend;
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
@@ -9,8 +12,10 @@ use trail_store::{Locked, NewOperation, RefObserver, Txn};
 use trail_vocab::Vocabulary;
 
 use crate::{
-    Board, BoardRenderer, BoardView, Error, IdentityConfig, Notice, commit_meta, now,
-    state::{Entity, State, text},
+    Board, BoardRenderer, BoardView, Error, IdentityConfig, Notice, commit_meta,
+    drift::HeldFiles,
+    now,
+    state::{Entity, State, task_label, text},
 };
 
 const CREATE_IDENTITY: &str = "Create identity";
@@ -32,6 +37,12 @@ pub(crate) struct EntityEdits {
     pub notes: BTreeMap<OpId, Vec<Target>>,
 }
 
+#[derive(Clone, Copy)]
+struct EditAccess<'a> {
+    state: &'a State,
+    held: &'a HeldFiles,
+}
+
 impl Change<'_> {
     fn stage<B: Backend>(
         self,
@@ -40,6 +51,7 @@ impl Change<'_> {
         author: Option<EntityId>,
         ts: u64,
         source: Source,
+        access: EditAccess<'_>,
     ) -> Result<EntityId, Error> {
         let (previous, ops) = match self {
             Self::Create(create) => (
@@ -51,6 +63,12 @@ impl Change<'_> {
                 )],
             ),
             Self::Edit(entity, edits) => {
+                if ty == EntityType::Task {
+                    let id = entity.log.entity();
+                    access.held.refuse(id, "change task", || {
+                        task_label(id, &access.state.task_keys()).full()
+                    })?;
+                }
                 let assignments = edits.assignments.into_iter().map(|assignment| {
                     let mut resolves: Vec<_> =
                         open_conflicts_for(entity, &assignment.part()).collect();
@@ -154,12 +172,13 @@ struct Author<'a, 'store, B: Backend> {
 impl<'a, 'store, B: Backend> Author<'a, 'store, B> {
     fn load(
         config: &impl IdentityConfig,
-        state: &State,
+        access: EditAccess<'_>,
         lock: &'a Locked<'store, B>,
         ts: u64,
     ) -> Result<Self, Error> {
         if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
-            let projection = &state
+            let projection = &access
+                .state
                 .identities
                 .get(&id)
                 .ok_or(Error::MissingIdentity(id))?
@@ -189,6 +208,7 @@ impl<'a, 'store, B: Backend> Author<'a, 'store, B> {
             None,
             ts,
             Source::Command,
+            access,
         )?;
         Ok(Self {
             id,
@@ -231,10 +251,17 @@ pub(crate) struct LockedBoard<'a, B: Backend, C, R> {
     pub vocabulary: &'a Vocabulary,
     pub notices: &'a mut Vec<Notice>,
     pub state: State,
-    pub held: crate::drift::HeldFiles,
+    pub held: HeldFiles,
 }
 
 impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
+    fn edit_access(&self) -> EditAccess<'_> {
+        EditAccess {
+            state: &self.state,
+            held: &self.held,
+        }
+    }
+
     pub fn finish(&mut self) -> Result<BoardView, Error> {
         self.state = State::read(self.store)?;
         let view = self.state.view();
@@ -247,7 +274,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
             return Ok(());
         }
         let ts = now()?;
-        let mut author = Author::load(self.config, &self.state, &self.lock, ts)?;
+        let mut author = Author::load(self.config, self.edit_access(), &self.lock, ts)?;
         let mut txns = Vec::new();
         for (ty, group) in [
             (EntityType::Identity, edits.identities),
@@ -278,6 +305,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
                     Some(author.id),
                     ts,
                     Source::ManualEdit,
+                    self.edit_access(),
                 )?;
             }
             if uses_pending {
@@ -340,26 +368,27 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Board<B, C, R> {
 
     pub(crate) fn write(
         &mut self,
-        prepare: impl for<'a> FnOnce(
-            &'a State,
-            &Vocabulary,
-            EntityId,
-            &crate::drift::HeldFiles,
-        ) -> Result<Command<'a>, Error>,
+        prepare: impl for<'a> FnOnce(&'a State, &Vocabulary, EntityId) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, BoardView), Error> {
         let mut board = self.lock()?;
         let ts = now()?;
-        let mut author = Author::load(board.config, &board.state, &board.lock, ts)?;
-        let command = prepare(&board.state, board.vocabulary, author.id, &board.held).inspect_err(|error| {
-            if let Error::HeldEdit { path, .. } = error {
-                board.notices.retain(|notice| !matches!(notice, Notice::Held { path: warned, .. } if warned == path));
-            }
-        })?;
+        let mut author = Author::load(board.config, board.edit_access(), &board.lock, ts)?;
+        let command = prepare(&board.state, board.vocabulary, author.id)?;
         let mut txn = board.lock.txn(command.ty)?;
-        let id =
-            command
-                .change
-                .stage(&mut txn, command.ty, Some(author.id), ts, Source::Command)?;
+        let staged = command.change.stage(
+            &mut txn,
+            command.ty,
+            Some(author.id),
+            ts,
+            Source::Command,
+            board.edit_access(),
+        );
+        if let Err(Error::HeldEdit { path, .. }) = &staged {
+            board.notices.retain(
+                |notice| !matches!(notice, Notice::Held { path: warned, .. } if warned == path),
+            );
+        }
+        let id = staged?;
 
         author.commit_identity(board.config, board.observer, ts)?;
         author.commit(txn, board.observer, ts, command.message)?;

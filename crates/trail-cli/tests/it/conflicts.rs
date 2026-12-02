@@ -430,6 +430,100 @@ fn removing_a_note_from_target_files_resolves_once_in_its_home_log() {
 }
 
 #[test]
+fn a_removed_note_waits_for_its_held_home_without_blocking_other_work() {
+    let trail = repo();
+    let home = Item::new(&trail, "Conflict home");
+    let target = Item::new(&trail, "Conflict target");
+    let other = Item::new(&trail, "Other task");
+    let note = rule_note(EntityType::Task, home.id, &[target.id]);
+    let id = note.id();
+    append_records(|| trail.backend(), &[note]);
+    refresh_pages(&trail);
+    let home_path = task_file(&trail, &home);
+    let original_home = task_page(&trail, &home);
+    std::fs::write(&home_path, "invalid page").unwrap();
+    let edited =
+        remove_note(&trail, &target, id).replace("title: Conflict target", "title: Waited title");
+    std::fs::write(task_file(&trail, &target), &edited).unwrap();
+
+    let run = trail.run(&["task", "update", &other.key, "--priority", "HIGH"]);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stderr.contains(&format!(
+            "The conflict lives on `{}`, whose file has an edit Trail can't import",
+            home.key
+        )),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(records(&trail, EntityType::Task, target.id).len(), 1);
+    assert_eq!(records(&trail, EntityType::Task, home.id).len(), 2);
+    assert_eq!(task_page(&trail, &target), edited);
+    assert_eq!(task_page(&trail, &home), "invalid page");
+    let held = trail.run(&["task", "show", &target.key]);
+    assert_eq!(held.code, 1);
+    assert!(
+        held.stderr
+            .contains(&format!("The conflict lives on `{}`", home.key)),
+        "{}",
+        held.stderr
+    );
+
+    std::fs::write(&home_path, original_home).unwrap();
+    trail.ok(&["task", "update", &other.key, "--priority", "LOW"]);
+
+    let shown = trail.json(&["task", "show", &target.key]);
+    assert_eq!(shown["title"], "Waited title");
+    assert_eq!(shown["conflicts"], json!([]));
+    let home_records = records(&trail, EntityType::Task, home.id);
+    assert_eq!(home_records.len(), 3);
+    assert_eq!(operation(&home_records[2]).resolves, [id]);
+}
+
+#[test]
+fn held_note_homes_propagate_before_any_edit_is_staged() {
+    let trail = repo();
+    let mut chain = [
+        Item::new(&trail, "A"),
+        Item::new(&trail, "B"),
+        Item::new(&trail, "C"),
+    ];
+    chain.sort_by(|a, b| a.key.cmp(&b.key));
+    let [first, second, broken] = chain;
+    let outer = rule_note(EntityType::Task, second.id, &[first.id]);
+    let inner = rule_note(EntityType::Task, broken.id, &[second.id]);
+    let removed = [outer.id(), inner.id()];
+    append_records(|| trail.backend(), &[outer]);
+    append_records(|| trail.backend(), &[inner]);
+    refresh_pages(&trail);
+    std::fs::write(
+        task_file(&trail, &first),
+        remove_note(&trail, &first, removed[0]),
+    )
+    .unwrap();
+    std::fs::write(
+        task_file(&trail, &second),
+        remove_note(&trail, &second, removed[1]),
+    )
+    .unwrap();
+    std::fs::write(task_file(&trail, &broken), "invalid page").unwrap();
+
+    let run = trail.run(&["project", "create", "FREE", "--name", "Unrelated work"]);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    for home in [second, broken] {
+        assert!(
+            run.stderr
+                .contains(&format!("The conflict lives on `{}`", home.key)),
+            "{}",
+            run.stderr
+        );
+        assert_eq!(records(&trail, EntityType::Task, home.id).len(), 2);
+    }
+}
+
+#[test]
 fn removing_a_note_already_closed_at_the_tip_does_not_write_another_resolve() {
     let trail = repo();
     let home = Item::new(&trail, "Conflict home");

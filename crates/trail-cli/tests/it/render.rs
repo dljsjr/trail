@@ -301,6 +301,75 @@ fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description
 }
 
 #[test]
+fn every_existing_task_edit_refuses_the_held_file_without_writing() {
+    let (trail, key, page) = task_page("First");
+    let held = "invalid page";
+    fs::write(&page, held).unwrap();
+    let before = trail.git(&[
+        "for-each-ref",
+        "--format=%(refname) %(objectname)",
+        "refs/trail/",
+    ]);
+    let edit_commands: &[&[&str]] = &[
+        &["task", "update", &key, "--priority", "HIGH"],
+        &["task", "pickup", &key],
+        &["task", "complete", &key, "--resolution", "DONE"],
+        &["task", "reopen", &key],
+    ];
+    let expected_error = format!(
+        "Error: Can't change task `{key}` while its file has an edit Trail can't import: {}\n\
+         Caused by: The file doesn't start with a `---` line\n\
+         Hint: Fix the task file, or delete it and Trail will write it again.\n",
+        page.display()
+    );
+
+    for command in edit_commands {
+        let run = trail.run(command);
+        assert_eq!(run.code, 1, "{command:?}: {}", run.stderr);
+        assert_eq!(run.stdout, "", "{command:?}");
+        assert_eq!(run.stderr, expected_error, "{command:?}");
+        assert_eq!(
+            trail.git(&[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/trail/"
+            ]),
+            before
+        );
+        assert_eq!(fs::read_to_string(&page).unwrap(), held);
+    }
+}
+
+#[test]
+fn fixing_a_held_file_imports_its_edit_before_the_next_task_write() {
+    let (trail, key, page) = task_page("First");
+    let original = fs::read_to_string(&page).unwrap();
+    fs::write(&page, "invalid page").unwrap();
+    let held = trail.run(&["task", "show", &key]);
+    assert_eq!(held.code, 1, "{}", held.stderr);
+    assert!(
+        held.stderr
+            .contains("while its file has an edit Trail can't import")
+    );
+    fs::write(
+        &page,
+        original.replace("title: First", "title: Fixed by hand"),
+    )
+    .unwrap();
+
+    let updated = trail.json(&["task", "update", &key, "--priority", "HIGH"]);
+
+    assert_eq!(updated["title"], "Fixed by hand");
+    assert_eq!(updated["priority"], "HIGH");
+    let history = trail.json(&["task", "history", &key]);
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    assert_eq!(history[1]["source"], "manual_edit");
+    assert_eq!(history[1]["set"]["title"], "Fixed by hand");
+    assert_eq!(history[2]["source"], "command");
+    assert_eq!(history[2]["set"]["priority"], "HIGH");
+}
+
+#[test]
 fn a_failed_locked_write_still_reports_held_files() {
     let (trail, key, page) = task_page("First");
     let second = trail.json(&["task", "create", "-p", "APP", "-t", "Second"]);

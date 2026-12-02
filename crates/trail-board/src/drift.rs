@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use trail_backend::Backend;
 use trail_drift::{IdentityKey, PageContext, PageKeys, PageKind};
@@ -12,9 +16,9 @@ use trail_payload::{Assignment, RelationType, Target};
 use trail_vocab::Vocabulary;
 
 use crate::{
-    BoardRenderer, BoardTips, CheckedFile, Error, IdentityConfig, Notice, ReadHeld, RenderedPage,
-    RenderedPages,
-    state::{State, text},
+    BoardRenderer, BoardTips, CheckedFile, EditedFile, Error, IdentityConfig, Notice, ReadHeld,
+    RenderedPage, RenderedPages,
+    state::{State, task_label, text},
     write::{EntityEdits, LockedBoard, open_conflicts_for},
 };
 
@@ -34,6 +38,8 @@ pub enum FileRefusal {
     NewerTarget,
     #[error("Conflict {0} has changes from a newer version of Trail")]
     NewerConflict(OpId),
+    #[error("The conflict lives on `{0}`, whose file has an edit Trail can't import")]
+    HeldConflictHome(String),
     #[error(transparent)]
     PreviouslyHeld(Diagnostic),
 }
@@ -43,7 +49,7 @@ impl FileRefusal {
         match self {
             Self::Encoding(_) => RefusalKind::Encoding,
             Self::Page(_) => RefusalKind::Page,
-            Self::Edit(_) => RefusalKind::Edit,
+            Self::Edit(_) | Self::HeldConflictHome(_) => RefusalKind::Edit,
             Self::MissingBase => RefusalKind::MissingBase,
             Self::MissingTarget => RefusalKind::MissingTarget,
             Self::NewerTarget | Self::NewerConflict(_) => RefusalKind::NewerTarget,
@@ -65,6 +71,47 @@ struct HeldFile {
 }
 
 impl HeldFiles {
+    fn hold(
+        &mut self,
+        directory: &Path,
+        file: &EditedFile,
+        reason: FileRefusal,
+    ) -> Arc<FileRefusal> {
+        let reason = Arc::new(reason);
+        self.0.insert(
+            file.entity,
+            HeldFile {
+                path: directory.join(&file.relative),
+                reason: reason.clone(),
+            },
+        );
+        reason
+    }
+
+    fn hold_dependent_files(&mut self, directory: &Path, state: &State, plans: &mut [FilePlan]) {
+        let mut keys = None;
+        // A file can become held after an earlier file has already named it.
+        loop {
+            let mut changed = false;
+            for (file, plan) in &mut *plans {
+                let Ok(edit) = plan else { continue };
+                let held_home = edit
+                    .notes
+                    .iter()
+                    .find(|note| note.ty == EntityType::Task && self.0.contains_key(&note.home));
+                if let Some(note) = held_home {
+                    let task = task_label(note.home, keys.get_or_insert_with(|| state.task_keys()));
+                    *plan =
+                        Err(self.hold(directory, file, FileRefusal::HeldConflictHome(task.full())));
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
     pub fn from_saved(held: Vec<ReadHeld>) -> Self {
         Self(
             held.into_iter()
@@ -105,11 +152,16 @@ impl HeldFiles {
         }
     }
 
-    pub fn refuse(&self, entity: EntityId, action: &'static str, key: &str) -> Result<(), Error> {
+    pub fn refuse(
+        &self,
+        entity: EntityId,
+        action: &'static str,
+        key: impl FnOnce() -> String,
+    ) -> Result<(), Error> {
         match self.0.get(&entity) {
             Some(held) => Err(Error::HeldEdit {
                 action,
-                key: key.to_owned(),
+                key: key(),
                 path: held.path.clone(),
                 source: held.reason.clone(),
             }),
@@ -142,6 +194,8 @@ impl Edits {
         .or_default()
     }
 }
+
+type FilePlan = (EditedFile, Result<FileEdit, Arc<FileRefusal>>);
 
 struct FileEdit {
     ty: EntityType,
@@ -197,8 +251,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
             State::check_recorded_tips(self.store, tips, self.state.tips())?;
         }
         let mut bases = BTreeMap::new();
-        let mut edits = Edits::default();
-        let mut checked = Vec::new();
+        let mut plans = Vec::new();
         for file in scan.changed {
             let result = if let Some(base) = &file.base {
                 let tip = Materialized {
@@ -237,6 +290,14 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
             } else {
                 Err(FileRefusal::MissingBase)
             };
+            let result = result.map_err(|reason| self.held.hold(&scan.directory, &file, reason));
+            plans.push((file, result));
+        }
+        self.held
+            .hold_dependent_files(&scan.directory, &self.state, &mut plans);
+        let mut edits = Edits::default();
+        let mut checked = Vec::new();
+        for (file, result) in plans {
             let result = match result {
                 Ok(FileEdit {
                     ty,
@@ -254,15 +315,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
                     }
                     Ok(())
                 }
-                Err(reason) => {
-                    let reason = Arc::new(reason);
-                    let held = HeldFile {
-                        path: scan.directory.join(&file.relative),
-                        reason: reason.clone(),
-                    };
-                    self.held.0.insert(file.entity, held);
-                    Err(reason)
-                }
+                Err(reason) => Err(reason),
             };
             checked.push(CheckedFile { file, result });
         }
