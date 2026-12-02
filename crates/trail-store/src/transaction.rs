@@ -9,7 +9,8 @@ use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_prolly::Tail;
 
 use crate::{
-    Error, HeldLock, RefObserver, Snapshot, Store, move_ref, stored_log, tree_edits::TreeEdits,
+    Error, HeldLock, Movement, RefObserver, Snapshot, Store, move_ref, stored_log,
+    tree_edits::TreeEdits,
 };
 
 pub struct Locked<'a, B: Backend> {
@@ -204,7 +205,10 @@ impl<B: Backend> Txn<'_, '_, B> {
             .into_values()
             .flat_map(|pending| pending.records)
             .collect();
-        move_ref(backend, lock, name, old, new, &appended, observer)?;
+        let movement = Movement::Write {
+            appended: &appended,
+        };
+        move_ref(backend, lock, name, old, new, movement, observer)?;
         Ok(Receipt { name, old, new })
     }
 }

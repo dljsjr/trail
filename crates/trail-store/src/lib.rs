@@ -21,12 +21,23 @@ pub struct Store<B> {
     config: Config,
 }
 
+/// How a store ref moved (SDD 5.1).
+#[derive(Debug, Clone, Copy)]
+pub enum Movement<'a> {
+    /// A write moved the ref to a new commit on `old`, or to its first one,
+    /// which appends these records.
+    Write { appended: &'a [Record] },
+    /// Any other movement: the creation of the settings, a fast-forward, an
+    /// adoption, or a merge. An observer reads what it brought from Git.
+    Moved,
+}
+
 pub trait RefObserver<I> {
-    fn moved(&mut self, name: StoreRef, old: Option<I>, new: I, appended: &[Record]);
+    fn moved(&mut self, name: StoreRef, old: Option<I>, new: I, movement: Movement<'_>);
 }
 
 impl<I> RefObserver<I> for () {
-    fn moved(&mut self, _name: StoreRef, _old: Option<I>, _new: I, _appended: &[Record]) {}
+    fn moved(&mut self, _name: StoreRef, _old: Option<I>, _new: I, _movement: Movement<'_>) {}
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -228,7 +239,7 @@ fn move_ref<'a, B: Backend + 'a>(
     name: StoreRef,
     old: Option<B::Id>,
     new: B::Id,
-    appended: &[Record],
+    movement: Movement<'_>,
     observer: &mut dyn RefObserver<B::Id>,
 ) -> Result<(), Error> {
     match backend
@@ -237,7 +248,7 @@ fn move_ref<'a, B: Backend + 'a>(
     {
         Swap::Moved => {
             trail_gc_guard::confirm(backend, &lock.guard, name, new, &lock.waiting)?;
-            observer.moved(name, old, new, appended);
+            observer.moved(name, old, new, movement);
             Ok(())
         }
         Swap::Stale { actual } => Err(Error::RefMoved {

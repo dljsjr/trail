@@ -3,7 +3,7 @@ use trail_config::{Config, FILE_NAME, MinKeyLength};
 use trail_layout::StoreRef;
 use trail_nonce::Nonce;
 
-use crate::{Error, HeldLock, RefObserver, move_ref};
+use crate::{Error, HeldLock, Movement, RefObserver, move_ref};
 
 const REF: StoreRef = StoreRef::Config;
 
@@ -85,6 +85,6 @@ pub(crate) fn create<'a, B: Backend + 'a>(
             meta,
         )
         .map_err(Error::backend)?;
-    move_ref(backend, lock, REF, None, commit, &[], observer)?;
+    move_ref(backend, lock, REF, None, commit, Movement::Moved, observer)?;
     Ok(config)
 }

@@ -13,7 +13,7 @@ use trail_backend_mem::Mem;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_op::EntityType;
-use trail_store::{Error, RefObserver, Store};
+use trail_store::{Error, Movement, RefObserver, Store};
 use trail_testkit::Fixture;
 
 const GOOD_CONFIG: &[u8] =
@@ -26,12 +26,17 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Initialize Trail\n",
 };
 
+/// Each movement, with the number of records of a write.
 #[derive(Default)]
-struct Observer<I>(Vec<(StoreRef, Option<I>, I, usize)>);
+struct Observer<I>(Vec<(StoreRef, Option<I>, I, Option<usize>)>);
 
 impl<I> RefObserver<I> for Observer<I> {
-    fn moved(&mut self, name: StoreRef, old: Option<I>, new: I, appended: &[trail_op::Record]) {
-        self.0.push((name, old, new, appended.len()));
+    fn moved(&mut self, name: StoreRef, old: Option<I>, new: I, movement: Movement<'_>) {
+        let written = match movement {
+            Movement::Write { appended } => Some(appended.len()),
+            Movement::Moved => None,
+        };
+        self.0.push((name, old, new, written));
     }
 }
 
@@ -58,7 +63,7 @@ fn creates_only_the_immutable_config_ref<B: Backend>(fresh: impl Fn() -> B) {
     let config = store.config();
     assert_eq!(config.min_key_length.get(), 4);
     let tip = store.tip(StoreRef::Config).unwrap().unwrap();
-    assert_eq!(observed.0, [(StoreRef::Config, None, tip, 0)]);
+    assert_eq!(observed.0, [(StoreRef::Config, None, tip, None)]);
     for ty in [EntityType::Task, EntityType::Project, EntityType::Identity] {
         assert_eq!(store.tip(StoreRef::Entity(ty)).unwrap(), None);
     }

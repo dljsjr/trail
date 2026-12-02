@@ -124,8 +124,8 @@ fn append<B: Backend>(backend: B) {
     assert_eq!(
         observed.0,
         [
-            (TASKS, None, first_commit.new, 2),
-            (TASKS, Some(first_commit.new), next.new, 2)
+            (TASKS, None, first_commit.new, Some(2)),
+            (TASKS, Some(first_commit.new), next.new, Some(2))
         ]
     );
 
