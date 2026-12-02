@@ -1,3 +1,5 @@
+mod push;
+
 use std::{fs, path::Path};
 
 use trail_fsync::Durability;
@@ -29,7 +31,10 @@ fn a_failed_fetch_names_the_remote_and_retains_gits_diagnostic() {
     };
     assert_eq!(source.status.code(), Some(128));
     assert_eq!(source.to_string(), "Git exited with status 128");
-    assert!(source.stderr.contains("absent.git"), "{source:?}");
+    assert!(
+        String::from_utf8_lossy(&source.stderr).contains("absent.git"),
+        "{source:?}"
+    );
 }
 
 #[test]

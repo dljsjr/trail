@@ -1,3 +1,7 @@
+mod push;
+
+pub use push::{PushRef, PushReport, Rejection, push};
+
 use std::{
     fmt, io,
     path::Path,
@@ -22,12 +26,28 @@ pub enum Error {
         #[source]
         source: GitExit,
     },
+    #[error(transparent)]
+    UnsafePushTracking(#[from] trail_git_config::Error),
+    #[error("Couldn't start `git push` for remote `{remote}`")]
+    PushSpawn {
+        remote: RemoteName,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Couldn't push Trail data to Git remote `{remote}`")]
+    PushFailed {
+        remote: RemoteName,
+        #[source]
+        source: GitExit,
+    },
+    #[error("`git push` reported an unexpected ref status: {}", String::from_utf8_lossy(.0).escape_debug())]
+    UnexpectedPushStatus(Vec<u8>),
 }
 
 #[derive(Debug, thiserror::Error)]
 pub struct GitExit {
     pub status: ExitStatus,
-    pub stderr: String,
+    pub stderr: Vec<u8>,
 }
 
 impl fmt::Display for GitExit {
@@ -43,7 +63,7 @@ impl From<Output> for GitExit {
     fn from(output: Output) -> Self {
         Self {
             status: output.status,
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            stderr: output.stderr,
         }
     }
 }
@@ -69,13 +89,8 @@ pub fn fetch(remote: &ConfiguredRemote<'_>, durability: Durability) -> Result<()
 fn fetch_command(git_dir: &Path, remote: &RemoteName, durability: Durability) -> Command {
     let local = format!("{STORE_REF_PREFIX}*");
     let tracking = format!("{}*", remote.tracking_prefix());
-    let mut git = Command::new("git");
-    git.arg("--git-dir").arg(git_dir).args([
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "fetch.writeCommitGraph=false",
-    ]);
+    let mut git = git_command(git_dir);
+    git.args(["-c", "fetch.writeCommitGraph=false"]);
     if durability != Durability::Off {
         let method = if durability == Durability::Ordered && cfg!(target_os = "macos") {
             "core.fsyncMethod=writeout-only"
@@ -99,6 +114,14 @@ fn fetch_command(git_dir: &Path, remote: &RemoteName, durability: Durability) ->
         .arg(format!("--negotiation-tip={tracking}"))
         .arg(remote.as_str())
         .arg(format!("+{local}:{tracking}"));
+    git
+}
+
+fn git_command(git_dir: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.arg("--git-dir")
+        .arg(git_dir)
+        .args(["-c", "core.hooksPath=/dev/null"]);
     git
 }
 

@@ -45,6 +45,8 @@ impl ConfiguredRemote<'_> {
     }
 }
 
+/// Read the named remote and its fetch refspecs from this repository's Git configuration.
+/// A refspec the parser cannot read is an error, not a mapping to skip.
 pub fn remote<'r>(repo: &'r Checked, name: &RemoteName) -> Result<ConfiguredRemote<'r>, Error> {
     let git = open(repo)?;
     let config = git.config_snapshot();
