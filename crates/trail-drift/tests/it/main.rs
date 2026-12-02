@@ -1,14 +1,29 @@
-use trail_drift::{HeldReason, compare};
+use trail_drift::{HeldReason, PageContext};
+use trail_id::EntityId;
 use trail_jcs::Value;
+use trail_keys::{BoardKeys, TaskKeyEntry};
 use trail_page::{Page, parse};
-use trail_payload::Assignment;
+use trail_payload::{Assignment, Relation};
+
+fn compare(edited: &Page, base: &Page, tip: &Page) -> Result<Vec<Assignment>, HeldReason> {
+    let no_keys = BoardKeys::new(&[], Default::default());
+    trail_drift::compare(
+        edited,
+        base,
+        tip,
+        &PageContext {
+            base_keys: &no_keys,
+            tip_keys: &no_keys,
+        },
+    )
+}
 
 fn task(fields: &str, body: &str) -> Page {
     read(&task_text(fields, body))
 }
 
 fn read(text: &str) -> Page {
-    parse(text, &[]).unwrap()
+    parse(text, &["related".parse().unwrap()]).unwrap()
 }
 
 fn task_text(fields: &str, body: &str) -> String {
@@ -94,4 +109,81 @@ fn a_timestamp_is_derived_and_cannot_be_edited_or_removed() {
             );
         }
     }
+}
+
+#[test]
+fn related_peers_compare_by_id_even_when_a_display_key_grows() {
+    let project = "APP".parse().unwrap();
+    let old_peer = id("abcd0");
+    let retained = id("aced");
+    let added = id("ad00");
+    let remote_added = id("aef0");
+    let base_entries = [old_peer, retained, added, remote_added].map(|id| TaskKeyEntry {
+        id,
+        project_key: Some(&project),
+        legacy_key: None,
+    });
+    let tip_entries =
+        [old_peer, retained, added, remote_added, id("abcd1")].map(|id| TaskKeyEntry {
+            id,
+            project_key: Some(&project),
+            legacy_key: None,
+        });
+    let base_keys = BoardKeys::new(&base_entries, Default::default());
+    let tip_keys = BoardKeys::new(&tip_entries, Default::default());
+    let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
+    let tip = task("title: First\nrelated: [APP-abcd0, APP-aced, APP-aef0]", "");
+    let file = task("title: First\nrelated: [APP-ad00, APP-ace, APP-ad00]", "");
+    let context = PageContext {
+        base_keys: &base_keys,
+        tip_keys: &tip_keys,
+    };
+
+    let expected = [(old_peer, false), (added, true)].map(|(peer, held)| Assignment::Relation {
+        relation: Relation {
+            relation: "related".parse().unwrap(),
+            peer,
+        },
+        held,
+    });
+    assert_eq!(
+        trail_drift::compare(&file, &base, &tip, &context).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn a_placement_edit_is_held_as_one_change() {
+    let base_text = task_text("title: First", "");
+    let base = read(&base_text);
+    let tip = read(
+        &base_text
+            .replace("project: APP", "project: XYZ")
+            .replace("kind: TASK", "kind: BUG"),
+    );
+    assert!(compare(&tip, &base, &tip).unwrap().is_empty());
+
+    for (before, after) in [
+        ("project: APP", "project: XYZ"),
+        ("project: APP\n", ""),
+        ("kind: TASK\n", ""),
+        ("kind: TASK\n", "kind: SUBTASK\nparent: APP-abcd\n"),
+    ] {
+        let edited = read(&base_text.replace(before, after));
+        assert_eq!(
+            compare(&edited, &base, &tip).unwrap_err(),
+            HeldReason::Placement
+        );
+    }
+    let child_text = base_text.replace("kind: TASK", "kind: SUBTASK\nparent: APP-abcd");
+    let child = read(&child_text);
+    let without_parent = read(&child_text.replace("parent: APP-abcd\n", ""));
+    assert_eq!(
+        compare(&without_parent, &child, &child).unwrap_err(),
+        HeldReason::Placement
+    );
+}
+
+fn id(prefix: &str) -> EntityId {
+    format!("{prefix:0<52}").parse().unwrap()
 }
