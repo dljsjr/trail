@@ -77,9 +77,11 @@ fn cli(error: &Error) -> Option<Advice> {
 fn board_git(error: &trail_board_git::Error) -> Option<Advice> {
     match error {
         trail_board_git::Error::GitConfig(error) => git_config(error),
-        trail_board_git::Error::Transport(_)
-        | trail_board_git::Error::PushRejected { .. }
-        | trail_board_git::Error::RemoteName(_) => None,
+        trail_board_git::Error::Transport(trail_transport::Error::PushPermitMismatch { .. }) => Some(Advice::Bug),
+        trail_board_git::Error::PushRejected { remote, report } => report.refs.iter().any(|status| matches!(status,
+            trail_transport::PushRef::Refused { kind: trail_transport::Rejection::RemoteMoved, .. }
+        )).then(|| Advice::Hint(format!("Git remote `{remote}` changed. Run `trail sync {remote}` again to bring in its changes."))),
+        trail_board_git::Error::Transport(_) | trail_board_git::Error::RemoteName(_) => None,
         trail_board_git::Error::Backend(error) => backend(error),
         trail_board_git::Error::Store(error) => store(error),
         trail_board_git::Error::Board(error) => board(error),

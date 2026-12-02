@@ -1,4 +1,6 @@
-use std::{error::Error as StdError, io, iter};
+use std::{error::Error as StdError, fmt::Write, io, iter};
+
+use trail_transport::{GitExit, PushRef};
 
 use crate::advice::{Advice, advice};
 
@@ -22,9 +24,9 @@ impl Error {
     /// The message, then its causes in jj's form: one cause after `Caused by: `, several as a numbered list.
     /// Then the hint of each line that has one. A bug is an internal error, as in jj.
     pub fn report(&self) -> String {
-        let causes: Vec<_> = iter::successors(self.source(), |&error| error.source()).collect();
+        let errors: Vec<_> = iter::successors(self.source(), |&error| error.source()).collect();
         let advice: Vec<_> = iter::once(self as &(dyn StdError + 'static))
-            .chain(causes.iter().copied())
+            .chain(errors.iter().copied())
             .filter_map(advice)
             .collect();
         let label = if advice.contains(&Advice::Bug) {
@@ -33,6 +35,28 @@ impl Error {
             "Error"
         };
         let mut report = format!("{label}: {self}\n");
+        let mut causes = errors.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let mut accepted = Vec::new();
+        if let Error::Git(trail_board_git::Error::PushRejected { report, .. }) = self {
+            for status in &report.refs {
+                match status {
+                    PushRef::Updated(name) => {
+                        accepted.push(format!("Shared Git ref {}.", git_ref(name)))
+                    }
+                    PushRef::Refused { name, reason, .. } => {
+                        causes.push(format!("Git ref {}: {reason}", git_ref(name)))
+                    }
+                    PushRef::UpToDate(_) => {}
+                }
+            }
+            causes.extend(git_lines(&report.stderr).filter(|line| line.starts_with("remote:")));
+        }
+        for diagnostic in errors
+            .iter()
+            .filter_map(|error| error.downcast_ref::<GitExit>())
+        {
+            causes.extend(git_lines(&diagnostic.stderr));
+        }
         match causes.as_slice() {
             [] => {}
             [cause] => report.push_str(&format!("Caused by: {cause}\n")),
@@ -43,6 +67,9 @@ impl Error {
                 }
             }
         }
+        for line in accepted {
+            writeln!(report, "{line}").expect("writing to a string");
+        }
         for advice in advice {
             let hint = match advice {
                 Advice::Hint(hint) => hint,
@@ -52,6 +79,18 @@ impl Error {
         }
         report
     }
+}
+
+fn git_lines(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+    bytes.split(|&byte| byte == b'\n').filter_map(|line| {
+        let text = String::from_utf8_lossy(line);
+        let text = text.trim_end();
+        (!text.is_empty()).then(|| text.to_owned())
+    })
+}
+
+fn git_ref(bytes: &[u8]) -> String {
+    format!("`{}`", String::from_utf8_lossy(bytes).replace('`', "\\`"))
 }
 
 #[cfg(test)]

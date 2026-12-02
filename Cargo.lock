@@ -1870,6 +1870,7 @@ dependencies = [
  "trail-task",
  "trail-testkit",
  "trail-text",
+ "trail-transport",
  "trail-vocab",
 ]
 

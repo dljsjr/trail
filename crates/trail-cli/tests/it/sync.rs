@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 use crate::Trail;
 
@@ -220,6 +220,132 @@ fn adoption_and_fast_forward_record_tips_in_dependency_order() {
             .lines()
             .any(|line| line == format!("T task {expected}"))
     );
+}
+
+#[test]
+fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "First");
+    local.ok(&["sync"]);
+    let rival = Trail::default();
+    rival.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    rival.ok(&["sync"]);
+    rival.ok(&["task", "update", &task, "--desc", "Rival change"]);
+    rival.git(&["push", "origin", "refs/trail/tasks:refs/race/tasks"]);
+    let rival_tip = rival.git(&["rev-parse", "refs/trail/tasks"]);
+    local.ok(&["task", "update", &task, "--priority", "HIGH"]);
+    local.ok(&["project", "create", "EXTRA", "--name", "Extra"]);
+    let project_tip = local.git(&["rev-parse", "refs/trail/projects"]);
+    let calls = local.fixture.root().join("calls");
+    let hook = local.fixture.root().join("receive");
+    executable(
+        &hook,
+        &format!(
+            "printf 'push\\n' >> '{}'\ngit --git-dir=\"$1\" update-ref refs/trail/tasks {rival_tip}\nexec git receive-pack \"$@\"",
+            calls.display()
+        ),
+    );
+    local.git(&[
+        "config",
+        "remote.origin.receivepack",
+        hook.to_str().unwrap(),
+    ]);
+
+    let result = local.run(&["-f", "json", "sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result
+            .stderr
+            .contains("Git ref `refs/trail/tasks`: [rejected] (fetch first)"),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result
+            .stderr
+            .contains("Shared Git ref `refs/trail/projects`."),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result
+            .stderr
+            .contains("Hint: Git remote `origin` changed. Run `trail sync origin` again"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(fs::read_to_string(calls).unwrap(), "push\n");
+    let after = String::from_utf8(store_refs(&local, &upstream)).unwrap();
+    assert!(
+        after.contains(&format!("refs/trail/tasks {rival_tip}")),
+        "{after}"
+    );
+    assert!(
+        after.contains(&format!("refs/trail/projects {project_tip}")),
+        "{after}"
+    );
+}
+
+#[test]
+fn a_failed_fetch_prints_the_git_diagnostic_without_json_output() {
+    let local = Trail::initialized();
+    local.git(&["remote", "add", "origin", "../missing.git"]);
+
+    let result = local.run(&["-f", "json", "sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result
+            .stderr
+            .contains("Couldn't fetch Trail data from Git remote `origin`"),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result
+            .stderr
+            .contains("fatal: '../missing.git' does not appear to be a git repository"),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn a_remote_hook_refusal_keeps_the_servers_reason_instead_of_a_retry_hint() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    executable(
+        &upstream.join("hooks/pre-receive"),
+        "echo 'Ask a maintainer' >&2; exit 1",
+    );
+
+    let result = local.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result
+            .stderr
+            .contains("Git ref `refs/trail/config`: [remote rejected] (pre-receive hook declined)"),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result.stderr.contains("remote: Ask a maintainer"),
+        "{}",
+        result.stderr
+    );
+    assert!(!result.stderr.contains("changed. Run"), "{}", result.stderr);
+    assert!(store_refs(&local, &upstream).is_empty());
+}
+
+fn executable(path: &Path, script: &str) {
+    fs::write(path, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 fn new_task(trail: &Trail, title: &str) -> String {
