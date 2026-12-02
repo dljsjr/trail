@@ -82,6 +82,7 @@ fn task(directory: &Path, format: Format, command: TaskCommand) -> Result<String
             status: status.as_ref(),
             parent: parent.as_ref(),
         })?),
+        TaskCommand::History { task } => format.history(&board.task_history(&task)?),
         TaskCommand::Update {
             task,
             title,

@@ -39,7 +39,9 @@ trail-text = { path = "../trail-text" }
 trail-vocab = { path = "../trail-vocab" }
 
 [dev-dependencies]
+trail-fsync = { path = "../trail-fsync" }
 trail-layout = { path = "../trail-layout" }
+trail-nonce = { path = "../trail-nonce" }
 trail-op = { path = "../trail-op" }
 serde_json.workspace = true
 trail-testkit = { path = "../trail-testkit" }

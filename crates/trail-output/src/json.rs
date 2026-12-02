@@ -1,11 +1,14 @@
 use std::{collections::BTreeMap, path::Path};
 
 use serde_json::{Map, Value as Json, json};
-use trail_board::{Label, ProjectView, TaskView};
+use trail_board::{
+    Change, ConflictTarget, Content, Detail, FieldValue, Label, ProjectView, Set, TargetPart,
+    TaskView,
+};
 use trail_jcs::Value;
-use trail_payload::FieldName;
+use trail_payload::{ConflictKind, FieldName};
 
-use crate::field;
+use crate::{field, part_name};
 
 pub fn initialized(repository: &Path) -> Json {
     json!({"path": repository.display().to_string()})
@@ -44,6 +47,82 @@ pub fn project(project: &ProjectView) -> Json {
         "updated_at": project.updated_at.map(trail_timestamp::utc),
         "holds_newer_data": project.holds_newer_data,
     })
+}
+
+pub fn change(change: &Change) -> Json {
+    let (envelope, detail) = match &change.content {
+        Content::Understood { envelope, detail } => (Some(envelope), Some(detail)),
+        Content::NewerPayload { envelope } => (Some(envelope), None),
+        Content::NewerEnvelope => (None, None),
+    };
+    let (sets, conflict) = match detail {
+        Some(Detail::Created(sets) | Detail::Sets(sets)) => (Some(&sets[..]), Json::Null),
+        Some(Detail::Conflict { kind, targets }) => (Some(&[][..]), conflict(kind, targets)),
+        None => (None, Json::Null),
+    };
+    json!({
+        "id": change.id.to_string(),
+        "op": change.op,
+        "source": envelope.map(|envelope| envelope.source.as_str()),
+        "author": envelope.and_then(|envelope| envelope.author.as_ref()).map(identity),
+        "time": envelope.map(|envelope| trail_timestamp::utc(envelope.time)),
+        "set": sets.map(|sets| Json::Object(sets.iter().flat_map(set).collect())),
+        "conflict": conflict,
+        "resolves": change.resolves.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "understood": detail.is_some(),
+    })
+}
+
+fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> Json {
+    let targets: Vec<Json> = targets
+        .iter()
+        .map(|ConflictTarget { task, part }| {
+            let mut target = json!({"task": task.full(), "part": part_name(part)});
+            if let TargetPart::Relation { peer, .. } = part {
+                target["peer"] = json!(peer.full());
+            }
+            target
+        })
+        .collect();
+    match kind {
+        ConflictKind::Concurrent { .. } => json!({"kind": "concurrent", "targets": targets}),
+        ConflictKind::Rule { rule } => json!({"kind": "rule", "rule": rule, "targets": targets}),
+        ConflictKind::Other { kind, .. } => json!({"kind": kind.as_str(), "targets": targets}),
+    }
+}
+
+/// The members of `set`, named as `task show` names them.
+fn set(set: &Set) -> Vec<(String, Json)> {
+    match set {
+        Set::Field { name, value } => {
+            let value = match value {
+                FieldValue::Identity(label) => identity(label),
+                FieldValue::Value(value) => convert(value),
+            };
+            vec![(name.as_str().to_owned(), value)]
+        }
+        Set::Body(body) => vec![("body".to_owned(), json!(body))],
+        Set::Relation {
+            relation,
+            peer,
+            held,
+        } => {
+            let direction = if *held { "added" } else { "removed" };
+            vec![(
+                relation.as_str().to_owned(),
+                json!({direction: peer.full()}),
+            )]
+        }
+        Set::Placement {
+            project,
+            kind,
+            parent,
+        } => vec![
+            ("project".to_owned(), json!(project.full())),
+            ("kind".to_owned(), json!(kind)),
+            ("parent".to_owned(), json!(parent.as_ref().map(Label::full))),
+        ],
+    }
 }
 
 pub fn array(items: impl Iterator<Item = Json>) -> String {

@@ -1,7 +1,11 @@
-use trail_board::{Label, ProjectView, TaskView};
+use trail_board::{
+    Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, ProjectView, Set,
+    TargetPart, TaskView,
+};
 use trail_jcs::Value;
+use trail_payload::ConflictKind;
 
-use crate::{field, json};
+use crate::{field, json, part_name};
 
 pub fn task(task: &TaskView) -> String {
     let stored = |name| field(&task.fields, name).map(shown);
@@ -42,6 +46,121 @@ pub fn tasks(tasks: &[TaskView]) -> String {
         })
         .collect();
     table(rows, "No tasks found.")
+}
+
+pub fn history(changes: &[Change]) -> String {
+    changes.iter().map(change).collect::<Vec<_>>().join("\n\n")
+}
+
+fn change(change: &Change) -> String {
+    let newer = || format!("A change from a newer version of Trail: {}", change.op);
+    let (heading, mut lines) = match &change.content {
+        Content::Understood { envelope, detail } => (heading(envelope), effects(detail)),
+        Content::NewerPayload { envelope } => (heading(envelope), vec![newer()]),
+        Content::NewerEnvelope => (newer(), Vec::new()),
+    };
+    match change.resolves.len() {
+        0 => {}
+        1 => lines.push("Resolved a conflict".to_owned()),
+        count => lines.push(format!("Resolved {count} conflicts")),
+    }
+    [heading]
+        .into_iter()
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n  ")
+}
+
+/// The lines that say what a change did, without their indentation.
+fn effects(detail: &Detail) -> Vec<String> {
+    match detail {
+        Detail::Created(sets) => ["Created the task".to_owned()]
+            .into_iter()
+            .chain(sets.iter().flat_map(set))
+            .collect(),
+        Detail::Sets(sets) => sets.iter().flat_map(set).collect(),
+        Detail::Conflict { kind, targets } => vec![conflict(kind, targets)],
+    }
+}
+
+fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> String {
+    let kind = match kind {
+        ConflictKind::Concurrent { .. } => String::new(),
+        ConflictKind::Rule { rule } => format!(" (rule {rule})"),
+        ConflictKind::Other { kind, .. } => format!(" (kind {})", kind.as_str()),
+    };
+    let targets: Vec<String> = targets
+        .iter()
+        .map(|ConflictTarget { task, part }| {
+            let target = format!("{} {}", task.full(), part_name(part));
+            match part {
+                TargetPart::Relation { peer, .. } => format!("{target} {}", peer.full()),
+                _ => target,
+            }
+        })
+        .collect();
+    format!("Recorded a conflict{kind}: {}", targets.join(", "))
+}
+
+fn heading(envelope: &Envelope) -> String {
+    let mut heading = format!(
+        "{}  {}",
+        trail_timestamp::utc(envelope.time),
+        envelope.source.as_str()
+    );
+    if let Some(author) = &envelope.author {
+        heading = format!("{heading}  {}", identity(author));
+    }
+    heading
+}
+
+fn set(set: &Set) -> Vec<String> {
+    match set {
+        Set::Field { name, value } => {
+            let value = match value {
+                FieldValue::Identity(label) => Some(identity(label)),
+                FieldValue::Value(Value::Null) => None,
+                FieldValue::Value(value) => Some(shown(value)),
+            };
+            member(name.as_str(), value.as_deref())
+        }
+        Set::Body(body) => member("body", Some(body.as_str()).filter(|body| !body.is_empty())),
+        Set::Relation {
+            relation,
+            peer,
+            held,
+        } => {
+            let verb = if *held { "Added" } else { "Removed" };
+            vec![format!("{verb} {} {}", relation.as_str(), peer.full())]
+        }
+        Set::Placement {
+            project,
+            kind,
+            parent,
+        } => [
+            member("project", Some(&project.full())),
+            member("kind", Some(kind)),
+            member("parent", parent.as_ref().map(Label::full).as_deref()),
+        ]
+        .concat(),
+    }
+}
+
+/// `name: value`, or the lines of a value that has several below the name.
+fn member(name: &str, value: Option<&str>) -> Vec<String> {
+    match value {
+        None => vec![format!("{name}: (none)")],
+        Some(value) if value.contains('\n') => [format!("{name}:")]
+            .into_iter()
+            .chain(
+                value
+                    .trim_end_matches('\n')
+                    .split('\n')
+                    .map(|line| format!("  {line}")),
+            )
+            .collect(),
+        Some(value) => vec![format!("{name}: {value}")],
+    }
 }
 
 pub fn project(project: &ProjectView) -> String {

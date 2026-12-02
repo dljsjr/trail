@@ -51,7 +51,9 @@ pub struct Envelope {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Detail {
-    /// The parts that the change sets. A `create` sets every part.
+    /// The initial values of the parts, as the `create` set them.
+    Created(Vec<Set>),
+    /// The parts that the change sets.
     Sets(Vec<Set>),
     /// A recorded conflict, which sets nothing.
     Conflict {
@@ -157,7 +159,7 @@ impl Reader<'_> {
 
     fn detail(&self, payload: &Payload) -> Detail {
         match payload {
-            Payload::Create(create) => Detail::Sets(self.initial(create)),
+            Payload::Create(create) => Detail::Created(self.initial(create)),
             Payload::Conflict(conflict) => Detail::Conflict {
                 kind: conflict.kind.clone(),
                 targets: conflict

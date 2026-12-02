@@ -110,6 +110,11 @@ pub enum TaskCommand {
         #[arg(long)]
         parent: Option<TaskRef>,
     },
+    /// Show a task's changes, oldest first
+    History {
+        #[arg(help = TASK_HELP)]
+        task: TaskRef,
+    },
     /// Change fields of a task
     Update {
         #[arg(help = TASK_HELP)]

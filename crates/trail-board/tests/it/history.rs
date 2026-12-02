@@ -69,7 +69,7 @@ fn detail(change: &Change) -> &Detail {
 }
 
 fn sets(change: &Change) -> &[Set] {
-    let Detail::Sets(sets) = detail(change) else {
+    let (Detail::Created(sets) | Detail::Sets(sets)) = detail(change) else {
         panic!("expected a change that sets parts: {change:?}");
     };
     sets
@@ -134,6 +134,7 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
         assert_eq!(Some(envelope(change).time), time);
     }
     assert_eq!(create.id, created.id.to_string().parse().unwrap());
+    assert!(matches!(detail(create), Detail::Created(_)));
     assert_eq!(
         sets(create),
         [

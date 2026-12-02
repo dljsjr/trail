@@ -1,4 +1,5 @@
 mod format;
+mod history;
 mod projects;
 mod tasks;
 
