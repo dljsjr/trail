@@ -1870,6 +1870,7 @@ dependencies = [
  "trail-keys",
  "trail-page",
  "trail-payload",
+ "trail-vocab",
 ]
 
 [[package]]

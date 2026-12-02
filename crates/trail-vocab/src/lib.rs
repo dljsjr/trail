@@ -25,6 +25,7 @@ macro_rules! vocabulary {
         pub struct Vocabulary {
             $($values: Vec<$value>,)*
             closed_task_statuses: Vec<TaskStatus>,
+            task_identity_fields: &'static [&'static str],
         }
 
         impl Vocabulary {
@@ -126,6 +127,10 @@ impl Vocabulary {
             .any(|closed| Some(closed.as_str()) == stored_status)
     }
 
+    pub fn task_identity_fields(&self) -> &[&str] {
+        self.task_identity_fields
+    }
+
     pub fn format_1() -> Self {
         Self {
             task_statuses: words(
@@ -138,6 +143,7 @@ impl Vocabulary {
                 TaskStatus,
             ),
             closed_task_statuses: words([CLOSED_STATUS], TaskStatus),
+            task_identity_fields: &["assignee", "reporter"],
             task_kinds: words([TASK_KIND, "BUG", SUBTASK_KIND], TaskKind),
             task_priorities: words(["LOW", DEFAULT_PRIORITY, "HIGH"], TaskPriority),
             task_resolutions: words(["DONE", "WONTFIX"], TaskResolution),

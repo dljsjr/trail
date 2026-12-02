@@ -1,19 +1,26 @@
-use trail_drift::{HeldReason, PageContext};
+use trail_drift::{HeldReason, IdentityKey, PageContext, PageKeys, PageKind};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{BoardKeys, TaskKeyEntry};
 use trail_page::{Page, parse};
 use trail_payload::{Assignment, Relation};
+use trail_vocab::Vocabulary;
 
 fn compare(edited: &Page, base: &Page, tip: &Page) -> Result<Vec<Assignment>, HeldReason> {
     let no_keys = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &no_keys,
+        identities: &[],
+    };
     trail_drift::compare(
         edited,
         base,
         tip,
         &PageContext {
-            base_keys: &no_keys,
-            tip_keys: &no_keys,
+            kind: PageKind::Task,
+            base: keys,
+            tip: keys,
+            vocabulary: &Vocabulary::format_1(),
         },
     )
 }
@@ -117,29 +124,42 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
     let old_peer = id("abcd0");
     let retained = id("aced");
     let added = id("ad00");
-    let remote_added = id("aef0");
-    let base_entries = [old_peer, retained, added, remote_added].map(|id| TaskKeyEntry {
+    let remote_added = id("abcd1");
+    let base_entries = [old_peer, retained, added].map(|id| TaskKeyEntry {
         id,
         project_key: Some(&project),
         legacy_key: None,
     });
-    let tip_entries =
-        [old_peer, retained, added, remote_added, id("abcd1")].map(|id| TaskKeyEntry {
-            id,
-            project_key: Some(&project),
-            legacy_key: None,
-        });
+    let tip_entries = [old_peer, retained, added, remote_added].map(|id| TaskKeyEntry {
+        id,
+        project_key: Some(&project),
+        legacy_key: None,
+    });
     let base_keys = BoardKeys::new(&base_entries, Default::default());
     let tip_keys = BoardKeys::new(&tip_entries, Default::default());
     let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
-    let tip = task("title: First\nrelated: [APP-abcd0, APP-aced, APP-aef0]", "");
-    let file = task("title: First\nrelated: [APP-ad00, APP-ace, APP-ad00]", "");
+    let tip = task(
+        "title: First\nrelated: [APP-abcd0, APP-aced, APP-abcd1]",
+        "",
+    );
+    let file = task(
+        "title: First\nrelated: [APP-ad00, APP-abcd, APP-abcd1, APP-ad00]",
+        "",
+    );
     let context = PageContext {
-        base_keys: &base_keys,
-        tip_keys: &tip_keys,
+        kind: PageKind::Task,
+        base: PageKeys {
+            tasks: &base_keys,
+            identities: &[],
+        },
+        tip: PageKeys {
+            tasks: &tip_keys,
+            identities: &[],
+        },
+        vocabulary: &Vocabulary::format_1(),
     };
 
-    let expected = [(old_peer, false), (added, true)].map(|(peer, held)| Assignment::Relation {
+    let expected = [(retained, false), (added, true)].map(|(peer, held)| Assignment::Relation {
         relation: Relation {
             relation: "related".parse().unwrap(),
             peer,
@@ -181,6 +201,90 @@ fn a_placement_edit_is_held_as_one_change() {
     assert_eq!(
         compare(&without_parent, &child, &child).unwrap_err(),
         HeldReason::Placement
+    );
+}
+
+#[test]
+fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
+    let alice = id("abcd");
+    let bob = id("bb00");
+    let carol = id("ca00");
+    let identities = [
+        IdentityKey {
+            id: alice,
+            name: Some("Alice"),
+            aliases: &["Ali"],
+        },
+        IdentityKey {
+            id: bob,
+            name: Some("Bob"),
+            aliases: &[],
+        },
+        IdentityKey {
+            id: carol,
+            name: Some("Carol"),
+            aliases: &[],
+        },
+        IdentityKey {
+            id: id("abce"),
+            name: Some("Alice"),
+            aliases: &[],
+        },
+    ];
+    let no_tasks = BoardKeys::new(&[], Default::default());
+    let context = PageContext {
+        kind: PageKind::Task,
+        base: PageKeys {
+            tasks: &no_tasks,
+            identities: &identities[..3],
+        },
+        tip: PageKeys {
+            tasks: &no_tasks,
+            identities: &identities,
+        },
+        vocabulary: &Vocabulary::format_1(),
+    };
+    let base = task("title: First\nreporter: Alice\nassignee: Bob", "");
+    let tip = task("title: First\nreporter: Alice (abcd)\nassignee: Bob", "");
+    let file = task("title: First\nreporter: Ali\nassignee: Carol (ca)", "");
+
+    assert_eq!(
+        trail_drift::compare(&file, &base, &tip, &context).unwrap(),
+        [Assignment::Field {
+            field: "assignee".parse().unwrap(),
+            value: Value::String(carol.to_string())
+        }]
+    );
+}
+
+#[test]
+fn project_details_can_be_edited_but_the_key_is_held() {
+    let text = "---\nkey: APP\nname: Application\ncreated_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z\n---\n";
+    let base = read(text);
+    let new_name = read(&text.replace("name: Application", "name: Program"));
+    let new_key = read(&text.replace("key: APP", "key: XYZ"));
+    let no_tasks = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &no_tasks,
+        identities: &[],
+    };
+    let context = PageContext {
+        kind: PageKind::Project,
+        base: keys,
+        tip: keys,
+        vocabulary: &Vocabulary::format_1(),
+    };
+
+    assert_eq!(
+        trail_drift::compare(&new_key, &base, &base, &context).unwrap_err(),
+        HeldReason::ProjectKey
+    );
+    assert_eq!(
+        trail_drift::compare(&new_name, &base, &base, &context).unwrap(),
+        [Assignment::Field {
+            field: "name".parse().unwrap(),
+            value: Value::String("Program".into())
+        }]
     );
 }
 
