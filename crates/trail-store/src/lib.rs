@@ -6,6 +6,7 @@ use trail_id::{EntityId, OpId};
 use trail_layout::StoreRef;
 use trail_op::{EntityType, OpKind, Record};
 
+mod added;
 mod shared;
 mod snapshot;
 mod stored_log;

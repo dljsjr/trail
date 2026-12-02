@@ -1,3 +1,4 @@
+mod added;
 mod concurrent;
 mod gc;
 mod messages;

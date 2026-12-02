@@ -83,27 +83,90 @@ fn locations<B: Backend>(
     expected: EntityType,
     root: B::Id,
 ) -> Result<Locations<B::Id>, Error> {
-    let mut locations = BTreeMap::new();
-    for ty in directories(backend, root)? {
+    Ok(changed_logs(backend, expected, None, root)?
+        .into_iter()
+        .map(|log| ((log.entity_type, log.entity), log.new))
+        .collect())
+}
+
+/// A log whose tree in one ref tree isn't the one in another.
+pub(crate) struct ChangedLog<I> {
+    pub entity_type: TypeName,
+    pub entity: EntityId,
+    pub old: Option<I>,
+    pub new: I,
+}
+
+/// The logs of the ref tree `new` that differ from those of `old`, or all of
+/// them without `old`. Subtrees that both hold are not read.
+pub(crate) fn changed_logs<B: Backend>(
+    backend: &B,
+    expected: EntityType,
+    old: Option<B::Id>,
+    new: B::Id,
+) -> Result<Vec<ChangedLog<B::Id>>, Error> {
+    let mut logs = Vec::new();
+    if old == Some(new) {
+        return Ok(logs);
+    }
+    for ty in changed_directories(backend, old, new)? {
         let name = type_directory(expected, &ty.name).map_err(|source| Error::Layout {
-            tree: root.to_string(),
+            tree: new.to_string(),
             source,
         })?;
-        for c0 in directories(backend, ty.id)? {
-            for c1 in directories(backend, c0.id)? {
-                for leaf in directories(backend, c1.id)? {
-                    let id = parse_entity_directory([&c0.name, &c1.name], &leaf.name).map_err(
+        for c0 in changed_directories(backend, ty.old, ty.new)? {
+            for c1 in changed_directories(backend, c0.old, c0.new)? {
+                for leaf in changed_directories(backend, c1.old, c1.new)? {
+                    let entity = parse_entity_directory([&c0.name, &c1.name], &leaf.name).map_err(
                         |source| Error::Layout {
-                            tree: c1.id.to_string(),
+                            tree: c1.new.to_string(),
                             source,
                         },
                     )?;
-                    locations.insert((name.clone(), id), leaf.id);
+                    logs.push(ChangedLog {
+                        entity_type: name.clone(),
+                        entity,
+                        old: leaf.old,
+                        new: leaf.new,
+                    });
                 }
             }
         }
     }
-    Ok(locations)
+    Ok(logs)
+}
+
+/// A directory that a tree holds differently from the tree it is compared
+/// with, which holds `old` under the same name.
+struct ChangedDirectory<I> {
+    name: Vec<u8>,
+    old: Option<I>,
+    new: I,
+}
+
+fn changed_directories<B: Backend>(
+    backend: &B,
+    old: Option<B::Id>,
+    new: B::Id,
+) -> Result<Vec<ChangedDirectory<B::Id>>, Error> {
+    let before = old
+        .map(|tree| directories(backend, tree))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(directories(backend, new)?
+        .into_iter()
+        .filter_map(|entry| {
+            let old = before
+                .binary_search_by(|other| other.name.cmp(&entry.name))
+                .ok()
+                .map(|position| before[position].id);
+            (old != Some(entry.id)).then_some(ChangedDirectory {
+                name: entry.name,
+                old,
+                new: entry.id,
+            })
+        })
+        .collect())
 }
 
 pub(crate) fn directories<B: Backend>(

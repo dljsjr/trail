@@ -128,7 +128,9 @@ fn name_of(record: &Record) -> ChunkName {
     ChunkName::new(record.lamport(), record.id())
 }
 
-fn read_chunk(name: &ChunkName, bytes: &[u8]) -> Result<Vec<Record>, Error> {
+/// The records of one chunk. Only [`Log::read`] checks the arrangement of a
+/// whole log.
+pub fn read_chunk(name: &ChunkName, bytes: &[u8]) -> Result<Vec<Record>, Error> {
     let lines = bytes
         .strip_suffix(b"\n")
         .ok_or_else(|| Error::MissingLineFeed(name.clone()))?;

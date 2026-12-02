@@ -1,9 +1,12 @@
+use std::collections::BTreeSet;
+
 use trail_backend::{BLOB_MODE, Backend, TREE_MODE};
-use trail_id::EntityId;
+use trail_id::{EntityId, OpId};
 use trail_name::TypeName;
+use trail_op::Record;
 use trail_prolly::{ChunkName, Entry, Log, Tail};
 
-use crate::{Error, StoredLog};
+use crate::{Error, StoredLog, snapshot::ChangedLog};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -42,6 +45,103 @@ pub(crate) fn read<B: Backend>(
         tree: tree.to_string(),
         source: Box::new(source),
     })
+}
+
+/// The records of a changed log that its old tree doesn't hold.
+pub(crate) fn added<B: Backend>(
+    backend: &B,
+    log: &ChangedLog<B::Id>,
+) -> Result<Vec<Record>, Error> {
+    let read = || -> Result<_, Error> {
+        let Differing { fresh, stale } = differing_chunks(backend, log.old, log.new)?;
+        let held: BTreeSet<OpId> = records(backend, &stale)?.iter().map(Record::id).collect();
+        let mut added = records(backend, &fresh)?;
+        added.retain(|record| !held.contains(&record.id()));
+        for record in &added {
+            if record.entity() != log.entity || record.entity_type() != log.entity_type.as_str() {
+                return Err(Error::WrongRecord(record.id()));
+            }
+        }
+        Ok(added)
+    };
+    read().map_err(|source| Error::InvalidLog {
+        entity: log.entity,
+        tree: log.new.to_string(),
+        source: Box::new(source),
+    })
+}
+
+/// The history parts that only one of two log trees holds.
+struct Differing<I> {
+    fresh: Vec<Child<I>>,
+    stale: Vec<Child<I>>,
+}
+
+/// A subtree that both logs hold is not read, at whatever level it is.
+fn differing_chunks<B: Backend>(
+    backend: &B,
+    old: Option<B::Id>,
+    new: B::Id,
+) -> Result<Differing<B::Id>, Error> {
+    let new_height = height(backend, new)?;
+    let old_height = old.map(|tree| height(backend, tree)).transpose()?;
+    let (mut fresh, mut stale) = (Vec::new(), Vec::new());
+    for level in (1..=new_height.max(old_height.unwrap_or(0))).rev() {
+        if level == new_height {
+            fresh.push(new);
+        }
+        if old_height == Some(level) {
+            stale.extend(old);
+        }
+        drop_shared(&mut fresh, &mut stale, |&tree| tree);
+        if level > 1 {
+            fresh = ids(children(backend, &fresh)?);
+            stale = ids(children(backend, &stale)?);
+        }
+    }
+    let (mut fresh, mut stale) = (children(backend, &fresh)?, children(backend, &stale)?);
+    drop_shared(&mut fresh, &mut stale, |child| child.id);
+    Ok(Differing { fresh, stale })
+}
+
+/// The number of tree levels of a log, down to its history parts.
+fn height<B: Backend>(backend: &B, tree: B::Id) -> Result<usize, Error> {
+    let first = read_node(backend, tree)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::EmptyTree(tree.to_string()))?;
+    Ok(match first.kind {
+        Kind::Chunk => 1,
+        Kind::Index => 1 + height(backend, first.id)?,
+    })
+}
+
+fn children<B: Backend>(backend: &B, trees: &[B::Id]) -> Result<Vec<Child<B::Id>>, Error> {
+    let mut children = Vec::new();
+    for &tree in trees {
+        children.extend(read_node(backend, tree)?);
+    }
+    Ok(children)
+}
+
+fn ids<I>(children: Vec<Child<I>>) -> Vec<I> {
+    children.into_iter().map(|child| child.id).collect()
+}
+
+fn drop_shared<T, I: Copy + Ord>(left: &mut Vec<T>, right: &mut Vec<T>, id: impl Fn(&T) -> I) {
+    let in_left: BTreeSet<I> = left.iter().map(&id).collect();
+    let in_right: BTreeSet<I> = right.iter().map(&id).collect();
+    left.retain(|item| !in_right.contains(&id(item)));
+    right.retain(|item| !in_left.contains(&id(item)));
+}
+
+fn records<B: Backend>(backend: &B, chunks: &[Child<B::Id>]) -> Result<Vec<Record>, Error> {
+    let mut records = Vec::new();
+    for chunk in chunks {
+        let bytes = backend.blob(chunk.id).map_err(Error::backend)?;
+        records.extend(trail_prolly::read_chunk(&chunk.name, &bytes)?);
+    }
+    Ok(records)
 }
 
 fn read_entries<B: Backend>(backend: &B, tree: B::Id) -> Result<Vec<Entry>, Error> {
