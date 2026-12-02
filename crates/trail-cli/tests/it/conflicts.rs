@@ -175,6 +175,39 @@ fn body_conflicts_are_written_after_frontmatter_and_listed_in_show() {
 }
 
 #[test]
+fn a_hand_edit_inside_a_rendered_body_conflict_is_held_without_writing_a_change() {
+    let trail = repo();
+    let task = Item::new(&trail, "Body conflict");
+    let [first, second] = [r#"{"body":"Body side one"}"#, r#"{"body":"Body side two"}"#]
+        .map(|payload| task.record(OpKind::SetBody, 2, payload, vec![]));
+    let conflict = task.conflict("body", &[&first, &second]);
+    append_records(|| trail.backend(), &[first, second, conflict]);
+    refresh_pages(&trail);
+    let path = trail.dir.join(format!(".trail/tasks/APP/{}.md", task.key));
+    let rendered = task_page(&trail, &task);
+    assert!(rendered.contains("<<<<<<< conflict body"));
+    let edited = rendered.replace("\nBody side one\n", "\nChanged inside the block\n");
+    assert_ne!(edited, rendered);
+    std::fs::write(&path, &edited).unwrap();
+    let before = trail.git(&["rev-parse", "refs/trail/tasks"]);
+
+    let run = trail.run(&["task", "show", &task.key]);
+
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr
+            .contains(&format!("Can't read task `{}`", task.key))
+    );
+    assert!(
+        run.stderr
+            .contains("Trail can't import changes to a conflict block yet")
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), edited);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), before);
+}
+
+#[test]
 fn a_rule_note_in_a_task_log_is_written_on_the_target_project_page() {
     let trail = repo();
     let task = Item::new(&trail, "Task with a rule conflict");
