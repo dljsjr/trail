@@ -377,7 +377,6 @@ fn compare_file(
             identities: &tip_identities,
         },
         alternate,
-        tip_fields: &latest.projection.fields,
         vocabulary,
     };
     let plan = trail_drift::compare(&edited, &base_page, &tip_page, &context)?;
@@ -386,6 +385,23 @@ fn compare_file(
         open_conflicts_for(latest, &part).next().is_some()
             || latest.projection.value_for(&part) != Some(assignment.clone().into())
     });
+    let assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
+    if matches!(kind, PageKind::Task) {
+        trail_task::check_resolution_change(
+            vocabulary,
+            |key| {
+                latest
+                    .projection
+                    .fields
+                    .get(&key.parse().expect("known field name"))
+            },
+            assignments.iter().filter_map(|edit| match edit {
+                Assignment::Field { field, value } => Some((field, value)),
+                _ => None,
+            }),
+        )
+        .map_err(trail_drift::HeldReason::from)?;
+    }
     let notes = plan
         .removed_notes
         .into_iter()
@@ -393,7 +409,7 @@ fn compare_file(
         .collect::<Result<_, _>>()?;
     Ok(FileEdit {
         ty,
-        assignments: plan.assignments.into_iter().chain(replacements).collect(),
+        assignments,
         notes,
     })
 }

@@ -11,7 +11,7 @@ use crate::{
     Board, BoardRenderer, BoardView, Error, IdentityConfig, TaskView,
     project::resolve_project,
     state::{Entity, State},
-    write::{Change, Command},
+    write::{Change, Command, EntityEdits},
 };
 
 #[derive(Debug, Default)]
@@ -160,7 +160,7 @@ fn task_command<'a>(
         ty: EntityType::Task,
         change: Change::Edit(
             previous,
-            crate::write::EntityEdits {
+            EntityEdits {
                 assignments,
                 ..Default::default()
             },

@@ -17,6 +17,51 @@ priority: LOW
 >>>>>>> conflict field priority: side 2 of 2";
 
 #[test]
+fn a_removed_unknown_note_counts_only_if_every_recorded_rendering_showed_it() {
+    let note = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
+    let base = task(
+        &format!(
+            "title: First\n<<<<<<< conflict note future_kind {note}\nNote text.\n>>>>>>> conflict note future_kind {note} ends"
+        ),
+        "",
+    );
+    let alternate = task("title: First", "");
+    let edited = task("title: Edited", "");
+    let tasks = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &tasks,
+        identities: &[],
+    };
+    for (alternate, removed_notes) in [
+        (None, vec![note.parse().unwrap()]),
+        (Some((&alternate, keys)), vec![]),
+    ] {
+        let result = trail_drift::compare(
+            &edited,
+            &base,
+            &base,
+            &PageContext {
+                kind: PageKind::Task,
+                base: keys,
+                tip: keys,
+                alternate,
+                vocabulary: &Vocabulary::format_1(),
+            },
+        )
+        .unwrap();
+        assert_eq!(result.removed_notes, removed_notes);
+        assert!(result.replacements.is_empty());
+        assert_eq!(
+            result.assignments,
+            [Assignment::Field {
+                field: "title".parse().unwrap(),
+                value: Value::String("Edited".into())
+            }]
+        );
+    }
+}
+
+#[test]
 fn removing_a_field_block_without_a_plain_line_is_held() {
     let base = task(PRIORITY, "");
     let edited = task("title: First", "");
@@ -102,7 +147,6 @@ assignee: Bob
         kind: PageKind::Task,
         base: keys,
         tip: keys,
-        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -138,7 +182,6 @@ fn a_plain_value_already_shown_by_an_alternate_rendering_is_not_a_choice() {
         kind: PageKind::Task,
         base: keys,
         tip: keys,
-        tip_fields: &Default::default(),
         alternate: Some((&alternate, keys)),
         vocabulary: &Vocabulary::format_1(),
     };

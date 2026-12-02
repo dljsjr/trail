@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
@@ -75,7 +75,6 @@ pub struct PageContext<'a> {
     pub kind: PageKind,
     pub base: PageKeys<'a>,
     pub tip: PageKeys<'a>,
-    pub tip_fields: &'a BTreeMap<FieldName, Value>,
     pub alternate: Option<(&'a Page, PageKeys<'a>)>,
     pub vocabulary: &'a Vocabulary,
 }
@@ -225,23 +224,6 @@ pub fn compare(
         } else {
             plan.assignments.push(assignment);
         }
-    }
-    if matches!(context.kind, PageKind::Task) {
-        trail_task::check_resolution_change(
-            context.vocabulary,
-            |key| {
-                context
-                    .tip_fields
-                    .get(&key.parse().expect("known field name"))
-            },
-            plan.assignments
-                .iter()
-                .chain(&plan.replacements)
-                .filter_map(|edit| match edit {
-                    Assignment::Field { field, value } => Some((field, value)),
-                    _ => None,
-                }),
-        )?;
     }
     let file_relations = relations(edited, |peer| {
         resolve_task(

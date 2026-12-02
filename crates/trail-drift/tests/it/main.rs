@@ -26,7 +26,6 @@ fn plan(edited: &Page, base: &Page, tip: &Page) -> Result<ImportPlan, HeldReason
             kind: PageKind::Task,
             base: keys,
             tip: keys,
-            tip_fields: &fields(tip),
             alternate: None,
             vocabulary: &Vocabulary::format_1(),
         },
@@ -164,7 +163,6 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
             tasks: &tip_keys,
             identities: &[],
         },
-        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -254,7 +252,6 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
             tasks: &no_tasks,
             identities: &identities,
         },
-        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -288,7 +285,6 @@ fn project_details_can_be_edited_but_the_key_is_held() {
         kind: PageKind::Project,
         base: keys,
         tip: keys,
-        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -337,24 +333,6 @@ fn changed_vocabulary_values_must_be_valid_and_are_stored_in_their_standard_form
 }
 
 #[test]
-fn closing_a_task_with_a_hand_edit_needs_a_valid_resolution() {
-    let base = task("title: First\nstatus: IN PROGRESS", "");
-    let closed = task("title: First\nstatus: COMPLETE", "");
-    let resolved = task("title: First\nstatus: COMPLETE\nresolution: DONE", "");
-
-    assert!(compare(&closed, &base, &base).is_err());
-    assert_eq!(compare(&resolved, &base, &base).unwrap().len(), 2);
-
-    let reopened = task("title: First\nstatus: IN PROGRESS\nresolution: DONE", "");
-    let cleared = task("title: First\nstatus: IN PROGRESS\nresolution: null", "");
-    assert_eq!(
-        compare(&reopened, &resolved, &resolved).unwrap_err(),
-        HeldReason::Resolution(trail_task::Error::ResolutionOnOpenTask)
-    );
-    assert_eq!(compare(&cleared, &resolved, &resolved).unwrap().len(), 2);
-}
-
-#[test]
 fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
     let identities = ["abcd", "abce"].map(|prefix| IdentityKey {
         id: id(prefix),
@@ -370,7 +348,6 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         kind: PageKind::Task,
         base: keys,
         tip: keys,
-        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -485,7 +462,6 @@ fn replacing_a_project_key_block_is_held_as_a_rename() {
         kind: PageKind::Project,
         base: keys,
         tip: keys,
-        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -494,16 +470,6 @@ fn replacing_a_project_key_block_is_held_as_a_rename() {
         trail_drift::compare(&edited, &base, &edited, &context).unwrap_err(),
         HeldReason::ProjectKey
     );
-}
-
-fn fields(page: &Page) -> std::collections::BTreeMap<trail_payload::FieldName, Value> {
-    page.frontmatter
-        .iter()
-        .filter_map(|(name, entry)| match entry {
-            trail_page::Entry::Value(value) => Some((name.as_str().parse().ok()?, value.clone())),
-            trail_page::Entry::List(_) => None,
-        })
-        .collect()
 }
 
 fn id(prefix: &str) -> EntityId {
