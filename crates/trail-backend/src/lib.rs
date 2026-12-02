@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, error::Error, fmt::Display};
+use std::{collections::BTreeMap, error::Error, fmt::Display, path::PathBuf};
 
 use trail_layout::{RemoteName, STORE_REF_PREFIX, StoreRef};
 use trail_op::EntityType;
@@ -100,4 +100,13 @@ pub trait Backend {
         expected: Option<Self::Id>,
         new: Self::Id,
     ) -> Result<Swap<Self::Id>, Self::Error>;
+
+    /// The file in which a running `git gc` names itself, for a repository
+    /// that `git gc` can run in.
+    fn gc_pid(&self) -> Option<PathBuf>;
+
+    /// Reads the object store as it is now, after a ref moved to `commit`.
+    /// Writes again, durably, each object written under `guard` that the store
+    /// no longer holds, from the bytes that the guard kept.
+    fn read_back(&self, guard: &Self::Guard<'_>, commit: Self::Id) -> Result<(), Self::Error>;
 }

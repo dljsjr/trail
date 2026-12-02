@@ -8,15 +8,17 @@ use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_prolly::Tail;
 
-use crate::{Error, RefObserver, Snapshot, Store, move_ref, stored_log, tree_edits::TreeEdits};
+use crate::{
+    Error, HeldLock, RefObserver, Snapshot, Store, move_ref, stored_log, tree_edits::TreeEdits,
+};
 
 pub struct Locked<'a, B: Backend> {
     store: &'a Store<B>,
-    guard: B::Guard<'a>,
+    lock: HeldLock<'a, B>,
 }
 
 pub struct Txn<'a, 'store, B: Backend> {
-    lock: &'a Locked<'store, B>,
+    locked: &'a Locked<'store, B>,
     snapshot: Snapshot<'store, B>,
     entity_type: EntityType,
     type_name: TypeName,
@@ -49,9 +51,10 @@ pub struct Receipt<I> {
 }
 
 impl<B: Backend> Store<B> {
-    pub fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Locked<'_, B>, Error> {
-        let guard = self.backend.lock(waiting).map_err(Error::backend)?;
-        Ok(Locked { store: self, guard })
+    /// `waiting` reports what the lock, or a write under it, waits for.
+    pub fn lock<'a>(&'a self, waiting: impl Fn(&dyn Display) + 'a) -> Result<Locked<'a, B>, Error> {
+        let lock = HeldLock::acquire(&self.backend, waiting)?;
+        Ok(Locked { store: self, lock })
     }
 }
 
@@ -59,7 +62,7 @@ impl<'store, B: Backend> Locked<'store, B> {
     pub fn txn(&self, ty: EntityType) -> Result<Txn<'_, 'store, B>, Error> {
         let snapshot = self.store.snapshot(ty)?;
         Ok(Txn {
-            lock: self,
+            locked: self,
             snapshot,
             entity_type: ty,
             type_name: ty.as_str().parse().expect("known type names are valid"),
@@ -181,7 +184,8 @@ impl<B: Backend> Txn<'_, '_, B> {
             }
         }
         let backend = self.snapshot.backend;
-        let guard = &self.lock.guard;
+        let lock = &self.locked.lock;
+        let guard = &lock.guard;
         let old = self.snapshot.tip;
         let tree = edits.write(backend, guard, self.snapshot.root)?;
         let new = backend
@@ -200,7 +204,7 @@ impl<B: Backend> Txn<'_, '_, B> {
             .into_values()
             .flat_map(|pending| pending.records)
             .collect();
-        move_ref(backend, guard, name, old, new, &appended, observer)?;
+        move_ref(backend, lock, name, old, new, &appended, observer)?;
         Ok(Receipt { name, old, new })
     }
 }

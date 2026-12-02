@@ -1,0 +1,15 @@
+[package]
+name = "trail-gc-guard"
+description = "Confirm a ref movement against an overlapping git gc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+thiserror.workspace = true
+trail-backend = { path = "../trail-backend" }

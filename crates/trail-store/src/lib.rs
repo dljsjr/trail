@@ -88,6 +88,8 @@ pub enum Error {
     },
     #[error(transparent)]
     Prolly(#[from] trail_prolly::Error),
+    #[error(transparent)]
+    Guard(#[from] trail_gc_guard::Error),
     #[error("Trail data is damaged: change {0} is stored in the wrong history")]
     WrongRecord(OpId),
     #[error("Trail data is damaged: the history of item {entity} in Git tree {tree} isn't valid")]
@@ -176,12 +178,12 @@ impl<B: Backend> Store<B> {
         backend: B,
         min_key_length: MinKeyLength,
         meta: &CommitMeta<'_>,
-        waiting: impl FnOnce(&dyn Display),
+        waiting: impl Fn(&dyn Display),
         observer: &mut dyn RefObserver<B::Id>,
     ) -> Result<Self, Error> {
         let config = {
-            let guard = backend.lock(waiting).map_err(Error::backend)?;
-            shared::create(&backend, &guard, min_key_length, meta, observer)?
+            let lock = HeldLock::acquire(&backend, waiting)?;
+            shared::create(&backend, &lock, min_key_length, meta, observer)?
         };
         Ok(Self { backend, config })
     }
@@ -195,9 +197,31 @@ impl<B: Backend> Store<B> {
     }
 }
 
-fn move_ref<B: Backend>(
+/// Reports a wait to the user.
+type Report<'a> = Box<dyn Fn(&dyn Display) + 'a>;
+
+/// The writer lock, with where to report what a write under it waits for.
+struct HeldLock<'a, B: Backend + 'a> {
+    guard: B::Guard<'a>,
+    waiting: Report<'a>,
+}
+
+impl<'a, B: Backend> HeldLock<'a, B> {
+    fn acquire(backend: &'a B, waiting: impl Fn(&dyn Display) + 'a) -> Result<Self, Error> {
+        let guard = backend
+            .lock(|message| waiting(message))
+            .map_err(Error::backend)?;
+        Ok(Self {
+            guard,
+            waiting: Box::new(waiting),
+        })
+    }
+}
+
+/// The commit routine's last steps: every store ref moves here (invariant 8).
+fn move_ref<'a, B: Backend + 'a>(
     backend: &B,
-    guard: &B::Guard<'_>,
+    lock: &HeldLock<'a, B>,
     name: StoreRef,
     old: Option<B::Id>,
     new: B::Id,
@@ -205,10 +229,11 @@ fn move_ref<B: Backend>(
     observer: &mut dyn RefObserver<B::Id>,
 ) -> Result<(), Error> {
     match backend
-        .compare_and_swap(guard, name, old, new)
+        .compare_and_swap(&lock.guard, name, old, new)
         .map_err(Error::backend)?
     {
         Swap::Moved => {
+            trail_gc_guard::confirm(backend, &lock.guard, new, &lock.waiting)?;
             observer.moved(name, old, new, appended);
             Ok(())
         }

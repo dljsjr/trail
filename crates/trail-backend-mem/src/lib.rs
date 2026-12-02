@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fmt::Display,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -147,6 +148,14 @@ impl Backend for Mem {
         }
         data.refs.insert(name.as_str(), new);
         Ok(Swap::Moved)
+    }
+
+    fn gc_pid(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn read_back(&self, _guard: &Self::Guard<'_>, _commit: u64) -> Result<(), Error> {
+        Ok(())
     }
 }
 

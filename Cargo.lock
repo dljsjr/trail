@@ -1869,6 +1869,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-gc-guard"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-backend",
+]
+
+[[package]]
 name = "trail-git-config"
 version = "0.0.0"
 dependencies = [
@@ -2107,6 +2115,7 @@ dependencies = [
  "trail-backend-mem",
  "trail-config",
  "trail-discover",
+ "trail-gc-guard",
  "trail-git-config",
  "trail-id",
  "trail-layout",

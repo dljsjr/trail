@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+mod gc;
+
+pub use gc::FrozenGc;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

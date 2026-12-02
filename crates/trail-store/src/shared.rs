@@ -3,7 +3,7 @@ use trail_config::{Config, FILE_NAME, MinKeyLength};
 use trail_layout::StoreRef;
 use trail_nonce::Nonce;
 
-use crate::{Error, RefObserver, move_ref};
+use crate::{Error, HeldLock, RefObserver, move_ref};
 
 const REF: StoreRef = StoreRef::Config;
 
@@ -37,9 +37,9 @@ pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
     })
 }
 
-pub(crate) fn create<B: Backend>(
+pub(crate) fn create<'a, B: Backend + 'a>(
     backend: &B,
-    guard: &B::Guard<'_>,
+    lock: &HeldLock<'a, B>,
     min_key_length: MinKeyLength,
     meta: &CommitMeta<'_>,
     observer: &mut dyn RefObserver<B::Id>,
@@ -65,6 +65,7 @@ pub(crate) fn create<B: Backend>(
         min_key_length,
         store: Nonce::generate(),
     };
+    let guard = &lock.guard;
     let id = backend
         .write_blob(guard, &config.encode())
         .map_err(Error::backend)?;
@@ -84,6 +85,6 @@ pub(crate) fn create<B: Backend>(
             meta,
         )
         .map_err(Error::backend)?;
-    move_ref(backend, guard, REF, None, commit, &[], observer)?;
+    move_ref(backend, lock, REF, None, commit, &[], observer)?;
     Ok(config)
 }

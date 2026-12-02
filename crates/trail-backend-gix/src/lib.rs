@@ -2,10 +2,16 @@
 mod durability_tests;
 mod refs;
 
-use std::{cell::RefCell, collections::BTreeSet, fmt::Display, fs, io, path::PathBuf};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    fmt::Display,
+    fs, io,
+    path::PathBuf,
+};
 
 use gix::error::ResultExt;
-use gix::objs::{Kind, Write, WriteTo};
+use gix::objs::{Exists, Kind, Write, WriteTo};
 use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TrackingTips};
 use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef};
@@ -21,7 +27,14 @@ pub struct Git {
 
 pub struct Guard {
     _lock: trail_lock::Guard,
-    written: RefCell<BTreeSet<gix::ObjectId>>,
+    /// The objects written under this lock that no read-back has confirmed.
+    written: RefCell<BTreeMap<gix::ObjectId, Written>>,
+}
+
+struct Written {
+    kind: Kind,
+    bytes: Vec<u8>,
+    synced: bool,
 }
 
 #[cfg(test)]
@@ -60,6 +73,12 @@ pub enum Error {
         name: StoreRef,
         #[source]
         source: gix::Error,
+    },
+    #[error("Couldn't open the Git object store: {path}")]
+    ObjectStore {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
     },
     #[error("Couldn't read Git {kind} {id}")]
     ReadObject {
@@ -114,14 +133,24 @@ impl Git {
         let id = hasher
             .try_finalize()
             .map_err(|source| write_error(kind, source))?;
+        self.write_known(kind, bytes, id)?;
+        guard.written.borrow_mut().insert(
+            id,
+            Written {
+                kind,
+                bytes: bytes.to_vec(),
+                synced: false,
+            },
+        );
+        Ok(id)
+    }
+
+    fn write_known(&self, kind: Kind, bytes: &[u8], id: gix::ObjectId) -> Result<(), Error> {
         self.repo
             .objects
             .write_buf_with_known_id(kind, bytes, id)
             .map_err(|source| write_error(kind, source))?;
-        if self.durability != Durability::Off {
-            guard.written.borrow_mut().insert(id);
-        }
-        Ok(id)
+        Ok(())
     }
 
     fn encode_and_write(&self, guard: &Guard, value: impl WriteTo) -> Result<gix::ObjectId, Error> {
@@ -135,22 +164,26 @@ impl Git {
 
     fn sync_objects(&self, guard: &Guard, syncer: &Syncer<'_>) -> Result<(), Error> {
         let mut written = guard.written.borrow_mut();
-        if written.is_empty() {
+        let unsynced: Vec<_> = written
+            .iter_mut()
+            .filter(|(_, object)| !object.synced)
+            .collect();
+        if unsynced.is_empty() {
             return Ok(());
         }
         let objects = self.repo.objects.store_ref().path();
         let mut directories = BTreeSet::new();
-        for id in written.iter() {
+        for (id, object) in unsynced {
             let hex = id.to_string();
             let directory = objects.join(&hex[..2]);
             syncer.write_out_file(&directory.join(&hex[2..]))?;
+            object.synced = true;
             directories.insert(directory);
         }
         for directory in directories {
             syncer.write_out_directory(&directory)?;
         }
         syncer.write_out_directory(objects)?;
-        written.clear();
         Ok(())
     }
 }
@@ -324,6 +357,27 @@ impl Backend for Git {
         let syncer = self.syncer();
         self.sync_objects(guard, &syncer)?;
         refs::swap(&self.repo, name, expected, new, &syncer)
+    }
+
+    fn gc_pid(&self) -> Option<PathBuf> {
+        Some(self.repo.common_dir().join("gc.pid"))
+    }
+
+    fn read_back(&self, guard: &Self::Guard<'_>, _commit: Self::Id) -> Result<(), Error> {
+        let objects = self.repo.objects.store_ref().path();
+        // The repository's own view can still map a pack that a gc deleted.
+        let disk =
+            gix::odb::at(objects, gix::hash::Kind::Sha1).map_err(|source| Error::ObjectStore {
+                path: objects.to_owned(),
+                source,
+            })?;
+        let written = guard.written.take();
+        for (id, object) in &written {
+            if !disk.exists(id) {
+                self.write_known(object.kind, &object.bytes, *id)?;
+            }
+        }
+        Ok(())
     }
 }
 
