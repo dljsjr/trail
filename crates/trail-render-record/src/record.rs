@@ -35,8 +35,14 @@ pub struct Record {
 pub struct Pinned {
     pub entity: EntityId,
     /// The tips this file still shows. `None` means Trail never recorded the file.
-    pub base: Option<Tips>,
+    pub base: Option<FileBase>,
     pub state: PinState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileBase {
+    pub rendered: Tips,
+    pub intended: Option<Tips>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -11,4 +11,4 @@ mod record;
 pub use entry::{FileEntry, Hash};
 pub use error::{DecodeError, Error};
 pub use file::RecordFile;
-pub use record::{Held, Intent, PinState, Pinned, Record, Tips};
+pub use record::{FileBase, Held, Intent, PinState, Pinned, Record, Tips};

@@ -212,7 +212,13 @@ fn a_page_edited_during_a_write_is_not_replaced_when_another_page_changes() {
     assert_eq!(fs::read_to_string(&other).unwrap(), edited);
     assert!(checkout.page(PAGE).contains("title: Moved"));
     let after = checkout.record().unwrap();
-    assert_eq!(after.pinned[OTHER_PAGE].base.as_ref(), Some(&recorded.tips));
+    assert_eq!(
+        after.pinned[OTHER_PAGE]
+            .base
+            .as_ref()
+            .map(|base| &base.rendered),
+        Some(&recorded.tips)
+    );
     assert_eq!(
         after.files[OTHER_PAGE].hash,
         recorded.files[OTHER_PAGE].hash

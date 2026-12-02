@@ -75,6 +75,7 @@ pub struct PageContext<'a> {
     pub kind: PageKind,
     pub base: PageKeys<'a>,
     pub tip: PageKeys<'a>,
+    pub alternate: Option<(&'a Page, PageKeys<'a>)>,
     pub vocabulary: &'a Vocabulary,
 }
 
@@ -84,16 +85,26 @@ pub fn compare(
     tip: &Page,
     context: &PageContext<'_>,
 ) -> Result<Vec<Assignment>, HeldReason> {
-    if edited.blocks.len() != base.blocks.len()
-        || base
-            .blocks
-            .iter()
-            .any(|block| !edited.blocks.contains(block))
-    {
+    let alternate = context.alternate.map(|(page, _)| page);
+    let same_blocks = |other: &Page| {
+        edited.blocks.len() == other.blocks.len()
+            && other
+                .blocks
+                .iter()
+                .all(|block| edited.blocks.contains(block))
+    };
+    if !same_blocks(base) && !alternate.is_some_and(same_blocks) {
         return Err(HeldReason::ConflictBlock);
     }
     match context.kind {
-        PageKind::Task if changed(placement(edited), placement(base), placement(tip)) => {
+        PageKind::Task
+            if changed(
+                placement(edited),
+                placement(base),
+                placement(tip),
+                alternate.map(placement),
+            ) =>
+        {
             return Err(HeldReason::Placement);
         }
         PageKind::Project
@@ -101,6 +112,7 @@ pub fn compare(
                 value_at(edited, "key"),
                 value_at(base, "key"),
                 value_at(tip, "key"),
+                alternate.map(|page| value_at(page, "key")),
             ) =>
         {
             return Err(HeldReason::ProjectKey);
@@ -110,7 +122,12 @@ pub fn compare(
     for key in ["created_at", "updated_at"] {
         let current = edited.frontmatter.get(key);
         if current.is_none()
-            || changed(current, base.frontmatter.get(key), tip.frontmatter.get(key))
+            || changed(
+                current,
+                base.frontmatter.get(key),
+                tip.frontmatter.get(key),
+                alternate.map(|page| page.frontmatter.get(key)),
+            )
         {
             return Err(HeldReason::Timestamp(key));
         }
@@ -119,6 +136,7 @@ pub fn compare(
         let key = name.as_str();
         if edited.frontmatter.get(key).is_none()
             && matches!(entry, Entry::Value(_))
+            && alternate.is_none_or(|page| page.frontmatter.get(key).is_some())
             && key.parse::<FieldName>().is_ok()
         {
             return Err(HeldReason::MissingField(key.to_owned()));
@@ -131,7 +149,8 @@ pub fn compare(
         let key = name.as_str();
         let old = value_at(base, key);
         let latest = value_at(tip, key);
-        if !changed(value, old, latest) {
+        let alternate_value = alternate.map(|page| value_at(page, key));
+        if !changed(value, old, latest, alternate_value) {
             continue;
         }
         let field: FieldName = key.parse()?;
@@ -141,11 +160,22 @@ pub fn compare(
             if !matches!(value, Value::String(_) | Value::Null) {
                 return Err(HeldReason::IdentityValue(field));
             }
-            let edited = identity_id(value, context.base.identities)?;
+            let edited = match (
+                identity_id(value, context.base.identities),
+                context.alternate,
+            ) {
+                (Err(HeldReason::UnknownIdentity(_)), Some((_, keys))) => {
+                    identity_id(value, keys.identities)?
+                }
+                (id, _) => id?,
+            };
             if !changed(
                 Some(edited),
                 identity_id(old, context.base.identities).ok(),
                 identity_id(latest, context.tip.identities).ok(),
+                context
+                    .alternate
+                    .map(|(page, keys)| identity_id(value_at(page, key), keys.identities).ok()),
             ) {
                 continue;
             }
@@ -163,7 +193,7 @@ pub fn compare(
                         source,
                     }),
             }?;
-            if !changed(&normalized, old, latest) {
+            if !changed(&normalized, old, latest, alternate_value) {
                 continue;
             }
             normalized
@@ -181,20 +211,42 @@ pub fn compare(
         )?;
     }
     let file_relations = relations(edited, |peer| {
-        resolve_task(context.base.tasks, Some(context.tip.tasks), peer)
+        resolve_task(
+            [
+                Some(context.base.tasks),
+                context.alternate.map(|(_, keys)| keys.tasks),
+                Some(context.tip.tasks),
+            ]
+            .into_iter()
+            .flatten(),
+            peer,
+        )
     })?;
-    let base_relations = relations(base, |peer| resolve_task(context.base.tasks, None, peer))?;
-    let tip_relations = relations(tip, |peer| resolve_task(context.tip.tasks, None, peer))?;
+    let base_relations = relations(base, |peer| resolve_task([context.base.tasks], peer))?;
+    let tip_relations = relations(tip, |peer| resolve_task([context.tip.tasks], peer))?;
+    let alternate_relations = context
+        .alternate
+        .map(|(page, keys)| relations(page, |peer| resolve_task([keys.tasks], peer)))
+        .transpose()?;
     for relation in file_relations.symmetric_difference(&base_relations) {
         let held = file_relations.contains(relation);
-        if held != tip_relations.contains(relation) {
+        if held != tip_relations.contains(relation)
+            && alternate_relations
+                .as_ref()
+                .is_none_or(|relations| held != relations.contains(relation))
+        {
             edits.push(Assignment::Relation {
                 relation: relation.clone(),
                 held,
             });
         }
     }
-    if changed(&edited.body, &base.body, &tip.body) {
+    if changed(
+        &edited.body,
+        &base.body,
+        &tip.body,
+        alternate.map(|page| &page.body),
+    ) {
         let body = edited
             .body
             .parse::<trail_task::Body>()
@@ -233,9 +285,8 @@ fn relations(
     Ok(relations)
 }
 
-fn resolve_task(
-    keys: &BoardKeys<'_>,
-    tip: Option<&BoardKeys<'_>>,
+fn resolve_task<'a>(
+    keys: impl IntoIterator<Item = &'a BoardKeys<'a>>,
     input: &str,
 ) -> Result<EntityId, HeldReason> {
     if let Ok(id) = input.parse() {
@@ -245,10 +296,13 @@ fn resolve_task(
         reference: input.to_owned(),
         source,
     })?;
-    match (keys.resolve_task(&reference), tip) {
-        (Err(ResolveError::NotFound(_)), Some(tip)) => Ok(tip.resolve_task(&reference)?),
-        (result, _) => Ok(result?),
+    for keys in keys {
+        match keys.resolve_task(&reference) {
+            Err(ResolveError::NotFound(_)) => continue,
+            result => return Ok(result?),
+        }
     }
+    Err(ResolveError::NotFound(input.to_owned()).into())
 }
 
 fn identity_id(value: &Value, keys: &[IdentityKey<'_>]) -> Result<Option<EntityId>, HeldReason> {
@@ -277,6 +331,6 @@ fn identity_id(value: &Value, keys: &[IdentityKey<'_>]) -> Result<Option<EntityI
     }
 }
 
-fn changed<T: PartialEq>(edited: T, base: T, tip: T) -> bool {
-    edited != base && edited != tip
+fn changed<T: PartialEq>(edited: T, base: T, tip: T, alternate: Option<T>) -> bool {
+    edited != base && edited != tip && alternate.is_none_or(|value| edited != value)
 }

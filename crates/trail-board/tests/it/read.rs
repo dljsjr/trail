@@ -104,7 +104,10 @@ impl BoardRenderer for BodyBlock {
                 relative: relative.clone(),
                 entity: page.entity,
                 bytes,
-                base: self.tips.clone(),
+                base: self.tips.clone().map(|rendered| trail_board::FileBase {
+                    rendered,
+                    intended: None,
+                }),
             }],
         }))
     }

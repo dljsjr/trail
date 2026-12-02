@@ -20,6 +20,7 @@ fn compare(edited: &Page, base: &Page, tip: &Page) -> Result<Vec<Assignment>, He
             kind: PageKind::Task,
             base: keys,
             tip: keys,
+            alternate: None,
             vocabulary: &Vocabulary::format_1(),
         },
     )
@@ -156,6 +157,7 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
             tasks: &tip_keys,
             identities: &[],
         },
+        alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
 
@@ -242,6 +244,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
             tasks: &no_tasks,
             identities: &identities,
         },
+        alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
     let base = task("title: First\nreporter: Alice\nassignee: Bob", "");
@@ -272,6 +275,7 @@ fn project_details_can_be_edited_but_the_key_is_held() {
         kind: PageKind::Project,
         base: keys,
         tip: keys,
+        alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
 
@@ -350,6 +354,7 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         kind: PageKind::Task,
         base: keys,
         tip: keys,
+        alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
     let with_assignee = |value| task(&format!("title: First\nassignee: {value}"), "");

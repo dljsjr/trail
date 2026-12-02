@@ -4,13 +4,13 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_board::{
-    BoardRenderer, BoardTips, BoardView, CheckedFile, DriftScan, EditedFile, ReadCheck, ReadHeld,
-    RenderError, RenderedPages,
+    BoardRenderer, BoardTips, BoardView, CheckedFile, DriftScan, EditedFile, FileBase as EditBase,
+    ReadCheck, ReadHeld, RenderError, RenderedPages,
 };
 use trail_discover::Location;
 use trail_id::EntityId;
 use trail_render_record::{
-    FileEntry, Hash, Held, Intent, PinState, Pinned, Record, RecordFile, Tips,
+    FileBase, FileEntry, Hash, Held, Intent, PinState, Pinned, Record, RecordFile, Tips,
 };
 
 use crate::Error;
@@ -98,7 +98,10 @@ impl BoardRenderer for Renderer {
                             relative,
                             Pinned {
                                 entity,
-                                base: base.as_ref().map(record_tips),
+                                base: base.map(|base| FileBase {
+                                    rendered: record_tips(&base.rendered),
+                                    intended: base.intended.as_ref().map(record_tips),
+                                }),
                                 state: PinState::Held(Held {
                                     hash,
                                     reason: reason.to_string(),
@@ -191,22 +194,19 @@ impl Target {
             else {
                 continue;
             };
-            let base = match (pin, &record) {
-                (Some(pin), _) => pin.base.as_ref(),
-                (None, Some(record)) if entry.is_some() => Some(&record.tips),
-                (None, Some(record)) => record
-                    .intent
-                    .as_ref()
-                    .filter(|intent| intent.files.contains_key(path))
-                    .map(|intent| &intent.tips),
-                _ => None,
-            };
+            let base = record
+                .as_ref()
+                .and_then(|record| file_base(record, path))
+                .map(|base| EditBase {
+                    rendered: board_tips(&base.rendered),
+                    intended: base.intended.as_ref().map(board_tips),
+                });
             match std::fs::read(&file) {
                 Ok(bytes) => changed.push(EditedFile {
                     relative: path.clone(),
                     entity,
                     bytes,
-                    base: base.map(board_tips),
+                    base,
                 }),
                 Err(source) if source.kind() == ErrorKind::NotFound => {}
                 Err(source) => {
@@ -220,7 +220,13 @@ impl Target {
                 [&record.tips]
                     .into_iter()
                     .chain(record.intent.iter().map(|intent| &intent.tips))
-                    .chain(record.pinned.values().filter_map(|pin| pin.base.as_ref()))
+                    .chain(
+                        record
+                            .pinned
+                            .values()
+                            .filter_map(|pin| pin.base.as_ref())
+                            .flat_map(|base| [&base.rendered].into_iter().chain(&base.intended)),
+                    )
             })
             .map(board_tips)
             .collect();
@@ -392,13 +398,13 @@ fn pin_late(
     path: &str,
     rendered_entity: EntityId,
 ) {
-    let (entity, base) = if let Some(pin) = old.pinned.get(path) {
-        (pin.entity, pin.base.clone())
-    } else if let Some(entry) = old.files.get(path) {
-        (entry.entity, Some(old.tips.clone()))
-    } else {
-        (rendered_entity, None)
-    };
+    let entity = old
+        .pinned
+        .get(path)
+        .map(|pin| pin.entity)
+        .or_else(|| old.files.get(path).map(|entry| entry.entity))
+        .unwrap_or(rendered_entity);
+    let base = file_base(old, path);
     pinned.insert(
         path.to_owned(),
         Pinned {
@@ -407,6 +413,30 @@ fn pin_late(
             state: PinState::PendingCheck,
         },
     );
+}
+
+fn file_base(record: &Record, path: &str) -> Option<FileBase> {
+    if let Some(pin) = record.pinned.get(path) {
+        return pin.base.clone();
+    }
+    let intent = record
+        .intent
+        .as_ref()
+        .filter(|intent| intent.files.contains_key(path));
+    if record.files.contains_key(path) {
+        let intended = intent
+            .filter(|intent| intent.tips != record.tips)
+            .map(|intent| intent.tips.clone());
+        Some(FileBase {
+            rendered: record.tips.clone(),
+            intended,
+        })
+    } else {
+        intent.map(|intent| FileBase {
+            rendered: intent.tips.clone(),
+            intended: None,
+        })
+    }
 }
 
 fn recorded_paths(record: &Record) -> BTreeSet<&String> {

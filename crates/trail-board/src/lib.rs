@@ -121,7 +121,12 @@ pub struct EditedFile {
     pub relative: String,
     pub entity: EntityId,
     pub bytes: Vec<u8>,
-    pub base: Option<BoardTips>,
+    pub base: Option<FileBase>,
+}
+
+pub struct FileBase {
+    pub rendered: BoardTips,
+    pub intended: Option<BoardTips>,
 }
 
 pub struct DriftScan {

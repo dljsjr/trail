@@ -11,7 +11,7 @@ use trail_payload::{Assignment, RelationType};
 use trail_vocab::Vocabulary;
 
 use crate::{
-    BoardRenderer, CheckedFile, Error, IdentityConfig, Notice, ReadHeld, RenderedPage,
+    BoardRenderer, BoardTips, CheckedFile, Error, IdentityConfig, Notice, ReadHeld, RenderedPage,
     RenderedPages,
     state::{State, text},
     write::LockedBoard,
@@ -134,37 +134,42 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
         let mut edits = Edits::default();
         let mut checked = Vec::new();
         for file in scan.changed {
-            let base = if let Some(tips) = &file.base {
-                if tips == self.state.tips() {
-                    Some((&self.state, &tip_pages))
-                } else {
-                    let (state, pages) = match bases.entry(tips.clone()) {
-                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                        std::collections::btree_map::Entry::Vacant(entry) => {
-                            let state = State::read_at(self.store, tips)?;
-                            let pages = self
-                                .renderer
-                                .pages(&state.view())
-                                .map_err(Error::CheckRender)?;
-                            entry.insert((state, pages))
-                        }
-                    };
-                    Some((&*state, &*pages))
+            let result = if let Some(base) = &file.base {
+                let tip = Materialized {
+                    state: &self.state,
+                    pages: &tip_pages,
+                };
+                for tips in [&base.rendered].into_iter().chain(&base.intended) {
+                    if tips != self.state.tips()
+                        && let std::collections::btree_map::Entry::Vacant(entry) =
+                            bases.entry(tips.clone())
+                    {
+                        let state = State::read_at(self.store, tips)?;
+                        let pages = self
+                            .renderer
+                            .pages(&state.view())
+                            .map_err(Error::CheckRender)?;
+                        entry.insert((state, pages));
+                    }
                 }
-            } else {
-                None
-            };
-            let result = match base {
-                Some((state, pages)) => compare_file(
+                let snapshot = |tips: &BoardTips| {
+                    if tips == self.state.tips() {
+                        tip
+                    } else {
+                        let (state, pages) = &bases[tips];
+                        Materialized { state, pages }
+                    }
+                };
+                compare_file(
                     &file.bytes,
                     file.entity,
-                    state,
-                    pages,
-                    &self.state,
-                    &tip_pages,
+                    snapshot(&base.rendered),
+                    tip,
+                    base.intended.as_ref().map(snapshot),
                     self.vocabulary,
-                ),
-                None => Err(FileRefusal::MissingBase),
+                )
+            } else {
+                Err(FileRefusal::MissingBase)
             };
             let result = match result {
                 Ok((ty, assignments)) => {
@@ -192,15 +197,24 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedBoard<'_, B, C, R> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Materialized<'a> {
+    state: &'a State,
+    pages: &'a RenderedPages,
+}
+
 fn compare_file(
     bytes: &[u8],
     entity: EntityId,
-    base: &State,
-    base_pages: &RenderedPages,
-    tip: &State,
-    tip_pages: &RenderedPages,
+    base: Materialized<'_>,
+    tip: Materialized<'_>,
+    intended: Option<Materialized<'_>>,
     vocabulary: &Vocabulary,
 ) -> Result<(EntityType, Vec<Assignment>), FileRefusal> {
+    let tip_pages = tip.pages;
+    let base_pages = base.pages;
+    let tip = tip.state;
+    let base = base.state;
     let (ty, kind) = if tip.tasks.contains_key(&entity) {
         (EntityType::Task, PageKind::Task)
     } else {
@@ -230,6 +244,12 @@ fn compare_file(
                 .relations
                 .iter()
                 .chain(&latest.projection.relations)
+                .chain(
+                    intended
+                        .and_then(|board| board.state.entity(ty, entity))
+                        .into_iter()
+                        .flat_map(|entity| &entity.projection.relations),
+                )
                 .map(|link| link.relation.clone()),
         );
         types.sort_unstable();
@@ -238,13 +258,17 @@ fn compare_file(
     } else {
         Vec::new()
     };
+    let intended_page = intended.and_then(|board| page_of(board.pages, entity));
     let edited = trail_page::parse(
         std::str::from_utf8(bytes)?,
         &relations,
-        base_page.body_in_conflict,
+        base_page.body_in_conflict || intended_page.is_some_and(|page| page.body_in_conflict),
     )?;
     let base_page = parse_rendered(base_page, &relations)?;
     let tip_page = parse_rendered(tip_page, &relations)?;
+    let intended_page = intended_page
+        .map(|page| parse_rendered(page, &relations))
+        .transpose()?;
     let base_entries = base.key_entries();
     let tip_entries = tip.key_entries();
     let base_tasks = BoardKeys::new(&base_entries, base.min_key_length());
@@ -253,6 +277,19 @@ fn compare_file(
     let tip_aliases = identity_aliases(tip);
     let base_identities = identity_keys(base, &base_aliases);
     let tip_identities = identity_keys(tip, &tip_aliases);
+    let intended_state = intended.map(|board| board.state);
+    let intended_entries = intended_state.map(State::key_entries);
+    let intended_tasks = intended_state
+        .zip(intended_entries.as_deref())
+        .map(|(state, entries)| BoardKeys::new(entries, state.min_key_length()));
+    let intended_aliases = intended_state.map(identity_aliases);
+    let intended_identities = intended_state
+        .zip(intended_aliases.as_ref())
+        .map(|(state, aliases)| identity_keys(state, aliases));
+    let alternate = intended_page
+        .as_ref()
+        .zip(intended_tasks.as_ref().zip(intended_identities.as_deref()))
+        .map(|(page, (tasks, identities))| (page, PageKeys { tasks, identities }));
     let context = PageContext {
         kind,
         base: PageKeys {
@@ -263,6 +300,7 @@ fn compare_file(
             tasks: &tip_tasks,
             identities: &tip_identities,
         },
+        alternate,
         vocabulary,
     };
     Ok((

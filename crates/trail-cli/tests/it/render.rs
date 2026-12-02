@@ -1,6 +1,89 @@
-use std::fs;
+use std::{fs, path::PathBuf};
+
+use trail_render_record::{Intent, Record, RecordFile};
 
 use crate::Trail;
+
+fn task_page(title: &str) -> (Trail, String, PathBuf) {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let key = trail.json(&["task", "create", "-p", "APP", "-t", title])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
+    (trail, key, path)
+}
+
+#[test]
+fn an_edit_after_an_interrupted_render_uses_both_recorded_renderings() {
+    let (trail, key, path) = task_page("Original");
+    let record = RecordFile::for_working_tree(&trail.dir.join(".git"), &trail.dir);
+    let first = record.load().unwrap().unwrap();
+    trail.ok(&[
+        "task",
+        "update",
+        &key,
+        "--title",
+        "Written by interrupted render",
+    ]);
+    let second = record.load().unwrap().unwrap();
+    let second_page = fs::read_to_string(&path).unwrap();
+    trail.ok(&["task", "update", &key, "--title", "Current tip"]);
+    let relative = format!("APP/{key}.md");
+    record
+        .save(&Record {
+            intent: Some(Intent {
+                tips: second.tips,
+                files: [(relative.clone(), second.files[&relative].hash)].into(),
+            }),
+            ..first
+        })
+        .unwrap();
+    fs::write(&path, format!("{second_page}\nA hand-edited body\n")).unwrap();
+
+    let shown = trail.json(&["task", "show", &key]);
+
+    assert_eq!(shown["title"], "Current tip");
+    assert_eq!(shown["body"], "A hand-edited body");
+    let history = trail.json(&["task", "history", &key]);
+    let history = history.as_array().unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .filter(|change| change["source"] == "manual_edit")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn the_first_import_without_a_local_identity_records_both_writes_in_the_index() {
+    let (trail, key, page) = task_page("Task");
+    let old_identity = trail.git(&["config", "trail.identity"]);
+    trail.git(&["config", "--unset", "trail.identity"]);
+    let original = fs::read_to_string(&page).unwrap();
+    fs::write(&page, original.replace("title: Task", "title: Edited")).unwrap();
+
+    let history = trail.json(&["task", "history", &key]);
+
+    let identity = trail.git(&["config", "trail.identity"]);
+    assert_ne!(identity, old_identity);
+    let edited = &history[1];
+    assert_eq!(edited["author"]["id"], identity);
+    assert_eq!(edited["source"], "manual_edit");
+    let tasks_tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    let identities_tip = trail.git(&["rev-parse", "refs/trail/identities"]);
+    let index = fs::read_to_string(trail.dir.join(".git/trail/opindex")).unwrap();
+    assert!(
+        index
+            .lines()
+            .any(|line| line == format!("I {} {tasks_tip}", edited["id"].as_str().unwrap()))
+    );
+    let identity_line = format!("T identity {identities_tip}");
+    let task_line = format!("T task {tasks_tip}");
+    assert!(index.find(&identity_line).unwrap() < index.find(&task_line).unwrap());
+}
 
 #[test]
 fn a_locked_write_imports_an_edit_before_its_own_change() {

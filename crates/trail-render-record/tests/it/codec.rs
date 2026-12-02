@@ -1,4 +1,4 @@
-use trail_render_record::{DecodeError, Hash, Held, PinState, Pinned, Record};
+use trail_render_record::{DecodeError, FileBase, Hash, Held, PinState, Pinned, Record};
 
 use crate::record;
 
@@ -29,7 +29,10 @@ fn a_pinned_file_preserves_its_base_and_held_hash_after_the_record_moves() {
         path.into(),
         Pinned {
             entity,
-            base: Some(base),
+            base: Some(FileBase {
+                rendered: base,
+                intended: Some(record.tips.clone()),
+            }),
             state: PinState::Held(Held {
                 hash: Hash::of(b"a bad edit"),
                 reason: "The file doesn't start with a `---` line".into(),
