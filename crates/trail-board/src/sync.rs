@@ -91,6 +91,7 @@ impl<I, F: FnOnce() -> Result<OpIndex<I>, trail_store::Error>> Detector<I, F> {
         if let Some(load) = self.load.take() {
             self.index = Some(load()?);
         }
+        // A load error ends the sync, so the detector is never reused after one.
         Ok(self.index.as_mut().expect("the first use loaded the index"))
     }
 }
