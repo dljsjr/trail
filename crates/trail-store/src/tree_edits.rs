@@ -43,6 +43,10 @@ impl<I: Copy> TreeEdits<I> {
         at
     }
 
+    pub fn replace(&mut self) {
+        self.base = Base::Empty;
+    }
+
     pub fn graft<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>, tree: I) {
         self.base = Base::Empty;
         self.descend(path).base = Base::Grafted(tree);

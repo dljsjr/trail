@@ -1,0 +1,316 @@
+use trail_backend::{Backend, Swap};
+use trail_backend_mem::Mem;
+use trail_config::MinKeyLength;
+use trail_id::EntityId;
+use trail_layout::StoreRef;
+use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Store};
+use trail_testkit::Fixture;
+
+use crate::{
+    META, Observer, open_git,
+    transaction::{create, operation},
+};
+
+const TY: EntityType = EntityType::Task;
+const REF: StoreRef = StoreRef::Entity(TY);
+
+#[test]
+fn adopts_an_existing_tracking_commit_without_rebuilding_it() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let store = initialized(open_git(&path));
+    let (remote, _) = write(&store, None, create());
+    fixture.git(&path, &["update-ref", "-d", REF.as_str()]);
+    let lock = store.lock(|_| {}).unwrap();
+    let mut moved = Observer(Vec::new());
+
+    let result = lock
+        .integrate(
+            TY,
+            Some(remote),
+            || panic!("not a merge"),
+            &mut (),
+            &mut moved,
+        )
+        .unwrap();
+
+    let Integration::Adopted(receipt) = result else {
+        panic!("expected adoption, got {result:?}");
+    };
+    assert_eq!(receipt.old, None);
+    assert_eq!(receipt.new, remote);
+    assert_eq!(store.tip(REF).unwrap(), Some(remote));
+    assert_eq!(moved.0, [(REF, None, remote, None)]);
+}
+
+#[test]
+fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
+    let backend = Mem::default();
+    let store = initialized(backend.clone());
+    let (old, task) = write(&store, None, create());
+    let (remote, _) = write(&store, Some(task.entity()), body("remote"));
+    reset(&backend, remote, old);
+    let lock = store.lock(|_| {}).unwrap();
+    let mut moved = Observer(Vec::new());
+
+    let result = lock
+        .integrate(
+            TY,
+            Some(remote),
+            || panic!("not a merge"),
+            &mut (),
+            &mut moved,
+        )
+        .unwrap();
+
+    let Integration::FastForwarded(receipt) = result else {
+        panic!("expected fast-forward, got {result:?}");
+    };
+    assert_eq!(receipt.old, Some(old));
+    assert_eq!(receipt.new, remote);
+    assert_eq!(store.tip(REF).unwrap(), Some(remote));
+    assert_eq!(moved.0, [(REF, Some(old), remote, None)]);
+}
+
+#[test]
+fn absent_equal_or_older_tracking_tips_leave_the_local_ref_alone() {
+    let store = initialized(Mem::default());
+    let (older, task) = write(&store, None, create());
+    let (local, _) = write(&store, Some(task.entity()), body("local"));
+    let lock = store.lock(|_| {}).unwrap();
+    let mut moved = Observer(Vec::new());
+
+    for tracking in [None, Some(local), Some(older)] {
+        let result = lock
+            .integrate(TY, tracking, || panic!("not a merge"), &mut (), &mut moved)
+            .unwrap();
+        assert_eq!(result, Integration::Unchanged);
+        assert_eq!(store.tip(REF).unwrap(), Some(local));
+    }
+    assert!(moved.0.is_empty());
+}
+
+#[test]
+fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
+    let backend = Mem::default();
+    let store = initialized(backend.clone());
+    let (base, task) = write(&store, None, create());
+    let id = task.entity();
+    let (_, theirs) = write(&store, Some(id), body("remote"));
+    let (remote, remote_only) = write(&store, None, create());
+    reset(&backend, remote, base);
+    let (_, ours) = write(&store, Some(id), body("local"));
+    let (local, local_only) = write(&store, None, create());
+    let mut moved = Observer(Vec::new());
+    let lock = store.lock(|_| {}).unwrap();
+
+    let outcome = lock
+        .integrate(TY, Some(remote), || Ok(author()), &mut (), &mut moved)
+        .unwrap();
+
+    let Integration::Merged(receipt) = outcome else {
+        panic!("expected merge, got {outcome:?}");
+    };
+    assert_eq!(store.parents(receipt.new).unwrap(), [local, remote]);
+    assert_eq!(store.tip(REF).unwrap(), Some(receipt.new));
+    assert_eq!(moved.0, [(REF, Some(local), receipt.new, None)]);
+    let snapshot = store.snapshot(TY).unwrap();
+    let ty = "task".parse().unwrap();
+    let mut records = [task, ours, theirs];
+    records.sort_by_key(|record| (record.lamport(), record.id()));
+    assert_eq!(snapshot.log(&ty, id).unwrap().unwrap().records, records);
+    for (tip, only) in [(remote, remote_only), (local, local_only)] {
+        let entity = only.entity();
+        let location = |snap: &trail_store::Snapshot<'_, Mem>| {
+            snap.locations().find(|&(_, id, _)| id == entity).unwrap().2
+        };
+        assert_eq!(
+            location(&snapshot),
+            location(&store.snapshot_at(TY, Some(tip)).unwrap())
+        );
+    }
+}
+
+#[test]
+fn a_merge_passes_the_two_sides_to_the_observer_and_keeps_its_records() {
+    let backend = Mem::default();
+    let store = initialized(backend.clone());
+    let (base, task) = write(&store, None, create());
+    let id = task.entity();
+    let (remote, theirs) = write(&store, Some(id), body("remote"));
+    reset(&backend, remote, base);
+    let (local, ours) = write(&store, Some(id), body("local"));
+    let conflict = conflict(&task, [&ours, &theirs]);
+    let added = [ours.id(), theirs.id()];
+    let mut observer = ObserveOne {
+        tips: [local, remote],
+        added,
+        conflict: conflict.clone(),
+    };
+    let locked = store.lock(|_| {}).unwrap();
+
+    locked
+        .integrate(TY, Some(remote), || Ok(author()), &mut observer, &mut ())
+        .unwrap();
+
+    let records = store
+        .snapshot(TY)
+        .unwrap()
+        .logs()
+        .unwrap()
+        .pop()
+        .unwrap()
+        .records;
+    assert_eq!(records.last(), Some(&conflict));
+}
+
+#[test]
+fn an_observer_refusal_leaves_the_ref_and_object_store_unchanged() {
+    let fixture = Fixture::new();
+    let path = fixture.git_repo("repo");
+    let backend = open_git(&path);
+    let store = initialized(open_git(&path));
+    let (_, first) = write(&store, None, create());
+    let (base, second) = write(&store, None, create());
+    let ids = [first.entity(), second.entity()];
+    let branch = |value| ids.map(|id| write(&store, Some(id), body(value)).0)[1];
+    let remote = branch("theirs");
+    reset(&backend, remote, base);
+    let local = branch("ours");
+    let objects = || {
+        fixture
+            .git(
+                &path,
+                &[
+                    "cat-file",
+                    "--batch-all-objects",
+                    "--batch-check=%(objectname)",
+                ],
+            )
+            .stdout
+    };
+    let before = objects();
+    let lock = store.lock(|_| {}).unwrap();
+    let mut observer = RefuseSecond(0);
+
+    let result = lock.integrate(TY, Some(remote), || Ok(author()), &mut observer, &mut ());
+
+    let Err(trail_store::Error::MergeObserver { source, .. }) = result else {
+        panic!("the observer's refusal should stop the whole ref: {result:?}");
+    };
+    assert_eq!(observer.0, 2);
+    assert_eq!(source.to_string(), "Refused by test observer");
+    assert_eq!(store.tip(REF).unwrap(), Some(local));
+    assert_eq!(objects(), before);
+}
+
+struct RefuseSecond(usize);
+
+impl<B: Backend> MergeObserver<B> for RefuseSecond {
+    type Error = std::io::Error;
+
+    fn augment(
+        &mut self,
+        _: &Store<B>,
+        _: MergeLog<'_, B::Id>,
+    ) -> Result<Vec<Record>, Self::Error> {
+        self.0 += 1;
+        if self.0 == 2 {
+            return Err(std::io::Error::other("Refused by test observer"));
+        }
+        Ok(Vec::new())
+    }
+}
+
+struct ObserveOne {
+    tips: [u64; 2],
+    added: [trail_id::OpId; 2],
+    conflict: Record,
+}
+
+impl MergeObserver<Mem> for ObserveOne {
+    type Error = std::convert::Infallible;
+
+    fn augment(
+        &mut self,
+        _: &Store<Mem>,
+        log: MergeLog<'_, u64>,
+    ) -> Result<Vec<Record>, Self::Error> {
+        assert_eq!(log.ref_type, TY);
+        assert_eq!(log.tips, self.tips);
+        assert_eq!(log.entity_type.as_str(), "task");
+        assert_eq!(log.entity, self.conflict.entity());
+        assert_eq!(log.records.len(), 3);
+        for (actual, expected) in log.added.into_iter().zip(self.added) {
+            assert_eq!(actual.iter().copied().collect::<Vec<_>>(), [expected]);
+        }
+        Ok(vec![self.conflict.clone()])
+    }
+}
+
+fn conflict(base: &Record, sides: [&Record; 2]) -> Record {
+    let id = base.entity();
+    let base_id = base.id();
+    let mut parent_ids = sides.map(Record::id);
+    parent_ids.sort_unstable();
+    let [a, b] = parent_ids;
+    let payload = format!(
+        r#"{{"kind":"concurrent","metadata":{{"base":"{base_id}"}},"parents":["{a}","{b}"],"targets":[{{"entity":"{id}","part":"body"}}]}}"#
+    );
+    Operation {
+        entity_type: TY,
+        kind: OpKind::Conflict,
+        entity: Some(id),
+        lamport: sides.iter().map(|entry| entry.lamport()).max().unwrap() + 1,
+        author: None,
+        nonce: None,
+        ts: 1000,
+        source: Source::Merge,
+        resolves: vec![],
+        meta: None,
+        payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
+    }
+    .encode()
+    .unwrap()
+}
+
+fn author() -> MergeAuthor {
+    MergeAuthor {
+        name: META.name.to_owned(),
+        email: META.email.to_owned(),
+        seconds: META.seconds,
+    }
+}
+
+fn reset<B: Backend>(backend: &B, old: B::Id, tip: B::Id) {
+    let lock = backend.lock(|_| {}).unwrap();
+    assert_eq!(
+        backend
+            .compare_and_swap(&lock, REF, Some(old), tip)
+            .unwrap(),
+        Swap::Moved
+    );
+}
+
+fn body(text: &str) -> NewOperation {
+    operation(
+        OpKind::SetBody,
+        format!(r#"{{"body":"{text}"}}"#).as_bytes(),
+    )
+}
+
+fn initialized<B: Backend>(backend: B) -> Store<B> {
+    Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap()
+}
+
+fn write<B: Backend>(
+    store: &Store<B>,
+    entity: Option<EntityId>,
+    op: NewOperation,
+) -> (B::Id, Record) {
+    let lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn(TY).unwrap();
+    let record = txn.append(entity, vec![op]).unwrap()[0].clone();
+    (txn.commit(&META, &mut ()).unwrap().new, record)
+}

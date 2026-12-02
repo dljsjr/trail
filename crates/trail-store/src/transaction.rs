@@ -14,8 +14,8 @@ use crate::{
 };
 
 pub struct Locked<'a, B: Backend> {
-    store: &'a Store<B>,
-    lock: HeldLock<'a, B>,
+    pub(crate) store: &'a Store<B>,
+    pub(crate) lock: HeldLock<'a, B>,
 }
 
 pub struct Txn<'a, 'store, B: Backend> {

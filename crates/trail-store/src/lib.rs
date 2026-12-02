@@ -7,12 +7,14 @@ use trail_layout::{RemoteName, StoreRef};
 use trail_op::{EntityType, OpKind, Record};
 
 mod added;
+mod integration;
 mod shared;
 mod snapshot;
 mod stored_log;
 mod transaction;
 mod tree_edits;
 
+pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver};
 pub use snapshot::{Snapshot, StoredLog};
 pub use transaction::{Locked, NewOperation, Receipt, Txn};
 
@@ -143,6 +145,14 @@ pub enum Error {
     ChangeWithoutItem(OpKind),
     #[error("Can't add merge changes outside a merge")]
     MergeAppend,
+    #[error("Couldn't prepare the commit to combine Trail changes")]
+    MergeAuthor(#[source] Box<dyn StdError + Send + Sync>),
+    #[error("Couldn't combine changes for {entity}")]
+    MergeObserver {
+        entity: EntityId,
+        #[source]
+        source: Box<dyn StdError + Send + Sync>,
+    },
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
     #[error("Trail data is damaged: index node {0} holds both history parts and index trees")]

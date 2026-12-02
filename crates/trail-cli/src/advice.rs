@@ -114,6 +114,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         trail_store::Error::NewerConfig(_) => hint(UPDATE_TRAIL),
         trail_store::Error::RefMoved { .. } => hint("Run the command again."),
         trail_store::Error::Backend(error) => advice(error.as_ref()),
+        trail_store::Error::MergeObserver { source, .. } => advice(source.as_ref()),
         trail_store::Error::Prolly(trail_prolly::Error::EmptyAppend)
         | trail_store::Error::EmptyTransaction
         | trail_store::Error::EmptyAppend
@@ -138,6 +139,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         | trail_store::Error::ChunkName { .. }
         | trail_store::Error::WrongRecord(_)
         | trail_store::Error::InvalidLog { .. }
+        | trail_store::Error::MergeAuthor(_)
         | trail_store::Error::Encode(_)
         | trail_store::Error::MixedNode(_) => None,
         trail_store::Error::Guard(error) => gc_guard(error),

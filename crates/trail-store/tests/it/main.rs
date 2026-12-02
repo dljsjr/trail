@@ -1,6 +1,7 @@
 mod added;
 mod concurrent;
 mod gc;
+mod integration;
 mod join;
 mod messages;
 mod snapshot;
