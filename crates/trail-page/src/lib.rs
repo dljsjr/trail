@@ -9,7 +9,9 @@ mod parse;
 mod render;
 mod scalar;
 
-pub use block::{BlockContent, BlockLabel, BlockPart, BlockValue, PagePlacement, ParsedBlock};
+pub use block::{
+    BlockContent, BlockLabel, BlockPart, BlockValue, NoteLabel, PagePlacement, ParsedBlock,
+};
 pub use error::{Error, ValueError};
 pub use model::{Entry, Frontmatter, Page};
 pub use parse::parse;

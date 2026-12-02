@@ -1,5 +1,7 @@
 use trail_jcs::Value;
-use trail_page::{BlockContent, BlockLabel, BlockPart, BlockValue, Entry, Error, PagePlacement};
+use trail_page::{
+    BlockContent, BlockLabel, BlockPart, BlockValue, Entry, Error, NoteLabel, PagePlacement,
+};
 
 use crate::{parse, relation_types};
 
@@ -103,10 +105,10 @@ fn a_rule_note_is_a_block_between_fields_and_its_text_has_no_meaning() {
     assert_eq!(original.blocks.len(), 1);
     assert_eq!(
         original.blocks[0].label,
-        BlockLabel::Rule {
+        BlockLabel::Note(NoteLabel::Rule {
             name: "future_rule".to_owned(),
             id: NOTE_ID.parse().unwrap(),
-        }
+        })
     );
     assert_eq!(original.blocks[0].content, BlockContent::Note);
     assert_eq!(original, edited);
@@ -125,10 +127,10 @@ fn a_rule_name_with_a_line_break_can_be_quoted_on_one_marker_line() {
 
     assert_eq!(
         page.blocks[0].label,
-        BlockLabel::Rule {
+        BlockLabel::Note(NoteLabel::Rule {
             name: "custom\ncheck".to_owned(),
             id: NOTE_ID.parse().unwrap()
-        }
+        })
     );
 }
 
@@ -141,12 +143,60 @@ fn a_note_can_name_a_future_kind_or_an_unshown_concurrent_conflict() {
         let page = parse(&text, &relation_types()).unwrap();
         assert_eq!(
             page.blocks[0].label,
-            BlockLabel::Note {
+            BlockLabel::Note(NoteLabel::Kind {
                 kind: kind.parse().unwrap(),
                 id: NOTE_ID.parse().unwrap()
-            }
+            })
         );
         assert_eq!(page.blocks[0].content, BlockContent::Note);
+    }
+}
+
+#[test]
+fn a_note_needs_a_valid_label_and_matching_end() {
+    for (open, close) in [
+        (
+            format!("note rule {NOTE_ID}"),
+            format!("note rule {NOTE_ID}"),
+        ),
+        (
+            "note upcoming short".to_owned(),
+            "note upcoming short".to_owned(),
+        ),
+        (
+            format!("rule \"invalid {NOTE_ID}"),
+            format!("rule \"invalid {NOTE_ID}"),
+        ),
+        (
+            format!("note upcoming {NOTE_ID}"),
+            format!("note other {NOTE_ID}"),
+        ),
+    ] {
+        let text =
+            format!("---\n<<<<<<< conflict {open}\nNote.\n>>>>>>> conflict {close} ends\n---\n");
+        assert_eq!(
+            parse(&text, &relation_types()),
+            Err(Error::MalformedConflict { line: 2 }),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
+    for body in [
+        SNAPSHOT_BODY.replace("side 1 of 3", "side 1 of 2"),
+        SNAPSHOT_BODY.replace("side 2 of 3", "side 2 of 4"),
+        SNAPSHOT_BODY.replace("side 2 of 3", "side 3 of 3"),
+        SNAPSHOT_BODY.replace("-------- base\n", ""),
+        SNAPSHOT_BODY.replace("++++++++ side 3 of 3\n", ""),
+    ] {
+        let text = format!("---\n---\n\n{body}");
+        assert_eq!(
+            trail_page::parse(&text, &relation_types(), true),
+            Err(Error::MalformedConflict { line: 4 }),
+            "{text}"
+        );
     }
 }
 

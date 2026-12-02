@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 
 use trail_jcs::Value;
-
 use trail_name::Name;
 use trail_payload::{FieldName, RelationType};
 
 use crate::{
-    BlockPart, Entry, Error, Frontmatter,
+    BlockPart, Entry, Error, Frontmatter, NoteLabel, PagePlacement,
     block::{MARKERS, MIN_MARKER, run},
     scalar,
 };
@@ -30,15 +29,11 @@ pub struct TaskPage {
 
 impl TaskPage {
     pub fn render(&self) -> Result<String, Error> {
-        let string = |text: &String| Entry::Value(Value::String(text.clone()));
-        let mut entries = vec![
-            (fixed("title"), Entry::Value(self.title.clone())),
-            (fixed("project"), string(&self.project)),
-            (fixed("kind"), string(&self.kind)),
-        ];
-        if let Some(parent) = &self.parent {
-            entries.push((fixed("parent"), string(parent)));
-        }
+        let mut entries = vec![(fixed("title"), Entry::Value(self.title.clone()))];
+        entries.extend(
+            placement_fields(&self.project, &self.kind, self.parent.as_deref())
+                .map(|(key, text)| (fixed(key), Entry::Value(Value::String(text.to_owned())))),
+        );
         entries.extend(field_entries(&self.fields));
         entries.extend(times(self.created_at_ms, self.updated_at_ms));
         entries.extend(
@@ -89,6 +84,28 @@ pub enum ConflictBlock {
         base: Value,
         sides: Vec<Value>,
     },
+    Placement {
+        base: PagePlacement,
+        sides: Vec<PagePlacement>,
+    },
+    Body {
+        base: String,
+        sides: Vec<String>,
+    },
+    Note {
+        label: NoteLabel,
+        text: String,
+    },
+}
+
+fn placement_fields<'a>(
+    project: &'a str,
+    kind: &'a str,
+    parent: Option<&'a str>,
+) -> impl Iterator<Item = (&'static str, &'a str)> {
+    [("project", project), ("kind", kind)]
+        .into_iter()
+        .chain(parent.map(|value| ("parent", value)))
 }
 
 fn fixed(name: &str) -> Name {
@@ -118,6 +135,7 @@ enum Slot<'a> {
     Field(&'a str),
     Created,
     Updated,
+    Note(&'a NoteLabel),
     Relation(&'a str),
 }
 
@@ -157,11 +175,29 @@ fn write_page(
             )
         })
         .collect();
+    let mut body_block = None;
     for block in conflicts {
-        let ConflictBlock::Field { name, .. } = block;
-        let old = items.insert(slot(name.as_str(), task, false), Item::Block(block));
+        let key = match block {
+            ConflictBlock::Field { name, .. } => name.as_str(),
+            ConflictBlock::Placement { .. } => {
+                items.remove(&Slot::Kind);
+                items.remove(&Slot::Parent);
+                "project"
+            }
+            ConflictBlock::Body { .. } => {
+                if body_block.replace(block).is_some() {
+                    return Err(Error::DuplicateKey("body".to_owned()));
+                }
+                continue;
+            }
+            ConflictBlock::Note { label, .. } => {
+                items.insert(Slot::Note(label), Item::Block(block));
+                continue;
+            }
+        };
+        let old = items.insert(slot(key, task, false), Item::Block(block));
         if matches!(old, Some(Item::Block(_))) {
-            return Err(Error::DuplicateKey(name.to_string()));
+            return Err(Error::DuplicateKey(key.to_owned()));
         }
     }
 
@@ -175,23 +211,64 @@ fn write_page(
                     page.push_str(&format!("  - {}\n", scalar::write_string(item)));
                 }
             }
-            Item::Block(ConflictBlock::Field { name, base, sides }) => {
-                let present = |value: &Value| match value {
-                    Value::Null => Ok(String::new()),
-                    _ => field_line(name.as_str(), value),
-                };
-                let base = present(base)?;
-                let sides = sides.iter().map(present).collect::<Result<Vec<_>, _>>()?;
-                let label = BlockPart::Field(name.clone());
-                page.push_str(&write_sides(&label, &base, &sides)?);
-            }
+            Item::Block(block) => page.push_str(&render_block(block)?),
         }
     }
     page.push_str("---\n");
+    let body = body_block.map_or_else(|| Ok(body_lines(body)), render_block)?;
     if !body.is_empty() {
-        page.push_str(&format!("\n{body}\n"));
+        page.push('\n');
+        page.push_str(&body);
     }
     Ok(page)
+}
+
+fn render_block(block: &ConflictBlock) -> Result<String, Error> {
+    match block {
+        ConflictBlock::Field { name, base, sides } => {
+            let present = |value: &Value| match value {
+                Value::Null => Ok(String::new()),
+                _ => field_line(name.as_str(), value),
+            };
+            let base = present(base)?;
+            let sides = sides.iter().map(present).collect::<Result<Vec<_>, _>>()?;
+            write_sides(&BlockPart::Field(name.clone()), &base, &sides)
+        }
+        ConflictBlock::Placement { base, sides } => {
+            let lines = |placement: &PagePlacement| {
+                placement_fields(
+                    &placement.project,
+                    &placement.kind,
+                    placement.parent.as_deref(),
+                )
+                .map(|(key, value)| format!("{key}: {}\n", scalar::write_string(value)))
+                .collect::<String>()
+            };
+            let sides: Vec<_> = sides.iter().map(lines).collect();
+            write_sides(&BlockPart::Placement, &lines(base), &sides)
+        }
+        ConflictBlock::Body { base, sides } => {
+            let sides: Vec<_> = sides.iter().map(|text| body_lines(text)).collect();
+            write_sides(&BlockPart::Body, &body_lines(base), &sides)
+        }
+        ConflictBlock::Note { label, text } => {
+            let width = marker_width([text.as_str()]);
+            Ok(format!(
+                "{} conflict {label}\n{}{} conflict {label} ends\n",
+                "<".repeat(width),
+                body_lines(text),
+                ">".repeat(width),
+            ))
+        }
+    }
+}
+
+fn body_lines(body: &str) -> String {
+    if body.is_empty() {
+        String::new()
+    } else {
+        format!("{body}\n")
+    }
 }
 
 fn field_line(key: &str, value: &Value) -> Result<String, Error> {
@@ -203,27 +280,40 @@ fn field_line(key: &str, value: &Value) -> Result<String, Error> {
 }
 
 fn write_sides(label: &BlockPart, base: &str, sides: &[String]) -> Result<String, Error> {
-    let [one, two] = sides else {
-        return Err(Error::ConflictSideCount { count: sides.len() });
-    };
-    let width = sides
-        .iter()
-        .map(String::as_str)
-        .chain([base])
+    let width = marker_width(sides.iter().map(String::as_str).chain([base]));
+    let marker = |ch: &str| ch.repeat(width);
+    match sides {
+        [] | [_] => Err(Error::ConflictSideCount { count: sides.len() }),
+        [one, two] => Ok(format!(
+            "{} conflict {label}: side 1 of 2\n{one}{} base\n{base}{}\n{two}{} conflict {label}: side 2 of 2\n",
+            marker("<"),
+            marker("|"),
+            marker("="),
+            marker(">")
+        )),
+        _ => {
+            let mut text = format!("{} conflict {label}\n", marker("<"));
+            let plus = marker("+");
+            let count = sides.len();
+            for (index, side) in sides.iter().enumerate() {
+                text.push_str(&format!("{plus} side {} of {count}\n{side}", index + 1));
+                if index == 0 {
+                    text.push_str(&format!("{} base\n{base}", marker("-")));
+                }
+            }
+            text.push_str(&format!("{} conflict {label} ends\n", marker(">")));
+            Ok(text)
+        }
+    }
+}
+
+fn marker_width<'a>(values: impl IntoIterator<Item = &'a str>) -> usize {
+    values
+        .into_iter()
         .flat_map(str::lines)
         .filter_map(|line| {
             let marker = line.chars().next().filter(|c| MARKERS.contains(*c))?;
             Some(run(line, marker) + 1)
         })
-        .max()
-        .unwrap_or(MIN_MARKER)
-        .max(MIN_MARKER);
-    let marker = |ch: &str| ch.repeat(width);
-    Ok(format!(
-        "{} conflict {label}: side 1 of 2\n{one}{} base\n{base}{}\n{two}{} conflict {label}: side 2 of 2\n",
-        marker("<"),
-        marker("|"),
-        marker("="),
-        marker(">")
-    ))
+        .fold(MIN_MARKER, usize::max)
 }

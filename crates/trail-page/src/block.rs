@@ -36,8 +36,27 @@ impl fmt::Display for BlockPart {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BlockLabel {
     Part(BlockPart),
+    Note(NoteLabel),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NoteLabel {
     Rule { name: String, id: OpId },
-    Note { kind: TypeName, id: OpId },
+    Kind { kind: TypeName, id: OpId },
+}
+
+impl fmt::Display for NoteLabel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rule { name, id }
+                if name.starts_with('"') || name.chars().any(char::is_control) =>
+            {
+                write!(f, "rule {} {id}", scalar::json_string(name))
+            }
+            Self::Rule { name, id } => write!(f, "rule {name} {id}"),
+            Self::Kind { kind, id } => write!(f, "note {kind} {id}"),
+        }
+    }
 }
 
 impl BlockLabel {
@@ -45,9 +64,7 @@ impl BlockLabel {
         match self {
             Self::Part(BlockPart::Field(name)) => [Some(name.as_str()), None, None],
             Self::Part(BlockPart::Placement) => ["project", "kind", "parent"].map(Some),
-            Self::Part(BlockPart::Body) | Self::Rule { .. } | Self::Note { .. } => {
-                [None, None, None]
-            }
+            Self::Part(BlockPart::Body) | Self::Note(_) => [None, None, None],
         }
         .into_iter()
         .flatten()
@@ -97,7 +114,7 @@ fn read_block(first: Line<'_>, lines: &mut Lines<'_>, width: usize) -> Result<Pa
         let end = format!("{} conflict {header} ends", ">".repeat(width));
         until(lines, &end, width).ok_or_else(bad)?;
         return Ok(ParsedBlock {
-            label,
+            label: BlockLabel::Note(label),
             content: BlockContent::Note,
         });
     }
@@ -122,7 +139,7 @@ fn read_block(first: Line<'_>, lines: &mut Lines<'_>, width: usize) -> Result<Pa
     })
 }
 
-fn read_note_label(header: &str) -> Option<BlockLabel> {
+fn read_note_label(header: &str) -> Option<NoteLabel> {
     let (label, id) = header.rsplit_once(' ')?;
     if let Some(name) = label.strip_prefix("rule ") {
         let name = if name.starts_with('"') {
@@ -133,7 +150,7 @@ fn read_note_label(header: &str) -> Option<BlockLabel> {
         } else {
             name.to_owned()
         };
-        return Some(BlockLabel::Rule {
+        return Some(NoteLabel::Rule {
             name,
             id: id.parse().ok()?,
         });
@@ -142,7 +159,7 @@ fn read_note_label(header: &str) -> Option<BlockLabel> {
     if kind == "rule" {
         return None;
     }
-    Some(BlockLabel::Note {
+    Some(NoteLabel::Kind {
         kind: kind.parse().ok()?,
         id: id.parse().ok()?,
     })

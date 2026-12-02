@@ -1,6 +1,8 @@
 use proptest::prelude::*;
 use trail_jcs::{Number, Object, Value};
-use trail_page::{Entry, Page, TaskPage};
+use trail_page::{
+    BlockContent, BlockLabel, BlockPart, BlockValue, ConflictBlock, Entry, Page, TaskPage,
+};
 use trail_payload::{FieldName, RelationType};
 
 use crate::{parse, relation_types};
@@ -187,6 +189,33 @@ fn value() -> impl Strategy<Value = Value> {
 }
 
 proptest! {
+    #[test]
+    fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(
+        prefixes in prop::collection::vec((0..=14usize, "[^\r\n]{0,8}"), 6),
+        base_marker in 0..6usize,
+        count in 2..=6usize,
+        mut text in prop::collection::vec("[^\r]{0,24}", 6),
+    ) {
+        let markers = ['<', '|', '=', '>', '+', '-'];
+        let (run, tail) = &prefixes[base_marker];
+        let long_line = format!("{}{}", markers[base_marker].to_string().repeat(*run), tail);
+        let base = format!("\n{long_line}\n");
+        text.truncate(count);
+        let mut page = page_with("Task", Value::Null, vec![]);
+        page.conflicts.push(ConflictBlock::Body { base: base.clone(), sides: text.clone() });
+
+        let rendered = page.render().unwrap();
+        let read = trail_page::parse(&rendered, &relation_types(), true).unwrap();
+        prop_assert_eq!(&read.blocks[0].label, &BlockLabel::Part(BlockPart::Body));
+        prop_assert_eq!(&read.blocks[0].content, &BlockContent::Sides {
+            base: BlockValue::Body(base),
+            sides: text.into_iter().map(BlockValue::Body).collect(),
+        });
+        let opening = rendered.split_once("\n---\n\n").unwrap().1;
+        let width = opening.bytes().take_while(|&byte| byte == b'<').count();
+        prop_assert!(width >= 7 && width > *run, "width {width} did not exceed the generated run of {run}");
+    }
+
     #[test]
     fn any_page_reads_back_unchanged(
         title in any::<String>(),

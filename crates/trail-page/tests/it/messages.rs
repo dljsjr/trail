@@ -41,6 +41,10 @@ fn every_error_names_the_problem_in_plain_words() {
             "The conflict block on line 2 has an invalid value",
         ),
         (
+            Error::ConflictSideCount { count: 1 },
+            "A conflict block needs at least two sides, but has 1",
+        ),
+        (
             Error::ItemOutsideList { line: 5 },
             "Line 5 is a list item outside a list",
         ),

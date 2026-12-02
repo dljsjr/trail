@@ -186,6 +186,10 @@ pub(crate) fn write_string(text: &str) -> String {
     if is_plain(text) {
         return text.to_owned();
     }
+    json_string(text)
+}
+
+pub(crate) fn json_string(text: &str) -> String {
     let bytes =
         trail_jcs::canonicalize(&Value::String(text.to_owned())).expect("a string is not nested");
     String::from_utf8(bytes).expect("canonical JSON is UTF-8")
