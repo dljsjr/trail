@@ -2,7 +2,9 @@ use trail_name::Name;
 use trail_payload::RelationType;
 
 use crate::{
-    Entry, Error, Frontmatter, Page, ParsedBlock, ValueError, block, lines::Lines, scalar,
+    Entry, Error, Frontmatter, Page, ParsedBlock, ValueError, block,
+    lines::{Line, Lines},
+    scalar,
 };
 
 /// Reads a page. `relation_types` names the keys whose values are lists of
@@ -62,13 +64,8 @@ fn parse_frontmatter(
             items.push(item);
             continue;
         }
-        let (name, value) = text
-            .split_once(':')
-            .filter(|(_, value)| value.is_empty() || value.starts_with(' '))
-            .ok_or(Error::InvalidLine { line: line_number })?;
-        let key: Name = name
-            .parse()
-            .map_err(|_| Error::InvalidKey(name.to_owned()))?;
+        let (key, value) = key_value(line)?;
+        let name = key.as_str();
         let invalid_value = invalid_value(line_number, name);
         let entry = if relation_types
             .iter()
@@ -93,7 +90,19 @@ fn parse_frontmatter(
     Err(Error::NoClosingRule)
 }
 
-fn invalid_value(line: usize, key: &str) -> impl FnOnce(ValueError) -> Error {
+pub(crate) fn key_value(line: Line<'_>) -> Result<(Name, &str), Error> {
+    let (name, value) = line
+        .text
+        .split_once(':')
+        .filter(|(_, value)| value.is_empty() || value.starts_with(' '))
+        .ok_or(Error::InvalidLine { line: line.number })?;
+    let key = name
+        .parse()
+        .map_err(|_| Error::InvalidKey(name.to_owned()))?;
+    Ok((key, value))
+}
+
+pub(crate) fn invalid_value(line: usize, key: &str) -> impl FnOnce(ValueError) -> Error {
     let key = key.to_owned();
     move |source| Error::InvalidValue { line, key, source }
 }

@@ -3,9 +3,9 @@ pub(crate) struct Lines<'a> {
     number: usize,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Line<'a> {
     pub text: &'a str,
-    pub from_here: &'a str,
     pub number: usize,
 }
 
@@ -34,7 +34,6 @@ impl<'a> Iterator for Lines<'a> {
         self.number += 1;
         Some(Line {
             text,
-            from_here,
             number: self.number,
         })
     }

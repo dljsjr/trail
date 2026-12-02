@@ -29,6 +29,14 @@ fn every_error_names_the_problem_in_plain_words() {
             "Line 4 isn't a field, a list item, a comment, or blank",
         ),
         (
+            Error::MalformedConflict { line: 2 },
+            "The conflict block on line 2 has invalid markers",
+        ),
+        (
+            Error::InvalidConflictValue { line: 2 },
+            "The conflict block on line 2 has an invalid value",
+        ),
+        (
             Error::ItemOutsideList { line: 5 },
             "Line 5 is a list item outside a list",
         ),
