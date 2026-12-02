@@ -109,6 +109,19 @@ impl Scene {
         self.add(Record::parse(bytes.as_bytes()).unwrap(), saw)
     }
 
+    /// A resolve that a writer wrote to close `conflicts`.
+    pub fn resolve(
+        &mut self,
+        lamport: u64,
+        payload: &str,
+        conflicts: &[OpId],
+        saw: &[OpId],
+    ) -> OpId {
+        let mut operation = operation(Some(self.entity()), OpKind::Resolve, lamport, payload);
+        operation.resolves = sorted(conflicts);
+        self.add(operation.encode().unwrap(), saw)
+    }
+
     pub fn log(&self) -> Log {
         Log::new(&"task".parse().unwrap(), self.records.clone()).unwrap()
     }
@@ -122,7 +135,7 @@ impl Scene {
 }
 
 /// A command's operation, written `lamport` seconds after the epoch.
-pub fn record(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Record {
+fn operation(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Operation {
     let bytes = canonicalize(&parse(payload.as_bytes()).unwrap()).unwrap();
     Operation {
         entity_type: EntityType::Task,
@@ -137,8 +150,10 @@ pub fn record(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &st
         meta: None,
         payload: CanonicalObject::from_bytes(&bytes).unwrap(),
     }
-    .encode()
-    .unwrap()
+}
+
+pub fn record(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Record {
+    operation(entity, kind, lamport, payload).encode().unwrap()
 }
 
 /// The parents and the base of the one concurrent conflict in `appended`.

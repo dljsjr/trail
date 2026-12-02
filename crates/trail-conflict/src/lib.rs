@@ -9,8 +9,8 @@ use trail_name::TypeName;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{
-    Part, PartValue, Payload, Resolution, Resolve, Target, encode_concurrent_conflict,
-    encode_resolve,
+    Assignment, ConflictKind, Part, PartValue, Payload, Resolution, Resolve, Target,
+    encode_concurrent_conflict, encode_resolve,
 };
 use trail_projection::{Projection, project};
 
@@ -87,12 +87,24 @@ struct Setting<'a> {
     value: PartValue,
 }
 
+impl Setting<'_> {
+    fn assignment(&self) -> Assignment {
+        let (_, payload) = self.entry.understood().expect("a setting is understood");
+        payload
+            .assignment()
+            .expect("a head that differs from the base isn't the create")
+    }
+}
+
+/// What the merge appends for one examined part: the conflict of spec 12.5 if
+/// the part is in conflict, and the resolve of spec 12.6 items 2 and 3 if it
+/// gives a value or closes stale observations.
 fn observe(
     merged: &Log,
     projection: &Projection,
     part: &Part,
     causality: &impl Causality,
-) -> Result<Option<Record>, Error> {
+) -> Result<Vec<Record>, Error> {
     let on: Vec<Setting> = merged
         .entries()
         .iter()
@@ -102,67 +114,134 @@ fn observe(
         })
         .collect();
     let heads = heads(&on, causality)?;
-    if heads.len() < 2 {
-        return Ok(None);
-    }
-    let base = base(&on, &heads, causality)?;
-    let mut sides: Vec<&Setting> = Vec::new();
-    for &head in &heads {
-        if head.value != base.value && sides.iter().all(|side| side.value != head.value) {
-            sides.push(head);
-        }
-    }
+    let parents: Vec<&Entry> = heads.iter().map(|head| head.entry).collect();
+    let ids: Vec<OpId> = parents.iter().map(|entry| entry.record().id()).collect();
     let target = Target {
         entity: merged.entity(),
         part: part.clone(),
     };
-    let parents: Vec<&Entry> = heads.iter().map(|head| head.entry).collect();
-    let ids: Vec<OpId> = parents.iter().map(|entry| entry.record().id()).collect();
-    match sides.as_slice() {
-        [] => Ok(None),
-        [side] if projection.value_for(part).as_ref() == Some(&side.value) => Ok(None),
-        [side] => {
-            let (_, payload) = side.entry.understood().expect("a setting is understood");
-            let resolve = Resolve {
-                parents: ids,
-                resolution: Resolution::Sets {
-                    entity: target.entity,
-                    assignment: payload
-                        .assignment()
-                        .expect("a head that differs from the base isn't the create"),
-                },
-            };
-            let payload = encode_resolve(&resolve)?;
-            merge_made(merged, OpKind::Resolve, payload, Vec::new(), &parents)
-        }
-        _ => {
-            let payload = encode_concurrent_conflict(&target, &ids, base.entry.record().id())?;
-            merge_made(merged, OpKind::Conflict, payload, Vec::new(), &parents)
+    let mut appended = Vec::new();
+    let mut value = None;
+    if heads.len() >= 2 {
+        let base = base(&on, &heads, causality)?;
+        match sides(&heads, base).as_slice() {
+            [side] if projection.value_for(part).as_ref() != Some(&side.value) => {
+                value = Some(side.assignment());
+            }
+            [_, _, ..] => {
+                let payload = encode_concurrent_conflict(&target, &ids, base.entry.record().id())?;
+                appended.extend(merge_made(
+                    merged,
+                    OpKind::Conflict,
+                    payload,
+                    &parents,
+                    &[],
+                )?);
+            }
+            _ => {}
         }
     }
+    let stale = stale(merged, projection, &target, &heads, causality)?;
+    if value.is_some() || !stale.is_empty() {
+        let resolution = match value {
+            Some(assignment) => Resolution::Sets {
+                entity: target.entity,
+                assignment,
+            },
+            None => Resolution::Closes(vec![target]),
+        };
+        let payload = encode_resolve(&Resolve {
+            parents: ids,
+            resolution,
+        })?;
+        appended.extend(merge_made(
+            merged,
+            OpKind::Resolve,
+            payload,
+            &parents,
+            &stale,
+        )?);
+    }
+    Ok(appended)
 }
 
-/// An operation of storage spec 12.6, which names `named` in its parents and
-/// its `resolves`; `None` if the log holds it already.
+/// The heads whose values differ from the base's, one for each such value
+/// (spec 12.4 rule 3).
+fn sides<'a, 'log>(heads: &[&'a Setting<'log>], base: &Setting) -> Vec<&'a Setting<'log>> {
+    let mut sides: Vec<&Setting> = Vec::new();
+    for &head in heads {
+        if head.value != base.value && sides.iter().all(|side| side.value != head.value) {
+            sides.push(head);
+        }
+    }
+    sides
+}
+
+/// The open concurrent conflicts on `target` that a newer write superseded:
+/// one of their parents causally precedes a head that isn't a parent.
+fn stale<'log>(
+    merged: &'log Log,
+    projection: &Projection,
+    target: &Target,
+    heads: &[&Setting],
+    causality: &impl Causality,
+) -> Result<Vec<&'log Entry>, Error> {
+    let entry = |id: OpId| {
+        merged
+            .entries()
+            .iter()
+            .find(|entry| entry.record().id() == id)
+            .expect("a log holds what its conflicts name")
+    };
+    let mut stale = Vec::new();
+    'conflicts: for open in &projection.open_conflicts {
+        let conflict = &open.conflict;
+        let concurrent = matches!(conflict.kind, ConflictKind::Concurrent { .. });
+        if !concurrent || conflict.targets != std::slice::from_ref(target) {
+            continue;
+        }
+        for &parent in &conflict.parents {
+            for head in heads {
+                if !conflict.parents.contains(&head.entry.record().id())
+                    && causality.precedes(entry(parent).record(), head.entry.record())?
+                {
+                    stale.push(entry(open.id));
+                    continue 'conflicts;
+                }
+            }
+        }
+    }
+    Ok(stale)
+}
+
+/// An operation of storage spec 12.6, which names `parents` and closes
+/// `resolved`; `None` if the log holds it already.
 fn merge_made(
     merged: &Log,
     kind: OpKind,
     payload: CanonicalObject,
-    resolves: Vec<OpId>,
-    named: &[&Entry],
+    parents: &[&Entry],
+    resolved: &[&Entry],
 ) -> Result<Option<Record>, Error> {
-    let lamport = named.iter().map(|entry| entry.record().lamport()).max();
-    let ts = named
-        .iter()
-        .filter_map(|entry| Some(entry.understood()?.0.ts))
+    let named = || parents.iter().chain(resolved);
+    let lamport = named().map(|entry| entry.record().lamport()).max();
+    let ts = named()
+        .map(|entry| {
+            entry
+                .understood()
+                .expect("a merge judges what it understands")
+                .0
+                .ts
+        })
         .max();
+    let resolves: BTreeSet<OpId> = resolved.iter().map(|entry| entry.record().id()).collect();
     let record = Operation {
         entity_type: EntityType::from_name(merged.entity_type().as_str())
             .expect("a log that can be merged has a known type"),
         kind,
         entity: Some(merged.entity()),
         lamport: lamport.expect("a merge-made operation names others") + 1,
-        resolves,
+        resolves: resolves.into_iter().collect(),
         nonce: None,
         ts: ts.expect("a merge-made operation names others"),
         author: None,
