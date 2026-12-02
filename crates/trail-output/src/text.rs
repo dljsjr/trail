@@ -1,6 +1,6 @@
 use trail_board::{
-    Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, ProjectView, Set,
-    TargetPart, TaskView,
+    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Content, Detail,
+    Envelope, FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
 };
 use trail_jcs::Value;
 use trail_payload::ConflictKind;
@@ -29,6 +29,67 @@ pub fn task(task: &TaskView) -> String {
         ],
         &task.body,
     )
+}
+
+pub fn task_show(view: &TaskView) -> String {
+    let mut text = task(view);
+    if !view.conflicts.is_empty() {
+        text.push_str("\n\nConflicts:");
+        for open in &view.conflicts {
+            for line in shown_conflict(open) {
+                text.push_str("\n  ");
+                text.push_str(&line);
+            }
+        }
+    }
+    text
+}
+
+fn shown_conflict(view: &ConflictView) -> Vec<String> {
+    match view {
+        ConflictView::Field { name, values } => sides(name.as_str(), values, field_value),
+        ConflictView::Body(values) => sides("Body", values, |value| Some(value.clone())),
+        ConflictView::Placement(values) => sides("Placement", values, |value| {
+            let lines = [
+                member("Project", Some(&value.project.full())),
+                member("Kind", Some(&value.kind)),
+                member("Parent", value.parent.as_ref().map(Label::full).as_deref()),
+            ]
+            .concat();
+            Some(lines.join("\n"))
+        }),
+        ConflictView::Note(note) => {
+            let id = note.id;
+            let line = match &note.kind {
+                ConflictNoteKind::Rule(name) => format!("Rule `{}` ({id})", name.escape_debug()),
+                ConflictNoteKind::Other(kind) => format!("Kind `{kind}` ({id})"),
+                ConflictNoteKind::Concurrent => {
+                    format!("Trail can't show the values in conflict {id}")
+                }
+            };
+            vec![line]
+        }
+    }
+}
+
+fn sides<T>(
+    name: &str,
+    values: &ConflictSides<T>,
+    show: impl Fn(&T) -> Option<String>,
+) -> Vec<String> {
+    let base = member("Base", show(&values.base).as_deref());
+    let sides =
+        values.sides.iter().enumerate().flat_map(|(index, value)| {
+            member(&format!("Side {}", index + 1), show(value).as_deref())
+        });
+    [name.to_owned()]
+        .into_iter()
+        .chain(
+            base.into_iter()
+                .chain(sides)
+                .map(|line| format!("  {line}")),
+        )
+        .collect()
 }
 
 pub fn tasks(tasks: &[TaskView]) -> String {
@@ -116,14 +177,7 @@ fn heading(envelope: &Envelope) -> String {
 
 fn set(set: &Set) -> Vec<String> {
     match set {
-        Set::Field { name, value } => {
-            let value = match value {
-                FieldValue::Identity(label) => Some(identity(label)),
-                FieldValue::Value(Value::Null) => None,
-                FieldValue::Value(value) => Some(shown(value)),
-            };
-            member(name.as_str(), value.as_deref())
-        }
+        Set::Field { name, value } => member(name.as_str(), field_value(value).as_deref()),
         Set::Body(body) => member("body", Some(body.as_str()).filter(|body| !body.is_empty())),
         Set::Relation {
             relation,
@@ -256,6 +310,14 @@ fn table(rows: Vec<Vec<String>>, empty: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn field_value(value: &FieldValue) -> Option<String> {
+    match value {
+        FieldValue::Identity(label) => Some(identity(label)),
+        FieldValue::Value(Value::Null) => None,
+        FieldValue::Value(value) => Some(shown(value)),
+    }
 }
 
 fn identity(label: &Label) -> String {

@@ -100,7 +100,12 @@ fn task_show_prints_what_create_printed() {
     ]);
     let key = created["key"].as_str().unwrap();
 
-    assert_eq!(trail.json(&["task", "show", key]), created);
+    let mut shown = trail.json(&["task", "show", key]);
+    assert_eq!(
+        shown.as_object_mut().unwrap().remove("conflicts"),
+        Some(json!([]))
+    );
+    assert_eq!(shown, created);
     let text = trail.ok(&["task", "show", key]);
     assert!(text.starts_with(&format!("{key}: First task\n")), "{text}");
     assert!(text.ends_with("\n\nBody text\n"), "{text}");

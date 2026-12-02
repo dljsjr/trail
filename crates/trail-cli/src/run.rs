@@ -78,7 +78,7 @@ fn task(directory: &Path, format: Format, command: TaskCommand) -> Result<String
             };
             format.task(&board.task_create(&project, parent.as_ref(), draft)?)
         }
-        TaskCommand::Show { task } => format.task(&board.task_show(&task)?),
+        TaskCommand::Show { task } => format.task_show(&board.task_show(&task)?),
         TaskCommand::List {
             project,
             status,

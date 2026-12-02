@@ -2,8 +2,8 @@ use std::{collections::BTreeMap, path::Path};
 
 use serde_json::{Map, Value as Json, json};
 use trail_board::{
-    Change, ConflictTarget, Content, Detail, FieldValue, Label, ProjectView, Set, TargetPart,
-    TaskView,
+    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Content, Detail,
+    FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
 };
 use trail_jcs::Value;
 use trail_payload::{ConflictKind, FieldName};
@@ -31,6 +31,46 @@ pub fn task(task: &TaskView) -> Json {
         "created_at": task.created_at.map(trail_timestamp::utc),
         "updated_at": task.updated_at.map(trail_timestamp::utc),
         "holds_newer_data": task.holds_newer_data,
+    })
+}
+
+pub fn task_show(view: &TaskView) -> Json {
+    let mut shown = task(view);
+    shown["conflicts"] = Json::Array(view.conflicts.iter().map(open_conflict).collect());
+    shown
+}
+
+fn open_conflict(view: &ConflictView) -> Json {
+    match view {
+        ConflictView::Field { name, values } => {
+            conflict_sides(&format!("field:{name}"), values, field_value)
+        }
+        ConflictView::Body(values) => conflict_sides("body", values, |body| json!(body)),
+        ConflictView::Placement(values) => conflict_sides("placement", values, |placement| {
+            json!({
+                "project": placement.project.full(),
+                "kind": placement.kind,
+                "parent": placement.parent.as_ref().map(Label::full),
+            })
+        }),
+        ConflictView::Note(note) => {
+            let id = note.id.to_string();
+            match &note.kind {
+                ConflictNoteKind::Rule(rule) => json!({"kind": "rule", "id": id, "rule": rule}),
+                ConflictNoteKind::Other(kind) => json!({"kind": kind.as_str(), "id": id}),
+                ConflictNoteKind::Concurrent => json!({"kind": "concurrent", "id": id}),
+            }
+        }
+    }
+}
+
+fn conflict_sides<T>(part: &str, values: &ConflictSides<T>, show: impl Fn(&T) -> Json) -> Json {
+    json!({
+        "kind": "concurrent",
+        "part": part,
+        "ids": values.ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "base": show(&values.base),
+        "sides": values.sides.iter().map(show).collect::<Vec<_>>(),
     })
 }
 
@@ -94,13 +134,7 @@ fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> Json {
 /// The members of `set`, named as `task show` names them.
 fn set(set: &Set) -> Vec<(String, Json)> {
     match set {
-        Set::Field { name, value } => {
-            let value = match value {
-                FieldValue::Identity(label) => identity(label),
-                FieldValue::Value(value) => convert(value),
-            };
-            vec![(name.as_str().to_owned(), value)]
-        }
+        Set::Field { name, value } => vec![(name.as_str().to_owned(), field_value(value))],
         Set::Body(body) => vec![("body".to_owned(), json!(body))],
         Set::Relation {
             relation,
@@ -127,6 +161,13 @@ fn set(set: &Set) -> Vec<(String, Json)> {
 
 pub fn array(items: impl Iterator<Item = Json>) -> String {
     Json::Array(items.collect()).to_string()
+}
+
+fn field_value(value: &FieldValue) -> Json {
+    match value {
+        FieldValue::Identity(label) => identity(label),
+        FieldValue::Value(value) => convert(value),
+    }
 }
 
 fn identity(label: &Label) -> Json {

@@ -48,6 +48,13 @@ impl Format {
         }
     }
 
+    pub fn task_show(self, task: &TaskView) -> String {
+        match self {
+            Self::Text => text::task_show(task),
+            Self::Json => json::task_show(task).to_string(),
+        }
+    }
+
     pub fn tasks(self, tasks: &[TaskView]) -> String {
         match self {
             Self::Text => text::tasks(tasks),
