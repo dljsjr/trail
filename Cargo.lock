@@ -1878,6 +1878,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-conflict"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-id",
+ "trail-jcs",
+ "trail-log",
+ "trail-name",
+ "trail-nonce",
+ "trail-op",
+ "trail-opindex",
+ "trail-payload",
+ "trail-projection",
+]
+
+[[package]]
 name = "trail-conflict-view"
 version = "0.0.0"
 dependencies = [
