@@ -21,5 +21,6 @@ trail-payload = { path = "../trail-payload" }
 trail-projection = { path = "../trail-projection" }
 
 [dev-dependencies]
+proptest.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-nonce = { path = "../trail-nonce" }

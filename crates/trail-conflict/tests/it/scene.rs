@@ -135,7 +135,7 @@ impl Scene {
 }
 
 /// A command's operation, written `lamport` seconds after the epoch.
-fn operation(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Operation {
+pub fn operation(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Operation {
     let bytes = canonicalize(&parse(payload.as_bytes()).unwrap()).unwrap();
     Operation {
         entity_type: EntityType::Task,
