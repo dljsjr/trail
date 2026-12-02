@@ -140,7 +140,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
 fn gc_guard(error: &trail_gc_guard::Error) -> Option<Advice> {
     match error {
         trail_gc_guard::Error::StillRunning { path, .. } => hint(format!(
-            "Your change may have been saved. Once `git gc` finishes, check before you run the command again. The `git gc` process file is {}.",
+            "Your change may have been saved. Once `git gc` finishes, check whether it's there with `trail task show` or `trail project show` before you run the command again. The `git gc` process file is {}.",
             path.display()
         )),
         trail_gc_guard::Error::Lost { .. } => hint("Run the command again."),
@@ -364,7 +364,7 @@ mod tests {
         assert_eq!(
             given,
             hint(
-                "Your change may have been saved. Once `git gc` finishes, check before you run the command again. The `git gc` process file is /x/.git/gc.pid."
+                "Your change may have been saved. Once `git gc` finishes, check whether it's there with `trail task show` or `trail project show` before you run the command again. The `git gc` process file is /x/.git/gc.pid."
             )
         );
     }

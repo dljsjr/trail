@@ -67,8 +67,10 @@ impl Gc {
     /// Parses `gc.pid` as Git writes it: `<process id> <host name>`.
     fn parse(text: &str) -> Option<Self> {
         let mut words = text.split_whitespace();
+        // `Pid::from_raw` may not be given a negative number.
+        let process: u32 = words.next()?.parse().ok()?;
         Some(Self {
-            process: Pid::from_raw(words.next()?.parse().ok()?)?,
+            process: Pid::from_raw(i32::try_from(process).ok()?)?,
             host: words.next()?.to_owned(),
         })
     }
@@ -221,7 +223,11 @@ mod tests {
     #[test]
     fn a_gc_pid_that_git_cannot_parse_is_not_waited_for() {
         let host = this_host();
-        for text in ["", "123", &format!("x {host}"), &format!("0 {host}")] {
+        let bad_ids = ["x", "0", "-1", "4294967295"].map(|id| format!("{id} {host}"));
+        for text in ["", "123"]
+            .into_iter()
+            .chain(bad_ids.iter().map(String::as_str))
+        {
             proceeds_without_waiting(&gc_pid(text));
         }
     }
