@@ -1,0 +1,155 @@
+use trail_drift::{HeldReason, IdentityKey, PageContext, PageKeys, PageKind};
+use trail_jcs::Value;
+use trail_keys::BoardKeys;
+use trail_payload::Assignment;
+use trail_vocab::Vocabulary;
+
+use crate::{id, page, plan, task};
+
+const PRIORITY: &str = "\
+title: First
+<<<<<<< conflict field priority: side 1 of 2
+priority: HIGH
+||||||| base
+priority: MEDIUM
+=======
+priority: LOW
+>>>>>>> conflict field priority: side 2 of 2";
+
+#[test]
+fn removing_a_field_block_without_a_plain_line_is_held() {
+    let base = task(PRIORITY, "");
+    let edited = task("title: First", "");
+
+    assert_eq!(
+        plan(&edited, &base, &base).unwrap_err(),
+        HeldReason::MissingField("priority".into())
+    );
+}
+
+#[test]
+fn an_explicit_null_replaces_the_block_with_one_unsetting_assignment() {
+    let base = task(PRIORITY, "");
+    let edited = page("First", "null");
+
+    let edits = plan(&edited, &base, &base).unwrap();
+    assert!(edits.assignments.is_empty());
+    assert_eq!(
+        edits.replacements,
+        [Assignment::Field {
+            field: "priority".parse().unwrap(),
+            value: Value::Null,
+        }]
+    );
+}
+
+#[test]
+fn replacing_a_title_with_an_empty_string_is_held() {
+    let base = task(
+        "\
+<<<<<<< conflict title: side 1 of 2
+title: First
+||||||| base
+title: Base
+=======
+title: Second
+>>>>>>> conflict title: side 2 of 2",
+        "",
+    );
+    let edited = task("title: \"\"", "");
+
+    assert!(
+        matches!(plan(&edited, &base, &base), Err(HeldReason::TaskField { field, source: trail_task::FieldValueError::Title(trail_task::Error::Title) }) if field.as_str() == "title")
+    );
+}
+
+#[test]
+fn replacing_an_identity_block_normalizes_known_names_aliases_and_prefixes() {
+    let base = task(
+        "\
+title: First
+<<<<<<< conflict field assignee: side 1 of 2
+assignee: Alice
+||||||| base
+=======
+assignee: Bob
+>>>>>>> conflict field assignee: side 2 of 2",
+        "",
+    );
+    let identities = [
+        IdentityKey {
+            id: id("aaaa"),
+            name: Some("Alice"),
+            aliases: &["Al"],
+        },
+        IdentityKey {
+            id: id("bbbb"),
+            name: Some("Bob"),
+            aliases: &[],
+        },
+        IdentityKey {
+            id: id("cccc"),
+            name: Some("Bob"),
+            aliases: &[],
+        },
+    ];
+    let tasks = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &tasks,
+        identities: &identities,
+    };
+    let context = PageContext {
+        kind: PageKind::Task,
+        base: keys,
+        tip: keys,
+        tip_fields: &Default::default(),
+        alternate: None,
+        vocabulary: &Vocabulary::format_1(),
+    };
+    for (text, expected) in [
+        ("Alice", identities[0].id),
+        ("Al", identities[0].id),
+        ("Bob (bbbb)", identities[1].id),
+    ] {
+        let edited = task(&format!("title: First\nassignee: {text}"), "");
+        let edits = trail_drift::compare(&edited, &base, &base, &context).unwrap();
+        assert!(edits.assignments.is_empty());
+        assert_eq!(
+            edits.replacements,
+            [Assignment::Field {
+                field: "assignee".parse().unwrap(),
+                value: Value::String(expected.to_string()),
+            }]
+        );
+    }
+}
+
+#[test]
+fn a_plain_value_already_shown_by_an_alternate_rendering_is_not_a_choice() {
+    let base = task(PRIORITY, "");
+    let alternate = page("First", "LOW");
+    let edited = page("Edited title", "LOW");
+    let tasks = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &tasks,
+        identities: &[],
+    };
+    let context = PageContext {
+        kind: PageKind::Task,
+        base: keys,
+        tip: keys,
+        tip_fields: &Default::default(),
+        alternate: Some((&alternate, keys)),
+        vocabulary: &Vocabulary::format_1(),
+    };
+
+    let edits = trail_drift::compare(&edited, &base, &base, &context).unwrap();
+    assert!(edits.replacements.is_empty());
+    assert_eq!(
+        edits.assignments,
+        [Assignment::Field {
+            field: "title".parse().unwrap(),
+            value: Value::String("Edited title".into()),
+        }]
+    );
+}

@@ -322,6 +322,7 @@ fn compare_file(
             identities: &tip_identities,
         },
         alternate,
+        tip_fields: &latest.projection.fields,
         vocabulary,
     };
     let plan = trail_drift::compare(&edited, &base_page, &tip_page, &context)?;

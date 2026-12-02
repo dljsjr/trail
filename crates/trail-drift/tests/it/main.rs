@@ -1,3 +1,5 @@
+mod blocks;
+
 use trail_drift::{HeldReason, IdentityKey, ImportPlan, PageContext, PageKeys, PageKind};
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -24,6 +26,7 @@ fn plan(edited: &Page, base: &Page, tip: &Page) -> Result<ImportPlan, HeldReason
             kind: PageKind::Task,
             base: keys,
             tip: keys,
+            tip_fields: &fields(tip),
             alternate: None,
             vocabulary: &Vocabulary::format_1(),
         },
@@ -161,6 +164,7 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
             tasks: &tip_keys,
             identities: &[],
         },
+        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -250,6 +254,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
             tasks: &no_tasks,
             identities: &identities,
         },
+        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -283,6 +288,7 @@ fn project_details_can_be_edited_but_the_key_is_held() {
         kind: PageKind::Project,
         base: keys,
         tip: keys,
+        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -364,6 +370,7 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         kind: PageKind::Task,
         base: keys,
         tip: keys,
+        tip_fields: &Default::default(),
         alternate: None,
         vocabulary: &Vocabulary::format_1(),
     };
@@ -447,6 +454,56 @@ fn editing_inside_conflict_markers_holds_the_file() {
             value: Value::String("Edited".into()),
         }]
     );
+}
+
+#[test]
+fn replacing_a_placement_block_is_held_as_a_move() {
+    let base = read(
+        "---\ntitle: First\n<<<<<<< conflict placement: side 1 of 2\nproject: APP\nkind: BUG\n||||||| base\nproject: APP\nkind: TASK\n=======\nproject: WEB\nkind: TASK\n>>>>>>> conflict placement: side 2 of 2\ncreated_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z\n---\n",
+    );
+    let edited = task("title: First", "");
+
+    assert_eq!(
+        plan(&edited, &base, &edited).unwrap_err(),
+        HeldReason::Placement
+    );
+}
+
+#[test]
+fn replacing_a_project_key_block_is_held_as_a_rename() {
+    let times = "created_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z";
+    let base = read(&format!(
+        "---\n<<<<<<< conflict field key: side 1 of 2\nkey: APP\n||||||| base\nkey: AAA\n=======\nkey: WEB\n>>>>>>> conflict field key: side 2 of 2\nname: App\n{times}\n---\n"
+    ));
+    let edited = read(&format!("---\nkey: APP\nname: App\n{times}\n---\n"));
+    let no_keys = BoardKeys::new(&[], Default::default());
+    let keys = PageKeys {
+        tasks: &no_keys,
+        identities: &[],
+    };
+    let context = PageContext {
+        kind: PageKind::Project,
+        base: keys,
+        tip: keys,
+        tip_fields: &Default::default(),
+        alternate: None,
+        vocabulary: &Vocabulary::format_1(),
+    };
+
+    assert_eq!(
+        trail_drift::compare(&edited, &base, &edited, &context).unwrap_err(),
+        HeldReason::ProjectKey
+    );
+}
+
+fn fields(page: &Page) -> std::collections::BTreeMap<trail_payload::FieldName, Value> {
+    page.frontmatter
+        .iter()
+        .filter_map(|(name, entry)| match entry {
+            trail_page::Entry::Value(value) => Some((name.as_str().parse().ok()?, value.clone())),
+            trail_page::Entry::List(_) => None,
+        })
+        .collect()
 }
 
 fn id(prefix: &str) -> EntityId {

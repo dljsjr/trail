@@ -260,6 +260,60 @@ fn replacing_a_stale_block_with_the_already_resolved_value_imports_nothing() {
 }
 
 #[test]
+fn replacing_a_body_block_with_empty_text_imports_one_resolving_write() {
+    let trail = repo();
+    let task = Item::new(&trail, "Body resolution");
+    let [first, second] = [r#"{"body":"First"}"#, r#"{"body":"Second"}"#]
+        .map(|payload| task.record(OpKind::SetBody, 2, payload, vec![]));
+    let conflict = task.conflict("body", &[&first, &second]);
+    let id = conflict.id().to_string();
+    append_records(|| trail.backend(), &[first, second, conflict]);
+    refresh_pages(&trail);
+    let edited = replace_block(&task_page(&trail, &task), "body", "");
+    std::fs::write(task_file(&trail, &task), edited).unwrap();
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["body"], "");
+    assert_eq!(shown["conflicts"], json!([]));
+    let history = trail.json(&["task", "history", &task.key]);
+    assert_eq!(history.as_array().unwrap().len(), 5);
+    assert_eq!(history[4]["source"], "manual_edit");
+    assert_eq!(history[4]["set"], json!({"body":""}));
+    assert_eq!(history[4]["resolves"], json!([id]));
+}
+
+#[test]
+fn replacing_status_uses_the_projected_resolution_even_when_it_has_a_block() {
+    let trail = repo();
+    let task = Item::new(&trail, "Choose a status");
+    let [ongoing, closed, done, wontfix] = [
+        r#"{"field":"status","value":"IN PROGRESS"}"#,
+        r#"{"field":"status","value":"COMPLETE"}"#,
+        r#"{"field":"resolution","value":"DONE"}"#,
+        r#"{"field":"resolution","value":"WONTFIX"}"#,
+    ]
+    .map(|payload| task.record(OpKind::SetField, 2, payload, vec![]));
+    let status = task.conflict("field:status", &[&ongoing, &closed]);
+    let resolution = task.conflict("field:resolution", &[&done, &wontfix]);
+    append_records(
+        || trail.backend(),
+        &[ongoing, closed, done, wontfix, status, resolution],
+    );
+    refresh_pages(&trail);
+    let edited = replace_block(
+        &task_page(&trail, &task),
+        "field status",
+        "status: COMPLETE\n",
+    );
+    std::fs::write(task_file(&trail, &task), edited).unwrap();
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["status"], "COMPLETE");
+    assert_eq!(shown["conflicts"].as_array().unwrap().len(), 1);
+    assert_eq!(shown["conflicts"][0]["part"], "field:resolution");
+}
+
+#[test]
 fn task_show_json_lists_the_open_conflict_and_its_values() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);
