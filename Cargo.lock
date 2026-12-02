@@ -1861,6 +1861,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-drift"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-jcs",
+ "trail-page",
+ "trail-payload",
+]
+
+[[package]]
 name = "trail-fsync"
 version = "0.0.0"
 dependencies = [
