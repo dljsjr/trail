@@ -46,7 +46,7 @@ impl TaskPage {
             .collect();
         relations.sort_by(|(a, _), (b, _)| a.cmp(b));
         entries.extend(relations);
-        write_page(&Frontmatter::new(entries)?, &self.body)
+        write_page(&Frontmatter::new(entries, [])?, &self.body)
     }
 }
 
@@ -62,7 +62,7 @@ impl ProjectPage {
     pub fn render(&self) -> Result<String, Error> {
         let mut entries = sorted_fields(&self.fields);
         entries.extend(times(self.created_at_ms, self.updated_at_ms));
-        write_page(&Frontmatter::new(entries)?, &self.body)
+        write_page(&Frontmatter::new(entries, [])?, &self.body)
     }
 }
 

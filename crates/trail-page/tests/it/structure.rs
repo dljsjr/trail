@@ -94,7 +94,6 @@ fn a_line_that_is_not_a_key_and_value_is_refused() {
         "title:a",
         "Title: a",
         "my-key: a",
-        "<<<<<<< conflict title",
         "title: a\n  nested: b",
         ": a",
     ] {

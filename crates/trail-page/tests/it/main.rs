@@ -1,3 +1,4 @@
+mod conflicts;
 mod lists;
 mod messages;
 mod parse;

@@ -12,6 +12,8 @@ pub enum Error {
     NoBlankLine,
     #[error("Line {line} isn't a field, a list item, a comment, or blank")]
     InvalidLine { line: usize },
+    #[error("The conflict block on line {line} has invalid markers")]
+    MalformedConflict { line: usize },
     #[error("Line {line} is a list item outside a list")]
     ItemOutsideList { line: usize },
     #[error("Couldn't write the value of field `{key}`")]

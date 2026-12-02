@@ -1,48 +1,54 @@
 use trail_name::Name;
 use trail_payload::RelationType;
 
-use crate::{Entry, Error, Frontmatter, Page, ValueError, scalar};
+use crate::{
+    Entry, Error, Frontmatter, Page, ParsedBlock, ValueError, block, lines::Lines, scalar,
+};
 
 /// Reads a page. `relation_types` names the keys whose values are lists of
 /// task references.
 pub fn parse(text: &str, relation_types: &[RelationType]) -> Result<Page, Error> {
-    let text = text.replace("\r\n", "\n");
-    let after_opening = text.strip_prefix("---\n").ok_or(Error::NoOpeningRule)?;
-    let (front, rest) = split_at_closing_rule(after_opening)?;
+    let mut lines = Lines::new(text);
+    lines
+        .next()
+        .filter(|line| line.text == "---")
+        .ok_or(Error::NoOpeningRule)?;
+    let (frontmatter, blocks) = parse_frontmatter(&mut lines, relation_types)?;
     Ok(Page {
-        frontmatter: parse_frontmatter(front, relation_types)?,
-        body: parse_body(rest)?,
+        frontmatter,
+        body: parse_body(lines.remaining)?,
+        blocks,
     })
-}
-
-fn split_at_closing_rule(after_opening: &str) -> Result<(&str, &str), Error> {
-    let mut offset = 0;
-    for line in after_opening.split_inclusive('\n') {
-        if line.trim_end_matches('\n') == "---" {
-            return Ok((
-                &after_opening[..offset],
-                &after_opening[offset + line.len()..],
-            ));
-        }
-        offset += line.len();
-    }
-    Err(Error::NoClosingRule)
 }
 
 fn parse_body(rest: &str) -> Result<String, Error> {
     if rest.is_empty() {
         return Ok(String::new());
     }
+    let rest = rest.replace("\r\n", "\n");
     let body = rest.strip_prefix('\n').ok_or(Error::NoBlankLine)?;
     Ok(body.strip_suffix('\n').unwrap_or(body).to_owned())
 }
 
-fn parse_frontmatter(front: &str, relation_types: &[RelationType]) -> Result<Frontmatter, Error> {
+fn parse_frontmatter(
+    lines: &mut Lines<'_>,
+    relation_types: &[RelationType],
+) -> Result<(Frontmatter, Vec<ParsedBlock>), Error> {
     let mut entries: Vec<(Name, Entry)> = Vec::new();
+    let mut blocks: Vec<ParsedBlock> = Vec::new();
     let mut list_is_open = false;
-    for (index, line) in front.lines().enumerate() {
-        let line_number = index + 2;
-        let trimmed = line.trim();
+    while let Some(line) = lines.next() {
+        if line.text == "---" {
+            let keys = blocks.iter().flat_map(|block| block.label.keys());
+            return Ok((Frontmatter::new(entries, keys)?, blocks));
+        }
+        let (text, line_number) = (line.text, line.number);
+        if let Some(block) = block::read(line, lines) {
+            blocks.push(block?);
+            list_is_open = false;
+            continue;
+        }
+        let trimmed = text.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
@@ -56,7 +62,7 @@ fn parse_frontmatter(front: &str, relation_types: &[RelationType]) -> Result<Fro
             items.push(item);
             continue;
         }
-        let (name, value) = line
+        let (name, value) = text
             .split_once(':')
             .filter(|(_, value)| value.is_empty() || value.starts_with(' '))
             .ok_or(Error::InvalidLine { line: line_number })?;
@@ -84,7 +90,7 @@ fn parse_frontmatter(front: &str, relation_types: &[RelationType]) -> Result<Fro
         };
         entries.push((key, entry));
     }
-    Frontmatter::new(entries)
+    Err(Error::NoClosingRule)
 }
 
 fn invalid_value(line: usize, key: &str) -> impl FnOnce(ValueError) -> Error {
