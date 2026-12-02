@@ -1754,6 +1754,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-bench-opindex"
+version = "0.0.0"
+dependencies = [
+ "trail-backend",
+ "trail-backend-gix",
+ "trail-config",
+ "trail-discover",
+ "trail-fsync",
+ "trail-id",
+ "trail-jcs",
+ "trail-layout",
+ "trail-op",
+ "trail-opindex",
+ "trail-payload",
+ "trail-repo-check",
+ "trail-store",
+ "trail-testkit",
+]
+
+[[package]]
 name = "trail-board"
 version = "0.0.0"
 dependencies = [
