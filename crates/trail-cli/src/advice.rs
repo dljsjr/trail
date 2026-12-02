@@ -50,6 +50,15 @@ pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     if let Some(error) = error.downcast_ref::<trail_git_config::Error>() {
         return git_config(error);
     }
+    if let Some(error) = error.downcast_ref::<trail_conflict::Error>() {
+        return match error {
+            trail_conflict::Error::NewerData { .. } => hint(UPDATE_TRAIL),
+            trail_conflict::Error::NoBase { .. } | trail_conflict::Error::Causality(_) => {
+                Some(Advice::Bug)
+            }
+            trail_conflict::Error::Encode(_) => None,
+        };
+    }
     if let Some(error) = error.downcast_ref::<trail_identity::Error>() {
         return identity(error);
     }
@@ -77,14 +86,38 @@ fn cli(error: &Error) -> Option<Advice> {
 fn board_git(error: &trail_board_git::Error) -> Option<Advice> {
     match error {
         trail_board_git::Error::GitConfig(error) => git_config(error),
-        trail_board_git::Error::Transport(trail_transport::Error::PushPermitMismatch { .. }) => Some(Advice::Bug),
-        trail_board_git::Error::PushRejected { remote, report } => report.refs.iter().any(|status| matches!(status,
-            trail_transport::PushRef::Refused { kind: trail_transport::Rejection::RemoteMoved, .. }
-        )).then(|| Advice::Hint(format!("Git remote `{remote}` changed. Run `trail sync {remote}` again to bring in its changes."))),
+        trail_board_git::Error::Transport(trail_transport::Error::PushPermitMismatch {
+            ..
+        }) => Some(Advice::Bug),
+        trail_board_git::Error::PushRejected { remote, report } => push_rejected(remote, report),
         trail_board_git::Error::Transport(_) | trail_board_git::Error::RemoteName(_) => None,
         trail_board_git::Error::Backend(error) => backend(error),
         trail_board_git::Error::Store(error) => store(error),
         trail_board_git::Error::Board(error) => board(error),
+    }
+}
+
+fn push_rejected(
+    remote: &trail_layout::RemoteName,
+    report: &trail_transport::PushReport,
+) -> Option<Advice> {
+    use trail_transport::{PushRef, Rejection};
+
+    let moved = report.refs.iter().any(|status| {
+        matches!(
+            status,
+            PushRef::Refused {
+                kind: Rejection::RemoteMoved,
+                ..
+            }
+        )
+    });
+    if moved {
+        hint(format!(
+            "Git remote `{remote}` changed. Run `trail sync {remote}` again to bring in its changes."
+        ))
+    } else {
+        None
     }
 }
 
@@ -133,7 +166,9 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         )),
         trail_store::Error::RefMoved { .. } => hint("Run the command again."),
         trail_store::Error::Backend(error) => advice(error.as_ref()),
-        trail_store::Error::MergeObserver { source, .. } => advice(source.as_ref()),
+        trail_store::Error::MergeObserver { source, .. } => {
+            source.downcast_ref::<trail_store::Error>().and_then(store)
+        }
         trail_store::Error::Prolly(trail_prolly::Error::EmptyAppend)
         | trail_store::Error::EmptyTransaction
         | trail_store::Error::EmptyAppend

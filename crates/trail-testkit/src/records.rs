@@ -18,10 +18,14 @@ const META: CommitMeta<'static> = CommitMeta {
 /// checks that a writer makes, as a merge or a newer version of Trail would.
 /// `open` gives a backend of the repository that holds the store.
 pub fn append_records<B: Backend>(open: impl Fn() -> B, records: &[Record]) {
+    append_records_on(open, entity_type(&records[0]), records);
+}
+
+/// Uses a specified ref, so tests can put records of an unknown type on it.
+pub fn append_records_on<B: Backend>(open: impl Fn() -> B, ty: EntityType, records: &[Record]) {
     let store = Store::open(open()).unwrap();
     let backend = open();
     let guard = backend.lock(|_| {}).unwrap();
-    let ty = entity_type(&records[0]);
     let snapshot = store.snapshot(ty).unwrap();
     let mut logs = Logs::new();
     extend(&mut logs, &snapshot, records.to_vec());

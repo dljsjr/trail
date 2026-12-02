@@ -36,7 +36,7 @@ pub struct MergeLog<'a, I> {
 }
 
 pub trait MergeObserver<B: Backend> {
-    type Error: StdError + Send + Sync + 'static;
+    type Error: Into<Box<dyn StdError + Send + Sync>>;
 
     fn augment(
         &mut self,
@@ -190,7 +190,7 @@ fn union<B: Backend>(
             )
             .map_err(|source| Error::MergeObserver {
                 entity: change.entity,
-                source: Box::new(source),
+                source: source.into(),
             })?;
         ours.extend(appended);
         let united = Log::build(ours)?;

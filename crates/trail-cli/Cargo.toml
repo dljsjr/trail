@@ -21,6 +21,7 @@ trail-backend-gix = { path = "../trail-backend-gix" }
 trail-board = { path = "../trail-board" }
 trail-board-git = { path = "../trail-board-git" }
 trail-config = { path = "../trail-config" }
+trail-conflict = { path = "../trail-conflict" }
 trail-discover = { path = "../trail-discover" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }

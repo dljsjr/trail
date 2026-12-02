@@ -35,28 +35,12 @@ impl Error {
             "Error"
         };
         let mut report = format!("{label}: {self}\n");
-        let mut causes = errors.iter().map(ToString::to_string).collect::<Vec<_>>();
-        let mut accepted = Vec::new();
-        if let Error::Git(trail_board_git::Error::PushRejected { report, .. }) = self {
-            for status in &report.refs {
-                match status {
-                    PushRef::Updated(name) => {
-                        accepted.push(format!("Shared Git ref {}.", git_ref(name)))
-                    }
-                    PushRef::Refused { name, reason, .. } => {
-                        causes.push(format!("Git ref {}: {reason}", git_ref(name)))
-                    }
-                    PushRef::UpToDate(_) => {}
-                }
-            }
-            causes.extend(git_lines(&report.stderr).filter(|line| line.starts_with("remote:")));
-        }
-        for diagnostic in errors
+        let (git_causes, accepted) = self.git_details(&errors);
+        let causes = errors
             .iter()
-            .filter_map(|error| error.downcast_ref::<GitExit>())
-        {
-            causes.extend(git_lines(&diagnostic.stderr));
-        }
+            .map(ToString::to_string)
+            .chain(git_causes)
+            .collect::<Vec<_>>();
         match causes.as_slice() {
             [] => {}
             [cause] => report.push_str(&format!("Caused by: {cause}\n")),
@@ -78,6 +62,32 @@ impl Error {
             report.push_str(&format!("Hint: {hint}\n"));
         }
         report
+    }
+
+    fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> (Vec<String>, Vec<String>) {
+        let mut causes = Vec::new();
+        let mut accepted = Vec::new();
+        if let Error::Git(trail_board_git::Error::PushRejected { report, .. }) = self {
+            for status in &report.refs {
+                match status {
+                    PushRef::Updated(name) => {
+                        accepted.push(format!("Shared Git ref {}.", git_ref(name)))
+                    }
+                    PushRef::Refused { name, reason, .. } => {
+                        causes.push(format!("Git ref {}: {reason}", git_ref(name)))
+                    }
+                    PushRef::UpToDate(_) => {}
+                }
+            }
+            causes.extend(git_lines(&report.stderr).filter(|line| line.starts_with("remote:")));
+        }
+        for diagnostic in errors
+            .iter()
+            .filter_map(|error| error.downcast_ref::<GitExit>())
+        {
+            causes.extend(git_lines(&diagnostic.stderr));
+        }
+        (causes, accepted)
     }
 }
 

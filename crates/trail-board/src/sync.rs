@@ -3,11 +3,12 @@ use std::{path::PathBuf, str::FromStr};
 use trail_backend::{Backend, TrackingTips};
 use trail_config::{ConfigMatch, PushPermit};
 use trail_layout::{RemoteName, StoreRef};
-use trail_op::EntityType;
+use trail_log::Log;
+use trail_op::{EntityType, Record};
 use trail_opindex::{OpIndex, SaveError};
-use trail_store::{Integration, MergeAuthor};
+use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store};
 
-use crate::{Board, BoardRenderer, Error, IdentityConfig, now};
+use crate::{Board, BoardRenderer, BoxError, Error, IdentityConfig, now};
 
 #[derive(Debug)]
 pub struct SyncReport {
@@ -37,6 +38,7 @@ impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: BoardRenderer> Board<B, C, R
                 ConfigMatch::Same(permit) => Ok((permit, false)),
                 ConfigMatch::Empty(permit) => Ok((permit, true)),
                 ConfigMatch::Join(_) | ConfigMatch::NoStore => {
+                    // Another tool removed the config after this board was opened.
                     Err(trail_store::Error::MissingConfig.into())
                 }
             })?;
@@ -53,9 +55,10 @@ impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: BoardRenderer> Board<B, C, R
                     seconds: (now()? / 1000).try_into().expect("seconds fit i64"),
                 })
             };
-            let result = board
-                .lock
-                .integrate(ty, tip, author, &mut (), board.observer)?;
+            let result =
+                board
+                    .lock
+                    .integrate(ty, tip, author, &mut Detector(&mut index), board.observer)?;
             match result {
                 Integration::Unchanged => {}
                 Integration::Adopted(receipt)
@@ -72,5 +75,21 @@ impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: BoardRenderer> Board<B, C, R
             changed_refs,
             push: needs_push.then_some(permit),
         })
+    }
+}
+
+struct Detector<'a, I>(&'a mut OpIndex<I>);
+
+impl<B: Backend<Id: FromStr>> MergeObserver<B> for Detector<'_, B::Id> {
+    type Error = BoxError;
+
+    fn augment(
+        &mut self,
+        store: &Store<B>,
+        log: MergeLog<'_, B::Id>,
+    ) -> Result<Vec<Record>, BoxError> {
+        let merged = Log::new(log.entity_type, log.records.iter().cloned())?;
+        let causality = self.0.causality(store, log.ref_type, log.tips)?;
+        Ok(trail_conflict::detect(&merged, log.added, &causality)?)
     }
 }

@@ -1,5 +1,9 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
+use trail_id::EntityId;
+use trail_op::{EntityType, Record};
+use trail_testkit::append_records_on;
+
 use crate::Trail;
 
 #[test]
@@ -251,31 +255,25 @@ fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
         "remote.origin.receivepack",
         hook.to_str().unwrap(),
     ]);
+    executable(
+        &upstream.join("hooks/pre-receive"),
+        "echo 'Accepted the project update' >&2",
+    );
 
     let result = local.run(&["-f", "json", "sync"]);
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(result.stdout.is_empty());
-    assert!(
-        result
-            .stderr
-            .contains("Git ref `refs/trail/tasks`: [rejected] (fetch first)"),
-        "{}",
-        result.stderr
-    );
-    assert!(
-        result
-            .stderr
-            .contains("Shared Git ref `refs/trail/projects`."),
-        "{}",
-        result.stderr
-    );
-    assert!(
-        result
-            .stderr
-            .contains("Hint: Git remote `origin` changed. Run `trail sync origin` again"),
-        "{}",
-        result.stderr
+    assert_eq!(
+        result.stderr,
+        concat!(
+            "Error: Git remote `origin` didn't accept all Trail changes\n",
+            "Caused by:\n",
+            "1: Git ref `refs/trail/tasks`: [rejected] (fetch first)\n",
+            "2: remote: Accepted the project update\n",
+            "Shared Git ref `refs/trail/projects`.\n",
+            "Hint: Git remote `origin` changed. Run `trail sync origin` again to bring in its changes.\n",
+        )
     );
     assert_eq!(fs::read_to_string(calls).unwrap(), "push\n");
     let after = String::from_utf8(store_refs(&local, &upstream)).unwrap();
@@ -341,6 +339,119 @@ fn a_remote_hook_refusal_keeps_the_servers_reason_instead_of_a_retry_hint() {
     );
     assert!(!result.stderr.contains("changed. Run"), "{}", result.stderr);
     assert!(store_refs(&local, &upstream).is_empty());
+}
+
+#[test]
+fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
+    let (ours, theirs, upstream, _, unknown) = unknown_history();
+    append_records_on(
+        || ours.backend(),
+        EntityType::Task,
+        &[unknown_edit(unknown, "ours")],
+    );
+    append_records_on(
+        || theirs.backend(),
+        EntityType::Task,
+        &[unknown_edit(unknown, "theirs")],
+    );
+    theirs.ok(&["sync"]);
+    let local_before = store_refs(&ours, &ours.dir);
+    let remote_before = store_refs(&ours, &upstream);
+
+    let result = ours.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result.stderr.contains(&format!(
+            "Can't merge future {unknown}: it has changes from a newer version of Trail"
+        )),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(
+        result.stderr.matches("Hint: Update Trail.").count(),
+        1,
+        "{}",
+        result.stderr
+    );
+    assert_eq!(store_refs(&ours, &ours.dir), local_before);
+    assert_eq!(store_refs(&ours, &upstream), remote_before);
+}
+
+#[test]
+fn sync_records_and_indexes_the_conflict_found_in_a_two_sided_merge() {
+    let ours = Trail::initialized();
+    let upstream = bare_remote(&ours, "origin");
+    let task = new_task(&ours, "First");
+    ours.ok(&["sync"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    ours.ok(&["task", "update", &task, "--priority", "HIGH"]);
+    theirs.ok(&["task", "update", &task, "--priority", "LOW"]);
+    theirs.ok(&["sync"]);
+
+    ours.ok(&["sync"]);
+
+    let shown = ours.json(&["task", "show", &task]);
+    assert_eq!(shown["conflicts"].as_array().unwrap().len(), 1);
+    let history = ours.json(&["task", "history", &task]);
+    let conflict = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|change| change["op"] == "conflict")
+        .unwrap();
+    assert_eq!(conflict["source"], "merge");
+    let tip = ours.git(&["rev-parse", "refs/trail/tasks"]);
+    let id = conflict["id"].as_str().unwrap();
+    let index = fs::read_to_string(ours.dir.join(".git/trail/opindex")).unwrap();
+    assert!(index.lines().any(|line| line == format!("I {id} {tip}")));
+}
+
+#[test]
+fn a_one_sided_newer_log_is_grafted_without_a_newer_version_error() {
+    let (ours, theirs, _, task, unknown) = unknown_history();
+    append_records_on(
+        || theirs.backend(),
+        EntityType::Task,
+        &[unknown_edit(unknown, "theirs")],
+    );
+    let newer_tree = theirs.git(&["rev-parse", "refs/trail/tasks:future"]);
+    theirs.ok(&["sync"]);
+    ours.ok(&["task", "update", &task, "--priority", "HIGH"]);
+
+    ours.ok(&["sync"]);
+
+    assert_eq!(
+        ours.git(&["rev-parse", "refs/trail/tasks:future"]),
+        newer_tree
+    );
+    assert_eq!(ours.json(&["task", "show", &task])["priority"], "HIGH");
+}
+
+fn unknown_history() -> (Trail, Trail, std::path::PathBuf, String, EntityId) {
+    let theirs = Trail::initialized();
+    let upstream = bare_remote(&theirs, "origin");
+    let task = new_task(&theirs, "First");
+    let create =
+        Record::parse(br#"{"lamport":1,"op":"create","payload":{},"type":"future","v":1}"#)
+            .unwrap();
+    let unknown = create.entity();
+    append_records_on(|| theirs.backend(), EntityType::Task, &[create]);
+    theirs.ok(&["sync"]);
+    let ours = Trail::default();
+    ours.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    ours.ok(&["sync"]);
+    (ours, theirs, upstream, task, unknown)
+}
+
+fn unknown_edit(entity: EntityId, value: &str) -> Record {
+    let bytes = format!(
+        r#"{{"entity":"{entity}","lamport":2,"op":"set_body","payload":{{"body":"{value}"}},"type":"future","v":1}}"#
+    );
+    Record::parse(bytes.as_bytes()).unwrap()
 }
 
 fn executable(path: &Path, script: &str) {
