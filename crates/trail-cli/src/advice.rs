@@ -75,7 +75,10 @@ fn cli(error: &Error) -> Option<Advice> {
         Error::Discover(_) | Error::Output(_) => None,
         Error::Refusal(refusal) => match refusal {
             Refusal::Reftable(_) => hint("Convert it with `git refs migrate --ref-format=files`."),
-            Refusal::ObjectFormat { .. } | Refusal::Config { .. } => None,
+            Refusal::ObjectFormat { .. } => {
+                hint("Create the repository with `git init --object-format=sha1`.")
+            }
+            Refusal::Config { .. } => None,
         },
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),

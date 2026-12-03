@@ -568,6 +568,27 @@ fn a_reftable_repository_gets_a_hint_with_the_command_that_converts_it() {
 }
 
 #[test]
+fn a_sha256_repository_gets_a_hint_with_the_format_trail_supports() {
+    let trail = Trail::default();
+    let repo = trail.fixture.root().join("sha256");
+    trail.fixture.git(
+        trail.fixture.root(),
+        &["init", "-q", "--object-format=sha256", "sha256"],
+    );
+
+    let run = trail.run_in(&repo, &["init"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: The repository at {} uses the sha256 object format, which Trail doesn't support\nHint: Create the repository with `git init --object-format=sha1`.\n",
+            repo.join(".git").display()
+        )
+    );
+}
+
+#[test]
 fn a_task_file_record_from_a_newer_trail_says_to_update_trail() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
