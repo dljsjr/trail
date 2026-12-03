@@ -4,7 +4,8 @@ use trail_fsync::{Durability, Error, Event, Method, Syncer};
 
 #[test]
 fn durability_is_on_or_off() {
-    assert_eq!("on".parse::<Durability>().unwrap(), Durability::default());
+    assert_eq!("on".parse::<Durability>().unwrap(), Durability::On);
+    assert_eq!(Durability::default(), Durability::On);
     assert_eq!("off".parse::<Durability>().unwrap(), Durability::Off);
     for removed in ["full", "ordered"] {
         assert!(removed.parse::<Durability>().is_err(), "{removed}");
