@@ -66,3 +66,38 @@ fn a_failed_write_names_the_path_and_leaves_no_temporary_file() {
         .collect();
     assert_eq!(names, ["target"]);
 }
+
+#[test]
+fn writers_of_one_path_at_once_all_succeed_and_one_whole_content_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    let contents: Vec<Vec<u8>> = (b'a'..b'i').map(|byte| vec![byte; 64 * 1024]).collect();
+
+    std::thread::scope(|scope| {
+        for content in &contents {
+            let path = &path;
+            scope.spawn(move || {
+                for _ in 0..50 {
+                    write(path, content).unwrap();
+                }
+            });
+        }
+    });
+
+    assert!(contents.contains(&fs::read(&path).unwrap()));
+}
+
+#[test]
+fn a_written_file_gets_the_permissions_of_any_new_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    let usual = dir.path().join("usual");
+    fs::write(&usual, b"x").unwrap();
+
+    write(&path, b"x").unwrap();
+
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions(),
+        fs::metadata(&usual).unwrap().permissions()
+    );
+}

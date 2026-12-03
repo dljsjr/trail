@@ -11,7 +11,5 @@ publish.workspace = true
 layer = "storage"
 
 [dependencies]
-thiserror.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+thiserror.workspace = true
