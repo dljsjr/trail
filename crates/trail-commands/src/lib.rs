@@ -16,7 +16,7 @@ use trail_store::{RefObserver, Store};
 use trail_vocab::Vocabulary;
 
 mod conflicts;
-mod drift;
+mod hand_edits;
 mod history;
 mod project;
 mod state;
@@ -26,7 +26,7 @@ mod view;
 mod write;
 
 pub use conflicts::{ConflictNote, ConflictNoteKind, ConflictSides, ConflictView, PlacementView};
-pub use drift::FileRefusal;
+pub use hand_edits::FileRefusal;
 pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
 pub use sync::{Integrated, SyncReport};
 pub use task::TaskFilter;
@@ -83,7 +83,7 @@ pub enum Error {
         key: String,
         path: PathBuf,
         #[source]
-        source: std::sync::Arc<drift::FileRefusal>,
+        source: std::sync::Arc<hand_edits::FileRefusal>,
     },
     #[error("Saved your change, but couldn't update the task files")]
     WriteTaskFiles(#[source] TaskFilesError),
@@ -127,11 +127,11 @@ pub struct EditedFile {
 }
 
 pub struct FileBase {
-    pub rendered: StoreTips,
-    pub intended: Option<StoreTips>,
+    pub written: StoreTips,
+    pub interrupted: Option<StoreTips>,
 }
 
-pub struct DriftScan {
+pub struct HandEdits {
     pub directory: PathBuf,
     pub recorded_tips: Vec<StoreTips>,
     pub changed: Vec<EditedFile>,
@@ -166,7 +166,7 @@ pub trait TaskFiles {
         Ok(BTreeMap::new())
     }
 
-    fn find_edits(&self, _: &FilesByPath) -> Result<Option<DriftScan>, TaskFilesError> {
+    fn find_edits(&self, _: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
         Ok(None)
     }
 
@@ -237,7 +237,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
         &self.vocabulary
     }
 
-    pub(crate) fn read(&mut self) -> Result<(State, drift::HeldFiles), Error> {
+    pub(crate) fn read(&mut self) -> Result<(State, hand_edits::HeldFiles), Error> {
         self.read_files(None, None)
     }
 
@@ -245,7 +245,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
         &mut self,
         entity: Option<EntityId>,
         state: Option<State>,
-    ) -> Result<(State, drift::HeldFiles), Error> {
+    ) -> Result<(State, hand_edits::HeldFiles), Error> {
         match self
             .task_files
             .check_unchanged(entity)
@@ -256,7 +256,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
                     Some(state) => state,
                     None => State::read(&self.store)?,
                 };
-                Ok((state, drift::HeldFiles::from_saved(held)))
+                Ok((state, hand_edits::HeldFiles::from_saved(held)))
             }
             ReadCheck::Changed => {
                 let locked = self.lock_for_read()?;

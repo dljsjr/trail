@@ -314,9 +314,9 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
     }
 }
 
-struct Drifted;
+struct UnreadableFiles;
 
-impl TaskFiles for Drifted {
+impl TaskFiles for UnreadableFiles {
     fn check_unchanged(
         &mut self,
         _: Option<EntityId>,
@@ -326,11 +326,11 @@ impl TaskFiles for Drifted {
     fn find_edits(
         &self,
         _: &trail_commands::FilesByPath,
-    ) -> Result<Option<trail_commands::DriftScan>, TaskFilesError> {
+    ) -> Result<Option<trail_commands::HandEdits>, TaskFilesError> {
         Err(io::Error::other("Couldn't read APP/a.md").into())
     }
     fn write(&mut self, _: &StoreView) -> Result<(), TaskFilesError> {
-        panic!("cannot write over drift")
+        panic!("cannot write over unreadable task files")
     }
 }
 
@@ -340,7 +340,7 @@ fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
     let mut session = Session::init(
         repo.clone(),
         CloneConfig::default(),
-        Drifted,
+        UnreadableFiles,
         Default::default(),
         |_| {},
     )

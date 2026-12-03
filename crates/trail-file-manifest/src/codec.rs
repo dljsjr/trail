@@ -145,8 +145,11 @@ fn pinned((path, file): (&String, &Pinned)) -> Value {
             "base",
             file.base.as_ref().map_or(Value::Null, |base| {
                 object([
-                    ("rendered", tips(&base.rendered)),
-                    ("intended", base.intended.as_ref().map_or(Value::Null, tips)),
+                    ("rendered", tips(&base.written)),
+                    (
+                        "intended",
+                        base.interrupted.as_ref().map_or(Value::Null, tips),
+                    ),
                 ])
             }),
         ),
@@ -192,10 +195,10 @@ fn read_pinned(root: &Object, version: u64) -> Result<BTreeMap<String, Pinned>, 
             value => {
                 let bases = members(value, "base", ["rendered", "intended"])?;
                 Some(FileBase {
-                    rendered: read_tips(member(bases, "rendered")?)?,
-                    intended: match member(bases, "intended")? {
+                    written: read_tips(member(bases, "rendered")?)?,
+                    interrupted: match member(bases, "intended")? {
                         Value::Null => None,
-                        intended => Some(read_tips(intended)?),
+                        interrupted => Some(read_tips(interrupted)?),
                     },
                 })
             }

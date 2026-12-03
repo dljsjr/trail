@@ -1,7 +1,7 @@
 mod blocks;
 
-use trail_drift::{HeldReason, IdentityKey, ImportPlan, PageContext, PageKeys, PageKind};
 use trail_file_format::{ParsedFile, parse};
+use trail_hand_edits::{FileContext, FileKeys, FileKind, HeldReason, IdentityKey, ImportPlan};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
@@ -22,19 +22,19 @@ fn plan(
     tip: &ParsedFile,
 ) -> Result<ImportPlan, HeldReason> {
     let no_keys = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &no_keys,
         identities: &[],
     };
-    trail_drift::compare(
+    trail_hand_edits::compare(
         edited,
         base,
         tip,
-        &PageContext {
-            kind: PageKind::Task,
+        &FileContext {
+            kind: FileKind::Task,
             base: keys,
             tip: keys,
-            alternate: None,
+            interrupted_base: None,
             vocabulary: &Vocabulary::format_1(),
         },
     )
@@ -55,21 +55,21 @@ fn task_text(fields: &str, body: &str) -> String {
     )
 }
 
-fn page(title: &str, priority: &str) -> ParsedFile {
+fn file_with_priority(title: &str, priority: &str) -> ParsedFile {
     task(&format!("title: {title}\npriority: {priority}"), "")
 }
 
 #[test]
-fn a_field_is_an_edit_only_if_it_differs_from_both_renderings() {
-    let base = page("Original title", "MEDIUM");
-    let tip = page("Current title", "HIGH");
+fn a_field_is_an_edit_only_if_it_differs_from_base_and_tip() {
+    let base = file_with_priority("Original title", "MEDIUM");
+    let tip = file_with_priority("Current title", "HIGH");
     let title = "title".parse().unwrap();
 
     for (file, expected) in [
         (base.clone(), vec![]),
         (tip.clone(), vec![]),
         (
-            page("Edited by hand", "MEDIUM"),
+            file_with_priority("Edited by hand", "MEDIUM"),
             vec![Assignment::Field {
                 field: title,
                 value: Value::String("Edited by hand".into()),
@@ -101,7 +101,7 @@ fn null_unsets_a_field_but_deleting_its_line_holds_the_whole_edit() {
 }
 
 #[test]
-fn body_lines_are_one_value_for_drift() {
+fn body_lines_are_one_value_when_importing_hand_edits() {
     let base = task("title: Original", "First paragraph\n\nSecond paragraph");
     let tip = task(
         "title: Original",
@@ -161,17 +161,17 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         "title: First\nrelated: [APP-ad00, APP-abcd, APP-abcd1, APP-ad00]",
         "",
     );
-    let context = PageContext {
-        kind: PageKind::Task,
-        base: PageKeys {
+    let context = FileContext {
+        kind: FileKind::Task,
+        base: FileKeys {
             tasks: &base_keys,
             identities: &[],
         },
-        tip: PageKeys {
+        tip: FileKeys {
             tasks: &tip_keys,
             identities: &[],
         },
-        alternate: None,
+        interrupted_base: None,
         vocabulary: &Vocabulary::format_1(),
     };
 
@@ -183,7 +183,7 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         held,
     });
     assert_eq!(
-        trail_drift::compare(&file, &base, &tip, &context)
+        trail_hand_edits::compare(&file, &base, &tip, &context)
             .unwrap()
             .assignments,
         expected
@@ -250,17 +250,17 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
         },
     ];
     let no_tasks = DisplayKeys::new(&[], Default::default());
-    let context = PageContext {
-        kind: PageKind::Task,
-        base: PageKeys {
+    let context = FileContext {
+        kind: FileKind::Task,
+        base: FileKeys {
             tasks: &no_tasks,
             identities: &identities[..3],
         },
-        tip: PageKeys {
+        tip: FileKeys {
             tasks: &no_tasks,
             identities: &identities,
         },
-        alternate: None,
+        interrupted_base: None,
         vocabulary: &Vocabulary::format_1(),
     };
     let base = task("title: First\nreporter: Alice\nassignee: Bob", "");
@@ -268,7 +268,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
     let file = task("title: First\nreporter: Ali\nassignee: Carol (ca)", "");
 
     assert_eq!(
-        trail_drift::compare(&file, &base, &tip, &context)
+        trail_hand_edits::compare(&file, &base, &tip, &context)
             .unwrap()
             .assignments,
         [Assignment::Field {
@@ -285,24 +285,24 @@ fn project_details_can_be_edited_but_the_key_is_held() {
     let new_name = read(&text.replace("name: Application", "name: Program"));
     let new_key = read(&text.replace("key: APP", "key: XYZ"));
     let no_tasks = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &no_tasks,
         identities: &[],
     };
-    let context = PageContext {
-        kind: PageKind::Project,
+    let context = FileContext {
+        kind: FileKind::Project,
         base: keys,
         tip: keys,
-        alternate: None,
+        interrupted_base: None,
         vocabulary: &Vocabulary::format_1(),
     };
 
     assert_eq!(
-        trail_drift::compare(&new_key, &base, &base, &context).unwrap_err(),
+        trail_hand_edits::compare(&new_key, &base, &base, &context).unwrap_err(),
         HeldReason::ProjectKey
     );
     assert_eq!(
-        trail_drift::compare(&new_name, &base, &base, &context)
+        trail_hand_edits::compare(&new_name, &base, &base, &context)
             .unwrap()
             .assignments,
         [Assignment::Field {
@@ -314,10 +314,10 @@ fn project_details_can_be_edited_but_the_key_is_held() {
 
 #[test]
 fn changed_vocabulary_values_must_be_valid_and_are_stored_in_their_standard_form() {
-    let base = page("Original", "MEDIUM");
-    let invalid = page("Edited", "Urgent");
-    let low = page("Original", "low");
-    let already_low = page("Original", "LOW");
+    let base = file_with_priority("Original", "MEDIUM");
+    let invalid = file_with_priority("Edited", "Urgent");
+    let low = file_with_priority("Original", "low");
+    let already_low = file_with_priority("Original", "LOW");
 
     let error = compare(&invalid, &base, &base).unwrap_err();
     let cause = std::error::Error::source(&error).unwrap();
@@ -348,21 +348,21 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         aliases: &[],
     });
     let no_tasks = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &no_tasks,
         identities: &identities,
     };
-    let context = PageContext {
-        kind: PageKind::Task,
+    let context = FileContext {
+        kind: FileKind::Task,
         base: keys,
         tip: keys,
-        alternate: None,
+        interrupted_base: None,
         vocabulary: &Vocabulary::format_1(),
     };
     let with_assignee = |value| task(&format!("title: First\nassignee: {value}"), "");
     let assignee: trail_payload::FieldName = "assignee".parse().unwrap();
     let base = with_assignee("Unknown old data");
-    let compare = |file| trail_drift::compare(&with_assignee(file), &base, &base, &context);
+    let compare = |file| trail_hand_edits::compare(&with_assignee(file), &base, &base, &context);
 
     for (input, expected) in [
         ("Alice", HeldReason::AmbiguousIdentity("Alice".into())),
@@ -409,7 +409,7 @@ fn editing_inside_conflict_markers_holds_the_file() {
         compare(&edited_values, &base, &base).unwrap_err(),
         HeldReason::ConflictBlock
     );
-    let plain = page("Edited", "LOW");
+    let plain = file_with_priority("Edited", "LOW");
     let replacement = plan(&plain, &base, &base).unwrap();
     assert_eq!(
         replacement.replacements,
@@ -462,20 +462,20 @@ fn replacing_a_project_key_block_is_held_as_a_rename() {
     ));
     let edited = read(&format!("---\nkey: APP\nname: App\n{times}\n---\n"));
     let no_keys = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &no_keys,
         identities: &[],
     };
-    let context = PageContext {
-        kind: PageKind::Project,
+    let context = FileContext {
+        kind: FileKind::Project,
         base: keys,
         tip: keys,
-        alternate: None,
+        interrupted_base: None,
         vocabulary: &Vocabulary::format_1(),
     };
 
     assert_eq!(
-        trail_drift::compare(&edited, &base, &edited, &context).unwrap_err(),
+        trail_hand_edits::compare(&edited, &base, &edited, &context).unwrap_err(),
         HeldReason::ProjectKey
     );
 }

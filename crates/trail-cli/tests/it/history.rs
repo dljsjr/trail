@@ -76,7 +76,7 @@ fn task_history_of_a_task_that_does_not_exist_fails() {
     );
 }
 
-/// A hand edit as drift import commits it, and the conflict and resolve that a
+/// A hand edit as Trail commits it, and the conflict and resolve that a
 /// merge appends, written into the tasks ref (storage spec 12.6, 13.6).
 fn hand_edit_and_merge(trail: &Trail, key: &str) {
     let task = trail.json(&["task", "show", key]);

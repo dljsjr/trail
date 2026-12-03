@@ -4,7 +4,7 @@ use std::sync::{Arc, mpsc};
 use trail_backend::Backend;
 use trail_backend_mem::Mem;
 use trail_commands::{
-    DriftScan, FilesByPath, ReadCheck, Session, StoreView, TaskFiles, TaskFilesError, TaskFilter,
+    FilesByPath, HandEdits, ReadCheck, Session, StoreView, TaskFiles, TaskFilesError, TaskFilter,
 };
 use trail_id::EntityId;
 use trail_store::Store;
@@ -45,7 +45,7 @@ fn a_hand_edit_to_a_body_conflict_block_is_held() {
     let error = session.task_show(&task.key.parse().unwrap()).unwrap_err();
 
     assert!(
-        matches!(error, trail_commands::Error::HeldEdit { source, .. } if matches!(source.as_ref(), trail_commands::FileRefusal::Edit(trail_drift::HeldReason::ConflictBlock)))
+        matches!(error, trail_commands::Error::HeldEdit { source, .. } if matches!(source.as_ref(), trail_commands::FileRefusal::Edit(trail_hand_edits::HeldReason::ConflictBlock)))
     );
 }
 
@@ -89,7 +89,7 @@ impl TaskFiles for BodyBlock {
         Ok(contents)
     }
 
-    fn find_edits(&self, tip: &FilesByPath) -> Result<Option<DriftScan>, TaskFilesError> {
+    fn find_edits(&self, tip: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
         if !self.editing.load(Ordering::SeqCst) {
             return Ok(None);
         }
@@ -97,16 +97,16 @@ impl TaskFiles for BodyBlock {
         let bytes = std::str::from_utf8(&page.bytes)?
             .replace("\nOne\n", "\nEdited\n")
             .into_bytes();
-        Ok(Some(DriftScan {
+        Ok(Some(HandEdits {
             directory: "tasks".into(),
             recorded_tips: vec![],
             changed: vec![trail_commands::EditedFile {
                 relative: relative.clone(),
                 entity: page.entity,
                 bytes,
-                base: self.tips.clone().map(|rendered| trail_commands::FileBase {
-                    rendered,
-                    intended: None,
+                base: self.tips.clone().map(|written| trail_commands::FileBase {
+                    written,
+                    interrupted: None,
                 }),
             }],
         }))
@@ -131,7 +131,7 @@ impl TaskFiles for DuringWrite {
         Ok(ReadCheck::Changed)
     }
 
-    fn find_edits(&self, _: &FilesByPath) -> Result<Option<DriftScan>, TaskFilesError> {
+    fn find_edits(&self, _: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
         assert!(
             !self.writing.load(Ordering::SeqCst),
             "must recheck files under the lock"

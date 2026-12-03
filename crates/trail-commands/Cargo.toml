@@ -17,7 +17,7 @@ trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }
 trail-conflict = { path = "../trail-conflict" }
 trail-conflict-view = { path = "../trail-conflict-view" }
-trail-drift = { path = "../trail-drift" }
+trail-hand-edits = { path = "../trail-hand-edits" }
 trail-held-reason = { path = "../trail-held-reason" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }

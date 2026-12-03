@@ -30,8 +30,8 @@ fn pinned_record() -> Manifest {
         Pinned {
             entity,
             base: Some(FileBase {
-                rendered: base,
-                intended: Some(record.tips.clone()),
+                written: base,
+                interrupted: Some(record.tips.clone()),
             }),
             state: PinState::Held(Held {
                 hash: Hash::of(b"a bad edit"),

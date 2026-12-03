@@ -1,10 +1,10 @@
-use trail_drift::{HeldReason, IdentityKey, PageContext, PageKeys, PageKind};
+use trail_hand_edits::{FileContext, FileKeys, FileKind, HeldReason, IdentityKey};
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
 use trail_payload::Assignment;
 use trail_vocab::Vocabulary;
 
-use crate::{id, page, plan, task};
+use crate::{file_with_priority, id, plan, task};
 
 const PRIORITY: &str = "\
 title: First
@@ -17,7 +17,7 @@ priority: LOW
 >>>>>>> conflict field priority: side 2 of 2";
 
 #[test]
-fn a_removed_unknown_note_counts_only_if_every_recorded_rendering_showed_it() {
+fn a_removed_unknown_note_counts_only_if_every_recorded_base_showed_it() {
     let note = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
     let base = task(
         &format!(
@@ -25,26 +25,26 @@ fn a_removed_unknown_note_counts_only_if_every_recorded_rendering_showed_it() {
         ),
         "",
     );
-    let alternate = task("title: First", "");
+    let interrupted_base = task("title: First", "");
     let edited = task("title: Edited", "");
     let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &tasks,
         identities: &[],
     };
-    for (alternate, removed_notes) in [
+    for (interrupted_base, removed_notes) in [
         (None, vec![note.parse().unwrap()]),
-        (Some((&alternate, keys)), vec![]),
+        (Some((&interrupted_base, keys)), vec![]),
     ] {
-        let result = trail_drift::compare(
+        let result = trail_hand_edits::compare(
             &edited,
             &base,
             &base,
-            &PageContext {
-                kind: PageKind::Task,
+            &FileContext {
+                kind: FileKind::Task,
                 base: keys,
                 tip: keys,
-                alternate,
+                interrupted_base,
                 vocabulary: &Vocabulary::format_1(),
             },
         )
@@ -62,30 +62,30 @@ fn a_removed_unknown_note_counts_only_if_every_recorded_rendering_showed_it() {
 }
 
 #[test]
-fn an_unchanged_body_block_from_the_alternate_rendering_is_not_an_empty_body_edit() {
+fn an_unchanged_body_block_from_the_interrupted_base_is_not_an_empty_body_edit() {
     let base = task("title: First", "Original body");
     let conflicted = crate::task_text(
         "title: First",
         "<<<<<<< conflict body: side 1 of 2\nLeft\n||||||| base\nOriginal body\n=======\nRight\n>>>>>>> conflict body: side 2 of 2",
     );
     let parse = |text: &str| trail_file_format::parse(text, &[], true).unwrap();
-    let alternate = parse(&conflicted);
+    let interrupted_base = parse(&conflicted);
     let edited = parse(&conflicted.replace("title: First", "title: Edited"));
     let tip = task("title: First", "Later body");
     let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &tasks,
         identities: &[],
     };
-    let context = PageContext {
-        kind: PageKind::Task,
+    let context = FileContext {
+        kind: FileKind::Task,
         base: keys,
         tip: keys,
-        alternate: Some((&alternate, keys)),
+        interrupted_base: Some((&interrupted_base, keys)),
         vocabulary: &Vocabulary::format_1(),
     };
 
-    let result = trail_drift::compare(&edited, &base, &tip, &context).unwrap();
+    let result = trail_hand_edits::compare(&edited, &base, &tip, &context).unwrap();
     assert!(result.replacements.is_empty());
     assert_eq!(
         result.assignments,
@@ -177,15 +177,15 @@ assignee: Bob
         },
     ];
     let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &tasks,
         identities: &identities,
     };
-    let context = PageContext {
-        kind: PageKind::Task,
+    let context = FileContext {
+        kind: FileKind::Task,
         base: keys,
         tip: keys,
-        alternate: None,
+        interrupted_base: None,
         vocabulary: &Vocabulary::format_1(),
     };
     for (text, expected) in [
@@ -194,7 +194,7 @@ assignee: Bob
         ("Bob (bbbb)", identities[1].id),
     ] {
         let edited = task(&format!("title: First\nassignee: {text}"), "");
-        let edits = trail_drift::compare(&edited, &base, &base, &context).unwrap();
+        let edits = trail_hand_edits::compare(&edited, &base, &base, &context).unwrap();
         assert!(edits.assignments.is_empty());
         assert_eq!(
             edits.replacements,
@@ -207,24 +207,24 @@ assignee: Bob
 }
 
 #[test]
-fn a_plain_value_already_shown_by_an_alternate_rendering_is_not_a_choice() {
+fn a_plain_value_already_shown_by_the_interrupted_base_is_not_a_choice() {
     let base = task(PRIORITY, "");
-    let alternate = page("First", "LOW");
-    let edited = page("Edited title", "LOW");
+    let interrupted_base = file_with_priority("First", "LOW");
+    let edited = file_with_priority("Edited title", "LOW");
     let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = PageKeys {
+    let keys = FileKeys {
         tasks: &tasks,
         identities: &[],
     };
-    let context = PageContext {
-        kind: PageKind::Task,
+    let context = FileContext {
+        kind: FileKind::Task,
         base: keys,
         tip: keys,
-        alternate: Some((&alternate, keys)),
+        interrupted_base: Some((&interrupted_base, keys)),
         vocabulary: &Vocabulary::format_1(),
     };
 
-    let edits = trail_drift::compare(&edited, &base, &base, &context).unwrap();
+    let edits = trail_hand_edits::compare(&edited, &base, &base, &context).unwrap();
     assert!(edits.replacements.is_empty());
     assert_eq!(
         edits.assignments,

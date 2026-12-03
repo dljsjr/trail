@@ -8,7 +8,7 @@ use trail_payload::Placement;
 use trail_store::Store;
 
 use super::*;
-use crate::{ReadHeld, drift::FileRefusal};
+use crate::{ReadHeld, hand_edits::FileRefusal};
 
 #[test]
 fn staging_an_edit_to_a_held_task_refuses_even_without_a_task_command() {

@@ -110,8 +110,8 @@ fn a_pending_check_uses_the_old_base_and_does_not_repeat_an_import() {
         Pinned {
             entity: old.files[&relative].entity,
             base: Some(FileBase {
-                rendered: old.tips,
-                intended: None,
+                written: old.tips,
+                interrupted: None,
             }),
             state: PinState::PendingCheck,
         },

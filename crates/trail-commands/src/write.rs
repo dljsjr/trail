@@ -13,7 +13,7 @@ use trail_vocab::Vocabulary;
 
 use crate::{
     Error, IdentityConfig, Notice, Session, StoreView, TaskFiles, commit_meta,
-    drift::HeldFiles,
+    hand_edits::HeldFiles,
     now,
     state::{Entity, State, task_label, text},
 };
@@ -271,7 +271,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
         Ok(view)
     }
 
-    pub fn import(&mut self, edits: crate::drift::Edits) -> Result<(), Error> {
+    pub fn import(&mut self, edits: crate::hand_edits::Edits) -> Result<(), Error> {
         if edits.is_empty() {
             return Ok(());
         }
@@ -361,7 +361,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
             state,
             held: Default::default(),
         };
-        session.prelude()?;
+        session.import_hand_edits()?;
         if warn {
             session.held.note_all(session.notices, None);
         }

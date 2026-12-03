@@ -54,7 +54,7 @@ pub enum HeldReason {
 }
 
 #[derive(Clone, Copy)]
-pub struct PageKeys<'a> {
+pub struct FileKeys<'a> {
     pub tasks: &'a DisplayKeys<'a>,
     pub identities: &'a [IdentityKey<'a>],
 }
@@ -66,16 +66,16 @@ pub struct IdentityKey<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub enum PageKind {
+pub enum FileKind {
     Task,
     Project,
 }
 
-pub struct PageContext<'a> {
-    pub kind: PageKind,
-    pub base: PageKeys<'a>,
-    pub tip: PageKeys<'a>,
-    pub alternate: Option<(&'a ParsedFile, PageKeys<'a>)>,
+pub struct FileContext<'a> {
+    pub kind: FileKind,
+    pub base: FileKeys<'a>,
+    pub tip: FileKeys<'a>,
+    pub interrupted_base: Option<(&'a ParsedFile, FileKeys<'a>)>,
     pub vocabulary: &'a Vocabulary,
 }
 
@@ -90,36 +90,36 @@ pub fn compare(
     edited: &ParsedFile,
     base: &ParsedFile,
     tip: &ParsedFile,
-    context: &PageContext<'_>,
+    context: &FileContext<'_>,
 ) -> Result<ImportPlan, HeldReason> {
-    let alternate = context.alternate.map(|(page, _)| page);
+    let interrupted_base = context.interrupted_base.map(|(file, _)| file);
     let BlockChanges {
         replaced,
         removed_notes,
-    } = block_changes(edited, base, alternate)?;
+    } = block_changes(edited, base, interrupted_base)?;
     match context.kind {
-        PageKind::Task => {
-            let file = placement(edited);
+        FileKind::Task => {
+            let edited_placement = placement(edited);
             let replacing = replaced.contains(&BlockPart::Placement)
-                && !plain_pages(base, alternate, &BlockPart::Placement)
-                    .any(|page| placement(page) == file);
+                && !plain_files(base, interrupted_base, &BlockPart::Placement)
+                    .any(|file| placement(file) == edited_placement);
             if replacing
                 || changed(
-                    file,
+                    edited_placement,
                     placement(base),
                     placement(tip),
-                    alternate.map(placement),
+                    interrupted_base.map(placement),
                 )
             {
                 return Err(HeldReason::Placement);
             }
         }
-        PageKind::Project => {
-            let key = |page| value_at(page, "key");
+        FileKind::Project => {
+            let key = |file| value_at(file, "key");
             let part = BlockPart::Field("key".parse().expect("known field name"));
             let replacing = replaced.contains(&part)
-                && !plain_pages(base, alternate, &part).any(|page| key(page) == key(edited));
-            if replacing || changed(key(edited), key(base), key(tip), alternate.map(key)) {
+                && !plain_files(base, interrupted_base, &part).any(|file| key(file) == key(edited));
+            if replacing || changed(key(edited), key(base), key(tip), interrupted_base.map(key)) {
                 return Err(HeldReason::ProjectKey);
             }
         }
@@ -131,7 +131,7 @@ pub fn compare(
                 current,
                 base.frontmatter.get(key),
                 tip.frontmatter.get(key),
-                alternate.map(|page| page.frontmatter.get(key)),
+                interrupted_base.map(|file| file.frontmatter.get(key)),
             )
         {
             return Err(HeldReason::Timestamp(key));
@@ -141,7 +141,7 @@ pub fn compare(
         let key = name.as_str();
         if edited.frontmatter.get(key).is_none()
             && matches!(entry, Entry::Value(_))
-            && alternate.is_none_or(|page| page.frontmatter.get(key).is_some())
+            && interrupted_base.is_none_or(|file| file.frontmatter.get(key).is_some())
             && key.parse::<FieldName>().is_ok()
         {
             return Err(HeldReason::MissingField(key.to_owned()));
@@ -164,30 +164,30 @@ pub fn compare(
         let known = [
             Some((base, context.base)),
             (!replacement).then_some((tip, context.tip)),
-            context.alternate,
+            context.interrupted_base,
         ]
         .map(|prior| {
             prior
-                .filter(|(page, _)| !has_part(page, &part))
-                .map(|(page, keys)| (value_at(page, key), keys))
+                .filter(|(file, _)| !has_part(file, &part))
+                .map(|(file, keys)| (value_at(file, key), keys))
         });
         if known.iter().flatten().any(|(known, _)| value == *known) {
             continue;
         }
         let value =
             match context.kind {
-                PageKind::Task => trail_task::read_field(&field, value, context.vocabulary)
+                FileKind::Task => trail_task::read_field(&field, value, context.vocabulary)
                     .map_err(|source| HeldReason::TaskField {
                         field: field.clone(),
                         source,
                     }),
-                PageKind::Project => trail_project::read_field(&field, value, context.vocabulary)
+                FileKind::Project => trail_project::read_field(&field, value, context.vocabulary)
                     .map_err(|source| HeldReason::ProjectField {
                         field: field.clone(),
                         source,
                     }),
             }?;
-        let value = if matches!(context.kind, PageKind::Task)
+        let value = if matches!(context.kind, FileKind::Task)
             && context.vocabulary.task_identity_fields().contains(&key)
         {
             if !matches!(value, Value::String(_) | Value::Null) {
@@ -195,7 +195,7 @@ pub fn compare(
             }
             let edited = match (
                 identity_id(&value, context.base.identities),
-                context.alternate,
+                context.interrupted_base,
             ) {
                 (Err(HeldReason::UnknownIdentity(_)), Some((_, keys))) => {
                     identity_id(&value, keys.identities)?
@@ -227,7 +227,7 @@ pub fn compare(
         resolve_task(
             [
                 Some(context.base.tasks),
-                context.alternate.map(|(_, keys)| keys.tasks),
+                context.interrupted_base.map(|(_, keys)| keys.tasks),
                 Some(context.tip.tasks),
             ]
             .into_iter()
@@ -237,14 +237,14 @@ pub fn compare(
     })?;
     let base_relations = relations(base, |peer| resolve_task([context.base.tasks], peer))?;
     let tip_relations = relations(tip, |peer| resolve_task([context.tip.tasks], peer))?;
-    let alternate_relations = context
-        .alternate
-        .map(|(page, keys)| relations(page, |peer| resolve_task([keys.tasks], peer)))
+    let interrupted_relations = context
+        .interrupted_base
+        .map(|(file, keys)| relations(file, |peer| resolve_task([keys.tasks], peer)))
         .transpose()?;
     for relation in file_relations.symmetric_difference(&base_relations) {
         let held = file_relations.contains(relation);
         if held != tip_relations.contains(relation)
-            && alternate_relations
+            && interrupted_relations
                 .as_ref()
                 .is_none_or(|relations| held != relations.contains(relation))
         {
@@ -255,10 +255,14 @@ pub fn compare(
         }
     }
     let body_replaced = replaced.contains(&BlockPart::Body);
-    let body_unchanged = [Some(base), (!body_replaced).then_some(tip), alternate]
-        .into_iter()
-        .flatten()
-        .any(|page| !has_part(page, &BlockPart::Body) && edited.body == page.body);
+    let body_unchanged = [
+        Some(base),
+        (!body_replaced).then_some(tip),
+        interrupted_base,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|file| !has_part(file, &BlockPart::Body) && edited.body == file.body);
     if !has_part(edited, &BlockPart::Body) && !body_unchanged {
         let body = edited
             .body
@@ -274,20 +278,20 @@ pub fn compare(
     Ok(plan)
 }
 
-fn has_part(page: &ParsedFile, part: &BlockPart) -> bool {
-    page.blocks
+fn has_part(file: &ParsedFile, part: &BlockPart) -> bool {
+    file.blocks
         .iter()
         .any(|block| matches!(&block.label, BlockLabel::Part(found) if found == part))
 }
 
-fn plain_pages<'a>(
+fn plain_files<'a>(
     base: &'a ParsedFile,
-    alternate: Option<&'a ParsedFile>,
+    interrupted_base: Option<&'a ParsedFile>,
     part: &'a BlockPart,
 ) -> impl Iterator<Item = &'a ParsedFile> {
     std::iter::once(base)
-        .chain(alternate)
-        .filter(move |page| !has_part(page, part))
+        .chain(interrupted_base)
+        .filter(move |file| !has_part(file, part))
 }
 
 #[derive(Default)]
@@ -299,30 +303,30 @@ struct BlockChanges<'a> {
 fn block_changes<'a>(
     edited: &ParsedFile,
     base: &'a ParsedFile,
-    alternate: Option<&'a ParsedFile>,
+    interrupted_base: Option<&'a ParsedFile>,
 ) -> Result<BlockChanges<'a>, HeldReason> {
-    let recorded = [Some(base), alternate];
+    let recorded = [Some(base), interrupted_base];
     let mut kept = BTreeSet::new();
     for block in &edited.blocks {
         if !kept.insert(&block.label)
             || !recorded
                 .iter()
                 .flatten()
-                .any(|page| page.blocks.contains(block))
+                .any(|file| file.blocks.contains(block))
         {
             return Err(HeldReason::ConflictBlock);
         }
     }
     let mut changes = BlockChanges::default();
-    for block in recorded.into_iter().flatten().flat_map(|page| &page.blocks) {
+    for block in recorded.into_iter().flatten().flat_map(|file| &file.blocks) {
         if kept.contains(&block.label) {
             continue;
         }
         match &block.label {
             BlockLabel::Part(part @ BlockPart::Field(name)) => {
                 if !matches!(edited.frontmatter.get(name.as_str()), Some(Entry::Value(_))) {
-                    let was_absent = plain_pages(base, alternate, part)
-                        .any(|page| page.frontmatter.get(name.as_str()).is_none());
+                    let was_absent = plain_files(base, interrupted_base, part)
+                        .any(|file| file.frontmatter.get(name.as_str()).is_none());
                     if was_absent {
                         continue;
                     }
@@ -335,8 +339,8 @@ fn block_changes<'a>(
             }
             BlockLabel::Note(NoteLabel::Rule { id, .. } | NoteLabel::Kind { id, .. }) => {
                 let has_label =
-                    |page: &ParsedFile| page.blocks.iter().any(|prior| prior.label == block.label);
-                if has_label(base) && alternate.is_none_or(has_label) {
+                    |file: &ParsedFile| file.blocks.iter().any(|prior| prior.label == block.label);
+                if has_label(base) && interrupted_base.is_none_or(has_label) {
                     changes.removed_notes.insert(*id);
                 }
             }
@@ -345,23 +349,23 @@ fn block_changes<'a>(
     Ok(changes)
 }
 
-fn placement(page: &ParsedFile) -> [Option<&Entry>; 3] {
-    ["project", "kind", "parent"].map(|key| page.frontmatter.get(key))
+fn placement(file: &ParsedFile) -> [Option<&Entry>; 3] {
+    ["project", "kind", "parent"].map(|key| file.frontmatter.get(key))
 }
 
-fn value_at<'a>(page: &'a ParsedFile, key: &str) -> &'a Value {
-    match page.frontmatter.get(key) {
+fn value_at<'a>(file: &'a ParsedFile, key: &str) -> &'a Value {
+    match file.frontmatter.get(key) {
         Some(Entry::Value(value)) => value,
         _ => &Value::Null,
     }
 }
 
 fn relations(
-    page: &ParsedFile,
+    file: &ParsedFile,
     resolve: impl Fn(&str) -> Result<EntityId, HeldReason>,
 ) -> Result<BTreeSet<Relation>, HeldReason> {
     let mut relations = BTreeSet::new();
-    for (name, entry) in page.frontmatter.iter() {
+    for (name, entry) in file.frontmatter.iter() {
         let Entry::List(peers) = entry else { continue };
         let relation: RelationType = name.as_str().parse().expect("parsed relation name");
         for peer in peers {
@@ -420,6 +424,6 @@ fn identity_id(value: &Value, keys: &[IdentityKey<'_>]) -> Result<Option<EntityI
     }
 }
 
-fn changed<T: PartialEq>(edited: T, base: T, tip: T, alternate: Option<T>) -> bool {
-    edited != base && edited != tip && alternate.is_none_or(|value| edited != value)
+fn changed<T: PartialEq>(edited: T, base: T, tip: T, interrupted_base: Option<T>) -> bool {
+    edited != base && edited != tip && interrupted_base.is_none_or(|value| edited != value)
 }

@@ -42,13 +42,13 @@ pub struct Pinned {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileBase {
-    pub rendered: Tips,
-    pub intended: Option<Tips>,
+    pub written: Tips,
+    pub interrupted: Option<Tips>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PinState {
-    /// The file changed after it was checked. The next prelude checks it again.
+    /// The file changed after it was checked. The next hand-edit import checks it again.
     PendingCheck,
     Held(Held),
 }

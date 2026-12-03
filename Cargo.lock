@@ -1831,8 +1831,8 @@ dependencies = [
  "trail-config",
  "trail-conflict",
  "trail-conflict-view",
- "trail-drift",
  "trail-file-format",
+ "trail-hand-edits",
  "trail-held-reason",
  "trail-id",
  "trail-identity",
@@ -1935,21 +1935,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-drift"
-version = "0.0.0"
-dependencies = [
- "thiserror",
- "trail-file-format",
- "trail-id",
- "trail-jcs",
- "trail-keys",
- "trail-payload",
- "trail-project",
- "trail-task",
- "trail-vocab",
-]
-
-[[package]]
 name = "trail-file-format"
 version = "0.0.0"
 dependencies = [
@@ -2029,6 +2014,21 @@ dependencies = [
  "trail-layout",
  "trail-repo-check",
  "trail-testkit",
+]
+
+[[package]]
+name = "trail-hand-edits"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-file-format",
+ "trail-id",
+ "trail-jcs",
+ "trail-keys",
+ "trail-payload",
+ "trail-project",
+ "trail-task",
+ "trail-vocab",
 ]
 
 [[package]]

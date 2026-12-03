@@ -216,7 +216,7 @@ fn a_file_edited_during_a_write_is_not_replaced_when_another_file_changes() {
         after.pinned[OTHER_PAGE]
             .base
             .as_ref()
-            .map(|base| &base.rendered),
+            .map(|base| &base.written),
         Some(&recorded.tips)
     );
     assert_eq!(

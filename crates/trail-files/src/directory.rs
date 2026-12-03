@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
-    CheckedFile, DriftScan, EditedFile, FileBase as EditBase, FilesByPath, ReadCheck, ReadHeld,
+    CheckedFile, EditedFile, FileBase as EditBase, FilesByPath, HandEdits, ReadCheck, ReadHeld,
     StoreTips, StoreView, TaskFiles, TaskFilesError,
 };
 use trail_discover::Location;
@@ -66,7 +66,7 @@ impl TaskFiles for TaskDirectory {
             .map_err(Into::into)
     }
 
-    fn find_edits(&self, tip: &FilesByPath) -> Result<Option<DriftScan>, TaskFilesError> {
+    fn find_edits(&self, tip: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
         self.target
             .as_ref()
             .map(|target| target.find_edits(tip))
@@ -99,8 +99,8 @@ impl TaskFiles for TaskDirectory {
                             Pinned {
                                 entity,
                                 base: base.map(|base| FileBase {
-                                    rendered: manifest_tips(&base.rendered),
-                                    intended: base.intended.as_ref().map(manifest_tips),
+                                    written: manifest_tips(&base.written),
+                                    interrupted: base.interrupted.as_ref().map(manifest_tips),
                                 }),
                                 state: PinState::Held(Held {
                                     hash,
@@ -161,7 +161,7 @@ impl Target {
         Ok(ReadCheck::Unchanged(held))
     }
 
-    fn find_edits(&self, tip: &FilesByPath) -> Result<DriftScan, Error> {
+    fn find_edits(&self, tip: &FilesByPath) -> Result<HandEdits, Error> {
         let manifest = self.manifest.load()?;
         let mut paths: BTreeSet<_> = tip.keys().collect();
         if let Some(manifest) = &manifest {
@@ -202,8 +202,8 @@ impl Target {
                 .as_ref()
                 .and_then(|manifest| file_base(manifest, path))
                 .map(|base| EditBase {
-                    rendered: store_tips(&base.rendered),
-                    intended: base.intended.as_ref().map(store_tips),
+                    written: store_tips(&base.written),
+                    interrupted: base.interrupted.as_ref().map(store_tips),
                 });
             match std::fs::read(&file) {
                 Ok(bytes) => changed.push(EditedFile {
@@ -229,12 +229,12 @@ impl Target {
                             .pinned
                             .values()
                             .filter_map(|pin| pin.base.as_ref())
-                            .flat_map(|base| [&base.rendered].into_iter().chain(&base.intended)),
+                            .flat_map(|base| [&base.written].into_iter().chain(&base.interrupted)),
                     )
             })
             .map(store_tips)
             .collect();
-        Ok(DriftScan {
+        Ok(HandEdits {
             directory: self.tasks_dir.clone(),
             recorded_tips,
             changed,
@@ -274,10 +274,10 @@ impl Target {
             pinned: old.pinned.clone(),
             ..Default::default()
         });
-        let muted: BTreeSet<_> = pinned.values().map(|pin| pin.entity).collect();
+        let protected: BTreeSet<_> = pinned.values().map(|pin| pin.entity).collect();
         let mut plan = self.plan(&contents, &old.files)?;
         plan.to_write.retain(|path, _| {
-            !pinned.contains_key(path) && !muted.contains(&contents[path].entity)
+            !pinned.contains_key(path) && !protected.contains(&contents[path].entity)
         });
         plan.removed.retain(|path| !pinned.contains_key(*path));
         for path in pinned.keys() {
@@ -432,17 +432,17 @@ fn file_base(manifest: &Manifest, path: &str) -> Option<FileBase> {
         .as_ref()
         .filter(|intent| intent.files.contains_key(path));
     if manifest.files.contains_key(path) {
-        let intended = intent
+        let interrupted = intent
             .filter(|intent| intent.tips != manifest.tips)
             .map(|intent| intent.tips.clone());
         Some(FileBase {
-            rendered: manifest.tips.clone(),
-            intended,
+            written: manifest.tips.clone(),
+            interrupted,
         })
     } else {
         intent.map(|intent| FileBase {
-            rendered: intent.tips.clone(),
-            intended: None,
+            written: intent.tips.clone(),
+            interrupted: None,
         })
     }
 }

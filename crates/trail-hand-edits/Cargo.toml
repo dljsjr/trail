@@ -1,6 +1,6 @@
 [package]
-name = "trail-drift"
-description = "Compares hand-edited task files with the pages that Trail wrote."
+name = "trail-hand-edits"
+description = "Find which values a hand edit changes in a task or project file."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -5,8 +5,8 @@ use std::{
 };
 
 use trail_backend::Backend;
-use trail_drift::{IdentityKey, PageContext, PageKeys, PageKind};
 use trail_file_format::ParsedFile;
+use trail_hand_edits::{FileContext, FileKeys, FileKind, IdentityKey};
 use trail_held_reason::{Diagnostic, RefusalKind};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
@@ -29,7 +29,7 @@ pub enum FileRefusal {
     #[error(transparent)]
     Page(#[from] trail_file_format::Error),
     #[error(transparent)]
-    Edit(#[from] trail_drift::HeldReason),
+    Edit(#[from] trail_hand_edits::HeldReason),
     #[error("Trail doesn't have a record of what this file showed before the edit")]
     MissingBase,
     #[error("The file's task or project no longer exists")]
@@ -239,30 +239,30 @@ fn open_note(state: &State, id: OpId) -> Result<Option<NoteResolution>, FileRefu
 }
 
 impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
-    pub fn prelude(&mut self) -> Result<(), Error> {
+    pub fn import_hand_edits(&mut self) -> Result<(), Error> {
         let tip_contents = self
             .task_files
             .contents(&self.state.view())
             .map_err(Error::CheckTaskFiles)?;
-        let Some(scan) = self
+        let Some(found) = self
             .task_files
             .find_edits(&tip_contents)
             .map_err(Error::CheckTaskFiles)?
         else {
             return Ok(());
         };
-        for tips in &scan.recorded_tips {
+        for tips in &found.recorded_tips {
             State::check_recorded_tips(self.store, tips, self.state.tips())?;
         }
         let mut bases = BTreeMap::new();
         let mut plans = Vec::new();
-        for file in scan.changed {
+        for file in found.changed {
             let result = if let Some(base) = &file.base {
                 let tip = Materialized {
                     state: &self.state,
                     contents: &tip_contents,
                 };
-                for tips in [&base.rendered].into_iter().chain(&base.intended) {
+                for tips in [&base.written].into_iter().chain(&base.interrupted) {
                     if tips != self.state.tips()
                         && let std::collections::btree_map::Entry::Vacant(entry) =
                             bases.entry(tips.clone())
@@ -286,19 +286,19 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
                 compare_file(
                     &file.bytes,
                     file.entity,
-                    snapshot(&base.rendered),
+                    snapshot(&base.written),
                     tip,
-                    base.intended.as_ref().map(snapshot),
+                    base.interrupted.as_ref().map(snapshot),
                     self.vocabulary,
                 )
             } else {
                 Err(FileRefusal::MissingBase)
             };
-            let result = result.map_err(|reason| self.held.hold(&scan.directory, &file, reason));
+            let result = result.map_err(|reason| self.held.hold(&found.directory, &file, reason));
             plans.push((file, result));
         }
         self.held
-            .hold_dependent_files(&scan.directory, &self.state, &mut plans);
+            .hold_dependent_files(&found.directory, &self.state, &mut plans);
         let mut edits = Edits::default();
         let mut checked = Vec::new();
         for (file, result) in plans {
@@ -341,7 +341,7 @@ fn compare_file(
     entity: EntityId,
     base: Materialized<'_>,
     tip: Materialized<'_>,
-    intended: Option<Materialized<'_>>,
+    interrupted: Option<Materialized<'_>>,
     vocabulary: &Vocabulary,
 ) -> Result<FileEdit, FileRefusal> {
     let tip_contents = tip.contents;
@@ -349,9 +349,9 @@ fn compare_file(
     let tip = tip.state;
     let base = base.state;
     let (ty, kind) = if tip.tasks.contains_key(&entity) {
-        (EntityType::Task, PageKind::Task)
+        (EntityType::Task, FileKind::Task)
     } else {
-        (EntityType::Project, PageKind::Project)
+        (EntityType::Project, FileKind::Project)
     };
     let latest = tip.entity(ty, entity).ok_or(FileRefusal::MissingTarget)?;
     if latest.log.holds_operations_not_understood() {
@@ -360,7 +360,7 @@ fn compare_file(
     let ancestor = base.entity(ty, entity).ok_or(FileRefusal::MissingBase)?;
     let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
     let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;
-    let relations: Vec<RelationType> = if matches!(kind, PageKind::Task) {
+    let relations: Vec<RelationType> = if matches!(kind, FileKind::Task) {
         let mut types: Vec<_> = vocabulary
             .relation_types()
             .iter()
@@ -378,7 +378,7 @@ fn compare_file(
                 .iter()
                 .chain(&latest.projection.relations)
                 .chain(
-                    intended
+                    interrupted
                         .and_then(|snapshot| snapshot.state.entity(ty, entity))
                         .into_iter()
                         .flat_map(|entity| &entity.projection.relations),
@@ -391,15 +391,15 @@ fn compare_file(
     } else {
         Vec::new()
     };
-    let intended_file = intended.and_then(|snapshot| contents_of(snapshot.contents, entity));
+    let interrupted_file = interrupted.and_then(|snapshot| contents_of(snapshot.contents, entity));
     let edited = trail_file_format::parse(
         std::str::from_utf8(bytes)?,
         &relations,
-        base_file.body_in_conflict || intended_file.is_some_and(|file| file.body_in_conflict),
+        base_file.body_in_conflict || interrupted_file.is_some_and(|file| file.body_in_conflict),
     )?;
     let base_file = parse_written(base_file, &relations)?;
     let tip_file = parse_written(tip_file, &relations)?;
-    let intended_file = intended_file
+    let interrupted_file = interrupted_file
         .map(|file| parse_written(file, &relations))
         .transpose()?;
     let base_entries = base.key_entries();
@@ -410,40 +410,44 @@ fn compare_file(
     let tip_aliases = identity_aliases(tip);
     let base_identities = identity_keys(base, &base_aliases);
     let tip_identities = identity_keys(tip, &tip_aliases);
-    let intended_state = intended.map(|snapshot| snapshot.state);
-    let intended_entries = intended_state.map(State::key_entries);
-    let intended_tasks = intended_state
-        .zip(intended_entries.as_deref())
+    let interrupted_state = interrupted.map(|snapshot| snapshot.state);
+    let interrupted_entries = interrupted_state.map(State::key_entries);
+    let interrupted_tasks = interrupted_state
+        .zip(interrupted_entries.as_deref())
         .map(|(state, entries)| DisplayKeys::new(entries, state.min_key_length()));
-    let intended_aliases = intended_state.map(identity_aliases);
-    let intended_identities = intended_state
-        .zip(intended_aliases.as_ref())
+    let interrupted_aliases = interrupted_state.map(identity_aliases);
+    let interrupted_identities = interrupted_state
+        .zip(interrupted_aliases.as_ref())
         .map(|(state, aliases)| identity_keys(state, aliases));
-    let alternate = intended_file
+    let interrupted_base = interrupted_file
         .as_ref()
-        .zip(intended_tasks.as_ref().zip(intended_identities.as_deref()))
-        .map(|(file, (tasks, identities))| (file, PageKeys { tasks, identities }));
-    let context = PageContext {
+        .zip(
+            interrupted_tasks
+                .as_ref()
+                .zip(interrupted_identities.as_deref()),
+        )
+        .map(|(file, (tasks, identities))| (file, FileKeys { tasks, identities }));
+    let context = FileContext {
         kind,
-        base: PageKeys {
+        base: FileKeys {
             tasks: &base_tasks,
             identities: &base_identities,
         },
-        tip: PageKeys {
+        tip: FileKeys {
             tasks: &tip_tasks,
             identities: &tip_identities,
         },
-        alternate,
+        interrupted_base,
         vocabulary,
     };
-    let plan = trail_drift::compare(&edited, &base_file, &tip_file, &context)?;
+    let plan = trail_hand_edits::compare(&edited, &base_file, &tip_file, &context)?;
     let replacements = plan.replacements.into_iter().filter(|assignment| {
         let part = assignment.part();
         open_conflicts_for(latest, &part).next().is_some()
             || latest.projection.value_for(&part) != Some(assignment.clone().into())
     });
     let mut assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
-    if matches!(kind, PageKind::Task)
+    if matches!(kind, FileKind::Task)
         && let Some((field, value)) = trail_task::plan_resolution_change(
             vocabulary,
             |key| {
@@ -457,7 +461,7 @@ fn compare_file(
                 _ => None,
             }),
         )
-        .map_err(trail_drift::HeldReason::from)?
+        .map_err(trail_hand_edits::HeldReason::from)?
     {
         assignments.insert(0, Assignment::Field { field, value });
     }
