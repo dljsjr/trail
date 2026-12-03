@@ -74,7 +74,7 @@ impl<'store, B: Backend> Locked<'store, B> {
 
 impl<B: Backend> Txn<'_, '_, B> {
     /// Stage operations for one entity. `None` starts a new log with a create.
-    /// Validate the returned records against payload and board rules before commit.
+    /// Validate the returned records against payload and domain rules before commit.
     pub fn append(
         &mut self,
         entity: Option<EntityId>,

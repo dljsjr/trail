@@ -1,16 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trail_board::{BoardRenderer, Label};
+use trail_commands::{BoardRenderer, Label};
 use trail_testkit::Fixture;
 
-use crate::{Checkout, board, id, project, task};
+use crate::{Checkout, id, project, store_view, task};
 
 #[test]
 fn a_task_renders_under_its_project_key_and_display_key() {
     let mut checkout = Checkout::plain_git();
 
-    checkout.render(&board(vec![task("APP-abcd", "abcd", "First")], vec![]));
+    checkout.render(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]));
 
     assert_eq!(
         checkout.page("APP/APP-abcd.md"),
@@ -30,7 +30,7 @@ updated_at: 2026-11-28T12:00:00.000Z
 fn a_project_renders_as_project_md_in_its_directory() {
     let mut checkout = Checkout::plain_git();
 
-    checkout.render(&board(vec![], vec![project("APP", "p")]));
+    checkout.render(&store_view(vec![], vec![project("APP", "p")]));
 
     assert_eq!(
         checkout.page("APP/PROJECT.md"),
@@ -47,7 +47,7 @@ updated_at: 2026-11-28T12:00:00.000Z
 #[test]
 fn projects_that_share_a_key_render_under_their_shortest_unique_id_prefixes() {
     let mut checkout = Checkout::plain_git();
-    let view = board(
+    let view = store_view(
         vec![],
         vec![
             project("APP", "pqrs1"),
@@ -74,7 +74,7 @@ fn a_task_whose_project_is_not_in_the_clone_renders_under_the_ids() {
     });
     orphan.key = orphan.id.to_string();
 
-    checkout.render(&board(vec![orphan.clone()], vec![]));
+    checkout.render(&store_view(vec![orphan.clone()], vec![]));
 
     let path = format!("{}/{}.md", id("mmmm"), orphan.id);
     assert!(
@@ -100,7 +100,7 @@ fn entities_that_hold_newer_data_or_lack_placement_times_or_key_get_no_file() {
     let mut untimed_project = project("TIM", "t");
     untimed_project.updated_at = None;
 
-    checkout.render(&board(
+    checkout.render(&store_view(
         vec![newer, unplaced, untimed],
         vec![newer_project, keyless, untimed_project],
     ));
@@ -122,7 +122,7 @@ fn a_bare_repository_renders_nothing() {
     checkout.renderer.before_read(None).unwrap();
     checkout
         .renderer
-        .after_write(&board(vec![task("APP-abcd", "abcd", "First")], vec![]))
+        .after_write(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]))
         .unwrap();
 
     assert_eq!(listing(&root), before);

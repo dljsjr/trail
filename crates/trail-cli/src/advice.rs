@@ -16,7 +16,7 @@ use crate::Error;
 const UPDATE_TRAIL: &str = "Update Trail.";
 const FIX_TASK_FILE: &str = "Fix the task file, or delete it and Trail will write it again.";
 
-pub(crate) fn held_hint(reason: &trail_board::FileRefusal) -> &'static str {
+pub(crate) fn held_hint(reason: &trail_commands::FileRefusal) -> &'static str {
     if reason.kind() == RefusalKind::NewerTarget {
         UPDATE_TRAIL
     } else {
@@ -78,22 +78,22 @@ fn cli(error: &Error) -> Option<Advice> {
             Refusal::Reftable(_) => hint("Convert it with `git refs migrate --ref-format=files`."),
             Refusal::ObjectFormat { .. } | Refusal::Config { .. } => None,
         },
-        Error::Git(error) => board_git(error),
-        Error::Board(error) => board(error),
+        Error::Git(error) => session_git(error),
+        Error::Session(error) => session(error),
     }
 }
 
-fn board_git(error: &trail_board_git::Error) -> Option<Advice> {
+fn session_git(error: &trail_commands_git::Error) -> Option<Advice> {
     match error {
-        trail_board_git::Error::GitConfig(error) => git_config(error),
-        trail_board_git::Error::Transport(trail_transport::Error::PushPermitMismatch {
+        trail_commands_git::Error::GitConfig(error) => git_config(error),
+        trail_commands_git::Error::Transport(trail_transport::Error::PushPermitMismatch {
             ..
         }) => Some(Advice::Bug),
-        trail_board_git::Error::PushRejected { remote, report } => push_rejected(remote, report),
-        trail_board_git::Error::Transport(_) | trail_board_git::Error::RemoteName(_) => None,
-        trail_board_git::Error::Backend(error) => backend(error),
-        trail_board_git::Error::Store(error) => store(error),
-        trail_board_git::Error::Board(error) => board(error),
+        trail_commands_git::Error::PushRejected { remote, report } => push_rejected(remote, report),
+        trail_commands_git::Error::Transport(_) | trail_commands_git::Error::RemoteName(_) => None,
+        trail_commands_git::Error::Backend(error) => backend(error),
+        trail_commands_git::Error::Store(error) => store(error),
+        trail_commands_git::Error::Session(error) => session(error),
     }
 }
 
@@ -121,36 +121,35 @@ fn push_rejected(
     }
 }
 
-fn board(error: &trail_board::Error) -> Option<Advice> {
+fn session(error: &trail_commands::Error) -> Option<Advice> {
     match error {
-        trail_board::Error::Store(error) => store(error),
-        trail_board::Error::ProjectNotFound(_) => {
+        trail_commands::Error::Store(error) => store(error),
+        trail_commands::Error::ProjectNotFound(_) => {
             hint("Run `trail project list` to see the projects.")
         }
-        trail_board::Error::EmptyUpdate => {
+        trail_commands::Error::EmptyUpdate => {
             hint("Give at least one field to change, such as `--status` or `--title`.")
         }
-        trail_board::Error::NewerData(_) => hint("Update Trail to change this task."),
-        trail_board::Error::HeldEdit { source, .. } => hint(held_hint(source)),
-        trail_board::Error::Resolve(ResolveError::NotFound(_)) => {
+        trail_commands::Error::NewerData(_) => hint("Update Trail to change this task."),
+        trail_commands::Error::HeldEdit { source, .. } => hint(held_hint(source)),
+        trail_commands::Error::Resolve(ResolveError::NotFound(_)) => {
             hint("Run `trail task list` to see the tasks.")
         }
-        trail_board::Error::Resolve(ResolveError::Ambiguous { candidates, .. }) => {
+        trail_commands::Error::Resolve(ResolveError::Ambiguous { candidates, .. }) => {
             let lines: String = candidates.iter().map(|id| format!("\n  {id}")).collect();
             hint(format!(
                 "Use more characters of the ID. These tasks match:{lines}"
             ))
         }
-        trail_board::Error::CheckRender(error) | trail_board::Error::IdentityConfig(error) => {
-            advice(error.as_ref())
-        }
-        trail_board::Error::MissingIdentity(_) => hint(
+        trail_commands::Error::CheckRender(error)
+        | trail_commands::Error::IdentityConfig(error) => advice(error.as_ref()),
+        trail_commands::Error::MissingIdentity(_) => hint(
             "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",
         ),
-        trail_board::Error::SaveIdentity(_) => {
+        trail_commands::Error::SaveIdentity(_) => {
             hint("Your change wasn't made. Run the command again once this is fixed.")
         }
-        trail_board::Error::Task(error) => task(error),
+        trail_commands::Error::Task(error) => task(error),
         _ => None,
     }
 }
@@ -296,8 +295,8 @@ mod tests {
     use super::{Advice, advice};
     use crate::Error;
 
-    fn board(error: trail_board::Error) -> Option<Advice> {
-        advice(&Error::Board(error))
+    fn session(error: trail_commands::Error) -> Option<Advice> {
+        advice(&Error::Session(error))
     }
 
     fn hint(text: impl Into<String>) -> Option<Advice> {
@@ -305,7 +304,7 @@ mod tests {
     }
 
     fn store(error: trail_store::Error) -> Option<Advice> {
-        board(trail_board::Error::Store(error))
+        session(trail_commands::Error::Store(error))
     }
 
     #[test]
@@ -313,7 +312,7 @@ mod tests {
         let first: EntityId = "0".repeat(52).parse().unwrap();
         let second: EntityId = "g".repeat(52).parse().unwrap();
 
-        let given = board(trail_board::Error::Resolve(ResolveError::Ambiguous {
+        let given = session(trail_commands::Error::Resolve(ResolveError::Ambiguous {
             reference: "APP-0".to_owned(),
             candidates: vec![first, second],
         }));
@@ -347,14 +346,14 @@ mod tests {
 
     #[test]
     fn a_task_with_newer_data_says_to_update_trail() {
-        let given = board(trail_board::Error::NewerData("APP-9dv4".to_owned()));
+        let given = session(trail_commands::Error::NewerData("APP-9dv4".to_owned()));
 
         assert_eq!(given, hint("Update Trail to change this task."));
     }
 
     #[test]
     fn a_missing_git_email_shows_the_command_that_sets_it() {
-        let given = board(trail_board::Error::IdentityConfig(Box::new(
+        let given = session(trail_commands::Error::IdentityConfig(Box::new(
             trail_identity::Error::GitUser(trail_identity::UserSetting::Email),
         )));
 
@@ -368,7 +367,7 @@ mod tests {
 
     #[test]
     fn an_identity_setting_that_names_no_identity_says_how_to_start_over() {
-        let given = board(trail_board::Error::MissingIdentity(
+        let given = session(trail_commands::Error::MissingIdentity(
             "0".repeat(52).parse().unwrap(),
         ));
 
@@ -382,7 +381,7 @@ mod tests {
 
     #[test]
     fn an_identity_that_could_not_be_saved_says_the_change_was_not_made() {
-        let given = board(trail_board::Error::SaveIdentity("bad".into()));
+        let given = session(trail_commands::Error::SaveIdentity("bad".into()));
 
         assert_eq!(
             given,

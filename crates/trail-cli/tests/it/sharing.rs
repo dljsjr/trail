@@ -66,7 +66,7 @@ fn clone_from(upstream: &Path, mode: Option<&str>) -> Trail {
 }
 
 #[test]
-fn fetch_and_push_both_run_outside_the_board_lock() {
+fn fetch_and_push_both_run_outside_the_store_lock() {
     const PROBE: &str = "TRAIL_TEST_PROBE_SYNC_LOCK";
     if let Some(path) = std::env::var_os(PROBE) {
         let file = fs::OpenOptions::new()
@@ -91,7 +91,7 @@ fn fetch_and_push_both_run_outside_the_board_lock() {
         executable(
             &script,
             &format!(
-                "{PROBE}='{}' '{}' --exact sharing::fetch_and_push_both_run_outside_the_board_lock >&2\nprintf '%s\\n' '{program}' >> '{}'\nexec git {program} \"$@\"",
+                "{PROBE}='{}' '{}' --exact sharing::fetch_and_push_both_run_outside_the_store_lock >&2\nprintf '%s\\n' '{program}' >> '{}'\nexec git {program} \"$@\"",
                 lock.display(),
                 binary.display(),
                 calls.display(),

@@ -8,7 +8,7 @@ use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 
 #[test]
-fn parses_command_references_before_the_board_is_read() {
+fn parses_command_references_before_the_store_is_read() {
     for value in ["APP-ab", "APP-12", "ab", &id("a").to_string()] {
         assert_eq!(value.parse::<TaskRef>().unwrap().as_str(), value);
     }

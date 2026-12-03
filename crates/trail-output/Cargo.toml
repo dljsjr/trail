@@ -13,7 +13,7 @@ layer = "cli"
 [dependencies]
 serde_json.workspace = true
 thiserror.workspace = true
-trail-board = { path = "../trail-board" }
+trail-commands = { path = "../trail-commands" }
 trail-jcs = { path = "../trail-jcs" }
 trail-payload = { path = "../trail-payload" }
 trail-timestamp = { path = "../trail-timestamp" }

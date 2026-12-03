@@ -5,7 +5,7 @@ mod tasks;
 
 use std::collections::BTreeMap;
 
-use trail_board::{Label, ProjectView, TaskView};
+use trail_commands::{Label, ProjectView, TaskView};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_payload::FieldName;

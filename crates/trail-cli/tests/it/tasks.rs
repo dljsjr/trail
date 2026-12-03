@@ -2,7 +2,7 @@ use serde_json::json;
 
 use crate::Trail;
 
-fn board() -> Trail {
+fn session() -> Trail {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
     trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
@@ -27,7 +27,7 @@ fn keys(list: &serde_json::Value) -> Vec<&str> {
 
 #[test]
 fn task_create_prints_the_new_task() {
-    let trail = board();
+    let trail = session();
 
     let stdout = trail.ok(&["task", "create", "-p", "APP", "-t", "First task"]);
 
@@ -43,7 +43,7 @@ fn task_create_prints_the_new_task() {
 
 #[test]
 fn task_create_prints_the_new_task_in_json_with_every_option_applied() {
-    let trail = board();
+    let trail = session();
 
     let task = trail.json(&[
         "task",
@@ -74,7 +74,7 @@ fn task_create_prints_the_new_task_in_json_with_every_option_applied() {
 
 #[test]
 fn task_create_with_a_parent_makes_a_subtask() {
-    let trail = board();
+    let trail = session();
     let parent = create(&trail, &["-p", "APP", "-t", "Parent"]);
 
     let child = trail.json(&[
@@ -87,7 +87,7 @@ fn task_create_with_a_parent_makes_a_subtask() {
 
 #[test]
 fn task_show_prints_what_create_printed() {
-    let trail = board();
+    let trail = session();
     let created = trail.json(&[
         "task",
         "create",
@@ -113,7 +113,7 @@ fn task_show_prints_what_create_printed() {
 
 #[test]
 fn task_list_prints_every_task_oldest_first_and_filters_by_project_status_and_parent() {
-    let trail = board();
+    let trail = session();
     let first = create(&trail, &["-p", "APP", "-t", "First task"]);
     let second = create(&trail, &["-p", "OPS", "-t", "Second task"]);
     let third = create(&trail, &["-p", "APP", "-t", "Third task", "-k", "BUG"]);
@@ -149,7 +149,7 @@ fn task_list_prints_every_task_oldest_first_and_filters_by_project_status_and_pa
 
 #[test]
 fn task_update_changes_the_named_fields_only() {
-    let trail = board();
+    let trail = session();
     let key = create(&trail, &["-p", "APP", "-t", "Original"]);
 
     let task = trail.json(&[
@@ -177,7 +177,7 @@ fn task_update_changes_the_named_fields_only() {
 
 #[test]
 fn task_update_sets_and_clears_the_assignee_by_identity_id() {
-    let trail = board();
+    let trail = session();
     let key = create(&trail, &["-p", "APP", "-t", "Task"]);
     let picked = trail.json(&["task", "pickup", &key]);
     let id = picked["assignee"]["id"].as_str().unwrap();
@@ -191,7 +191,7 @@ fn task_update_sets_and_clears_the_assignee_by_identity_id() {
 
 #[test]
 fn task_pickup_starts_the_task_for_the_clone_identity() {
-    let trail = board();
+    let trail = session();
     let key = create(&trail, &["-p", "APP", "-t", "Task"]);
 
     let task = trail.json(&["task", "pickup", &key]);
@@ -205,7 +205,7 @@ fn task_pickup_starts_the_task_for_the_clone_identity() {
 
 #[test]
 fn task_complete_sets_the_status_and_resolution_and_reopen_clears_the_resolution() {
-    let trail = board();
+    let trail = session();
     let key = create(&trail, &["-p", "APP", "-t", "Task"]);
 
     let done = trail.json(&["task", "complete", &key, "--resolution", "wontfix"]);
@@ -224,7 +224,7 @@ fn task_complete_sets_the_status_and_resolution_and_reopen_clears_the_resolution
 
 #[test]
 fn a_value_outside_the_vocabulary_is_a_usage_error_that_lists_the_accepted_values() {
-    let trail = board();
+    let trail = session();
 
     for (args, accepted) in [
         (
@@ -267,7 +267,7 @@ fn a_value_outside_the_vocabulary_is_a_usage_error_that_lists_the_accepted_value
 
 #[test]
 fn other_malformed_task_arguments_are_usage_errors() {
-    let trail = board();
+    let trail = session();
 
     for args in [
         &["task", "create", "-p", "APP"][..],
@@ -288,8 +288,8 @@ fn other_malformed_task_arguments_are_usage_errors() {
 }
 
 #[test]
-fn the_board_refuses_what_its_rules_forbid() {
-    let trail = board();
+fn the_session_refuses_what_its_rules_forbid() {
+    let trail = session();
     let key = create(&trail, &["-p", "APP", "-t", "Task"]);
 
     for (args, message) in [

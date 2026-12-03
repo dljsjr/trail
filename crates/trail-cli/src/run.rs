@@ -1,6 +1,6 @@
 use std::{error::Error as _, fmt::Display, iter, path::Path};
 
-use trail_board_git::GitBoard;
+use trail_commands_git::GitSession;
 use trail_config::MinKeyLength;
 use trail_git_config::PruneExpireWarning;
 use trail_opindex::SaveError;
@@ -8,7 +8,7 @@ use trail_output::Format;
 use trail_render::Renderer;
 use trail_repo_check::Checked;
 
-use trail_board::{Notice, TaskFilter};
+use trail_commands::{Notice, TaskFilter};
 use trail_task::{Changes, Draft};
 
 use crate::{
@@ -28,7 +28,7 @@ pub fn run(cli: Cli) -> Result<String, Error> {
         Command::Init => {
             let (checked, renderer) = prepare(&directory)?;
             let repository = checked.location().common_dir().to_owned();
-            let (_, warning) = trail_board_git::init(
+            let (_, warning) = trail_commands_git::init(
                 checked,
                 MinKeyLength::default(),
                 renderer,
@@ -40,7 +40,7 @@ pub fn run(cli: Cli) -> Result<String, Error> {
         }
         Command::Sync { remote } => {
             let (checked, renderer) = prepare(&directory)?;
-            let report = trail_board_git::sync(
+            let report = trail_commands_git::sync(
                 checked,
                 renderer,
                 remote,
@@ -52,14 +52,16 @@ pub fn run(cli: Cli) -> Result<String, Error> {
             Ok(format.synced(&report))
         }
         Command::Project(command) => {
-            with_board(&directory, |board| project(board, format, command))
+            with_session(&directory, |session| project(session, format, command))
         }
-        Command::Task(command) => with_board(&directory, |board| task(board, format, command)),
+        Command::Task(command) => {
+            with_session(&directory, |session| task(session, format, command))
+        }
     }
 }
 
 fn project(
-    board: &mut GitBoard<Renderer>,
+    session: &mut GitSession<Renderer>,
     format: Format,
     command: ProjectCommand,
 ) -> Result<String, Error> {
@@ -71,15 +73,15 @@ fn project(
             when_to_read,
         } => {
             let draft = trail_project::Draft::new(key, name, description, when_to_read, None);
-            format.project(&board.project_create(draft)?)
+            format.project(&session.project_create(draft)?)
         }
-        ProjectCommand::List => format.projects(&board.project_list()?),
-        ProjectCommand::Show { key } => format.project(&board.project_show(&key)?),
+        ProjectCommand::List => format.projects(&session.project_list()?),
+        ProjectCommand::Show { key } => format.project(&session.project_show(&key)?),
     })
 }
 
 fn task(
-    board: &mut GitBoard<Renderer>,
+    session: &mut GitSession<Renderer>,
     format: Format,
     command: TaskCommand,
 ) -> Result<String, Error> {
@@ -98,19 +100,19 @@ fn task(
                 priority,
                 body: description,
             };
-            format.task(&board.task_create(&project, parent.as_ref(), draft)?)
+            format.task(&session.task_create(&project, parent.as_ref(), draft)?)
         }
-        TaskCommand::Show { task } => format.task_show(&board.task_show(&task)?),
+        TaskCommand::Show { task } => format.task_show(&session.task_show(&task)?),
         TaskCommand::List {
             project,
             status,
             parent,
-        } => format.tasks(&board.task_list(TaskFilter {
+        } => format.tasks(&session.task_list(TaskFilter {
             project: project.as_ref(),
             status: status.as_ref(),
             parent: parent.as_ref(),
         })?),
-        TaskCommand::History { task } => format.history(&board.task_history(&task)?),
+        TaskCommand::History { task } => format.history(&session.task_history(&task)?),
         TaskCommand::Update {
             task,
             title,
@@ -126,23 +128,23 @@ fn task(
                 assignee: assignee.map(|assignee| assignee.0),
                 body: description,
             };
-            format.task(&board.task_update(&task, changes)?)
+            format.task(&session.task_update(&task, changes)?)
         }
-        TaskCommand::Pickup { task } => format.task(&board.task_pickup(&task)?),
+        TaskCommand::Pickup { task } => format.task(&session.task_pickup(&task)?),
         TaskCommand::Complete { task, resolution } => {
-            format.task(&board.task_complete(&task, resolution)?)
+            format.task(&session.task_complete(&task, resolution)?)
         }
-        TaskCommand::Reopen { task } => format.task(&board.task_reopen(&task)?),
+        TaskCommand::Reopen { task } => format.task(&session.task_reopen(&task)?),
     })
 }
 
-fn with_board(
+fn with_session(
     directory: &Path,
-    command: impl FnOnce(&mut GitBoard<Renderer>) -> Result<String, Error>,
+    command: impl FnOnce(&mut GitSession<Renderer>) -> Result<String, Error>,
 ) -> Result<String, Error> {
-    let mut board = open(directory)?;
-    let result = command(&mut board);
-    report_notices(board.take_notices());
+    let mut session = open(directory)?;
+    let result = command(&mut session);
+    report_notices(session.take_notices());
     result
 }
 
@@ -172,11 +174,11 @@ fn prepare(directory: &Path) -> Result<(Checked, Renderer), Error> {
     Ok((checked, renderer))
 }
 
-fn open(directory: &Path) -> Result<GitBoard<Renderer>, Error> {
+fn open(directory: &Path) -> Result<GitSession<Renderer>, Error> {
     let (checked, renderer) = prepare(directory)?;
-    let (board, warning) = trail_board_git::open(checked, renderer, notify, warn_unsaved)?;
+    let (session, warning) = trail_commands_git::open(checked, renderer, notify, warn_unsaved)?;
     warn(warning);
-    Ok(board)
+    Ok(session)
 }
 
 fn notify(message: &dyn Display) {

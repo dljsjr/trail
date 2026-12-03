@@ -1,4 +1,4 @@
-use trail_keys::{BoardKeys, ResolveError, TaskKeyEntry};
+use trail_keys::{DisplayKeys, ResolveError, TaskKeyEntry};
 
 use crate::id;
 
@@ -25,7 +25,7 @@ fn a_unique_legacy_key_wins_over_id_prefixes() {
             legacy_key: Some("TRAIL-1"),
         },
     ];
-    let keys = BoardKeys::new(&tasks, 1.try_into().unwrap());
+    let keys = DisplayKeys::new(&tasks, 1.try_into().unwrap());
 
     assert_eq!(
         keys.resolve_task(&"TRAIL-1".parse().unwrap()),
@@ -52,12 +52,12 @@ fn a_task_matching_via_prefix_and_legacy_key_is_only_one_candidate() {
 
     let reference = "APP-a";
     assert_eq!(
-        BoardKeys::new(&tasks[..1], 4.try_into().unwrap())
+        DisplayKeys::new(&tasks[..1], 4.try_into().unwrap())
             .resolve_task(&reference.parse().unwrap()),
         Ok(tasks[0].id)
     );
     assert_eq!(
-        BoardKeys::new(&tasks, 4.try_into().unwrap()).resolve_task(&reference.parse().unwrap()),
+        DisplayKeys::new(&tasks, 4.try_into().unwrap()).resolve_task(&reference.parse().unwrap()),
         Err(ResolveError::Ambiguous {
             reference: reference.into(),
             candidates: vec![tasks[0].id, tasks[1].id],
@@ -83,7 +83,7 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
             legacy_key: Some(&first_key),
         },
     ];
-    let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
+    let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
     assert_eq!(keys.display_keys()[&first], first_key);
     assert_eq!(keys.resolve_task(&first_key.parse().unwrap()), Ok(first));
@@ -102,7 +102,7 @@ fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve_as_mentions() 
             legacy_key: Some(key),
         }];
         assert_eq!(
-            BoardKeys::new(&tasks, 4.try_into().unwrap()).resolve_mention(key),
+            DisplayKeys::new(&tasks, 4.try_into().unwrap()).resolve_mention(key),
             Err(ResolveError::NotFound(key.into()))
         );
     }
@@ -116,7 +116,7 @@ fn legacy_keys_follow_the_task_after_a_project_change_and_ignore_the_minimum() {
         project_key: Some(&app),
         legacy_key: Some("OLD-1"),
     }];
-    let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
+    let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
     assert_eq!(
         keys.resolve_task(&"OLD-1".parse().unwrap()),
@@ -137,7 +137,7 @@ fn mentions_only_resolve_qualified_prefixes_at_the_configured_minimum() {
         project_key: Some(&app),
         legacy_key: None,
     }];
-    let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
+    let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
     assert_eq!(
         keys.resolve_mention("APP-ab1"),
@@ -166,7 +166,7 @@ fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
             legacy_key: None,
         },
     ];
-    let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
+    let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
     let displays = keys.display_keys();
     assert_eq!(
@@ -202,7 +202,7 @@ fn ambiguous_prefix_lists_every_candidate() {
             legacy_key: None,
         },
     ];
-    let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
+    let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
     let error = keys.resolve_task(&"a".parse().unwrap()).unwrap_err();
     assert_eq!(
@@ -228,7 +228,7 @@ fn command_resolves_a_unique_bare_prefix_or_full_id() {
             legacy_key: None,
         },
     ];
-    let keys = BoardKeys::new(&tasks, 4.try_into().unwrap());
+    let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
     assert_eq!(keys.resolve_task(&"a".parse().unwrap()), Ok(tasks[0].id));
     assert_eq!(

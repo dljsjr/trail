@@ -3,16 +3,16 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use trail_board::{BoardRenderer, ReadCheck};
+use trail_commands::{BoardRenderer, ReadCheck};
 use trail_render_record::{Hash, Intent, Record};
 
-use crate::{Checkout, board, modified, set_modified, task, text};
+use crate::{Checkout, modified, set_modified, store_view, task, text};
 
 const PAGE: &str = "APP/APP-abcd.md";
 
 fn rendered_checkout() -> (Checkout, PathBuf) {
     let mut checkout = Checkout::plain_git();
-    checkout.render(&board(vec![task("APP-abcd", "abcd", "First")], vec![]));
+    checkout.render(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]));
     let page = checkout.tasks_dir().join(PAGE);
     (checkout, page)
 }
@@ -110,7 +110,7 @@ fn the_next_command_renders_a_ref_move_whose_record_was_never_saved() {
     checkout.renderer.before_read(None).unwrap();
     checkout
         .renderer
-        .after_write(&board(vec![moved], vec![]))
+        .after_write(&store_view(vec![moved], vec![]))
         .unwrap();
 
     assert!(checkout.page(PAGE).contains("title: Moved"));
@@ -121,7 +121,7 @@ fn a_file_written_by_an_interrupted_render_is_not_a_hand_edit() {
     let (mut checkout, page) = rendered_checkout();
     let mut moved = task("APP-abcd", "abcd", "First");
     moved.fields.insert("title".parse().unwrap(), text("Moved"));
-    let view = board(vec![moved], vec![]);
+    let view = store_view(vec![moved], vec![]);
     let before = checkout.record().unwrap();
     checkout.render(&view);
     let written = Hash::of(fs::read(&page).unwrap().as_slice());
@@ -150,7 +150,7 @@ fn an_edit_of_a_file_that_only_an_interrupted_render_created_is_detected() {
     let (mut checkout, _) = rendered_checkout();
     let before = checkout.record().unwrap();
     let new_page = "APP/APP-bcde.md";
-    checkout.render(&board(
+    checkout.render(&store_view(
         vec![
             task("APP-abcd", "abcd", "First"),
             task("APP-bcde", "bcde", "Second"),
@@ -184,12 +184,12 @@ fn an_edit_of_a_file_that_only_an_interrupted_render_created_is_detected() {
 
 const OTHER_PAGE: &str = "APP/APP-bcde.md";
 
-fn two_tasks(first_title: &str) -> trail_board::BoardView {
+fn two_tasks(first_title: &str) -> trail_commands::StoreView {
     let mut first = task("APP-abcd", "abcd", "First");
     first
         .fields
         .insert("title".parse().unwrap(), text(first_title));
-    board(vec![first, task("APP-bcde", "bcde", "Second")], vec![])
+    store_view(vec![first, task("APP-bcde", "bcde", "Second")], vec![])
 }
 
 fn checkout_with_two_pages() -> Checkout {
@@ -234,7 +234,7 @@ fn a_page_edited_during_a_write_is_not_removed() {
 
     checkout
         .renderer
-        .after_write(&board(vec![task("APP-abcd", "abcd", "First")], vec![]))
+        .after_write(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]))
         .unwrap();
 
     assert_eq!(fs::read_to_string(&other).unwrap(), "hand edit\n");

@@ -1,0 +1,190 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+
+use trail_backend::Backend;
+use trail_backend_mem::Mem;
+use trail_commands::{
+    BoardRenderer, DriftScan, ReadCheck, RenderError, RenderedPages, Session, StoreView, TaskFilter,
+};
+use trail_id::EntityId;
+use trail_store::Store;
+
+use crate::{CloneConfig, project};
+
+#[test]
+fn a_hand_edit_to_a_rendered_body_block_is_held() {
+    let repo = Mem::default();
+    let editing = Arc::new(AtomicBool::new(false));
+    let renderer = BodyBlock {
+        editing: editing.clone(),
+        tips: None,
+    };
+    let mut session = Session::init(
+        repo,
+        CloneConfig::default(),
+        renderer,
+        Default::default(),
+        |_| {},
+    )
+    .unwrap();
+    session.project_create(project("APP")).unwrap();
+    let task = session
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            trail_task::Draft {
+                title: "Task".parse().unwrap(),
+                kind: None,
+                priority: None,
+                body: None,
+            },
+        )
+        .unwrap();
+    editing.store(true, Ordering::SeqCst);
+
+    let error = session.task_show(&task.key.parse().unwrap()).unwrap_err();
+
+    assert!(
+        matches!(error, trail_commands::Error::HeldEdit { source, .. } if matches!(source.as_ref(), trail_commands::FileRefusal::Edit(trail_drift::HeldReason::ConflictBlock)))
+    );
+}
+
+struct BodyBlock {
+    editing: Arc<AtomicBool>,
+    tips: Option<trail_commands::StoreTips>,
+}
+
+impl BoardRenderer for BodyBlock {
+    fn before_read(&mut self, _: Option<EntityId>) -> Result<ReadCheck, RenderError> {
+        Ok(ReadCheck::Changed)
+    }
+
+    fn pages(&self, view: &StoreView) -> Result<RenderedPages, RenderError> {
+        let mut pages = RenderedPages::new();
+        if let Some(task) = view.tasks.first() {
+            let page = trail_page::TaskPage {
+                title: trail_jcs::Value::String("Task".into()),
+                project: "APP".into(),
+                kind: "TASK".into(),
+                parent: None,
+                fields: vec![],
+                created_at_ms: task.created_at.unwrap(),
+                updated_at_ms: task.updated_at.unwrap(),
+                relations: vec![],
+                body: String::new(),
+                conflicts: vec![trail_page::ConflictBlock::Body {
+                    base: "Base".into(),
+                    sides: vec!["One".into(), "Two".into()],
+                }],
+            };
+            pages.insert(
+                "APP/task.md".into(),
+                trail_commands::RenderedPage {
+                    entity: task.id,
+                    bytes: page.render()?.into_bytes(),
+                    body_in_conflict: true,
+                },
+            );
+        }
+        Ok(pages)
+    }
+
+    fn scan(&self, tip: &RenderedPages) -> Result<Option<DriftScan>, RenderError> {
+        if !self.editing.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let (relative, page) = tip.first_key_value().unwrap();
+        let bytes = std::str::from_utf8(&page.bytes)?
+            .replace("\nOne\n", "\nEdited\n")
+            .into_bytes();
+        Ok(Some(DriftScan {
+            directory: "tasks".into(),
+            recorded_tips: vec![],
+            changed: vec![trail_commands::EditedFile {
+                relative: relative.clone(),
+                entity: page.entity,
+                bytes,
+                base: self.tips.clone().map(|rendered| trail_commands::FileBase {
+                    rendered,
+                    intended: None,
+                }),
+            }],
+        }))
+    }
+
+    fn after_write(&mut self, view: &StoreView) -> Result<(), RenderError> {
+        self.tips = Some(view.tips.clone());
+        Ok(())
+    }
+}
+
+/// Reports a hand edit for as long as a write is in progress, as a reader that
+/// compares files with a record that the writer is about to replace does.
+struct DuringWrite {
+    writing: Arc<AtomicBool>,
+    first_check_done: mpsc::Sender<()>,
+}
+
+impl BoardRenderer for DuringWrite {
+    fn before_read(&mut self, _: Option<EntityId>) -> Result<ReadCheck, RenderError> {
+        let _ = self.first_check_done.send(());
+        Ok(ReadCheck::Changed)
+    }
+
+    fn scan(&self, _: &RenderedPages) -> Result<Option<DriftScan>, RenderError> {
+        assert!(
+            !self.writing.load(Ordering::SeqCst),
+            "must recheck files under the lock"
+        );
+        Ok(None)
+    }
+
+    fn after_write(&mut self, _: &StoreView) -> Result<(), RenderError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
+    let repo = Mem::default();
+    Session::init(
+        repo.clone(),
+        CloneConfig::default(),
+        (),
+        Default::default(),
+        |_| {},
+    )
+    .unwrap();
+    let writing = Arc::new(AtomicBool::new(true));
+    let (first_check_done, first_check) = mpsc::channel();
+    let write = repo.lock(|_| {}).unwrap();
+
+    let reader = std::thread::spawn({
+        let repo = repo.clone();
+        let writing = writing.clone();
+        move || {
+            let renderer = DuringWrite {
+                writing,
+                first_check_done,
+            };
+            let mut session = Session::open(
+                Store::open(repo).unwrap(),
+                CloneConfig::default(),
+                renderer,
+                |_| {},
+            );
+            session
+                .task_list(TaskFilter {
+                    project: None,
+                    status: None,
+                    parent: None,
+                })
+                .map(|tasks| tasks.len())
+        }
+    });
+    first_check.recv().unwrap();
+    writing.store(false, Ordering::SeqCst);
+    drop(write);
+
+    assert_eq!(reader.join().unwrap().unwrap(), 0);
+}

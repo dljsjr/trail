@@ -13,7 +13,7 @@ layer = "domain"
 [dependencies]
 thiserror.workspace = true
 trail-atomic-write = { path = "../trail-atomic-write" }
-trail-board = { path = "../trail-board" }
+trail-commands = { path = "../trail-commands" }
 trail-config = { path = "../trail-config" }
 trail-discover = { path = "../trail-discover" }
 trail-id = { path = "../trail-id" }
@@ -24,7 +24,7 @@ trail-payload = { path = "../trail-payload" }
 trail-render-record = { path = "../trail-render-record" }
 
 [dev-dependencies]
-trail-board-git = { path = "../trail-board-git" }
+trail-commands-git = { path = "../trail-commands-git" }
 trail-project = { path = "../trail-project" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-task = { path = "../trail-task" }

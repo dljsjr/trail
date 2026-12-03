@@ -3,12 +3,12 @@ use std::time::{Duration, SystemTime};
 
 use trail_render_record::{Hash, Tips};
 
-use crate::{Checkout, board, depends_on, id, modified, project, set_modified, task, text};
+use crate::{Checkout, depends_on, id, modified, project, set_modified, store_view, task, text};
 
 #[test]
 fn rendering_records_the_tips_and_each_written_file() {
     let mut checkout = Checkout::plain_git();
-    let mut view = board(
+    let mut view = store_view(
         vec![task("APP-abcd", "abcd", "First")],
         vec![project("APP", "p")],
     );
@@ -42,14 +42,17 @@ fn a_render_rewrites_only_the_files_that_changed() {
     let mut checkout = Checkout::plain_git();
     let mut changed = task("APP-abcd", "abcd", "First");
     let untouched = task("APP-bcde", "bcde", "Second");
-    checkout.render(&board(vec![changed.clone(), untouched.clone()], vec![]));
+    checkout.render(&store_view(
+        vec![changed.clone(), untouched.clone()],
+        vec![],
+    ));
     let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     set_modified(&checkout.tasks_dir().join("APP/APP-bcde.md"), long_ago);
 
     changed
         .fields
         .insert("title".parse().unwrap(), text("Renamed"));
-    checkout.render(&board(vec![changed, untouched], vec![]));
+    checkout.render(&store_view(vec![changed, untouched], vec![]));
 
     assert!(checkout.page("APP/APP-abcd.md").contains("title: Renamed"));
     assert_eq!(
@@ -61,9 +64,12 @@ fn a_render_rewrites_only_the_files_that_changed() {
 #[test]
 fn a_changed_display_key_renders_under_the_new_name_and_removes_the_old_file() {
     let mut checkout = Checkout::plain_git();
-    checkout.render(&board(vec![task("APP-abcd", "abcd", "First")], vec![]));
+    checkout.render(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]));
 
-    checkout.render(&board(vec![task("APP-abcde", "abcd", "First")], vec![]));
+    checkout.render(&store_view(
+        vec![task("APP-abcde", "abcd", "First")],
+        vec![],
+    ));
 
     assert!(checkout.exists("APP/APP-abcde.md"));
     assert!(!checkout.exists("APP/APP-abcd.md"));
@@ -80,12 +86,12 @@ fn a_task_that_cites_a_renamed_task_is_rendered_again() {
     let mut citing = task("APP-bcde", "bcde", "Citing");
     let mut peer = task("APP-abcd", "abcd", "Peer");
     depends_on(&mut citing, &peer);
-    checkout.render(&board(vec![citing.clone(), peer.clone()], vec![]));
+    checkout.render(&store_view(vec![citing.clone(), peer.clone()], vec![]));
 
     peer.key = "APP-abcde".to_owned();
     citing.relations.clear();
     depends_on(&mut citing, &peer);
-    checkout.render(&board(vec![citing, peer], vec![]));
+    checkout.render(&store_view(vec![citing, peer], vec![]));
 
     assert!(checkout.page("APP/APP-bcde.md").contains("- APP-abcde"));
 }
@@ -93,7 +99,7 @@ fn a_task_that_cites_a_renamed_task_is_rendered_again() {
 #[test]
 fn a_missing_record_never_overwrites_bytes_it_cannot_explain() {
     let mut checkout = Checkout::plain_git();
-    let view = board(vec![task("APP-abcd", "abcd", "First")], vec![]);
+    let view = store_view(vec![task("APP-abcd", "abcd", "First")], vec![]);
     checkout.render(&view);
     fs::remove_file(checkout.record_file().path()).unwrap();
     let page = checkout.tasks_dir().join("APP/APP-abcd.md");
@@ -113,7 +119,7 @@ fn a_missing_record_never_overwrites_bytes_it_cannot_explain() {
 #[test]
 fn a_deleted_file_is_rendered_again() {
     let mut checkout = Checkout::plain_git();
-    let view = board(vec![task("APP-abcd", "abcd", "First")], vec![]);
+    let view = store_view(vec![task("APP-abcd", "abcd", "First")], vec![]);
     checkout.render(&view);
     fs::remove_file(checkout.tasks_dir().join("APP/APP-abcd.md")).unwrap();
 
@@ -125,7 +131,7 @@ fn a_deleted_file_is_rendered_again() {
 #[test]
 fn a_tip_that_moved_without_changing_a_page_is_recorded() {
     let mut checkout = Checkout::plain_git();
-    let mut view = board(vec![task("APP-abcd", "abcd", "First")], vec![]);
+    let mut view = store_view(vec![task("APP-abcd", "abcd", "First")], vec![]);
     checkout.render(&view);
 
     view.tips.identities = Some("4".repeat(40));

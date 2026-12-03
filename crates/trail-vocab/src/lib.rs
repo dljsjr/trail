@@ -1,4 +1,4 @@
-//! The board's vocabulary for writes and rule checks (storage spec 5.5).
+//! Vocabulary for writes and rule checks (storage spec 5.5).
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("must be {accepted}")]

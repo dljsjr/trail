@@ -13,9 +13,9 @@ pub enum Error {
     #[error(transparent)]
     Refusal(#[from] trail_repo_check::Refusal),
     #[error(transparent)]
-    Git(#[from] trail_board_git::Error),
+    Git(#[from] trail_commands_git::Error),
     #[error(transparent)]
-    Board(#[from] trail_board::Error),
+    Session(#[from] trail_commands::Error),
     #[error("Couldn't write the output")]
     Output(#[source] io::Error),
 }
@@ -67,7 +67,7 @@ impl Error {
     fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> (Vec<String>, Vec<String>) {
         let mut causes = Vec::new();
         let mut accepted = Vec::new();
-        if let Error::Git(trail_board_git::Error::PushRejected { report, .. }) = self {
+        if let Error::Git(trail_commands_git::Error::PushRejected { report, .. }) = self {
             for status in &report.refs {
                 match status {
                     PushRef::Updated(name) => {
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_bug_is_an_internal_error_with_a_hint_to_report_it() {
-        let error = Error::Board(trail_board::Error::Store(
+        let error = Error::Session(trail_commands::Error::Store(
             trail_store::Error::EmptyTransaction,
         ));
 

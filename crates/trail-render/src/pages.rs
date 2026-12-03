@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_board::{BoardView, ProjectView, RenderedPage, RenderedPages, TaskView};
+use trail_commands::{ProjectView, RenderedPage, RenderedPages, StoreView, TaskView};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -14,7 +14,7 @@ use crate::{Error, conflicts::conflict_block};
 /// task directory. An entity that holds operations this version does not
 /// understand, a task without a placement or times, and a project without a
 /// key or times have no page.
-pub(crate) fn pages(view: &BoardView) -> Result<RenderedPages, Error> {
+pub(crate) fn pages(view: &StoreView) -> Result<RenderedPages, Error> {
     let mut pages = BTreeMap::new();
     let mut by_key: BTreeMap<&str, Vec<(EntityId, ProjectPage)>> = BTreeMap::new();
     for project in &view.projects {

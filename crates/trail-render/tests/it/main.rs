@@ -1,15 +1,15 @@
-mod board;
 mod ignore;
 mod layout;
 mod messages;
 mod record;
+mod session;
 mod stop;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trail_board::{
-    BoardRenderer, BoardTips, BoardView, Label, ProjectView, RelationView, TaskView,
+use trail_commands::{
+    BoardRenderer, Label, ProjectView, RelationView, StoreTips, StoreView, TaskView,
 };
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -87,12 +87,12 @@ pub fn project(key: &str, id_prefix: &str) -> ProjectView {
     }
 }
 
-pub fn board(tasks: Vec<TaskView>, projects: Vec<ProjectView>) -> BoardView {
-    BoardView {
+pub fn store_view(tasks: Vec<TaskView>, projects: Vec<ProjectView>) -> StoreView {
+    StoreView {
         tasks,
         projects,
         min_key_length: Default::default(),
-        tips: BoardTips {
+        tips: StoreTips {
             identities: None,
             tasks: Some("1".repeat(40)),
             projects: None,
@@ -149,7 +149,7 @@ impl Checkout {
         self.renderer = Renderer::for_working_tree(&trail_discover::discover(&self.root).unwrap());
     }
 
-    pub fn render(&mut self, view: &BoardView) {
+    pub fn render(&mut self, view: &StoreView) {
         self.renderer.before_read(None).unwrap();
         self.renderer.after_write(view).unwrap();
     }

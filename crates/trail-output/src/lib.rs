@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, path::Path, str::FromStr};
 
-use trail_board::{Change, ProjectView, SyncReport, TaskView};
+use trail_commands::{Change, ProjectView, SyncReport, TaskView};
 use trail_jcs::Value;
 use trail_payload::FieldName;
 

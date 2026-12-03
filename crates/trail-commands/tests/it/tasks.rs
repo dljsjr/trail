@@ -1,0 +1,214 @@
+use trail_backend_mem::Mem;
+use trail_commands::{Error, Session, TaskFilter, TaskView};
+use trail_jcs::Value;
+use trail_keys::ProjectKey;
+use trail_task::{Changes, Draft};
+
+use crate::{CloneConfig, project};
+
+fn session() -> Session<Mem, CloneConfig, ()> {
+    let mut session = Session::init(
+        Mem::default(),
+        CloneConfig::default(),
+        (),
+        Default::default(),
+        |_| {},
+    )
+    .unwrap();
+    session.project_create(project("APP")).unwrap();
+    session.project_create(project("BUG")).unwrap();
+    session
+}
+
+fn draft(title: &str) -> Draft {
+    Draft {
+        title: title.parse().unwrap(),
+        kind: None,
+        priority: None,
+        body: None,
+    }
+}
+
+fn text<'a>(task: &'a TaskView, field: &str) -> Option<&'a str> {
+    match task.fields.get(&field.parse().unwrap()) {
+        Some(Value::String(text)) => Some(text.as_str()),
+        _ => None,
+    }
+}
+
+#[test]
+fn creates_subtasks_and_shows_identity_and_parent_labels() {
+    let mut session = session();
+    let app: ProjectKey = "APP".parse().unwrap();
+    let root = session.task_create(&app, None, draft("Parent")).unwrap();
+    let parent = root.key.parse().unwrap();
+
+    let child = session
+        .task_create(&app, Some(&parent), draft("Child"))
+        .unwrap();
+
+    assert_eq!(child.project.as_ref().unwrap().full(), "APP");
+    assert_eq!(child.parent.as_ref().unwrap().full(), root.key);
+    assert_eq!(child.kind.as_deref(), Some("SUBTASK"));
+    assert_eq!(child.reporter.as_ref().unwrap().full(), "Trail User");
+    assert_eq!(text(&child, "title"), Some("Child"));
+    assert_eq!(child.created_at, child.updated_at);
+    assert_eq!(
+        session.task_show(&child.key.parse().unwrap()).unwrap(),
+        child
+    );
+}
+
+#[test]
+fn refuses_unknown_projects_and_cross_project_parents() {
+    let mut session = session();
+    let app = "APP".parse().unwrap();
+    let bug = "BUG".parse().unwrap();
+    let root = session.task_create(&app, None, draft("Parent")).unwrap();
+
+    assert!(matches!(
+        session.task_create(&"MISSING".parse().unwrap(), None, draft("Missing")),
+        Err(Error::ProjectNotFound(_))
+    ));
+    assert!(matches!(
+        session.task_create(
+            &bug,
+            Some(&root.key.parse().unwrap()),
+            draft("Wrong project")
+        ),
+        Err(Error::Task(trail_task::Error::ParentProject))
+    ));
+    assert_eq!(session.task_list(TaskFilter::default()).unwrap().len(), 1);
+}
+
+#[test]
+fn updates_fields_and_body_and_runs_workflow() {
+    let mut session = session();
+    let initial = session
+        .task_create(&"APP".parse().unwrap(), None, draft("Original"))
+        .unwrap();
+    let reference = initial.key.parse().unwrap();
+
+    let picked_up = session.task_pickup(&reference).unwrap();
+    assert_eq!(text(&picked_up, "status"), Some("IN PROGRESS"));
+    assert_eq!(
+        picked_up.assignee.as_ref().unwrap().id,
+        initial.reporter.unwrap().id
+    );
+
+    let changes = Changes {
+        title: Some("Updated".parse().unwrap()),
+        priority: Some(session.vocabulary().parse_task_priority("high").unwrap()),
+        assignee: Some(None),
+        body: Some("one\ntwo\n".parse().unwrap()),
+        ..Changes::default()
+    };
+    let edited = session.task_update(&reference, changes).unwrap();
+    assert_eq!(text(&edited, "title"), Some("Updated"));
+    assert_eq!(text(&edited, "priority"), Some("HIGH"));
+    assert!(edited.assignee.is_none());
+    assert_eq!(edited.body, "one\ntwo\n");
+    assert_eq!(edited.created_at, initial.created_at);
+    assert!(edited.updated_at >= edited.created_at);
+
+    let resolution = session
+        .vocabulary()
+        .parse_task_resolution("wontfix")
+        .unwrap();
+    let complete = session.task_complete(&reference, resolution).unwrap();
+    assert_eq!(text(&complete, "status"), Some("COMPLETE"));
+    assert_eq!(text(&complete, "resolution"), Some("WONTFIX"));
+
+    let reopened = session.task_reopen(&reference).unwrap();
+    assert_eq!(text(&reopened, "status"), Some("IN PROGRESS"));
+    assert_eq!(text(&reopened, "resolution"), None);
+}
+
+#[test]
+fn filters_tasks_by_project_exact_status_and_resolved_parent() {
+    let mut session = session();
+    let app = "APP".parse().unwrap();
+    let bug = "BUG".parse().unwrap();
+    let root = session.task_create(&app, None, draft("Parent")).unwrap();
+    let parent = root.key.parse().unwrap();
+    let child = session
+        .task_create(&app, Some(&parent), draft("Child"))
+        .unwrap();
+    session.task_create(&bug, None, draft("Unrelated")).unwrap();
+    session
+        .task_create(&app, Some(&parent), draft("Waiting sibling"))
+        .unwrap();
+    session.task_pickup(&child.key.parse().unwrap()).unwrap();
+
+    let status = session
+        .vocabulary()
+        .parse_task_status("in_progress")
+        .unwrap();
+    let rows = session
+        .task_list(TaskFilter {
+            project: Some(&app),
+            parent: Some(&parent),
+            status: Some(&status),
+        })
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+        vec![child.id]
+    );
+    assert_eq!(
+        session
+            .task_list(TaskFilter {
+                project: Some(&app),
+                ..TaskFilter::default()
+            })
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        session
+            .task_list(TaskFilter {
+                parent: Some(&parent),
+                ..TaskFilter::default()
+            })
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
+    let backend = Mem::default();
+    let mut first = Session::init(
+        backend.clone(),
+        CloneConfig::default(),
+        (),
+        Default::default(),
+        |_| {},
+    )
+    .unwrap();
+    let app: ProjectKey = "APP".parse().unwrap();
+    first.project_create(project("APP")).unwrap();
+    let by_first = first.task_create(&app, None, draft("First")).unwrap();
+    let store = trail_store::Store::open(backend).unwrap();
+    let mut second = Session::open(store, CloneConfig::default(), (), |_| {});
+    let by_second = second.task_create(&app, None, draft("Second")).unwrap();
+
+    let by_first = second.task_show(&by_first.key.parse().unwrap()).unwrap();
+
+    let labels: Vec<_> = [by_first, by_second]
+        .iter()
+        .map(|task| task.reporter.clone().unwrap())
+        .collect();
+    for label in &labels {
+        let id = label.id.to_string();
+        let name = label.full();
+        let prefix = name
+            .strip_prefix("Trail User (")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .unwrap_or_else(|| panic!("{name}"));
+        assert!(prefix.len() >= 4 && id.starts_with(prefix), "{name}");
+    }
+    assert_ne!(labels[0].full(), labels[1].full());
+}

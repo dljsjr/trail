@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
-use trail_keys::{BoardKeys, ProjectKey, TaskKeyEntry};
+use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 
 use crate::id;
 
 type TaskSpec = (String, usize, Option<(usize, usize, usize)>);
 
-fn board() -> impl Strategy<Value = (Vec<TaskSpec>, u8)> {
+fn tasks_and_minimum() -> impl Strategy<Value = (Vec<TaskSpec>, u8)> {
     (
         prop::collection::vec(
             (
@@ -25,7 +25,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
 
     #[test]
-    fn every_display_key_is_unique_and_resolves_to_its_task((specs, min_key_length) in board()) {
+    fn every_display_key_is_unique_and_resolves_to_its_task((specs, min_key_length) in tasks_and_minimum()) {
         let projects: [ProjectKey; 2] = ["AA".parse().unwrap(), "BB".parse().unwrap()];
         let mut seen_ids = BTreeSet::new();
         let specs: Vec<_> = specs
@@ -48,18 +48,18 @@ proptest! {
                 legacy_key: legacy_key.as_deref(),
             })
             .collect();
-        let board = BoardKeys::new(&tasks, min_key_length.try_into().unwrap());
+        let display = DisplayKeys::new(&tasks, min_key_length.try_into().unwrap());
 
-        let keys = board.display_keys();
+        let keys = display.display_keys();
 
         prop_assert_eq!(keys.len(), tasks.len());
         let mut seen_keys = BTreeSet::new();
         for (task, key) in &keys {
             prop_assert!(seen_keys.insert(key.as_str()), "two tasks show {}", key);
-            prop_assert_eq!(board.resolve_task(&key.parse().unwrap()), Ok(*task), "command input {}", key);
+            prop_assert_eq!(display.resolve_task(&key.parse().unwrap()), Ok(*task), "command input {}", key);
             // Bare ids appear in command input but not in mentions (spec 6.3).
             if key.contains('-') {
-                prop_assert_eq!(board.resolve_mention(key), Ok(*task), "mention {}", key);
+                prop_assert_eq!(display.resolve_mention(key), Ok(*task), "mention {}", key);
             }
         }
     }

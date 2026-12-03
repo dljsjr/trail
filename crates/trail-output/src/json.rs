@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::Path};
 
 use serde_json::{Map, Value as Json, json};
-use trail_board::{
+use trail_commands::{
     Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Content, Detail,
     FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
 };

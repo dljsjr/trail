@@ -1,4 +1,4 @@
-use trail_board::{
+use trail_commands::{
     Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Content, Detail,
     Envelope, FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
 };

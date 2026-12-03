@@ -45,7 +45,7 @@ fn a_task_in_json_shows_values_of_another_type_as_stored() {
         Stored::Array(vec![Stored::Null]),
     );
     task.assignee = None;
-    task.parent = Some(trail_board::Label {
+    task.parent = Some(trail_commands::Label {
         id: crate::id(USER_ID),
         name: Some("APP-ef01".into()),
     });
@@ -112,7 +112,7 @@ fn a_task_in_text_names_its_parent_and_resolution_and_omits_unset_facts() {
     let mut task = task();
     task.assignee = None;
     task.body = String::new();
-    task.parent = Some(trail_board::Label {
+    task.parent = Some(trail_commands::Label {
         id: crate::id(USER_ID),
         name: Some("APP-ef01".into()),
     });

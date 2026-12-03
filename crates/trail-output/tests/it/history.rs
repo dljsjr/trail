@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use trail_board::{
+use trail_commands::{
     Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, Set, TargetPart,
 };
 use trail_id::OpId;

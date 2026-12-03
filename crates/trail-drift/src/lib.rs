@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
-use trail_keys::{BoardKeys, InvalidTaskRef, ResolveError};
+use trail_keys::{DisplayKeys, InvalidTaskRef, ResolveError};
 use trail_page::{BlockLabel, BlockPart, Entry, NoteLabel, Page};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
 use trail_vocab::Vocabulary;
@@ -55,7 +55,7 @@ pub enum HeldReason {
 
 #[derive(Clone, Copy)]
 pub struct PageKeys<'a> {
-    pub tasks: &'a BoardKeys<'a>,
+    pub tasks: &'a DisplayKeys<'a>,
     pub identities: &'a [IdentityKey<'a>],
 }
 
@@ -375,7 +375,7 @@ fn relations(
 }
 
 fn resolve_task<'a>(
-    keys: impl IntoIterator<Item = &'a BoardKeys<'a>>,
+    keys: impl IntoIterator<Item = &'a DisplayKeys<'a>>,
     input: &str,
 ) -> Result<EntityId, HeldReason> {
     if let Ok(id) = input.parse() {

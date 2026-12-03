@@ -3,7 +3,7 @@ mod blocks;
 use trail_drift::{HeldReason, IdentityKey, ImportPlan, PageContext, PageKeys, PageKind};
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_keys::{BoardKeys, TaskKeyEntry};
+use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_page::{Page, parse};
 use trail_payload::{Assignment, Relation};
 use trail_vocab::Vocabulary;
@@ -13,7 +13,7 @@ fn compare(edited: &Page, base: &Page, tip: &Page) -> Result<Vec<Assignment>, He
 }
 
 fn plan(edited: &Page, base: &Page, tip: &Page) -> Result<ImportPlan, HeldReason> {
-    let no_keys = BoardKeys::new(&[], Default::default());
+    let no_keys = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &no_keys,
         identities: &[],
@@ -142,8 +142,8 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         project_key: Some(&project),
         legacy_key: None,
     });
-    let base_keys = BoardKeys::new(&base_entries, Default::default());
-    let tip_keys = BoardKeys::new(&tip_entries, Default::default());
+    let base_keys = DisplayKeys::new(&base_entries, Default::default());
+    let tip_keys = DisplayKeys::new(&tip_entries, Default::default());
     let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
     let tip = task(
         "title: First\nrelated: [APP-abcd0, APP-aced, APP-abcd1]",
@@ -241,7 +241,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
             aliases: &[],
         },
     ];
-    let no_tasks = BoardKeys::new(&[], Default::default());
+    let no_tasks = DisplayKeys::new(&[], Default::default());
     let context = PageContext {
         kind: PageKind::Task,
         base: PageKeys {
@@ -276,7 +276,7 @@ fn project_details_can_be_edited_but_the_key_is_held() {
     let base = read(text);
     let new_name = read(&text.replace("name: Application", "name: Program"));
     let new_key = read(&text.replace("key: APP", "key: XYZ"));
-    let no_tasks = BoardKeys::new(&[], Default::default());
+    let no_tasks = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &no_tasks,
         identities: &[],
@@ -339,7 +339,7 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         name: Some("Alice"),
         aliases: &[],
     });
-    let no_tasks = BoardKeys::new(&[], Default::default());
+    let no_tasks = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &no_tasks,
         identities: &identities,
@@ -453,7 +453,7 @@ fn replacing_a_project_key_block_is_held_as_a_rename() {
         "---\n<<<<<<< conflict field key: side 1 of 2\nkey: APP\n||||||| base\nkey: AAA\n=======\nkey: WEB\n>>>>>>> conflict field key: side 2 of 2\nname: App\n{times}\n---\n"
     ));
     let edited = read(&format!("---\nkey: APP\nname: App\n{times}\n---\n"));
-    let no_keys = BoardKeys::new(&[], Default::default());
+    let no_keys = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &no_keys,
         identities: &[],

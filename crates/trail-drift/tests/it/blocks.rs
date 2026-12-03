@@ -1,6 +1,6 @@
 use trail_drift::{HeldReason, IdentityKey, PageContext, PageKeys, PageKind};
 use trail_jcs::Value;
-use trail_keys::BoardKeys;
+use trail_keys::DisplayKeys;
 use trail_payload::Assignment;
 use trail_vocab::Vocabulary;
 
@@ -27,7 +27,7 @@ fn a_removed_unknown_note_counts_only_if_every_recorded_rendering_showed_it() {
     );
     let alternate = task("title: First", "");
     let edited = task("title: Edited", "");
-    let tasks = BoardKeys::new(&[], Default::default());
+    let tasks = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &tasks,
         identities: &[],
@@ -72,7 +72,7 @@ fn an_unchanged_body_block_from_the_alternate_rendering_is_not_an_empty_body_edi
     let alternate = parse(&conflicted);
     let edited = parse(&conflicted.replace("title: First", "title: Edited"));
     let tip = task("title: First", "Later body");
-    let tasks = BoardKeys::new(&[], Default::default());
+    let tasks = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &tasks,
         identities: &[],
@@ -176,7 +176,7 @@ assignee: Bob
             aliases: &[],
         },
     ];
-    let tasks = BoardKeys::new(&[], Default::default());
+    let tasks = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &tasks,
         identities: &identities,
@@ -211,7 +211,7 @@ fn a_plain_value_already_shown_by_an_alternate_rendering_is_not_a_choice() {
     let base = task(PRIORITY, "");
     let alternate = page("First", "LOW");
     let edited = page("Edited title", "LOW");
-    let tasks = BoardKeys::new(&[], Default::default());
+    let tasks = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &tasks,
         identities: &[],

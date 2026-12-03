@@ -3,9 +3,9 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use trail_board::{
-    BoardRenderer, BoardTips, BoardView, CheckedFile, DriftScan, EditedFile, FileBase as EditBase,
-    ReadCheck, ReadHeld, RenderError, RenderedPages,
+use trail_commands::{
+    BoardRenderer, CheckedFile, DriftScan, EditedFile, FileBase as EditBase, ReadCheck, ReadHeld,
+    RenderError, RenderedPages, StoreTips, StoreView,
 };
 use trail_discover::Location;
 use trail_id::EntityId;
@@ -19,7 +19,7 @@ use crate::pages::pages;
 /// Git and jj ignore every file in the directory, this file included.
 const IGNORE_FILE: &[u8] = b"*\n";
 
-/// Renders the board into the working tree that a command runs in. A bare
+/// Renders the store into the working tree that a command runs in. A bare
 /// repository has no working tree, so its renderer does nothing.
 pub struct Renderer {
     target: Option<Target>,
@@ -52,17 +52,17 @@ impl BoardRenderer for Renderer {
             .map_err(Into::into)
     }
 
-    fn after_write(&mut self, board: &BoardView) -> Result<(), RenderError> {
+    fn after_write(&mut self, view: &StoreView) -> Result<(), RenderError> {
         self.target
             .as_ref()
-            .map_or(Ok(()), |target| target.render(board, None))
+            .map_or(Ok(()), |target| target.render(view, None))
             .map_err(Into::into)
     }
 
-    fn pages(&self, board: &BoardView) -> Result<RenderedPages, RenderError> {
+    fn pages(&self, view: &StoreView) -> Result<RenderedPages, RenderError> {
         self.target
             .as_ref()
-            .map_or_else(|| Ok(BTreeMap::new()), |_| pages(board))
+            .map_or_else(|| Ok(BTreeMap::new()), |_| pages(view))
             .map_err(Into::into)
     }
 
@@ -76,7 +76,7 @@ impl BoardRenderer for Renderer {
 
     fn after_import(
         &mut self,
-        board: &BoardView,
+        view: &StoreView,
         checked: Vec<CheckedFile>,
     ) -> Result<(), RenderError> {
         if let Some(target) = &self.target {
@@ -111,7 +111,7 @@ impl BoardRenderer for Renderer {
                     }
                 }
             }
-            target.render(board, Some(update))?;
+            target.render(view, Some(update))?;
         }
         Ok(())
     }
@@ -198,8 +198,8 @@ impl Target {
                 .as_ref()
                 .and_then(|record| file_base(record, path))
                 .map(|base| EditBase {
-                    rendered: board_tips(&base.rendered),
-                    intended: base.intended.as_ref().map(board_tips),
+                    rendered: store_tips(&base.rendered),
+                    intended: base.intended.as_ref().map(store_tips),
                 });
             match std::fs::read(&file) {
                 Ok(bytes) => changed.push(EditedFile {
@@ -228,7 +228,7 @@ impl Target {
                             .flat_map(|base| [&base.rendered].into_iter().chain(&base.intended)),
                     )
             })
-            .map(board_tips)
+            .map(store_tips)
             .collect();
         Ok(DriftScan {
             directory: self.tasks_dir.clone(),
@@ -257,9 +257,9 @@ impl Target {
     /// recorded files that have no page now. The intent goes into the record
     /// first and the final record last, so that a crash in between leaves a
     /// record that explains every file on disk.
-    fn render(&self, board: &BoardView, update: Option<RenderUpdate>) -> Result<(), Error> {
-        let pages = pages(board)?;
-        let tips = record_tips(&board.tips);
+    fn render(&self, view: &StoreView, update: Option<RenderUpdate>) -> Result<(), Error> {
+        let pages = pages(view)?;
+        let tips = record_tips(&view.tips);
         let old_record = self.record.load()?;
         let first_render = old_record.is_none();
         let old = old_record.unwrap_or_else(nothing_rendered);
@@ -471,15 +471,15 @@ fn current_hash(
     }
 }
 
-fn board_tips(tips: &Tips) -> BoardTips {
-    BoardTips {
+fn store_tips(tips: &Tips) -> StoreTips {
+    StoreTips {
         identities: tips.identities.clone(),
         tasks: tips.tasks.clone(),
         projects: tips.projects.clone(),
     }
 }
 
-fn record_tips(tips: &BoardTips) -> Tips {
+fn record_tips(tips: &StoreTips) -> Tips {
     Tips {
         identities: tips.identities.clone(),
         tasks: tips.tasks.clone(),

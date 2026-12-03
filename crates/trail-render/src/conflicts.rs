@@ -1,4 +1,4 @@
-use trail_board::{ConflictNoteKind, ConflictView, FieldValue, PlacementView};
+use trail_commands::{ConflictNoteKind, ConflictView, FieldValue, PlacementView};
 use trail_jcs::Value;
 use trail_page::{ConflictBlock, NoteLabel, PagePlacement};
 
