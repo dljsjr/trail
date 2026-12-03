@@ -50,13 +50,12 @@ pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     if let Some(error) = error.downcast_ref::<trail_git_config::Error>() {
         return git_config(error);
     }
-    if let Some(error) = error.downcast_ref::<trail_conflict::Error>() {
+    if let Some(error) = error.downcast_ref::<trail_conflict_detect::Error>() {
         return match error {
-            trail_conflict::Error::NewerData { .. } => hint(UPDATE_TRAIL),
-            trail_conflict::Error::NoBase { .. } | trail_conflict::Error::Causality(_) => {
-                Some(Advice::Bug)
-            }
-            trail_conflict::Error::Encode(_) => None,
+            trail_conflict_detect::Error::NewerData { .. } => hint(UPDATE_TRAIL),
+            trail_conflict_detect::Error::NoBase { .. }
+            | trail_conflict_detect::Error::Causality(_) => Some(Advice::Bug),
+            trail_conflict_detect::Error::Encode(_) => None,
         };
     }
     if let Some(error) = error.downcast_ref::<trail_identity::Error>() {

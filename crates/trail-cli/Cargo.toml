@@ -21,7 +21,7 @@ trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands = { path = "../trail-commands" }
 trail-commands-git = { path = "../trail-commands-git" }
 trail-config = { path = "../trail-config" }
-trail-conflict = { path = "../trail-conflict" }
+trail-conflict-detect = { path = "../trail-conflict-detect" }
 trail-discover = { path = "../trail-discover" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }
@@ -40,7 +40,7 @@ trail-file-manifest = { path = "../trail-file-manifest" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
-trail-text = { path = "../trail-text" }
+trail-one-line = { path = "../trail-one-line" }
 trail-transport = { path = "../trail-transport" }
 trail-schema = { path = "../trail-schema" }
 

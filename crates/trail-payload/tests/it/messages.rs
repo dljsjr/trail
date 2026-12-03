@@ -47,6 +47,6 @@ fn a_reserved_field_name_says_why_it_is_refused() {
     );
     assert_eq!(
         "Title".parse::<FieldName>().unwrap_err().to_string(),
-        trail_name::InvalidName.to_string()
+        trail_name_grammar::InvalidName.to_string()
     );
 }

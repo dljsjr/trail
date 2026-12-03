@@ -1,8 +1,8 @@
 use std::fmt;
 
 use trail_jcs::Value;
+use trail_one_line::OneLine;
 use trail_payload::Create;
-use trail_text::OneLine;
 
 /// The Git setting that an identity comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

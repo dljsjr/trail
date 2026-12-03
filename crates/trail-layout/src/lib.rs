@@ -1,7 +1,7 @@
 use std::{fmt, str::FromStr};
 
 use trail_id::EntityId;
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_op::EntityType;
 
 pub const STORE_REF_PREFIX: &str = "refs/trail/";

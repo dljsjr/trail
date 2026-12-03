@@ -1,4 +1,4 @@
-use trail_name::Name;
+use trail_name_grammar::Name;
 use trail_payload::RelationType;
 
 use crate::{

@@ -98,8 +98,8 @@ fn task_file_with(title: &str, field: Value, peers: Vec<String>) -> TaskFile {
     }
 }
 
-fn read_back(page: &TaskFile) -> ParsedFile {
-    let text = page.write().unwrap();
+fn read_back(file: &TaskFile) -> ParsedFile {
+    let text = file.write().unwrap();
     parse(&text, &relation_types()).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
@@ -110,24 +110,24 @@ fn string(text: &str) -> Value {
 #[test]
 fn an_awkward_string_reads_back_unchanged_as_a_title_a_field_or_a_list_item() {
     for text in AWKWARD {
-        let page = read_back(&task_file_with(
+        let file = read_back(&task_file_with(
             text,
             string(text),
             vec![(*text).to_owned()],
         ));
 
         assert_eq!(
-            page.frontmatter.get("title"),
+            file.frontmatter.get("title"),
             Some(&Entry::Value(string(text))),
             "title {text:?}"
         );
         assert_eq!(
-            page.frontmatter.get("note"),
+            file.frontmatter.get("note"),
             Some(&Entry::Value(string(text))),
             "field {text:?}"
         );
         assert_eq!(
-            page.frontmatter.get("related"),
+            file.frontmatter.get("related"),
             Some(&Entry::List(vec![(*text).to_owned()])),
             "peer {text:?}"
         );
@@ -156,10 +156,10 @@ fn json_values_read_back_unchanged() {
         Value::Object(Object::new([]).unwrap()),
         object,
     ] {
-        let page = read_back(&task_file_with("t", value.clone(), vec![]));
+        let file = read_back(&task_file_with("t", value.clone(), vec![]));
 
         assert_eq!(
-            page.frontmatter.get("note"),
+            file.frontmatter.get("note"),
             Some(&Entry::Value(value.clone())),
             "{value:?}"
         );
@@ -168,9 +168,9 @@ fn json_values_read_back_unchanged() {
 
 #[test]
 fn writing_a_task_file_twice_produces_the_same_bytes() {
-    let page = task_file_with("a", string("b"), vec!["x".to_owned(), "y".to_owned()]);
+    let file = task_file_with("a", string("b"), vec!["x".to_owned(), "y".to_owned()]);
 
-    assert_eq!(page.write().unwrap(), page.write().unwrap());
+    assert_eq!(file.write().unwrap(), file.write().unwrap());
 }
 
 fn value() -> impl Strategy<Value = Value> {
@@ -205,10 +205,10 @@ proptest! {
         let long_line = format!("{}{}", markers[base_marker].to_string().repeat(*run), tail);
         let base = format!("\n{long_line}\n");
         text.truncate(count);
-        let mut page = task_file_with("Task", Value::Null, vec![]);
-        page.conflicts.push(ConflictBlock::Body { base: base.clone(), sides: text.clone() });
+        let mut file = task_file_with("Task", Value::Null, vec![]);
+        file.conflicts.push(ConflictBlock::Body { base: base.clone(), sides: text.clone() });
 
-        let bytes = page.write().unwrap();
+        let bytes = file.write().unwrap();
         let read = trail_file_format::parse(&bytes, &relation_types(), true).unwrap();
         prop_assert_eq!(&read.blocks[0].label, &BlockLabel::Part(BlockPart::Body));
         prop_assert_eq!(&read.blocks[0].content, &BlockContent::Sides {
@@ -227,7 +227,7 @@ proptest! {
         peers in prop::collection::btree_set("[ -~]{0,8}", 0..4),
         body in "[^\r]*",
     ) {
-        let page = TaskFile {
+        let file = TaskFile {
             title: string(&title),
             project: "APP".to_owned(),
             kind: "TASK".to_owned(),
@@ -240,7 +240,7 @@ proptest! {
             conflicts: vec![],
         };
 
-        let read = read_back(&page);
+        let read = read_back(&file);
 
         prop_assert_eq!(read.body, body);
         prop_assert_eq!(read.frontmatter.get("title"), Some(&Entry::Value(Value::String(title))));

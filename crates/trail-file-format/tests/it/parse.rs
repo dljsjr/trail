@@ -8,7 +8,7 @@ fn string(text: &str) -> Entry {
 }
 
 // Storage spec appendix A.4.
-const SPEC_PAGE: &str = "---
+const SPEC_FILE: &str = "---
 title: Import progress indicator
 project: APP
 kind: TASK
@@ -27,9 +27,9 @@ Show progress while large files import. See APP-q8w5 for the parser.
 
 #[test]
 fn the_spec_example_file_reads_as_its_entries_and_body() {
-    let page = parse(SPEC_PAGE, &relation_types()).unwrap();
+    let file = parse(SPEC_FILE, &relation_types()).unwrap();
 
-    let entries: Vec<_> = page
+    let entries: Vec<_> = file
         .frontmatter
         .iter()
         .map(|(key, entry)| (key.as_str(), entry.clone()))
@@ -50,14 +50,14 @@ fn the_spec_example_file_reads_as_its_entries_and_body() {
         ]
     );
     assert_eq!(
-        page.body,
+        file.body,
         "Show progress while large files import. See APP-q8w5 for the parser."
     );
 }
 
 fn value_of(line: &str) -> Entry {
-    let page = parse(&format!("---\nfield: {line}\n---\n"), &relation_types()).unwrap();
-    page.frontmatter.get("field").unwrap().clone()
+    let file = parse(&format!("---\nfield: {line}\n---\n"), &relation_types()).unwrap();
+    file.frontmatter.get("field").unwrap().clone()
 }
 
 fn number(n: f64) -> Entry {

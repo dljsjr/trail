@@ -1,6 +1,6 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 

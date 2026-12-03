@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use proptest::prelude::*;
-use trail_conflict::detect;
+use trail_conflict_detect::detect;
 use trail_id::{EntityId, OpId};
 use trail_jcs::canonicalize;
 use trail_log::Log;

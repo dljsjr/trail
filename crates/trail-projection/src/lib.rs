@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Log;
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_payload::{
     Assignment, Conflict, FieldName, Part, PartValue, Payload, Placement, Relation,
 };

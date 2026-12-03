@@ -1,5 +1,5 @@
 [package]
-name = "trail-conflict"
+name = "trail-conflict-detect"
 description = "Concurrent conflict detection in a merged log (storage spec 12.3 to 12.6, SDD 6.2)."
 version.workspace = true
 edition.workspace = true
@@ -14,7 +14,7 @@ layer = "core"
 thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-log = { path = "../trail-log" }
-trail-name = { path = "../trail-name" }
+trail-name-grammar = { path = "../trail-name-grammar" }
 trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
 trail-payload = { path = "../trail-payload" }

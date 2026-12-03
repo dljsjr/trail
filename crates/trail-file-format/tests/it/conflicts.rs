@@ -123,10 +123,10 @@ fn a_rule_name_with_a_line_break_can_be_quoted_on_one_marker_line() {
     let label = format!(r#"rule "custom\ncheck" {NOTE_ID}"#);
     let text =
         format!("---\n<<<<<<< conflict {label}\nNote.\n>>>>>>> conflict {label} ends\n---\n");
-    let page = parse(&text, &relation_types()).unwrap();
+    let file = parse(&text, &relation_types()).unwrap();
 
     assert_eq!(
-        page.blocks[0].label,
+        file.blocks[0].label,
         BlockLabel::Note(NoteLabel::Rule {
             name: "custom\ncheck".to_owned(),
             id: NOTE_ID.parse().unwrap()
@@ -140,15 +140,15 @@ fn a_note_can_name_a_future_kind_or_an_unshown_concurrent_conflict() {
         let text = format!(
             "---\n<<<<<<< conflict note {kind} {NOTE_ID}\nAnything here.\n>>>>>>> conflict note {kind} {NOTE_ID} ends\n---\n"
         );
-        let page = parse(&text, &relation_types()).unwrap();
+        let file = parse(&text, &relation_types()).unwrap();
         assert_eq!(
-            page.blocks[0].label,
+            file.blocks[0].label,
             BlockLabel::Note(NoteLabel::Kind {
                 kind: kind.parse().unwrap(),
                 id: NOTE_ID.parse().unwrap()
             })
         );
-        assert_eq!(page.blocks[0].content, BlockContent::Note);
+        assert_eq!(file.blocks[0].content, BlockContent::Note);
     }
 }
 
@@ -241,7 +241,7 @@ parent: WEB-abcd
 #[test]
 fn a_placement_block_occupies_all_three_placement_keys() {
     let text = format!("---\n{DIFF3_PLACEMENT}---\n");
-    let page = parse(&text, &relation_types()).unwrap();
+    let file = parse(&text, &relation_types()).unwrap();
     let placement = |project: &str, kind: &str, parent: Option<&str>| {
         BlockValue::Placement(FilePlacement {
             project: project.to_owned(),
@@ -250,7 +250,7 @@ fn a_placement_block_occupies_all_three_placement_keys() {
         })
     };
     assert_eq!(
-        page.blocks[0].content,
+        file.blocks[0].content,
         BlockContent::Sides {
             base: placement("WEB", "TASK", None),
             sides: vec![
@@ -297,14 +297,14 @@ fn title_is_the_label_for_a_conflict_on_the_title_field() {
     let block = DIFF3_FIELD
         .replace("field priority", "title")
         .replace("priority:", "title:");
-    let page = parse(&format!("---\n{block}---\n"), &relation_types()).unwrap();
+    let file = parse(&format!("---\n{block}---\n"), &relation_types()).unwrap();
 
     assert_eq!(
-        page.blocks[0].label,
+        file.blocks[0].label,
         BlockLabel::Part(BlockPart::Field("title".parse().unwrap()))
     );
     assert_eq!(
-        page.blocks[0].content,
+        file.blocks[0].content,
         BlockContent::Sides {
             base: BlockValue::Field(Value::String("MEDIUM".to_owned())),
             sides: vec![
@@ -407,11 +407,11 @@ fn a_field_side_cannot_show_another_field_or_more_than_one_value() {
 #[test]
 fn a_diff3_field_block_takes_the_place_of_the_field() {
     let text = format!("---\n{DIFF3_FIELD}title: Example\n---\n");
-    let page = parse(&text, &relation_types()).unwrap();
+    let file = parse(&text, &relation_types()).unwrap();
 
-    assert_eq!(page.frontmatter.get("priority"), None);
+    assert_eq!(file.frontmatter.get("priority"), None);
     assert_eq!(
-        page.frontmatter.get("title"),
+        file.frontmatter.get("title"),
         Some(&Entry::Value(Value::String("Example".to_owned())))
     );
 }

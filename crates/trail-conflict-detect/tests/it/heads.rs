@@ -1,6 +1,6 @@
 //! Heads, base, and simplification (spec 12.4).
 
-use trail_conflict::Error;
+use trail_conflict_detect::Error;
 use trail_op::OpKind;
 use trail_payload::{Assignment, Part, Payload, Resolution, Resolve};
 

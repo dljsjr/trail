@@ -4,10 +4,10 @@ use clap::{Parser, Subcommand};
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_layout::RemoteName;
+use trail_one_line::OneLine;
 use trail_output::Format;
 use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus, UnknownValue};
 use trail_task::{Body, Title};
-use trail_text::OneLine;
 
 #[derive(Debug, Parser)]
 #[command(

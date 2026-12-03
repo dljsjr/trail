@@ -1,8 +1,8 @@
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
+use trail_one_line::OneLine;
 use trail_payload::{Create, FieldName};
 use trail_schema::{ProjectStatus, Schema, UnknownValue};
-use trail_text::OneLine;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FieldValueError {
@@ -13,7 +13,7 @@ pub enum FieldValueError {
     #[error("The status isn't in Trail's vocabulary")]
     Status(#[from] UnknownValue),
     #[error("The value must be on one line")]
-    Line(#[from] trail_text::Multiline),
+    Line(#[from] trail_one_line::Multiline),
 }
 
 pub fn read_field(

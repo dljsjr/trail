@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_op::{Form, Record};
 use trail_payload::{ConflictKind, Decoded, Payload, decode};
 

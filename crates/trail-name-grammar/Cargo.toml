@@ -1,5 +1,5 @@
 [package]
-name = "trail-name"
+name = "trail-name-grammar"
 description = "The name grammar of the storage spec: field names, relation types, and type names (spec 3.1, 4.2)."
 version.workspace = true
 edition.workspace = true

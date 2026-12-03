@@ -178,7 +178,7 @@ fn task_history(
         Ok(op(OpKind::SetBody, trail_payload::encode_set_body(text)?))
     };
     let mut body_revisions = 0..=row.body_changes;
-    // Complete one real Session write to write the task files,
+    // Run one command to write the task files,
     // without adding an operation beyond the sampled history.
     let deferred = if task == 1 {
         let revision = body_revisions

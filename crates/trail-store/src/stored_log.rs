@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_backend::{BLOB_MODE, Backend, TREE_MODE};
 use trail_id::{EntityId, OpId};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_op::Record;
 use trail_prolly::{ChunkName, Entry, Log, Tail};
 

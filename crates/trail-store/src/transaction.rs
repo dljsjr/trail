@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt::Display};
 use trail_backend::{Backend, Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_prolly::Tail;

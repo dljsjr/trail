@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use trail_conflict::{Error, detect};
+use trail_conflict_detect::{Error, detect};
 use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
 use trail_log::Log;

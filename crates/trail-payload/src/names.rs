@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use trail_name::{InvalidName, Name};
+use trail_name_grammar::{InvalidName, Name};
 
 /// Names that task files use for other purposes (storage spec 4.2). The
 /// relation types of format 1 are among them, so a field never equals one.

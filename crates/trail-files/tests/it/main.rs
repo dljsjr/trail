@@ -98,7 +98,7 @@ pub fn store_view(tasks: Vec<TaskView>, projects: Vec<ProjectView>) -> StoreView
     }
 }
 
-/// A repository and the task_files for the working tree at its root.
+/// A repository and the task directory in its working tree.
 pub struct Checkout {
     pub fixture: Fixture,
     pub root: PathBuf,
@@ -142,7 +142,7 @@ impl Checkout {
         self.manifest_file().load().unwrap()
     }
 
-    /// A task_files of a new command in the same working tree.
+    /// Open the task directory again as the next command would.
     pub fn restart(&mut self) {
         self.task_files =
             TaskDirectory::for_working_tree(&trail_discover::discover(&self.root).unwrap());

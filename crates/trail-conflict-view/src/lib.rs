@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Value, canonicalize};
 use trail_log::{Entry, Log};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_payload::{ConflictKind, Part, PartValue, Target};
 use trail_projection::OpenConflict;
 

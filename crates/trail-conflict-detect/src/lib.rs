@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
 use trail_log::{Entry, Log};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{

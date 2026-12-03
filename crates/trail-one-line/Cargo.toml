@@ -1,6 +1,6 @@
 [package]
-name = "trail-text"
-description = "Text shared by entity field parsers."
+name = "trail-one-line"
+description = "Single-line text for fields such as titles and names."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

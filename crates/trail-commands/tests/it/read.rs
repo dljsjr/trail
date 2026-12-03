@@ -62,7 +62,7 @@ impl TaskFiles for BodyBlock {
     fn contents(&self, view: &StoreView) -> Result<FilesByPath, TaskFilesError> {
         let mut contents = FilesByPath::new();
         if let Some(task) = view.tasks.first() {
-            let page = trail_file_format::TaskFile {
+            let file = trail_file_format::TaskFile {
                 title: trail_jcs::Value::String("Task".into()),
                 project: "APP".into(),
                 kind: "TASK".into(),
@@ -81,7 +81,7 @@ impl TaskFiles for BodyBlock {
                 "APP/task.md".into(),
                 trail_commands::FileContents {
                     entity: task.id,
-                    bytes: page.write()?.into_bytes(),
+                    bytes: file.write()?.into_bytes(),
                     body_in_conflict: true,
                 },
             );
@@ -93,8 +93,8 @@ impl TaskFiles for BodyBlock {
         if !self.editing.load(Ordering::SeqCst) {
             return Ok(None);
         }
-        let (relative, page) = tip.first_key_value().unwrap();
-        let bytes = std::str::from_utf8(&page.bytes)?
+        let (relative, contents) = tip.first_key_value().unwrap();
+        let bytes = std::str::from_utf8(&contents.bytes)?
             .replace("\nOne\n", "\nEdited\n")
             .into_bytes();
         Ok(Some(HandEdits {
@@ -102,7 +102,7 @@ impl TaskFiles for BodyBlock {
             recorded_tips: vec![],
             changed: vec![trail_commands::EditedFile {
                 relative: relative.clone(),
-                entity: page.entity,
+                entity: contents.entity,
                 bytes,
                 base: self.tips.clone().map(|written| trail_commands::FileBase {
                     written,

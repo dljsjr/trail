@@ -34,7 +34,7 @@ fn task() -> TaskFile {
 
 #[test]
 fn a_field_conflict_is_written_in_field_order_even_if_the_projected_value_is_absent() {
-    let page = TaskFile {
+    let file = TaskFile {
         fields: vec![
             (field("status"), text("DONE")),
             (field("assignee"), text("Someone")),
@@ -46,7 +46,7 @@ fn a_field_conflict_is_written_in_field_order_even_if_the_projected_value_is_abs
         }],
         ..task()
     };
-    assert!(page.write().unwrap().contains(
+    assert!(file.write().unwrap().contains(
         "\
 assignee: Someone
 <<<<<<< conflict field priority: side 1 of 2
@@ -62,7 +62,7 @@ status: DONE
 
 #[test]
 fn a_diff3_body_block_replaces_the_body_and_writes_empty_and_trailing_lines() {
-    let page = TaskFile {
+    let file = TaskFile {
         body: "Projected body, not written".to_owned(),
         conflicts: vec![ConflictBlock::Body {
             base: String::new(),
@@ -70,7 +70,7 @@ fn a_diff3_body_block_replaces_the_body_and_writes_empty_and_trailing_lines() {
         }],
         ..task()
     };
-    assert!(page.write().unwrap().ends_with(
+    assert!(file.write().unwrap().ends_with(
         "\
 ---\n\n<<<<<<< conflict body: side 1 of 2
 First
@@ -85,7 +85,7 @@ Second
 
 #[test]
 fn a_three_sided_block_has_the_base_after_the_first_side() {
-    let page = TaskFile {
+    let file = TaskFile {
         conflicts: vec![ConflictBlock::Body {
             base: "---\n".to_owned(),
             sides: vec![
@@ -96,7 +96,7 @@ fn a_three_sided_block_has_the_base_after_the_first_side() {
         }],
         ..task()
     };
-    assert!(page.write().unwrap().ends_with(
+    assert!(file.write().unwrap().ends_with(
         "\
 ---\n\n<<<<<<<<<< conflict body
 ++++++++++ side 1 of 3
@@ -115,7 +115,7 @@ Last
 #[test]
 fn a_note_goes_after_the_times_and_before_relation_lists() {
     let id = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
-    let page = TaskFile {
+    let file = TaskFile {
         relations: vec![(relation("related"), vec!["APP-abcd".to_owned()])],
         conflicts: vec![ConflictBlock::Note {
             label: NoteLabel::Kind {
@@ -126,7 +126,7 @@ fn a_note_goes_after_the_times_and_before_relation_lists() {
         }],
         ..task()
     };
-    let text = page.write().unwrap();
+    let text = file.write().unwrap();
     assert!(text.contains(&format!(
         "\
 updated_at: 2026-11-28T12:00:00.000Z
@@ -145,7 +145,7 @@ fn a_placement_block_replaces_project_kind_and_parent_with_one_block() {
         kind: kind.to_owned(),
         parent: parent.map(str::to_owned),
     };
-    let page = TaskFile {
+    let file = TaskFile {
         project: "LIVE".to_owned(),
         kind: "SUBTASK".to_owned(),
         parent: Some("LIVE-0123".to_owned()),
@@ -159,7 +159,7 @@ fn a_placement_block_replaces_project_kind_and_parent_with_one_block() {
         }],
         ..task()
     };
-    assert!(page.write().unwrap().starts_with(
+    assert!(file.write().unwrap().starts_with(
         "\
 ---
 title: Import progress indicator
@@ -181,7 +181,7 @@ status: IN PROGRESS
 
 #[test]
 fn a_task_file_matches_the_spec_example() {
-    let page = TaskFile {
+    let file = TaskFile {
         fields: vec![
             (field("status"), text("IN PROGRESS")),
             (field("reporter"), text("Doug Stephen")),
@@ -194,7 +194,7 @@ fn a_task_file_matches_the_spec_example() {
     };
 
     assert_eq!(
-        page.write().unwrap(),
+        file.write().unwrap(),
         "---
 title: Import progress indicator
 project: APP
@@ -216,14 +216,14 @@ Show progress while large files import. See APP-q8w5 for the parser.
 
 #[test]
 fn a_subtask_shows_its_parent_after_its_kind() {
-    let page = TaskFile {
+    let file = TaskFile {
         kind: "SUBTASK".to_owned(),
         parent: Some("APP-k3x9".to_owned()),
         ..task()
     };
 
     assert!(
-        page.write()
+        file.write()
             .unwrap()
             .contains("kind: SUBTASK\nparent: APP-k3x9\ncreated_at")
     );
@@ -231,7 +231,7 @@ fn a_subtask_shows_its_parent_after_its_kind() {
 
 #[test]
 fn relations_are_sorted_by_type_and_peer_and_empty_ones_are_left_out() {
-    let page = TaskFile {
+    let file = TaskFile {
         relations: vec![
             (
                 relation("related"),
@@ -244,7 +244,7 @@ fn relations_are_sorted_by_type_and_peer_and_empty_ones_are_left_out() {
     };
 
     assert!(
-        page.write()
+        file.write()
             .unwrap()
             .ends_with("depends_on:\n  - APP-z\nrelated:\n  - APP-a\n  - APP-b\n---\n")
     );
@@ -257,22 +257,22 @@ fn a_task_without_a_body_has_no_body_part() {
 
 #[test]
 fn the_writer_adds_one_line_feed_after_the_body() {
-    let page = TaskFile {
+    let file = TaskFile {
         body: "a\n\nb\n".to_owned(),
         ..task()
     };
 
-    assert!(page.write().unwrap().ends_with("Z\n---\n\na\n\nb\n\n"));
+    assert!(file.write().unwrap().ends_with("Z\n---\n\na\n\nb\n\n"));
 }
 
 #[test]
 fn times_are_written_in_utc_to_the_millisecond() {
     let times = |created_at_ms| {
-        let page = TaskFile {
+        let file = TaskFile {
             created_at_ms,
             ..task()
         };
-        page.write()
+        file.write()
             .unwrap()
             .lines()
             .find_map(|line| line.strip_prefix("created_at: ").map(str::to_owned))
@@ -288,7 +288,7 @@ fn times_are_written_in_utc_to_the_millisecond() {
 #[test]
 fn a_project_file_has_conflicted_fields_before_the_times_and_rule_notes_after() {
     let id = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
-    let page = ProjectFile {
+    let file = ProjectFile {
         fields: vec![
             (field("key"), text("APP")),
             (field("name"), text("Projected name")),
@@ -311,7 +311,7 @@ fn a_project_file_has_conflicted_fields_before_the_times_and_rule_notes_after() 
             },
         ],
     };
-    let text = page.write().unwrap();
+    let text = file.write().unwrap();
     assert_eq!(
         text,
         format!(
@@ -339,7 +339,7 @@ Note.
 
 #[test]
 fn a_project_file_has_sorted_fields_then_its_times() {
-    let page = ProjectFile {
+    let file = ProjectFile {
         fields: vec![
             (field("name"), text("Application")),
             (field("key"), text("APP")),
@@ -352,7 +352,7 @@ fn a_project_file_has_sorted_fields_then_its_times() {
     };
 
     assert_eq!(
-        page.write().unwrap(),
+        file.write().unwrap(),
         "---
 key: APP
 name: Application
@@ -368,35 +368,35 @@ About the app.
 
 #[test]
 fn a_field_that_repeats_a_fixed_key_is_refused() {
-    let page = TaskFile {
+    let file = TaskFile {
         fields: vec![(field("title"), text("again"))],
         ..task()
     };
 
-    assert_eq!(page.write(), Err(Error::DuplicateKey("title".to_owned())));
+    assert_eq!(file.write(), Err(Error::DuplicateKey("title".to_owned())));
 }
 
 #[test]
 fn a_value_nested_too_deep_is_refused() {
     let deep =
         (0..trail_jcs::MAX_DEPTH + 1).fold(Value::Null, |inner, _| Value::Array(vec![inner]));
-    let page = TaskFile {
+    let file = TaskFile {
         fields: vec![(field("deep"), deep)],
         ..task()
     };
 
     assert!(matches!(
-        page.write(),
+        file.write(),
         Err(Error::UnwritableValue { key, .. }) if key == "deep"
     ));
 }
 
 fn field_line(value: Value) -> String {
-    let page = TaskFile {
+    let file = TaskFile {
         fields: vec![(field("note"), value)],
         ..task()
     };
-    page.write()
+    file.write()
         .unwrap()
         .lines()
         .find_map(|line| line.strip_prefix("note: ").map(str::to_owned))
@@ -472,10 +472,10 @@ fn other_values_are_written_as_one_line_of_canonical_json() {
 
 #[test]
 fn a_title_that_is_not_a_string_is_shown_as_it_is() {
-    let page = TaskFile {
+    let file = TaskFile {
         title: Value::Null,
         ..task()
     };
 
-    assert!(page.write().unwrap().starts_with("---\ntitle: null\n"));
+    assert!(file.write().unwrap().starts_with("---\ntitle: null\n"));
 }

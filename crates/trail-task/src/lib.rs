@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use trail_text::OneLine;
+use trail_one_line::OneLine;
 
 mod draft;
 mod edit;
@@ -28,7 +28,7 @@ pub enum Error {
     #[error("can't be empty")]
     Title,
     #[error(transparent)]
-    TitleLine(#[from] trail_text::Multiline),
+    TitleLine(#[from] trail_one_line::Multiline),
     #[error("can't contain carriage returns (\\r); use \\n line breaks")]
     Body,
     #[error("A subtask needs a parent")]

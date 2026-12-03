@@ -421,8 +421,8 @@ fn a_held_task_is_skipped_and_warned_about_without_breaking_json() {
         .as_str()
         .unwrap()
         .to_owned();
-    let page = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
-    std::fs::write(&page, "edited\n").unwrap();
+    let path = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
+    std::fs::write(&path, "edited\n").unwrap();
 
     let run = trail.run(&["-f", "json", "task", "list"]);
 
@@ -432,7 +432,7 @@ fn a_held_task_is_skipped_and_warned_about_without_breaking_json() {
         run.stderr,
         format!("Warning: `{key}` skipped: The file doesn't start with a `---` line.\n")
     );
-    assert_eq!(std::fs::read_to_string(&page).unwrap(), "edited\n");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "edited\n");
 }
 
 #[test]

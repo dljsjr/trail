@@ -1,6 +1,6 @@
 //! A merge that can't judge an entity fails (spec 11.3).
 
-use trail_conflict::Error;
+use trail_conflict_detect::Error;
 
 use crate::scene::Scene;
 

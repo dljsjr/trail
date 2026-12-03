@@ -1,6 +1,6 @@
 [package]
-name = "trail-arch"
-description = "Tests only: the structure checks of SDD section 3.4."
+name = "trail-workspace-checks"
+description = "Check crate layers and which crates can start processes (SDD 3.4)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

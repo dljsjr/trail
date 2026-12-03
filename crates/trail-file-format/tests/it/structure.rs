@@ -20,13 +20,13 @@ fn crlf_line_ends_read_as_line_feeds() {
 
 #[test]
 fn blank_lines_and_full_line_comments_in_the_frontmatter_are_ignored() {
-    let page = parse(
+    let file = parse(
         "---\n# a note\n\ntitle: a\n  # indented\n---\n",
         &relation_types(),
     )
     .unwrap();
 
-    assert_eq!(page.frontmatter.iter().count(), 1);
+    assert_eq!(file.frontmatter.iter().count(), 1);
 }
 
 #[test]
@@ -55,13 +55,13 @@ fn the_parser_removes_one_line_feed_after_the_body_and_no_more() {
 
 #[test]
 fn the_body_is_read_verbatim_whatever_lines_it_holds() {
-    let page = parse(
+    let file = parse(
         "---\ntitle: a\n---\n\n---\ntitle: b\n<<<<<<< conflict body\n",
         &relation_types(),
     )
     .unwrap();
 
-    assert_eq!(page.body, "---\ntitle: b\n<<<<<<< conflict body");
+    assert_eq!(file.body, "---\ntitle: b\n<<<<<<< conflict body");
 }
 
 #[test]
@@ -141,10 +141,10 @@ fn values_that_are_empty_or_followed_by_text_are_refused() {
 
 #[test]
 fn a_hand_written_line_after_a_value_does_not_change_it() {
-    let page = parse("---\nfield: \"a\" # b\n---\n", &relation_types()).unwrap();
+    let file = parse("---\nfield: \"a\" # b\n---\n", &relation_types()).unwrap();
 
     assert_eq!(
-        page.frontmatter.get("field"),
+        file.frontmatter.get("field"),
         Some(&Entry::Value(Value::String("a".to_owned())))
     );
 }

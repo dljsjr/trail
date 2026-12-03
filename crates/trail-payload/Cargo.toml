@@ -14,5 +14,5 @@ layer = "core"
 thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
-trail-name = { path = "../trail-name" }
+trail-name-grammar = { path = "../trail-name-grammar" }
 trail-op = { path = "../trail-op" }

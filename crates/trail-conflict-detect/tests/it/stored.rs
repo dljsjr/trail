@@ -6,7 +6,7 @@ use std::{convert::Infallible, path::PathBuf};
 use trail_backend::{Backend, CommitMeta, Swap};
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
-use trail_conflict::detect;
+use trail_conflict_detect::detect;
 use trail_fsync::Durability;
 use trail_layout::StoreRef;
 use trail_log::Log;

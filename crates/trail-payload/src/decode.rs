@@ -1,6 +1,6 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize_object, parse_canonical};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_op::{EntityType, OpKind, Operation};
 
 use crate::error::{Decode, Reject};

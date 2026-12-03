@@ -1670,16 +1670,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-arch"
-version = "0.0.0"
-dependencies = [
- "cargo_metadata",
- "proc-macro2",
- "tempfile",
- "walkdir",
-]
-
-[[package]]
 name = "trail-atomic-write"
 version = "0.0.0"
 dependencies = [
@@ -1793,7 +1783,7 @@ dependencies = [
  "trail-commands",
  "trail-commands-git",
  "trail-config",
- "trail-conflict",
+ "trail-conflict-detect",
  "trail-discover",
  "trail-file-manifest",
  "trail-files",
@@ -1807,6 +1797,7 @@ dependencies = [
  "trail-layout",
  "trail-lock",
  "trail-nonce",
+ "trail-one-line",
  "trail-op",
  "trail-opindex",
  "trail-output",
@@ -1817,7 +1808,6 @@ dependencies = [
  "trail-store",
  "trail-task",
  "trail-testkit",
- "trail-text",
  "trail-transport",
 ]
 
@@ -1829,7 +1819,7 @@ dependencies = [
  "trail-backend",
  "trail-backend-mem",
  "trail-config",
- "trail-conflict",
+ "trail-conflict-detect",
  "trail-conflict-view",
  "trail-file-format",
  "trail-hand-edits",
@@ -1887,7 +1877,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-conflict"
+name = "trail-conflict-detect"
 version = "0.0.0"
 dependencies = [
  "proptest",
@@ -1901,7 +1891,7 @@ dependencies = [
  "trail-jcs",
  "trail-layout",
  "trail-log",
- "trail-name",
+ "trail-name-grammar",
  "trail-nonce",
  "trail-op",
  "trail-opindex",
@@ -1919,7 +1909,7 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-log",
- "trail-name",
+ "trail-name-grammar",
  "trail-op",
  "trail-payload",
  "trail-projection",
@@ -1942,7 +1932,7 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
- "trail-name",
+ "trail-name-grammar",
  "trail-payload",
  "trail-timestamp",
 ]
@@ -2054,8 +2044,8 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-jcs",
+ "trail-one-line",
  "trail-payload",
- "trail-text",
 ]
 
 [[package]]
@@ -2083,7 +2073,7 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-id",
- "trail-name",
+ "trail-name-grammar",
  "trail-op",
 ]
 
@@ -2103,14 +2093,14 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
- "trail-name",
+ "trail-name-grammar",
  "trail-nonce",
  "trail-op",
  "trail-payload",
 ]
 
 [[package]]
-name = "trail-name"
+name = "trail-name-grammar"
 version = "0.0.0"
 dependencies = [
  "thiserror",
@@ -2126,6 +2116,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-one-line"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "trail-op"
 version = "0.0.0"
 dependencies = [
@@ -2133,7 +2130,7 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
- "trail-name",
+ "trail-name-grammar",
  "trail-nonce",
 ]
 
@@ -2179,7 +2176,7 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
- "trail-name",
+ "trail-name-grammar",
  "trail-op",
 ]
 
@@ -2190,9 +2187,9 @@ dependencies = [
  "thiserror",
  "trail-jcs",
  "trail-keys",
+ "trail-one-line",
  "trail-payload",
  "trail-schema",
- "trail-text",
 ]
 
 [[package]]
@@ -2202,7 +2199,7 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-log",
- "trail-name",
+ "trail-name-grammar",
  "trail-nonce",
  "trail-op",
  "trail-payload",
@@ -2251,7 +2248,7 @@ dependencies = [
  "trail-git-config",
  "trail-id",
  "trail-layout",
- "trail-name",
+ "trail-name-grammar",
  "trail-nonce",
  "trail-op",
  "trail-prolly",
@@ -2266,9 +2263,9 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
+ "trail-one-line",
  "trail-payload",
  "trail-schema",
- "trail-text",
 ]
 
 [[package]]
@@ -2279,17 +2276,10 @@ dependencies = [
  "trail-backend",
  "trail-id",
  "trail-layout",
- "trail-name",
+ "trail-name-grammar",
  "trail-op",
  "trail-prolly",
  "trail-store",
-]
-
-[[package]]
-name = "trail-text"
-version = "0.0.0"
-dependencies = [
- "thiserror",
 ]
 
 [[package]]
@@ -2308,6 +2298,16 @@ dependencies = [
  "trail-layout",
  "trail-repo-check",
  "trail-testkit",
+]
+
+[[package]]
+name = "trail-workspace-checks"
+version = "0.0.0"
+dependencies = [
+ "cargo_metadata",
+ "proc-macro2",
+ "tempfile",
+ "walkdir",
 ]
 
 [[package]]

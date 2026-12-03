@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use trail_jcs::Value;
-use trail_name::Name;
+use trail_name_grammar::Name;
 
 use crate::{Error, ParsedBlock};
 

@@ -2,7 +2,7 @@ use std::fmt;
 
 use trail_id::OpId;
 use trail_jcs::Value;
-use trail_name::{Name, TypeName};
+use trail_name_grammar::{Name, TypeName};
 use trail_payload::FieldName;
 
 use crate::{

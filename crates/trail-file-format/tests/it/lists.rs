@@ -3,8 +3,8 @@ use trail_file_format::{Entry, Error, ValueError};
 use crate::{parse, relation_types};
 
 fn list_of(frontmatter: &str) -> Vec<String> {
-    let page = parse(&format!("---\n{frontmatter}\n---\n"), &relation_types()).unwrap();
-    let Some(Entry::List(items)) = page.frontmatter.get("depends_on") else {
+    let file = parse(&format!("---\n{frontmatter}\n---\n"), &relation_types()).unwrap();
+    let Some(Entry::List(items)) = file.frontmatter.get("depends_on") else {
         panic!("no list");
     };
     items.clone()

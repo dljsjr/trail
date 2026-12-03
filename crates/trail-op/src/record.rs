@@ -1,5 +1,5 @@
 use trail_id::{EntityId, OpId};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 
 use crate::{Error, Operation, parse};
 

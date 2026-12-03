@@ -111,6 +111,8 @@ where
     ) -> Result<Vec<Record>, BoxError> {
         let merged = Log::new(log.entity_type, log.records.iter().cloned())?;
         let causality = self.index()?.causality(store, log.ref_type, log.tips)?;
-        Ok(trail_conflict::detect(&merged, log.added, &causality)?)
+        Ok(trail_conflict_detect::detect(
+            &merged, log.added, &causality,
+        )?)
     }
 }

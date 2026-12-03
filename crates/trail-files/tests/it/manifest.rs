@@ -110,8 +110,8 @@ fn a_missing_record_never_overwrites_bytes_it_cannot_explain() {
     let view = store_view(vec![task("APP-abcd", "abcd", "First")], vec![]);
     checkout.write(&view);
     fs::remove_file(checkout.manifest_file().path()).unwrap();
-    let page = checkout.tasks_dir().join("APP/APP-abcd.md");
-    fs::write(&page, "left behind").unwrap();
+    let path = checkout.tasks_dir().join("APP/APP-abcd.md");
+    fs::write(&path, "left behind").unwrap();
     checkout.restart();
 
     checkout.write(&view);

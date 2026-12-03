@@ -44,16 +44,16 @@ fn a_session_keeps_a_bad_edit_but_still_writes_other_tasks() {
     );
     session.project_create(project).unwrap();
     let task = session.task_create(&app, None, draft("First")).unwrap();
-    let page = root.join(format!(".trail/tasks/APP/{}.md", task.key));
-    assert!(fs::read_to_string(&page).unwrap().contains("title: First"));
+    let path = root.join(format!(".trail/tasks/APP/{}.md", task.key));
+    assert!(fs::read_to_string(&path).unwrap().contains("title: First"));
     assert!(root.join(".trail/tasks/APP/PROJECT.md").exists());
 
-    fs::write(&page, "hand edit\n").unwrap();
+    fs::write(&path, "hand edit\n").unwrap();
 
     session.task_create(&app, None, draft("Second")).unwrap();
     let refused = session.task_reopen(&task.key.parse().unwrap()).unwrap_err();
     assert!(matches!(refused, Error::HeldEdit { .. }));
     let read = session.task_show(&task.key.parse().unwrap()).unwrap_err();
     assert!(matches!(read, Error::HeldEdit { .. }));
-    assert_eq!(fs::read_to_string(&page).unwrap(), "hand edit\n");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "hand edit\n");
 }

@@ -206,11 +206,11 @@ fn resolving_an_unknown_kind_checks_targets_not_the_kind_or_home_log_alone() {
 fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_the_file_was_written() {
     let trail = repo();
     let (task, conflict) = priority_conflict(&trail);
-    let page = read_task_file(&trail, &task);
-    assert!(page.contains("priority: MEDIUM\n"));
+    let contents = read_task_file(&trail, &task);
+    assert!(contents.contains("priority: MEDIUM\n"));
     std::fs::write(
         task_file(&trail, &task),
-        page.replace("priority: MEDIUM\n", "priority: HIGH\n"),
+        contents.replace("priority: MEDIUM\n", "priority: HIGH\n"),
     )
     .unwrap();
 
@@ -860,7 +860,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     ]);
     let key = created["key"].as_str().unwrap();
     let path = format!(".trail/tasks/APP/{key}.md");
-    let page = |dir: &std::path::Path| std::fs::read_to_string(dir.join(&path)).unwrap();
+    let read_file = |dir: &std::path::Path| std::fs::read_to_string(dir.join(&path)).unwrap();
     let run = |dir: &std::path::Path, args: &[&str]| {
         let result = trail.run_in(dir, args);
         assert_eq!(result.code, 0, "{args:?}: {}", result.stderr);
@@ -868,7 +868,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     };
     std::fs::write(
         trail.dir.join(&path),
-        page(&trail.dir).replacen("title: Task\n", "title: Task\nmemo: Original\n", 1),
+        read_file(&trail.dir).replacen("title: Task\n", "title: Task\nmemo: Original\n", 1),
     )
     .unwrap();
     trail.ok(&["task", "show", key]);
@@ -880,7 +880,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     trail.ok(&["sync"]);
     let linked = trail.fixture.git_worktree(&trail.dir, "linked");
     run(&linked, &["sync"]);
-    let original = page(&linked);
+    let original = read_file(&linked);
     assert!(original.contains("memo: Original\n"));
     assert!(original.ends_with("\n\nOriginal body\n"));
 
@@ -891,7 +891,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     let other = trail.fixture.root().join("other");
     run(&other, &["sync"]);
     for (dir, side) in [(&trail.dir, "Alpha"), (&other, "Beta")] {
-        let edited = page(dir)
+        let edited = read_file(dir)
             .replace("memo: Original\n", &format!("memo: {side}\n"))
             .replace("Original body", side);
         std::fs::write(dir.join(&path), edited).unwrap();
@@ -902,7 +902,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     trail.ok(&["sync"]);
     let conflicts = trail.json(&["task", "show", key])["conflicts"].clone();
     assert_eq!(conflicts.as_array().unwrap().len(), 2);
-    assert_eq!(page(&linked), original);
+    assert_eq!(read_file(&linked), original);
 
     let edited = original
         .replace("memo: Original\n", "memo: null\n")
@@ -924,7 +924,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
         assert_eq!(change["source"], "manual_edit");
         assert_eq!(change["resolves"].as_array().unwrap().len(), 1);
     }
-    assert!(!page(&linked).contains("<<<<<<<"));
+    assert!(!read_file(&linked).contains("<<<<<<<"));
 }
 
 #[test]
@@ -990,8 +990,8 @@ fn body_conflicts_are_written_after_frontmatter_and_listed_in_show() {
     append_records(|| trail.backend(), &[first, second, third, conflict]);
     refresh_task_files(&trail);
 
-    let page = read_task_file(&trail, &task);
-    assert!(page.ends_with("---\n\n<<<<<<< conflict body\n+++++++ side 1 of 3\nFirst\n------- base\n+++++++ side 2 of 3\nSecond\n+++++++ side 3 of 3\nThird\n\n>>>>>>> conflict body ends\n"), "{page}");
+    let contents = read_task_file(&trail, &task);
+    assert!(contents.ends_with("---\n\n<<<<<<< conflict body\n+++++++ side 1 of 3\nFirst\n------- base\n+++++++ side 2 of 3\nSecond\n+++++++ side 3 of 3\nThird\n\n>>>>>>> conflict body ends\n"), "{contents}");
     let shown = trail.json(&["task", "show", &task.key]);
     assert_eq!(shown["conflicts"][0]["base"], "");
     assert_eq!(
@@ -1088,9 +1088,12 @@ fn an_identity_conflict_shows_known_labels_and_the_full_id_of_a_missing_identity
     append_records(|| trail.backend(), &[first, second, conflict]);
     refresh_task_files(&trail);
 
-    let page = read_task_file(&trail, &task);
-    assert!(page.contains("assignee: Test User\n"), "{page}");
-    assert!(page.contains(&format!("assignee: {missing}\n")), "{page}");
+    let contents = read_task_file(&trail, &task);
+    assert!(contents.contains("assignee: Test User\n"), "{contents}");
+    assert!(
+        contents.contains(&format!("assignee: {missing}\n")),
+        "{contents}"
+    );
     let shown = trail.json(&["task", "show", &task.key]);
     let sides = shown["conflicts"][0]["sides"].as_array().unwrap();
     assert!(sides.contains(&json!({"id": known, "name": "Test User"})));
@@ -1124,18 +1127,18 @@ fn a_placement_conflict_uses_the_normal_project_and_parent_labels() {
     append_records(|| trail.backend(), &[bug, child, conflict]);
     refresh_task_files(&trail);
 
-    let page = read_task_file(&trail, &task);
+    let contents = read_task_file(&trail, &task);
     assert!(
-        page.contains(&format!(
+        contents.contains(&format!(
             "project: APP\nkind: SUBTASK\nparent: {}\n",
             parent.key
         )),
-        "{page}"
+        "{contents}"
     );
-    assert!(page.contains("project: APP\nkind: BUG\n"), "{page}");
+    assert!(contents.contains("project: APP\nkind: BUG\n"), "{contents}");
     assert!(
-        page.contains("||||||| base\nproject: APP\nkind: TASK\n"),
-        "{page}"
+        contents.contains("||||||| base\nproject: APP\nkind: TASK\n"),
+        "{contents}"
     );
     assert_eq!(
         trail.json(&["task", "show", &task.key])["conflicts"][0]["sides"],
@@ -1187,10 +1190,10 @@ fn a_task_file_shows_the_conflict_instead_of_the_projected_field() {
     let trail = repo();
     let (task, _) = priority_conflict(&trail);
     refresh_task_files(&trail);
-    let page = read_task_file(&trail, &task);
+    let contents = read_task_file(&trail, &task);
 
     assert!(
-        page.contains(
+        contents.contains(
             "\
 <<<<<<< conflict field priority: side 1 of 2
 priority: HIGH
@@ -1201,6 +1204,6 @@ priority: LOW
 >>>>>>> conflict field priority: side 2 of 2
 "
         ),
-        "{page}"
+        "{contents}"
     );
 }

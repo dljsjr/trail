@@ -13,5 +13,5 @@ layer = "storage"
 [dependencies]
 thiserror.workspace = true
 trail-id = { path = "../trail-id" }
-trail-name = { path = "../trail-name" }
+trail-name-grammar = { path = "../trail-name-grammar" }
 trail-op = { path = "../trail-op" }

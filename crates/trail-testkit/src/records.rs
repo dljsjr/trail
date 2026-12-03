@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap, TREE_MODE};
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_op::{EntityType, Record};
 use trail_store::{Snapshot, Store};
 

@@ -1,4 +1,4 @@
-use trail_name::{InvalidName, Name, TypeName};
+use trail_name_grammar::{InvalidName, Name, TypeName};
 
 fn longest(length: usize) -> String {
     format!("a{}", "b".repeat(length - 1))

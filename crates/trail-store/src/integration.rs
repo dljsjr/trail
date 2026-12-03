@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, error::Error as StdError};
 use trail_backend::{Backend, Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
-use trail_name::TypeName;
+use trail_name_grammar::TypeName;
 use trail_op::{EntityType, Record};
 use trail_prolly::{Entry, Log};
 

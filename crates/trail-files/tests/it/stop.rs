@@ -8,13 +8,13 @@ use trail_file_manifest::{Hash, Manifest, WriteIntent};
 
 use crate::{Checkout, modified, set_modified, store_view, task, text};
 
-const PAGE: &str = "APP/APP-abcd.md";
+const TASK_FILE: &str = "APP/APP-abcd.md";
 
 fn checkout_with_task_files() -> (Checkout, PathBuf) {
     let mut checkout = Checkout::plain_git();
     checkout.write(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]));
-    let page = checkout.tasks_dir().join(PAGE);
-    (checkout, page)
+    let path = checkout.tasks_dir().join(TASK_FILE);
+    (checkout, path)
 }
 
 fn chain(error: &(dyn Error + 'static)) -> String {
@@ -30,22 +30,22 @@ fn chain(error: &(dyn Error + 'static)) -> String {
 
 #[test]
 fn an_appended_line_marks_a_task_file_changed() {
-    let (mut checkout, page) = checkout_with_task_files();
-    let edited = format!("{}hand edit\n", fs::read_to_string(&page).unwrap());
-    fs::write(&page, &edited).unwrap();
+    let (mut checkout, path) = checkout_with_task_files();
+    let edited = format!("{}hand edit\n", fs::read_to_string(&path).unwrap());
+    fs::write(&path, &edited).unwrap();
     checkout.restart();
 
     assert!(matches!(
         checkout.task_files.check_unchanged(None).unwrap(),
         ReadCheck::Changed
     ));
-    assert_eq!(fs::read_to_string(&page).unwrap(), edited);
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
 }
 
 #[test]
 fn a_file_without_frontmatter_is_detected_as_changed() {
-    let (mut checkout, page) = checkout_with_task_files();
-    fs::write(&page, "edited").unwrap();
+    let (mut checkout, path) = checkout_with_task_files();
+    fs::write(&path, "edited").unwrap();
 
     assert!(matches!(
         checkout.task_files.check_unchanged(None).unwrap(),
@@ -55,11 +55,11 @@ fn a_file_without_frontmatter_is_detected_as_changed() {
 
 #[test]
 fn an_edit_of_the_same_size_and_time_is_detected() {
-    let (mut checkout, page) = checkout_with_task_files();
-    let written = modified(&page);
-    let bytes = fs::read_to_string(&page).unwrap();
-    fs::write(&page, bytes.replace("First", "Fiest")).unwrap();
-    set_modified(&page, written);
+    let (mut checkout, path) = checkout_with_task_files();
+    let written = modified(&path);
+    let bytes = fs::read_to_string(&path).unwrap();
+    fs::write(&path, bytes.replace("First", "Fiest")).unwrap();
+    set_modified(&path, written);
 
     assert!(matches!(
         checkout.task_files.check_unchanged(None).unwrap(),
@@ -69,9 +69,9 @@ fn an_edit_of_the_same_size_and_time_is_detected() {
 
 #[test]
 fn a_new_modification_time_on_the_same_bytes_is_not_an_edit() {
-    let (mut checkout, page) = checkout_with_task_files();
+    let (mut checkout, path) = checkout_with_task_files();
     set_modified(
-        &page,
+        &path,
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000),
     );
 
@@ -80,8 +80,8 @@ fn a_new_modification_time_on_the_same_bytes_is_not_an_edit() {
 
 #[test]
 fn a_deleted_file_does_not_stop_a_command() {
-    let (mut checkout, page) = checkout_with_task_files();
-    fs::remove_file(&page).unwrap();
+    let (mut checkout, path) = checkout_with_task_files();
+    fs::remove_file(&path).unwrap();
 
     checkout.task_files.check_unchanged(None).unwrap();
 }
@@ -113,24 +113,24 @@ fn the_next_command_writes_files_after_an_unrecorded_ref_move() {
         .write(&store_view(vec![moved], vec![]))
         .unwrap();
 
-    assert!(checkout.read_file(PAGE).contains("title: Moved"));
+    assert!(checkout.read_file(TASK_FILE).contains("title: Moved"));
 }
 
 #[test]
 fn a_file_written_by_an_interrupted_write_is_not_a_hand_edit() {
-    let (mut checkout, page) = checkout_with_task_files();
+    let (mut checkout, path) = checkout_with_task_files();
     let mut moved = task("APP-abcd", "abcd", "First");
     moved.fields.insert("title".parse().unwrap(), text("Moved"));
     let view = store_view(vec![moved], vec![]);
     let before = checkout.manifest().unwrap();
     checkout.write(&view);
-    let written = Hash::of(fs::read(&page).unwrap().as_slice());
+    let written = Hash::of(fs::read(&path).unwrap().as_slice());
     checkout
         .manifest_file()
         .save(&Manifest {
             intent: Some(WriteIntent {
                 tips: before.tips.clone(),
-                files: [(PAGE.to_owned(), written)].into(),
+                files: [(TASK_FILE.to_owned(), written)].into(),
             }),
             ..before
         })
@@ -142,14 +142,14 @@ fn a_file_written_by_an_interrupted_write_is_not_a_hand_edit() {
 
     let record = checkout.manifest().unwrap();
     assert_eq!(record.intent, None);
-    assert_eq!(record.files[PAGE].hash, written);
+    assert_eq!(record.files[TASK_FILE].hash, written);
 }
 
 #[test]
 fn an_edit_of_a_file_that_only_an_interrupted_write_created_is_detected() {
     let (mut checkout, _) = checkout_with_task_files();
     let before = checkout.manifest().unwrap();
-    let new_page = "APP/APP-bcde.md";
+    let new_file = "APP/APP-bcde.md";
     checkout.write(&store_view(
         vec![
             task("APP-abcd", "abcd", "First"),
@@ -158,7 +158,7 @@ fn an_edit_of_a_file_that_only_an_interrupted_write_created_is_detected() {
         vec![],
     ));
     let written = Hash::of(
-        fs::read(checkout.tasks_dir().join(new_page))
+        fs::read(checkout.tasks_dir().join(new_file))
             .unwrap()
             .as_slice(),
     );
@@ -167,12 +167,12 @@ fn an_edit_of_a_file_that_only_an_interrupted_write_created_is_detected() {
         .save(&Manifest {
             intent: Some(WriteIntent {
                 tips: before.tips.clone(),
-                files: [(new_page.to_owned(), written)].into(),
+                files: [(new_file.to_owned(), written)].into(),
             }),
             ..before
         })
         .unwrap();
-    let edited = checkout.tasks_dir().join(new_page);
+    let edited = checkout.tasks_dir().join(new_file);
     fs::write(&edited, "hand edit\n").unwrap();
     checkout.restart();
 
@@ -182,7 +182,7 @@ fn an_edit_of_a_file_that_only_an_interrupted_write_created_is_detected() {
     ));
 }
 
-const OTHER_PAGE: &str = "APP/APP-bcde.md";
+const OTHER_TASK_FILE: &str = "APP/APP-bcde.md";
 
 fn two_tasks(first_title: &str) -> trail_commands::StoreView {
     let mut first = task("APP-abcd", "abcd", "First");
@@ -202,7 +202,7 @@ fn checkout_with_two_task_files() -> Checkout {
 fn a_file_edited_during_a_write_is_not_replaced_when_another_file_changes() {
     let mut checkout = checkout_with_two_task_files();
     checkout.task_files.check_unchanged(None).unwrap();
-    let other = checkout.tasks_dir().join(OTHER_PAGE);
+    let other = checkout.tasks_dir().join(OTHER_TASK_FILE);
     let edited = format!("{}hand edit\n", fs::read_to_string(&other).unwrap());
     fs::write(&other, &edited).unwrap();
     let recorded = checkout.manifest().unwrap();
@@ -210,18 +210,18 @@ fn a_file_edited_during_a_write_is_not_replaced_when_another_file_changes() {
     checkout.task_files.write(&two_tasks("Moved")).unwrap();
 
     assert_eq!(fs::read_to_string(&other).unwrap(), edited);
-    assert!(checkout.read_file(PAGE).contains("title: Moved"));
+    assert!(checkout.read_file(TASK_FILE).contains("title: Moved"));
     let after = checkout.manifest().unwrap();
     assert_eq!(
-        after.pinned[OTHER_PAGE]
+        after.pinned[OTHER_TASK_FILE]
             .base
             .as_ref()
             .map(|base| &base.written),
         Some(&recorded.tips)
     );
     assert_eq!(
-        after.files[OTHER_PAGE].hash,
-        recorded.files[OTHER_PAGE].hash
+        after.files[OTHER_TASK_FILE].hash,
+        recorded.files[OTHER_TASK_FILE].hash
     );
 }
 
@@ -229,7 +229,7 @@ fn a_file_edited_during_a_write_is_not_replaced_when_another_file_changes() {
 fn a_file_edited_during_a_write_is_not_removed() {
     let mut checkout = checkout_with_two_task_files();
     checkout.task_files.check_unchanged(None).unwrap();
-    let other = checkout.tasks_dir().join(OTHER_PAGE);
+    let other = checkout.tasks_dir().join(OTHER_TASK_FILE);
     fs::write(&other, "hand edit\n").unwrap();
 
     checkout
@@ -238,14 +238,20 @@ fn a_file_edited_during_a_write_is_not_removed() {
         .unwrap();
 
     assert_eq!(fs::read_to_string(&other).unwrap(), "hand edit\n");
-    assert!(checkout.manifest().unwrap().pinned.contains_key(OTHER_PAGE));
+    assert!(
+        checkout
+            .manifest()
+            .unwrap()
+            .pinned
+            .contains_key(OTHER_TASK_FILE)
+    );
 }
 
 #[test]
 fn the_next_command_detects_a_file_edited_during_a_write() {
     let mut checkout = checkout_with_two_task_files();
     checkout.task_files.check_unchanged(None).unwrap();
-    let other = checkout.tasks_dir().join(OTHER_PAGE);
+    let other = checkout.tasks_dir().join(OTHER_TASK_FILE);
     fs::write(&other, "hand edit\n").unwrap();
     checkout.task_files.write(&two_tasks("Moved")).unwrap();
     checkout.restart();
