@@ -3,7 +3,7 @@ use std::{error::Error as StdError, fmt::Display, path::PathBuf, sync::Arc};
 mod sync;
 pub use sync::sync;
 
-use trail_commands::{BoardRenderer, IdentityConfig, Session};
+use trail_commands::{IdentityConfig, Session, TaskFiles};
 
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
@@ -65,28 +65,28 @@ impl IdentityConfig for GitClone {
 }
 
 /// `unsaved` hears of the operation index if a write can't record itself in it.
-pub fn open<R: BoardRenderer>(
+pub fn open<R: TaskFiles>(
     checked: Checked,
-    renderer: R,
+    task_files: R,
     waiting: impl Fn(&dyn Display) + 'static,
     unsaved: impl Fn(&SaveError) + 'static,
 ) -> Result<(GitSession<R>, Option<PruneExpireWarning>), Error> {
     let recorder = recorder(&checked, unsaved);
     let (backend, clone, warning) = git_components(checked)?;
-    let session = Session::open(Store::open(backend)?, clone, renderer, waiting);
+    let session = Session::open(Store::open(backend)?, clone, task_files, waiting);
     Ok((session.observing(recorder), warning))
 }
 
-pub fn init<R: BoardRenderer>(
+pub fn init<R: TaskFiles>(
     checked: Checked,
     minimum: MinKeyLength,
-    renderer: R,
+    task_files: R,
     waiting: impl Fn(&dyn Display) + 'static,
     unsaved: impl Fn(&SaveError) + 'static,
 ) -> Result<(GitSession<R>, Option<PruneExpireWarning>), Error> {
     let recorder = recorder(&checked, unsaved);
     let (backend, clone, warning) = git_components(checked)?;
-    let session = Session::init(backend, clone, renderer, minimum, waiting)?;
+    let session = Session::init(backend, clone, task_files, minimum, waiting)?;
     Ok((session.observing(recorder), warning))
 }
 

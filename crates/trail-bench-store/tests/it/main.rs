@@ -89,8 +89,8 @@ fn writes_task_files_and_prints_a_task_id_for_the_timing_commands() {
         3
     );
     let checked = trail_repo_check::check(trail_discover::discover(&repo).unwrap()).unwrap();
-    let renderer = trail_render::Renderer::for_working_tree(checked.location());
-    let (mut session, _) = trail_commands_git::open(checked, renderer, |_| {}, |_| {}).unwrap();
+    let task_files = trail_files::TaskDirectory::for_working_tree(checked.location());
+    let (mut session, _) = trail_commands_git::open(checked, task_files, |_| {}, |_| {}).unwrap();
     let task = session.task_show(&probe.parse().unwrap()).unwrap();
     assert_eq!(task.id.to_string(), probe);
     assert_eq!(task.body.len(), 797);

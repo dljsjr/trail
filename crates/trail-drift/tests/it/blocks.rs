@@ -68,7 +68,7 @@ fn an_unchanged_body_block_from_the_alternate_rendering_is_not_an_empty_body_edi
         "title: First",
         "<<<<<<< conflict body: side 1 of 2\nLeft\n||||||| base\nOriginal body\n=======\nRight\n>>>>>>> conflict body: side 2 of 2",
     );
-    let parse = |text: &str| trail_page::parse(text, &[], true).unwrap();
+    let parse = |text: &str| trail_file_format::parse(text, &[], true).unwrap();
     let alternate = parse(&conflicted);
     let edited = parse(&conflicted.replace("title: First", "title: Edited"));
     let tip = task("title: First", "Later body");

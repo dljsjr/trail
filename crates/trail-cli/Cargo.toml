@@ -35,8 +35,8 @@ trail-opindex = { path = "../trail-opindex" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
 trail-prolly = { path = "../trail-prolly" }
-trail-render = { path = "../trail-render" }
-trail-render-record = { path = "../trail-render-record" }
+trail-files = { path = "../trail-files" }
+trail-file-manifest = { path = "../trail-file-manifest" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }

@@ -4,7 +4,7 @@ use std::sync::{Arc, mpsc};
 use trail_backend::Backend;
 use trail_backend_mem::Mem;
 use trail_commands::{
-    BoardRenderer, DriftScan, ReadCheck, RenderError, RenderedPages, Session, StoreView, TaskFilter,
+    DriftScan, FilesByPath, ReadCheck, Session, StoreView, TaskFiles, TaskFilesError, TaskFilter,
 };
 use trail_id::EntityId;
 use trail_store::Store;
@@ -12,17 +12,17 @@ use trail_store::Store;
 use crate::{CloneConfig, project};
 
 #[test]
-fn a_hand_edit_to_a_rendered_body_block_is_held() {
+fn a_hand_edit_to_a_body_conflict_block_is_held() {
     let repo = Mem::default();
     let editing = Arc::new(AtomicBool::new(false));
-    let renderer = BodyBlock {
+    let task_files = BodyBlock {
         editing: editing.clone(),
         tips: None,
     };
     let mut session = Session::init(
         repo,
         CloneConfig::default(),
-        renderer,
+        task_files,
         Default::default(),
         |_| {},
     )
@@ -54,15 +54,15 @@ struct BodyBlock {
     tips: Option<trail_commands::StoreTips>,
 }
 
-impl BoardRenderer for BodyBlock {
-    fn before_read(&mut self, _: Option<EntityId>) -> Result<ReadCheck, RenderError> {
+impl TaskFiles for BodyBlock {
+    fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
         Ok(ReadCheck::Changed)
     }
 
-    fn pages(&self, view: &StoreView) -> Result<RenderedPages, RenderError> {
-        let mut pages = RenderedPages::new();
+    fn contents(&self, view: &StoreView) -> Result<FilesByPath, TaskFilesError> {
+        let mut contents = FilesByPath::new();
         if let Some(task) = view.tasks.first() {
-            let page = trail_page::TaskPage {
+            let page = trail_file_format::TaskFile {
                 title: trail_jcs::Value::String("Task".into()),
                 project: "APP".into(),
                 kind: "TASK".into(),
@@ -72,24 +72,24 @@ impl BoardRenderer for BodyBlock {
                 updated_at_ms: task.updated_at.unwrap(),
                 relations: vec![],
                 body: String::new(),
-                conflicts: vec![trail_page::ConflictBlock::Body {
+                conflicts: vec![trail_file_format::ConflictBlock::Body {
                     base: "Base".into(),
                     sides: vec!["One".into(), "Two".into()],
                 }],
             };
-            pages.insert(
+            contents.insert(
                 "APP/task.md".into(),
-                trail_commands::RenderedPage {
+                trail_commands::FileContents {
                     entity: task.id,
-                    bytes: page.render()?.into_bytes(),
+                    bytes: page.write()?.into_bytes(),
                     body_in_conflict: true,
                 },
             );
         }
-        Ok(pages)
+        Ok(contents)
     }
 
-    fn scan(&self, tip: &RenderedPages) -> Result<Option<DriftScan>, RenderError> {
+    fn find_edits(&self, tip: &FilesByPath) -> Result<Option<DriftScan>, TaskFilesError> {
         if !self.editing.load(Ordering::SeqCst) {
             return Ok(None);
         }
@@ -112,7 +112,7 @@ impl BoardRenderer for BodyBlock {
         }))
     }
 
-    fn after_write(&mut self, view: &StoreView) -> Result<(), RenderError> {
+    fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError> {
         self.tips = Some(view.tips.clone());
         Ok(())
     }
@@ -125,13 +125,13 @@ struct DuringWrite {
     first_check_done: mpsc::Sender<()>,
 }
 
-impl BoardRenderer for DuringWrite {
-    fn before_read(&mut self, _: Option<EntityId>) -> Result<ReadCheck, RenderError> {
+impl TaskFiles for DuringWrite {
+    fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
         let _ = self.first_check_done.send(());
         Ok(ReadCheck::Changed)
     }
 
-    fn scan(&self, _: &RenderedPages) -> Result<Option<DriftScan>, RenderError> {
+    fn find_edits(&self, _: &FilesByPath) -> Result<Option<DriftScan>, TaskFilesError> {
         assert!(
             !self.writing.load(Ordering::SeqCst),
             "must recheck files under the lock"
@@ -139,7 +139,7 @@ impl BoardRenderer for DuringWrite {
         Ok(None)
     }
 
-    fn after_write(&mut self, _: &StoreView) -> Result<(), RenderError> {
+    fn write(&mut self, _: &StoreView) -> Result<(), TaskFilesError> {
         Ok(())
     }
 }
@@ -163,14 +163,14 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
         let repo = repo.clone();
         let writing = writing.clone();
         move || {
-            let renderer = DuringWrite {
+            let task_files = DuringWrite {
                 writing,
                 first_check_done,
             };
             let mut session = Session::open(
                 Store::open(repo).unwrap(),
                 CloneConfig::default(),
-                renderer,
+                task_files,
                 |_| {},
             );
             session

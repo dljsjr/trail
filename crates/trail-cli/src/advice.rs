@@ -41,8 +41,8 @@ pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     if let Some(error) = error.downcast_ref::<Error>() {
         return cli(error);
     }
-    if let Some(error) = error.downcast_ref::<trail_render::Error>() {
-        return render(error);
+    if let Some(error) = error.downcast_ref::<trail_files::Error>() {
+        return task_files(error);
     }
     if let Some(error) = error.downcast_ref::<trail_backend_gix::Error>() {
         return backend(error);
@@ -141,7 +141,7 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
                 "Use more characters of the ID. These tasks match:{lines}"
             ))
         }
-        trail_commands::Error::CheckRender(error)
+        trail_commands::Error::CheckTaskFiles(error)
         | trail_commands::Error::IdentityConfig(error) => advice(error.as_ref()),
         trail_commands::Error::MissingIdentity(_) => hint(
             "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",
@@ -273,12 +273,12 @@ fn backend(error: &trail_backend_gix::Error) -> Option<Advice> {
     }
 }
 
-fn render(error: &trail_render::Error) -> Option<Advice> {
+fn task_files(error: &trail_files::Error) -> Option<Advice> {
     match error {
-        trail_render::Error::Record(trail_render_record::Error::NewerRecord { .. }) => {
+        trail_files::Error::Manifest(trail_file_manifest::Error::NewerManifest { .. }) => {
             hint(UPDATE_TRAIL)
         }
-        trail_render::Error::Record(trail_render_record::Error::Record { .. }) => hint(
+        trail_files::Error::Manifest(trail_file_manifest::Error::InvalidManifest { .. }) => hint(
             "Copy any edits you made to task files somewhere safe, then delete it. Trail will write a new record and fresh task files.",
         ),
         _ => None,

@@ -1,18 +1,26 @@
 mod blocks;
 
 use trail_drift::{HeldReason, IdentityKey, ImportPlan, PageContext, PageKeys, PageKind};
+use trail_file_format::{ParsedFile, parse};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
-use trail_page::{Page, parse};
 use trail_payload::{Assignment, Relation};
 use trail_vocab::Vocabulary;
 
-fn compare(edited: &Page, base: &Page, tip: &Page) -> Result<Vec<Assignment>, HeldReason> {
+fn compare(
+    edited: &ParsedFile,
+    base: &ParsedFile,
+    tip: &ParsedFile,
+) -> Result<Vec<Assignment>, HeldReason> {
     plan(edited, base, tip).map(|plan| plan.assignments)
 }
 
-fn plan(edited: &Page, base: &Page, tip: &Page) -> Result<ImportPlan, HeldReason> {
+fn plan(
+    edited: &ParsedFile,
+    base: &ParsedFile,
+    tip: &ParsedFile,
+) -> Result<ImportPlan, HeldReason> {
     let no_keys = DisplayKeys::new(&[], Default::default());
     let keys = PageKeys {
         tasks: &no_keys,
@@ -32,11 +40,11 @@ fn plan(edited: &Page, base: &Page, tip: &Page) -> Result<ImportPlan, HeldReason
     )
 }
 
-fn task(fields: &str, body: &str) -> Page {
+fn task(fields: &str, body: &str) -> ParsedFile {
     read(&task_text(fields, body))
 }
 
-fn read(text: &str) -> Page {
+fn read(text: &str) -> ParsedFile {
     parse(text, &["related".parse().unwrap()], false).unwrap()
 }
 
@@ -47,7 +55,7 @@ fn task_text(fields: &str, body: &str) -> String {
     )
 }
 
-fn page(title: &str, priority: &str) -> Page {
+fn page(title: &str, priority: &str) -> ParsedFile {
     task(&format!("title: {title}\npriority: {priority}"), "")
 }
 

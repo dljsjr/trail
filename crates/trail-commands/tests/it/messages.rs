@@ -65,7 +65,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (Error::EmptyUpdate, "Nothing to update".to_owned()),
         (
-            Error::Render("bad".into()),
+            Error::WriteTaskFiles("bad".into()),
             "Saved your change, but couldn't update the task files".to_owned(),
         ),
     ];
@@ -93,7 +93,7 @@ fn an_error_from_a_lower_layer_that_says_it_all_is_shown_as_it_is() {
 #[test]
 fn a_task_that_cannot_be_found_and_a_command_that_cannot_run_show_only_the_reason() {
     let not_found = Error::from(ResolveError::NotFound("APP-zzzz".to_owned()));
-    let hand_edited = Error::CheckRender("A task file was edited by hand: x".into());
+    let hand_edited = Error::CheckTaskFiles("A task file was edited by hand: x".into());
 
     assert_eq!(not_found.to_string(), "No task matches `APP-zzzz`");
     assert!(std::error::Error::source(&not_found).is_none());

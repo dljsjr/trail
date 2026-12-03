@@ -1757,6 +1757,7 @@ dependencies = [
  "trail-backend-gix",
  "trail-commands-git",
  "trail-discover",
+ "trail-files",
  "trail-fsync",
  "trail-git-config",
  "trail-id",
@@ -1765,7 +1766,6 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-project",
- "trail-render",
  "trail-repo-check",
  "trail-store",
  "trail-task",
@@ -1795,6 +1795,8 @@ dependencies = [
  "trail-config",
  "trail-conflict",
  "trail-discover",
+ "trail-file-manifest",
+ "trail-files",
  "trail-fsync",
  "trail-gc-guard",
  "trail-git-config",
@@ -1810,8 +1812,6 @@ dependencies = [
  "trail-output",
  "trail-project",
  "trail-prolly",
- "trail-render",
- "trail-render-record",
  "trail-repo-check",
  "trail-store",
  "trail-task",
@@ -1832,6 +1832,7 @@ dependencies = [
  "trail-conflict",
  "trail-conflict-view",
  "trail-drift",
+ "trail-file-format",
  "trail-held-reason",
  "trail-id",
  "trail-identity",
@@ -1842,7 +1843,6 @@ dependencies = [
  "trail-nonce",
  "trail-op",
  "trail-opindex",
- "trail-page",
  "trail-payload",
  "trail-project",
  "trail-projection",
@@ -1939,14 +1939,62 @@ name = "trail-drift"
 version = "0.0.0"
 dependencies = [
  "thiserror",
+ "trail-file-format",
  "trail-id",
  "trail-jcs",
  "trail-keys",
- "trail-page",
  "trail-payload",
  "trail-project",
  "trail-task",
  "trail-vocab",
+]
+
+[[package]]
+name = "trail-file-format"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "thiserror",
+ "trail-id",
+ "trail-jcs",
+ "trail-name",
+ "trail-payload",
+ "trail-timestamp",
+]
+
+[[package]]
+name = "trail-file-manifest"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "tempfile",
+ "thiserror",
+ "trail-atomic-write",
+ "trail-held-reason",
+ "trail-id",
+ "trail-jcs",
+]
+
+[[package]]
+name = "trail-files"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-atomic-write",
+ "trail-commands",
+ "trail-commands-git",
+ "trail-config",
+ "trail-discover",
+ "trail-file-format",
+ "trail-file-manifest",
+ "trail-id",
+ "trail-jcs",
+ "trail-keys",
+ "trail-payload",
+ "trail-project",
+ "trail-repo-check",
+ "trail-task",
+ "trail-testkit",
 ]
 
 [[package]]
@@ -2125,19 +2173,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-page"
-version = "0.0.0"
-dependencies = [
- "proptest",
- "thiserror",
- "trail-id",
- "trail-jcs",
- "trail-name",
- "trail-payload",
- "trail-timestamp",
-]
-
-[[package]]
 name = "trail-payload"
 version = "0.0.0"
 dependencies = [
@@ -2183,41 +2218,6 @@ dependencies = [
  "trail-chunking",
  "trail-id",
  "trail-op",
-]
-
-[[package]]
-name = "trail-render"
-version = "0.0.0"
-dependencies = [
- "thiserror",
- "trail-atomic-write",
- "trail-commands",
- "trail-commands-git",
- "trail-config",
- "trail-discover",
- "trail-id",
- "trail-jcs",
- "trail-keys",
- "trail-page",
- "trail-payload",
- "trail-project",
- "trail-render-record",
- "trail-repo-check",
- "trail-task",
- "trail-testkit",
-]
-
-[[package]]
-name = "trail-render-record"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "tempfile",
- "thiserror",
- "trail-atomic-write",
- "trail-held-reason",
- "trail-id",
- "trail-jcs",
 ]
 
 [[package]]

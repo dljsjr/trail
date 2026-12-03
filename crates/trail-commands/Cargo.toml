@@ -26,7 +26,7 @@ trail-keys = { path = "../trail-keys" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
-trail-page = { path = "../trail-page" }
+trail-file-format = { path = "../trail-file-format" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-projection = { path = "../trail-projection" }

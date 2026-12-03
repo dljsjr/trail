@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use trail_name::{InvalidName, Name};
 
-/// Names that rendered files use for other purposes (storage spec 4.2). The
+/// Names that task files use for other purposes (storage spec 4.2). The
 /// relation types of format 1 are among them, so a field never equals one.
 const RESERVED: [&str; 9] = [
     "body",

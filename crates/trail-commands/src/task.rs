@@ -8,7 +8,7 @@ use trail_task::{Changes, Draft, Edit, Patch};
 use trail_vocab::{TaskResolution, TaskStatus};
 
 use crate::{
-    BoardRenderer, Error, IdentityConfig, Session, StoreView, TaskView,
+    Error, IdentityConfig, Session, StoreView, TaskFiles, TaskView,
     project::resolve_project,
     state::{Entity, State},
     write::{Change, Command, EntityEdits},
@@ -21,7 +21,7 @@ pub struct TaskFilter<'a> {
     pub parent: Option<&'a TaskRef>,
 }
 
-impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
+impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
     pub fn task_create(
         &mut self,
         project: &ProjectKey,

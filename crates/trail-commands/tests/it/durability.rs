@@ -2,7 +2,7 @@ use std::{cell::RefCell, io, rc::Rc};
 
 use trail_backend::{Backend, CommitMeta};
 use trail_backend_mem::Mem;
-use trail_commands::{BoardRenderer, Error, IdentityConfig, RenderError, Session, StoreView};
+use trail_commands::{Error, IdentityConfig, Session, StoreView, TaskFiles, TaskFilesError};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
@@ -316,21 +316,21 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
 
 struct Drifted;
 
-impl BoardRenderer for Drifted {
-    fn before_read(
+impl TaskFiles for Drifted {
+    fn check_unchanged(
         &mut self,
         _: Option<EntityId>,
-    ) -> Result<trail_commands::ReadCheck, RenderError> {
+    ) -> Result<trail_commands::ReadCheck, TaskFilesError> {
         Err(io::Error::other("Couldn't read APP/a.md").into())
     }
-    fn scan(
+    fn find_edits(
         &self,
-        _: &trail_commands::RenderedPages,
-    ) -> Result<Option<trail_commands::DriftScan>, RenderError> {
+        _: &trail_commands::FilesByPath,
+    ) -> Result<Option<trail_commands::DriftScan>, TaskFilesError> {
         Err(io::Error::other("Couldn't read APP/a.md").into())
     }
-    fn after_write(&mut self, _: &StoreView) -> Result<(), RenderError> {
-        panic!("cannot render over drift")
+    fn write(&mut self, _: &StoreView) -> Result<(), TaskFilesError> {
+        panic!("cannot write over drift")
     }
 }
 
@@ -348,11 +348,11 @@ fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
 
     let error = session.project_create(project("APP")).unwrap_err();
 
-    assert!(matches!(error, Error::CheckRender(_)));
+    assert!(matches!(error, Error::CheckTaskFiles(_)));
     assert_eq!(repo.tip(IDENTITIES).unwrap(), None);
     assert_eq!(repo.tip(PROJECTS).unwrap(), None);
     assert!(matches!(
         session.task_list(Default::default()),
-        Err(Error::CheckRender(_))
+        Err(Error::CheckTaskFiles(_))
     ));
 }

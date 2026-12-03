@@ -12,7 +12,7 @@ use trail_payload::{
 };
 
 use crate::{
-    BoardRenderer, Error, IdentityConfig, Label, Session,
+    Error, IdentityConfig, Label, Session, TaskFiles,
     state::{State, identity_reference, task_label},
 };
 
@@ -116,7 +116,7 @@ pub enum FieldValue {
     Value(Value),
 }
 
-impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
+impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
     /// The changes of a task in log order (storage spec 7.1).
     pub fn task_history(&mut self, task: &TaskRef) -> Result<Vec<Change>, Error> {
         let (state, id) = self.read_task(task)?;

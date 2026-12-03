@@ -23,7 +23,7 @@ trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
-trail-render = { path = "../trail-render" }
+trail-files = { path = "../trail-files" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }

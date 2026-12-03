@@ -12,7 +12,7 @@ use trail_store::{Locked, NewOperation, RefObserver, Txn};
 use trail_vocab::Vocabulary;
 
 use crate::{
-    BoardRenderer, Error, IdentityConfig, Notice, Session, StoreView, commit_meta,
+    Error, IdentityConfig, Notice, Session, StoreView, TaskFiles, commit_meta,
     drift::HeldFiles,
     now,
     state::{Entity, State, task_label, text},
@@ -247,14 +247,14 @@ pub(crate) struct LockedSession<'a, B: Backend, C, R> {
     pub lock: Locked<'a, B>,
     pub observer: &'a mut dyn RefObserver<B::Id>,
     pub config: &'a C,
-    pub renderer: &'a mut R,
+    pub task_files: &'a mut R,
     pub vocabulary: &'a Vocabulary,
     pub notices: &'a mut Vec<Notice>,
     pub state: State,
     pub held: HeldFiles,
 }
 
-impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedSession<'_, B, C, R> {
+impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
     fn edit_access(&self) -> EditAccess<'_> {
         EditAccess {
             state: &self.state,
@@ -265,7 +265,9 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedSession<'_, B, C, R>
     pub fn finish(&mut self) -> Result<StoreView, Error> {
         self.state = State::read(self.store)?;
         let view = self.state.view();
-        self.renderer.after_write(&view).map_err(Error::Render)?;
+        self.task_files
+            .write(&view)
+            .map_err(Error::WriteTaskFiles)?;
         Ok(view)
     }
 
@@ -323,7 +325,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedSession<'_, B, C, R>
     }
 }
 
-impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
+impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
     pub(crate) fn lock(&mut self) -> Result<LockedSession<'_, B, C, R>, Error> {
         self.lock_with(|_, _| Ok(())).map(|(session, ())| session)
     }
@@ -353,7 +355,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
             lock,
             observer: self.observer.as_mut(),
             config: &self.clone_config,
-            renderer: &mut self.renderer,
+            task_files: &mut self.task_files,
             vocabulary: &self.vocabulary,
             notices: &mut self.notices,
             state,

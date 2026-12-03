@@ -74,7 +74,7 @@ pub enum Error {
     #[error(transparent)]
     Task(#[from] trail_task::Error),
     #[error(transparent)]
-    CheckRender(RenderError),
+    CheckTaskFiles(TaskFilesError),
     #[error("Trail's record of the task files has an invalid Git commit ID: {0}")]
     RecordedTip(String),
     #[error("Can't {action} `{key}` while its file has an edit Trail can't import: {}", path.display())]
@@ -86,7 +86,7 @@ pub enum Error {
         source: std::sync::Arc<drift::FileRefusal>,
     },
     #[error("Saved your change, but couldn't update the task files")]
-    Render(#[source] RenderError),
+    WriteTaskFiles(#[source] TaskFilesError),
 }
 
 /// The clone's setting is read and changed under the same lock as the entity write.
@@ -96,15 +96,15 @@ pub trait IdentityConfig {
     fn set_identity(&self, identity: EntityId) -> Result<(), BoxError>;
 }
 
-pub type RenderError = Box<dyn StdError + Send + Sync>;
+pub type TaskFilesError = Box<dyn StdError + Send + Sync>;
 
-pub struct RenderedPage {
+pub struct FileContents {
     pub entity: EntityId,
     pub bytes: Vec<u8>,
     pub body_in_conflict: bool,
 }
 
-pub type RenderedPages = BTreeMap<String, RenderedPage>;
+pub type FilesByPath = BTreeMap<String, FileContents>;
 
 #[derive(Debug)]
 pub enum ReadCheck {
@@ -156,27 +156,27 @@ pub enum Notice {
 
 /// The session scans and updates files under the lock. Reads check for a
 /// mismatch before taking the lock.
-pub trait BoardRenderer {
-    fn before_read(&mut self, _: Option<EntityId>) -> Result<ReadCheck, RenderError> {
+pub trait TaskFiles {
+    fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
         Ok(ReadCheck::Unchanged(Vec::new()))
     }
-    fn after_write(&mut self, view: &StoreView) -> Result<(), RenderError>;
+    fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError>;
 
-    fn pages(&self, _: &StoreView) -> Result<RenderedPages, RenderError> {
+    fn contents(&self, _: &StoreView) -> Result<FilesByPath, TaskFilesError> {
         Ok(BTreeMap::new())
     }
 
-    fn scan(&self, _: &RenderedPages) -> Result<Option<DriftScan>, RenderError> {
+    fn find_edits(&self, _: &FilesByPath) -> Result<Option<DriftScan>, TaskFilesError> {
         Ok(None)
     }
 
-    fn after_import(&mut self, _: &StoreView, _: Vec<CheckedFile>) -> Result<(), RenderError> {
+    fn after_import(&mut self, _: &StoreView, _: Vec<CheckedFile>) -> Result<(), TaskFilesError> {
         Ok(())
     }
 }
 
-impl BoardRenderer for () {
-    fn after_write(&mut self, _: &StoreView) -> Result<(), RenderError> {
+impl TaskFiles for () {
+    fn write(&mut self, _: &StoreView) -> Result<(), TaskFilesError> {
         Ok(())
     }
 }
@@ -185,17 +185,17 @@ pub struct Session<B: Backend, C, R> {
     store: Store<B>,
     observer: Box<dyn RefObserver<B::Id>>,
     clone_config: C,
-    renderer: R,
+    task_files: R,
     vocabulary: Vocabulary,
     waiting: Wait,
     notices: Vec<Notice>,
 }
 
-impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
+impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
     pub fn init(
         backend: B,
         clone_config: C,
-        renderer: R,
+        task_files: R,
         minimum: MinKeyLength,
         waiting: impl Fn(&dyn Display) + 'static,
     ) -> Result<Self, Error> {
@@ -203,20 +203,20 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
         let now = now()?;
         let meta = commit_meta(user.name(), user.email(), now, "Initialize Trail");
         let store = Store::init(backend, minimum, &meta, &waiting, &mut ())?;
-        Ok(Self::open(store, clone_config, renderer, waiting))
+        Ok(Self::open(store, clone_config, task_files, waiting))
     }
 
     pub fn open(
         store: Store<B>,
         clone_config: C,
-        renderer: R,
+        task_files: R,
         waiting: impl Fn(&dyn Display) + 'static,
     ) -> Self {
         Self {
             store,
             observer: Box::new(()),
             clone_config,
-            renderer,
+            task_files,
             vocabulary: Vocabulary::format_1(),
             waiting: Box::new(waiting),
             notices: Vec::new(),
@@ -247,9 +247,9 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
         state: Option<State>,
     ) -> Result<(State, drift::HeldFiles), Error> {
         match self
-            .renderer
-            .before_read(entity)
-            .map_err(Error::CheckRender)?
+            .task_files
+            .check_unchanged(entity)
+            .map_err(Error::CheckTaskFiles)?
         {
             ReadCheck::Unchanged(held) => {
                 let state = match state {

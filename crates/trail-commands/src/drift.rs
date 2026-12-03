@@ -6,18 +6,18 @@ use std::{
 
 use trail_backend::Backend;
 use trail_drift::{IdentityKey, PageContext, PageKeys, PageKind};
+use trail_file_format::ParsedFile;
 use trail_held_reason::{Diagnostic, RefusalKind};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
 use trail_op::EntityType;
-use trail_page::Page;
 use trail_payload::{Assignment, RelationType, Target};
 use trail_vocab::Vocabulary;
 
 use crate::{
-    BoardRenderer, CheckedFile, EditedFile, Error, IdentityConfig, Notice, ReadHeld, RenderedPage,
-    RenderedPages, StoreTips,
+    CheckedFile, EditedFile, Error, FileContents, FilesByPath, IdentityConfig, Notice, ReadHeld,
+    StoreTips, TaskFiles,
     state::{State, task_label, text},
     write::{EntityEdits, LockedSession, open_conflicts_for},
 };
@@ -27,7 +27,7 @@ pub enum FileRefusal {
     #[error("The file isn't UTF-8 text")]
     Encoding(#[from] std::str::Utf8Error),
     #[error(transparent)]
-    Page(#[from] trail_page::Error),
+    Page(#[from] trail_file_format::Error),
     #[error(transparent)]
     Edit(#[from] trail_drift::HeldReason),
     #[error("Trail doesn't have a record of what this file showed before the edit")]
@@ -238,13 +238,17 @@ fn open_note(state: &State, id: OpId) -> Result<Option<NoteResolution>, FileRefu
     Ok(None)
 }
 
-impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedSession<'_, B, C, R> {
+impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
     pub fn prelude(&mut self) -> Result<(), Error> {
-        let tip_pages = self
-            .renderer
-            .pages(&self.state.view())
-            .map_err(Error::CheckRender)?;
-        let Some(scan) = self.renderer.scan(&tip_pages).map_err(Error::CheckRender)? else {
+        let tip_contents = self
+            .task_files
+            .contents(&self.state.view())
+            .map_err(Error::CheckTaskFiles)?;
+        let Some(scan) = self
+            .task_files
+            .find_edits(&tip_contents)
+            .map_err(Error::CheckTaskFiles)?
+        else {
             return Ok(());
         };
         for tips in &scan.recorded_tips {
@@ -256,7 +260,7 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedSession<'_, B, C, R>
             let result = if let Some(base) = &file.base {
                 let tip = Materialized {
                     state: &self.state,
-                    pages: &tip_pages,
+                    contents: &tip_contents,
                 };
                 for tips in [&base.rendered].into_iter().chain(&base.intended) {
                     if tips != self.state.tips()
@@ -264,19 +268,19 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedSession<'_, B, C, R>
                             bases.entry(tips.clone())
                     {
                         let state = State::read_at(self.store, tips)?;
-                        let pages = self
-                            .renderer
-                            .pages(&state.view())
-                            .map_err(Error::CheckRender)?;
-                        entry.insert((state, pages));
+                        let contents = self
+                            .task_files
+                            .contents(&state.view())
+                            .map_err(Error::CheckTaskFiles)?;
+                        entry.insert((state, contents));
                     }
                 }
                 let snapshot = |tips: &StoreTips| {
                     if tips == self.state.tips() {
                         tip
                     } else {
-                        let (state, pages) = &bases[tips];
-                        Materialized { state, pages }
+                        let (state, contents) = &bases[tips];
+                        Materialized { state, contents }
                     }
                 };
                 compare_file(
@@ -320,16 +324,16 @@ impl<B: Backend, C: IdentityConfig, R: BoardRenderer> LockedSession<'_, B, C, R>
             checked.push(CheckedFile { file, result });
         }
         self.import(edits)?;
-        self.renderer
+        self.task_files
             .after_import(&self.state.view(), checked)
-            .map_err(Error::CheckRender)
+            .map_err(Error::CheckTaskFiles)
     }
 }
 
 #[derive(Clone, Copy)]
 struct Materialized<'a> {
     state: &'a State,
-    pages: &'a RenderedPages,
+    contents: &'a FilesByPath,
 }
 
 fn compare_file(
@@ -340,8 +344,8 @@ fn compare_file(
     intended: Option<Materialized<'_>>,
     vocabulary: &Vocabulary,
 ) -> Result<FileEdit, FileRefusal> {
-    let tip_pages = tip.pages;
-    let base_pages = base.pages;
+    let tip_contents = tip.contents;
+    let base_contents = base.contents;
     let tip = tip.state;
     let base = base.state;
     let (ty, kind) = if tip.tasks.contains_key(&entity) {
@@ -354,8 +358,8 @@ fn compare_file(
         return Err(FileRefusal::NewerTarget);
     }
     let ancestor = base.entity(ty, entity).ok_or(FileRefusal::MissingBase)?;
-    let base_page = page_of(base_pages, entity).ok_or(FileRefusal::MissingBase)?;
-    let tip_page = page_of(tip_pages, entity).ok_or(FileRefusal::MissingTarget)?;
+    let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
+    let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;
     let relations: Vec<RelationType> = if matches!(kind, PageKind::Task) {
         let mut types: Vec<_> = vocabulary
             .relation_types()
@@ -387,16 +391,16 @@ fn compare_file(
     } else {
         Vec::new()
     };
-    let intended_page = intended.and_then(|snapshot| page_of(snapshot.pages, entity));
-    let edited = trail_page::parse(
+    let intended_file = intended.and_then(|snapshot| contents_of(snapshot.contents, entity));
+    let edited = trail_file_format::parse(
         std::str::from_utf8(bytes)?,
         &relations,
-        base_page.body_in_conflict || intended_page.is_some_and(|page| page.body_in_conflict),
+        base_file.body_in_conflict || intended_file.is_some_and(|file| file.body_in_conflict),
     )?;
-    let base_page = parse_rendered(base_page, &relations)?;
-    let tip_page = parse_rendered(tip_page, &relations)?;
-    let intended_page = intended_page
-        .map(|page| parse_rendered(page, &relations))
+    let base_file = parse_written(base_file, &relations)?;
+    let tip_file = parse_written(tip_file, &relations)?;
+    let intended_file = intended_file
+        .map(|file| parse_written(file, &relations))
         .transpose()?;
     let base_entries = base.key_entries();
     let tip_entries = tip.key_entries();
@@ -415,10 +419,10 @@ fn compare_file(
     let intended_identities = intended_state
         .zip(intended_aliases.as_ref())
         .map(|(state, aliases)| identity_keys(state, aliases));
-    let alternate = intended_page
+    let alternate = intended_file
         .as_ref()
         .zip(intended_tasks.as_ref().zip(intended_identities.as_deref()))
-        .map(|(page, (tasks, identities))| (page, PageKeys { tasks, identities }));
+        .map(|(file, (tasks, identities))| (file, PageKeys { tasks, identities }));
     let context = PageContext {
         kind,
         base: PageKeys {
@@ -432,7 +436,7 @@ fn compare_file(
         alternate,
         vocabulary,
     };
-    let plan = trail_drift::compare(&edited, &base_page, &tip_page, &context)?;
+    let plan = trail_drift::compare(&edited, &base_file, &tip_file, &context)?;
     let replacements = plan.replacements.into_iter().filter(|assignment| {
         let part = assignment.part();
         open_conflicts_for(latest, &part).next().is_some()
@@ -469,15 +473,18 @@ fn compare_file(
     })
 }
 
-fn page_of(pages: &RenderedPages, entity: EntityId) -> Option<&RenderedPage> {
-    pages.values().find(|page| page.entity == entity)
+fn contents_of(contents: &FilesByPath, entity: EntityId) -> Option<&FileContents> {
+    contents.values().find(|file| file.entity == entity)
 }
 
-fn parse_rendered(page: &RenderedPage, relations: &[RelationType]) -> Result<Page, FileRefusal> {
-    Ok(trail_page::parse(
-        std::str::from_utf8(&page.bytes)?,
+fn parse_written(
+    file: &FileContents,
+    relations: &[RelationType],
+) -> Result<ParsedFile, FileRefusal> {
+    Ok(trail_file_format::parse(
+        std::str::from_utf8(&file.bytes)?,
         relations,
-        page.body_in_conflict,
+        file.body_in_conflict,
     )?)
 }
 

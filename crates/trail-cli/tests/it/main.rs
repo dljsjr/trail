@@ -6,9 +6,9 @@ mod history;
 mod init;
 mod opindex;
 mod projects;
-mod render;
 mod sharing;
 mod sync;
+mod task_files;
 mod tasks;
 
 use std::io::Write;

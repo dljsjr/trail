@@ -1,0 +1,22 @@
+[package]
+name = "trail-file-format"
+description = "Write and parse task and project files (storage spec 13.2 to 13.5, 13.7)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "domain"
+
+[dependencies]
+thiserror.workspace = true
+trail-id = { path = "../trail-id" }
+trail-jcs = { path = "../trail-jcs" }
+trail-name = { path = "../trail-name" }
+trail-payload = { path = "../trail-payload" }
+trail-timestamp = { path = "../trail-timestamp" }
+
+[dev-dependencies]
+proptest.workspace = true

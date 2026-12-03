@@ -72,7 +72,7 @@ fn repo() -> Trail {
     trail
 }
 
-fn refresh_pages(trail: &Trail) {
+fn refresh_task_files(trail: &Trail) {
     trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
 }
 
@@ -80,7 +80,7 @@ fn task_file(trail: &Trail, task: &Item) -> std::path::PathBuf {
     trail.dir.join(format!(".trail/tasks/APP/{}.md", task.key))
 }
 
-fn task_page(trail: &Trail, task: &Item) -> String {
+fn read_task_file(trail: &Trail, task: &Item) -> String {
     std::fs::read_to_string(task_file(trail, task)).unwrap()
 }
 
@@ -203,10 +203,10 @@ fn resolving_an_unknown_kind_checks_targets_not_the_kind_or_home_log_alone() {
 }
 
 #[test]
-fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_rendering() {
+fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_the_file_was_written() {
     let trail = repo();
     let (task, conflict) = priority_conflict(&trail);
-    let page = task_page(&trail, &task);
+    let page = read_task_file(&trail, &task);
     assert!(page.contains("priority: MEDIUM\n"));
     std::fs::write(
         task_file(&trail, &task),
@@ -221,7 +221,7 @@ fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_rendering() {
     let last = history.as_array().unwrap().last().unwrap();
     assert_eq!(last["source"], "manual_edit");
     assert_eq!(last["resolves"], json!([conflict.to_string()]));
-    assert!(task_page(&trail, &task).contains("priority: HIGH\n"));
+    assert!(read_task_file(&trail, &task).contains("priority: HIGH\n"));
 }
 
 fn resolve_priority(task: &Item, id: OpId, value: &str) -> Record {
@@ -279,7 +279,11 @@ fn records(trail: &Trail, ty: EntityType, id: EntityId) -> Vec<Record> {
 }
 
 fn remove_note(trail: &Trail, task: &Item, id: OpId) -> String {
-    replace_block(&task_page(trail, task), &format!("rule some_rule {id}"), "")
+    replace_block(
+        &read_task_file(trail, task),
+        &format!("rule some_rule {id}"),
+        "",
+    )
 }
 
 fn replace_block(text: &str, label: &str, plain: &str) -> String {
@@ -295,11 +299,11 @@ fn replace_block(text: &str, label: &str, plain: &str) -> String {
 fn replacing_a_field_block_with_the_projected_value_imports_one_resolving_write() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let before = trail.json(&["task", "show", &task.key]);
     let selected = before["priority"].as_str().unwrap();
     let edited = replace_block(
-        &task_page(&trail, &task),
+        &read_task_file(&trail, &task),
         "field priority",
         &format!("priority: {selected}\n"),
     );
@@ -314,17 +318,17 @@ fn replacing_a_field_block_with_the_projected_value_imports_one_resolving_write(
     assert_eq!(records[4]["source"], "manual_edit");
     assert_eq!(records[4]["set"], json!({"priority":selected}));
     assert_eq!(records[4]["resolves"], json!([id.to_string()]));
-    assert!(!task_page(&trail, &task).contains("<<<<<<<"));
+    assert!(!read_task_file(&trail, &task).contains("<<<<<<<"));
 }
 
 #[test]
 fn replacing_a_stale_block_with_the_already_resolved_value_imports_nothing() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     append_records(|| trail.backend(), &[resolve_priority(&task, id, "LOW")]);
     let edited = replace_block(
-        &task_page(&trail, &task),
+        &read_task_file(&trail, &task),
         "field priority",
         "priority: LOW\n",
     );
@@ -347,8 +351,8 @@ fn replacing_a_body_block_with_empty_text_imports_one_resolving_write() {
     let conflict = task.conflict("body", &[&first, &second]);
     let id = conflict.id().to_string();
     append_records(|| trail.backend(), &[first, second, conflict]);
-    refresh_pages(&trail);
-    let edited = replace_block(&task_page(&trail, &task), "body", "");
+    refresh_task_files(&trail);
+    let edited = replace_block(&read_task_file(&trail, &task), "body", "");
     std::fs::write(task_file(&trail, &task), edited).unwrap();
 
     let shown = trail.json(&["task", "show", &task.key]);
@@ -378,9 +382,9 @@ fn replacing_status_uses_the_projected_resolution_even_when_it_has_a_block() {
         || trail.backend(),
         &[ongoing, closed, done, wontfix, status, resolution],
     );
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let edited = replace_block(
-        &task_page(&trail, &task),
+        &read_task_file(&trail, &task),
         "field status",
         "status: COMPLETE\n",
     );
@@ -402,7 +406,7 @@ fn removing_a_note_from_target_files_resolves_once_in_its_home_log() {
         let id = note.id();
         let targets = note_targets(&note);
         append_records(|| trail.backend(), &[note]);
-        refresh_pages(&trail);
+        refresh_task_files(&trail);
         for task in [Some(&peer), also_remove_at_home.then_some(&home)]
             .into_iter()
             .flatten()
@@ -438,9 +442,9 @@ fn a_removed_note_waits_for_its_held_home_without_blocking_other_work() {
     let note = rule_note(EntityType::Task, home.id, &[target.id]);
     let id = note.id();
     append_records(|| trail.backend(), &[note]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let home_path = task_file(&trail, &home);
-    let original_home = task_page(&trail, &home);
+    let original_home = read_task_file(&trail, &home);
     std::fs::write(&home_path, "invalid page").unwrap();
     let edited =
         remove_note(&trail, &target, id).replace("title: Conflict target", "title: Waited title");
@@ -459,8 +463,8 @@ fn a_removed_note_waits_for_its_held_home_without_blocking_other_work() {
     );
     assert_eq!(records(&trail, EntityType::Task, target.id).len(), 1);
     assert_eq!(records(&trail, EntityType::Task, home.id).len(), 2);
-    assert_eq!(task_page(&trail, &target), edited);
-    assert_eq!(task_page(&trail, &home), "invalid page");
+    assert_eq!(read_task_file(&trail, &target), edited);
+    assert_eq!(read_task_file(&trail, &home), "invalid page");
     let held = trail.run(&["task", "show", &target.key]);
     assert_eq!(held.code, 1);
     assert!(
@@ -496,7 +500,7 @@ fn held_note_homes_propagate_before_any_edit_is_staged() {
     let removed = [outer.id(), inner.id()];
     append_records(|| trail.backend(), &[outer]);
     append_records(|| trail.backend(), &[inner]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     std::fs::write(
         task_file(&trail, &first),
         remove_note(&trail, &first, removed[0]),
@@ -532,7 +536,7 @@ fn removing_a_note_already_closed_at_the_tip_does_not_write_another_resolve() {
     let id = note.id();
     let resolution = json!({"parents": [], "targets": note_targets(&note)});
     append_records(|| trail.backend(), &[note]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let resolve = home.record(OpKind::Resolve, 3, &resolution.to_string(), vec![id]);
     let resolve_id = resolve.id();
     append_records(|| trail.backend(), &[resolve]);
@@ -555,7 +559,7 @@ fn a_note_whose_home_has_newer_data_holds_the_whole_file() {
     let note = rule_note(EntityType::Task, home.id, &[peer.id]);
     let id = note.id();
     append_records(|| trail.backend(), &[note]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let future = home.record(OpKind::SetBody, 3, r#"{"body":"Future change"}"#, vec![]);
     let bytes = std::str::from_utf8(future.as_bytes())
         .unwrap()
@@ -580,7 +584,7 @@ fn a_note_whose_home_has_newer_data_holds_the_whole_file() {
     assert!(run.stderr.contains("Hint: Update Trail."), "{}", run.stderr);
     let reopened = trail.run(&["task", "show", &peer.key]);
     assert_eq!(reopened.stderr, run.stderr);
-    assert_eq!(task_page(&trail, &peer), edited);
+    assert_eq!(read_task_file(&trail, &peer), edited);
     assert_eq!(records(&trail, EntityType::Task, peer.id).len(), 1);
     assert_eq!(records(&trail, EntityType::Task, home.id).len(), 3);
 }
@@ -592,7 +596,7 @@ fn closing_an_identity_note_also_works_when_the_writer_needs_a_new_identity() {
     let note = rule_note(EntityType::Identity, task.author, &[task.id]);
     let id = note.id();
     append_records(|| trail.backend(), &[note]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     trail
         .fixture
         .git(&trail.dir, &["config", "--unset", "trail.identity"]);
@@ -617,7 +621,7 @@ fn a_note_removal_and_field_choice_in_one_file_share_one_import_commit() {
     let note = rule_note(EntityType::Task, task.id, &[task.id]);
     let note_id = note.id();
     append_records(|| trail.backend(), &[note]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let before = trail
         .fixture
         .git(&trail.dir, &["rev-parse", "refs/trail/tasks"]);
@@ -662,12 +666,12 @@ fn a_stale_choice_equal_to_the_tip_is_not_subject_to_write_rules() {
     let conflict = task.conflict("field:status", &[&ongoing, &closed]);
     let id = conflict.id();
     append_records(|| trail.backend(), &[ongoing, closed, conflict]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let resolve = task.record(OpKind::Resolve, 4, &format!(r#"{{"parents":[],"targets":[{{"entity":"{}","part":"field:status"}}],"value":"COMPLETE"}}"#, task.id), vec![id]);
     let resolve_id = resolve.id();
     append_records(|| trail.backend(), &[resolve]);
     let edited = replace_block(
-        &task_page(&trail, &task),
+        &read_task_file(&trail, &task),
         "field status",
         "status: COMPLETE\n",
     );
@@ -697,9 +701,9 @@ fn reopening_by_hand_or_command_clears_a_conflicted_resolution() {
         append_records(|| trail.backend(), &[done, wontfix, conflict]);
         id
     });
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     trail.ok(&["task", "update", &cli.key, "--status", "IN PROGRESS"]);
-    let prior = task_page(&trail, &hand);
+    let prior = read_task_file(&trail, &hand);
     assert!(prior.contains("<<<<<<< conflict field resolution"));
     std::fs::write(
         task_file(&trail, &hand),
@@ -747,7 +751,8 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
     assert_eq!(command.code, 1);
     let reason = "A completed task needs a resolution";
     assert!(command.stderr.contains(&format!("Error: {reason}")));
-    let closed = task_page(&trail, &task).replace("status: NOT STARTED\n", "status: COMPLETE\n");
+    let closed =
+        read_task_file(&trail, &task).replace("status: NOT STARTED\n", "status: COMPLETE\n");
     std::fs::write(&file, &closed).unwrap();
     let refused = trail.run(&show);
     assert_eq!(refused.code, 1);
@@ -759,7 +764,7 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
     )
     .unwrap();
     assert_eq!(trail.json(&show)["resolution"], "DONE");
-    let reopened = task_page(&trail, &task)
+    let reopened = read_task_file(&trail, &task)
         .replace("status: COMPLETE\n", "status: IN PROGRESS\n")
         .replace("resolution: DONE\n", "resolution: WONTFIX\n");
     std::fs::write(&file, &reopened).unwrap();
@@ -781,10 +786,10 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
 fn a_stale_replacement_that_differs_from_the_tip_is_still_a_write() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     append_records(|| trail.backend(), &[resolve_priority(&task, id, "LOW")]);
     let edited = replace_block(
-        &task_page(&trail, &task),
+        &read_task_file(&trail, &task),
         "field priority",
         "priority: HIGH\n",
     );
@@ -800,10 +805,10 @@ fn a_stale_replacement_that_differs_from_the_tip_is_still_a_write() {
 }
 
 #[test]
-fn a_replacement_names_conflicts_that_are_open_at_the_tip_not_the_rendered_ones() {
+fn a_replacement_names_conflicts_that_are_open_at_the_tip_not_the_written_ones() {
     let trail = repo();
     let (task, old_id) = priority_conflict(&trail);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let resolve = resolve_priority(&task, old_id, "LOW");
     let high = task.record(
         OpKind::SetField,
@@ -826,7 +831,7 @@ fn a_replacement_names_conflicts_that_are_open_at_the_tip_not_the_rendered_ones(
     };
     append_records(|| trail.backend(), &[resolve, high, medium, new_conflict]);
     let edited = replace_block(
-        &task_page(&trail, &task),
+        &read_task_file(&trail, &task),
         "field priority",
         &format!("priority: {chosen}\n"),
     );
@@ -983,9 +988,9 @@ fn body_conflicts_are_written_after_frontmatter_and_listed_in_show() {
     .map(|payload| task.record(OpKind::SetBody, 2, payload, vec![]));
     let conflict = task.conflict("body", &[&first, &second, &third]);
     append_records(|| trail.backend(), &[first, second, third, conflict]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
 
-    let page = task_page(&trail, &task);
+    let page = read_task_file(&trail, &task);
     assert!(page.ends_with("---\n\n<<<<<<< conflict body\n+++++++ side 1 of 3\nFirst\n------- base\n+++++++ side 2 of 3\nSecond\n+++++++ side 3 of 3\nThird\n\n>>>>>>> conflict body ends\n"), "{page}");
     let shown = trail.json(&["task", "show", &task.key]);
     assert_eq!(shown["conflicts"][0]["base"], "");
@@ -1001,19 +1006,19 @@ fn body_conflicts_are_written_after_frontmatter_and_listed_in_show() {
 }
 
 #[test]
-fn a_hand_edit_inside_a_rendered_body_conflict_is_held_without_writing_a_change() {
+fn a_hand_edit_inside_a_body_conflict_is_held_without_writing_a_change() {
     let trail = repo();
     let task = Item::new(&trail, "Body conflict");
     let [first, second] = [r#"{"body":"Body side one"}"#, r#"{"body":"Body side two"}"#]
         .map(|payload| task.record(OpKind::SetBody, 2, payload, vec![]));
     let conflict = task.conflict("body", &[&first, &second]);
     append_records(|| trail.backend(), &[first, second, conflict]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
     let path = trail.dir.join(format!(".trail/tasks/APP/{}.md", task.key));
-    let rendered = task_page(&trail, &task);
-    assert!(rendered.contains("<<<<<<< conflict body"));
-    let edited = rendered.replace("\nBody side one\n", "\nChanged inside the block\n");
-    assert_ne!(edited, rendered);
+    let written = read_task_file(&trail, &task);
+    assert!(written.contains("<<<<<<< conflict body"));
+    let edited = written.replace("\nBody side one\n", "\nChanged inside the block\n");
+    assert_ne!(edited, written);
     std::fs::write(&path, &edited).unwrap();
     let before = trail.git(&["rev-parse", "refs/trail/tasks"]);
 
@@ -1034,7 +1039,7 @@ fn a_hand_edit_inside_a_rendered_body_conflict_is_held_without_writing_a_change(
 }
 
 #[test]
-fn a_rule_note_in_a_task_log_is_written_on_the_target_project_page() {
+fn a_rule_note_in_a_task_log_is_written_in_the_target_project_file() {
     let trail = repo();
     let task = Item::new(&trail, "Task with a rule conflict");
     let project = trail.json(&["project", "show", "APP"]);
@@ -1047,13 +1052,13 @@ fn a_rule_note_in_a_task_log_is_written_on_the_target_project_page() {
     let note = task.record(OpKind::Conflict, 2, &format!(r#"{{"kind":"rule","metadata":{{"rule":"future_rule"}},"parents":["{}"],"targets":[{}]}}"#, task.id, targets.join(",")), vec![]);
     let id = note.id();
     append_records(|| trail.backend(), &[note]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
 
     let marker = format!("<<<<<<< conflict rule future_rule {id}");
-    let project_page =
+    let project_contents =
         std::fs::read_to_string(trail.dir.join(".trail/tasks/APP/PROJECT.md")).unwrap();
-    assert!(project_page.contains(&marker), "{project_page}");
-    assert!(task_page(&trail, &task).contains(&marker));
+    assert!(project_contents.contains(&marker), "{project_contents}");
+    assert!(read_task_file(&trail, &task).contains(&marker));
     assert_eq!(
         trail.json(&["task", "show", &task.key])["conflicts"],
         json!([{"kind":"rule", "id":id.to_string(), "rule":"future_rule"}])
@@ -1081,9 +1086,9 @@ fn an_identity_conflict_shows_known_labels_and_the_full_id_of_a_missing_identity
     });
     let conflict = task.conflict("field:assignee", &[&first, &second]);
     append_records(|| trail.backend(), &[first, second, conflict]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
 
-    let page = task_page(&trail, &task);
+    let page = read_task_file(&trail, &task);
     assert!(page.contains("assignee: Test User\n"), "{page}");
     assert!(page.contains(&format!("assignee: {missing}\n")), "{page}");
     let shown = trail.json(&["task", "show", &task.key]);
@@ -1117,9 +1122,9 @@ fn a_placement_conflict_uses_the_normal_project_and_parent_labels() {
     let conflict = task.conflict("placement", &[&bug, &child]);
     let placement_conflict = conflict.id();
     append_records(|| trail.backend(), &[bug, child, conflict]);
-    refresh_pages(&trail);
+    refresh_task_files(&trail);
 
-    let page = task_page(&trail, &task);
+    let page = read_task_file(&trail, &task);
     assert!(
         page.contains(&format!(
             "project: APP\nkind: SUBTASK\nparent: {}\n",
@@ -1178,11 +1183,11 @@ fn a_placement_conflict_uses_the_normal_project_and_parent_labels() {
 }
 
 #[test]
-fn a_rendered_task_shows_the_conflict_instead_of_the_projected_field() {
+fn a_task_file_shows_the_conflict_instead_of_the_projected_field() {
     let trail = repo();
     let (task, _) = priority_conflict(&trail);
-    refresh_pages(&trail);
-    let page = task_page(&trail, &task);
+    refresh_task_files(&trail);
+    let page = read_task_file(&trail, &task);
 
     assert!(
         page.contains(

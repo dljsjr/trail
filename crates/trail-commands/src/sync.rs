@@ -8,7 +8,7 @@ use trail_op::{EntityType, Record};
 use trail_opindex::{OpIndex, SaveError};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store};
 
-use crate::{BoardRenderer, BoxError, Error, IdentityConfig, Session, now};
+use crate::{BoxError, Error, IdentityConfig, Session, TaskFiles, now};
 
 #[derive(Debug)]
 pub struct SyncReport {
@@ -25,7 +25,7 @@ pub struct Integrated {
 
 const ORDER: [EntityType; 3] = [EntityType::Identity, EntityType::Project, EntityType::Task];
 
-impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: BoardRenderer> Session<B, C, R> {
+impl<B: Backend<Id: FromStr>, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
     pub fn integrate(
         &mut self,
         remote: &RemoteName,

@@ -2,10 +2,10 @@ use std::{error::Error as _, fmt::Display, iter, path::Path};
 
 use trail_commands_git::GitSession;
 use trail_config::MinKeyLength;
+use trail_files::TaskDirectory;
 use trail_git_config::PruneExpireWarning;
 use trail_opindex::SaveError;
 use trail_output::Format;
-use trail_render::Renderer;
 use trail_repo_check::Checked;
 
 use trail_commands::{Notice, TaskFilter};
@@ -26,12 +26,12 @@ pub fn run(cli: Cli) -> Result<String, Error> {
     } = cli;
     match command {
         Command::Init => {
-            let (checked, renderer) = prepare(&directory)?;
+            let (checked, task_files) = prepare(&directory)?;
             let repository = checked.location().common_dir().to_owned();
             let (_, warning) = trail_commands_git::init(
                 checked,
                 MinKeyLength::default(),
-                renderer,
+                task_files,
                 notify,
                 warn_unsaved,
             )?;
@@ -39,10 +39,10 @@ pub fn run(cli: Cli) -> Result<String, Error> {
             Ok(format.initialized(&repository))
         }
         Command::Sync { remote } => {
-            let (checked, renderer) = prepare(&directory)?;
+            let (checked, task_files) = prepare(&directory)?;
             let report = trail_commands_git::sync(
                 checked,
-                renderer,
+                task_files,
                 remote,
                 notify,
                 warn_unsaved,
@@ -61,7 +61,7 @@ pub fn run(cli: Cli) -> Result<String, Error> {
 }
 
 fn project(
-    session: &mut GitSession<Renderer>,
+    session: &mut GitSession<TaskDirectory>,
     format: Format,
     command: ProjectCommand,
 ) -> Result<String, Error> {
@@ -81,7 +81,7 @@ fn project(
 }
 
 fn task(
-    session: &mut GitSession<Renderer>,
+    session: &mut GitSession<TaskDirectory>,
     format: Format,
     command: TaskCommand,
 ) -> Result<String, Error> {
@@ -140,7 +140,7 @@ fn task(
 
 fn with_session(
     directory: &Path,
-    command: impl FnOnce(&mut GitSession<Renderer>) -> Result<String, Error>,
+    command: impl FnOnce(&mut GitSession<TaskDirectory>) -> Result<String, Error>,
 ) -> Result<String, Error> {
     let mut session = open(directory)?;
     let result = command(&mut session);
@@ -168,15 +168,15 @@ fn report_notices(notices: Vec<Notice>) {
     }
 }
 
-fn prepare(directory: &Path) -> Result<(Checked, Renderer), Error> {
+fn prepare(directory: &Path) -> Result<(Checked, TaskDirectory), Error> {
     let checked = trail_repo_check::check(trail_discover::discover(directory)?)?;
-    let renderer = Renderer::for_working_tree(checked.location());
-    Ok((checked, renderer))
+    let task_files = TaskDirectory::for_working_tree(checked.location());
+    Ok((checked, task_files))
 }
 
-fn open(directory: &Path) -> Result<GitSession<Renderer>, Error> {
-    let (checked, renderer) = prepare(directory)?;
-    let (session, warning) = trail_commands_git::open(checked, renderer, notify, warn_unsaved)?;
+fn open(directory: &Path) -> Result<GitSession<TaskDirectory>, Error> {
+    let (checked, task_files) = prepare(directory)?;
+    let (session, warning) = trail_commands_git::open(checked, task_files, notify, warn_unsaved)?;
     warn(warning);
     Ok(session)
 }

@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
+use trail_file_format::{BlockLabel, BlockPart, Entry, NoteLabel, ParsedFile};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, InvalidTaskRef, ResolveError};
-use trail_page::{BlockLabel, BlockPart, Entry, NoteLabel, Page};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
 use trail_vocab::Vocabulary;
 
@@ -75,7 +75,7 @@ pub struct PageContext<'a> {
     pub kind: PageKind,
     pub base: PageKeys<'a>,
     pub tip: PageKeys<'a>,
-    pub alternate: Option<(&'a Page, PageKeys<'a>)>,
+    pub alternate: Option<(&'a ParsedFile, PageKeys<'a>)>,
     pub vocabulary: &'a Vocabulary,
 }
 
@@ -87,9 +87,9 @@ pub struct ImportPlan {
 }
 
 pub fn compare(
-    edited: &Page,
-    base: &Page,
-    tip: &Page,
+    edited: &ParsedFile,
+    base: &ParsedFile,
+    tip: &ParsedFile,
     context: &PageContext<'_>,
 ) -> Result<ImportPlan, HeldReason> {
     let alternate = context.alternate.map(|(page, _)| page);
@@ -274,17 +274,17 @@ pub fn compare(
     Ok(plan)
 }
 
-fn has_part(page: &Page, part: &BlockPart) -> bool {
+fn has_part(page: &ParsedFile, part: &BlockPart) -> bool {
     page.blocks
         .iter()
         .any(|block| matches!(&block.label, BlockLabel::Part(found) if found == part))
 }
 
 fn plain_pages<'a>(
-    base: &'a Page,
-    alternate: Option<&'a Page>,
+    base: &'a ParsedFile,
+    alternate: Option<&'a ParsedFile>,
     part: &'a BlockPart,
-) -> impl Iterator<Item = &'a Page> {
+) -> impl Iterator<Item = &'a ParsedFile> {
     std::iter::once(base)
         .chain(alternate)
         .filter(move |page| !has_part(page, part))
@@ -297,9 +297,9 @@ struct BlockChanges<'a> {
 }
 
 fn block_changes<'a>(
-    edited: &Page,
-    base: &'a Page,
-    alternate: Option<&'a Page>,
+    edited: &ParsedFile,
+    base: &'a ParsedFile,
+    alternate: Option<&'a ParsedFile>,
 ) -> Result<BlockChanges<'a>, HeldReason> {
     let recorded = [Some(base), alternate];
     let mut kept = BTreeSet::new();
@@ -335,7 +335,7 @@ fn block_changes<'a>(
             }
             BlockLabel::Note(NoteLabel::Rule { id, .. } | NoteLabel::Kind { id, .. }) => {
                 let has_label =
-                    |page: &Page| page.blocks.iter().any(|prior| prior.label == block.label);
+                    |page: &ParsedFile| page.blocks.iter().any(|prior| prior.label == block.label);
                 if has_label(base) && alternate.is_none_or(has_label) {
                     changes.removed_notes.insert(*id);
                 }
@@ -345,11 +345,11 @@ fn block_changes<'a>(
     Ok(changes)
 }
 
-fn placement(page: &Page) -> [Option<&Entry>; 3] {
+fn placement(page: &ParsedFile) -> [Option<&Entry>; 3] {
     ["project", "kind", "parent"].map(|key| page.frontmatter.get(key))
 }
 
-fn value_at<'a>(page: &'a Page, key: &str) -> &'a Value {
+fn value_at<'a>(page: &'a ParsedFile, key: &str) -> &'a Value {
     match page.frontmatter.get(key) {
         Some(Entry::Value(value)) => value,
         _ => &Value::Null,
@@ -357,7 +357,7 @@ fn value_at<'a>(page: &'a Page, key: &str) -> &'a Value {
 }
 
 fn relations(
-    page: &Page,
+    page: &ParsedFile,
     resolve: impl Fn(&str) -> Result<EntityId, HeldReason>,
 ) -> Result<BTreeSet<Relation>, HeldReason> {
     let mut relations = BTreeSet::new();

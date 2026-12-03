@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::error::Error;
 
 use trail_backend_mem::Mem;
-use trail_commands::{BoardRenderer, IdentityConfig, RenderError, Session, StoreView};
+use trail_commands::{IdentityConfig, Session, StoreView, TaskFiles, TaskFilesError};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
@@ -41,22 +41,22 @@ fn project(key: &str) -> trail_project::Draft {
 }
 
 #[derive(Default)]
-struct RenderLog(Vec<StoreView>);
+struct FileWrites(Vec<StoreView>);
 
-impl BoardRenderer for &mut RenderLog {
-    fn after_write(&mut self, view: &StoreView) -> Result<(), RenderError> {
+impl TaskFiles for &mut FileWrites {
+    fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError> {
         self.0.push(view.clone());
         Ok(())
     }
 }
 
 #[test]
-fn refuses_a_duplicate_project_key_without_rendering_another_write() {
-    let mut renderer = RenderLog::default();
+fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
+    let mut task_files = FileWrites::default();
     let mut session = Session::init(
         Mem::default(),
         CloneConfig::default(),
-        &mut renderer,
+        &mut task_files,
         Default::default(),
         |_| {},
     )
@@ -66,16 +66,16 @@ fn refuses_a_duplicate_project_key_without_rendering_another_write() {
     assert!(
         matches!(session.project_create(project("APP")), Err(trail_commands::Error::DuplicateProject(key)) if key.as_str() == "APP")
     );
-    assert_eq!(renderer.0.len(), 1);
+    assert_eq!(task_files.0.len(), 1);
 }
 
 #[test]
-fn creates_and_renders_a_project_in_a_new_store() {
-    let mut renderer = RenderLog::default();
+fn creates_a_project_and_writes_its_file_in_a_new_store() {
+    let mut task_files = FileWrites::default();
     let mut session = Session::init(
         Mem::default(),
         CloneConfig::default(),
-        &mut renderer,
+        &mut task_files,
         Default::default(),
         |_| {},
     )
@@ -90,8 +90,8 @@ fn creates_and_renders_a_project_in_a_new_store() {
     );
     assert_eq!(project.created_at, project.updated_at);
     assert!(project.created_at.is_some());
-    assert_eq!(renderer.0.len(), 1);
-    assert_eq!(renderer.0[0].projects[0].id, project.id);
-    assert!(renderer.0[0].tips.projects.is_some());
-    assert!(renderer.0[0].tips.identities.is_some());
+    assert_eq!(task_files.0.len(), 1);
+    assert_eq!(task_files.0[0].projects[0].id, project.id);
+    assert!(task_files.0[0].tips.projects.is_some());
+    assert!(task_files.0[0].tips.identities.is_some());
 }

@@ -2,12 +2,12 @@ use std::{env, error::Error, fs, num::NonZeroUsize, path::Path, process::Command
 
 use trail_backend::CommitMeta;
 use trail_backend_gix::Git;
+use trail_files::TaskDirectory;
 use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Source};
-use trail_render::Renderer;
 use trail_store::{NewOperation, Store};
 use trail_task::{Body, Changes, Draft};
 use trail_vocab::Vocabulary;
@@ -131,9 +131,9 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
             &mut (),
         )?;
     }
-    let (id, body) = probe.expect("the first task reserved a body update to render the board");
-    let renderer = Renderer::for_working_tree(checked.location());
-    let (mut session, _) = trail_commands_git::open(checked, renderer, |_| {}, |_| {})?;
+    let (id, body) = probe.expect("the first task reserved a body update");
+    let task_files = TaskDirectory::for_working_tree(checked.location());
+    let (mut session, _) = trail_commands_git::open(checked, task_files, |_| {}, |_| {})?;
     session.task_update(
         &id.to_string().parse()?,
         Changes {
@@ -178,7 +178,7 @@ fn task_history(
         Ok(op(OpKind::SetBody, trail_payload::encode_set_body(text)?))
     };
     let mut body_revisions = 0..=row.body_changes;
-    // Complete one real Session write to populate all the rendered pages,
+    // Complete one real Session write to write the task files,
     // without adding an operation beyond the sampled history.
     let deferred = if task == 1 {
         let revision = body_revisions

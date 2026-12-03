@@ -1,7 +1,7 @@
 use std::{cell::Cell, fmt::Display, rc::Rc, sync::Arc};
 
 use trail_backend::Backend;
-use trail_commands::{BoardRenderer, Notice, Session, SyncReport};
+use trail_commands::{Notice, Session, SyncReport, TaskFiles};
 use trail_git_config::PruneExpireWarning;
 use trail_layout::RemoteName;
 use trail_opindex::SaveError;
@@ -11,9 +11,9 @@ use trail_transport::PushRef;
 
 use crate::{Error, Git, GitClone, index_path, recorder};
 
-pub fn sync<R: BoardRenderer>(
+pub fn sync<R: TaskFiles>(
     checked: Checked,
-    renderer: R,
+    task_files: R,
     requested: Option<RemoteName>,
     waiting: impl Fn(&dyn Display) + 'static,
     unsaved: impl Fn(&SaveError) + 'static,
@@ -51,7 +51,7 @@ pub fn sync<R: BoardRenderer>(
         checked: Arc::clone(&checked),
         durability: settings.durability,
     };
-    let mut session = Session::open(store, clone, renderer, waiting).observing(observer);
+    let mut session = Session::open(store, clone, task_files, waiting).observing(observer);
     let integrated = session.integrate(&name, &tracking, index_path(&checked), move |error| {
         unsaved(error)
     });
