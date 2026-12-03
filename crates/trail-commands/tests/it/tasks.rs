@@ -1,14 +1,15 @@
-use trail_backend_mem::Mem;
+use trail_backend_gix::Git;
 use trail_commands::{Error, Session, TaskFilter, TaskView};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_task::{Changes, Draft};
+use trail_testkit::GixFixture;
 
 use crate::{CloneConfig, project};
 
-fn session() -> Session<Mem, CloneConfig, ()> {
+fn session(repo: &GixFixture) -> Session<Git, CloneConfig, ()> {
     let mut session = Session::init(
-        Mem::default(),
+        repo.open(),
         CloneConfig::default(),
         (),
         Default::default(),
@@ -38,7 +39,8 @@ fn text<'a>(task: &'a TaskView, field: &str) -> Option<&'a str> {
 
 #[test]
 fn creates_subtasks_and_shows_identity_and_parent_labels() {
-    let mut session = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let app: ProjectKey = "APP".parse().unwrap();
     let root = session.task_create(&app, None, draft("Parent")).unwrap();
     let parent = root.key.parse().unwrap();
@@ -61,7 +63,8 @@ fn creates_subtasks_and_shows_identity_and_parent_labels() {
 
 #[test]
 fn refuses_unknown_projects_and_cross_project_parents() {
-    let mut session = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let app = "APP".parse().unwrap();
     let bug = "BUG".parse().unwrap();
     let root = session.task_create(&app, None, draft("Parent")).unwrap();
@@ -83,7 +86,8 @@ fn refuses_unknown_projects_and_cross_project_parents() {
 
 #[test]
 fn updates_fields_and_body_and_runs_workflow() {
-    let mut session = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let initial = session
         .task_create(&"APP".parse().unwrap(), None, draft("Original"))
         .unwrap();
@@ -123,7 +127,8 @@ fn updates_fields_and_body_and_runs_workflow() {
 
 #[test]
 fn filters_tasks_by_project_exact_status_and_resolved_parent() {
-    let mut session = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let app = "APP".parse().unwrap();
     let bug = "BUG".parse().unwrap();
     let root = session.task_create(&app, None, draft("Parent")).unwrap();
@@ -173,9 +178,9 @@ fn filters_tasks_by_project_exact_status_and_resolved_parent() {
 
 #[test]
 fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
-    let backend = Mem::default();
+    let repo = GixFixture::new();
     let mut first = Session::init(
-        backend.clone(),
+        repo.open(),
         CloneConfig::default(),
         (),
         Default::default(),
@@ -185,7 +190,7 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
     let app: ProjectKey = "APP".parse().unwrap();
     first.project_create(project("APP")).unwrap();
     let by_first = first.task_create(&app, None, draft("First")).unwrap();
-    let store = trail_store::Store::open(backend).unwrap();
+    let store = trail_store::Store::open(repo.open()).unwrap();
     let mut second = Session::open(store, CloneConfig::default(), (), |_| {});
     let by_second = second.task_create(&app, None, draft("Second")).unwrap();
 

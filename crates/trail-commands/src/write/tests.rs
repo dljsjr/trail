@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
 use trail_backend::CommitMeta;
-use trail_backend_mem::Mem;
 use trail_config::MinKeyLength;
 use trail_jcs::Value;
 use trail_payload::Placement;
 use trail_store::Store;
+use trail_testkit::GixFixture;
 
 use super::*;
 use crate::{ReadHeld, hand_edits::FileRefusal};
@@ -18,14 +18,8 @@ fn staging_an_edit_to_a_held_task_refuses_even_without_a_task_command() {
         seconds: 0,
         message: "Test",
     };
-    let store = Store::init(
-        Mem::default(),
-        MinKeyLength::default(),
-        &meta,
-        |_| {},
-        &mut (),
-    )
-    .unwrap();
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), MinKeyLength::default(), &meta, |_| {}, &mut ()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
     let empty = State::read(&store).unwrap();
     let mut txn = lock.txn(EntityType::Task).unwrap();

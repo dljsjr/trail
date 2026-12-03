@@ -24,7 +24,6 @@ trail-prolly = { path = "../trail-prolly" }
 
 [dev-dependencies]
 trail-backend-gix = { path = "../trail-backend-gix" }
-trail-backend-mem = { path = "../trail-backend-mem" }
 trail-discover = { path = "../trail-discover" }
 trail-git-config = { path = "../trail-git-config" }
 trail-repo-check = { path = "../trail-repo-check" }

@@ -1,11 +1,12 @@
 use trail_backend::{Backend, Swap};
-use trail_backend_mem::Mem;
+use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::StoreRef;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Store};
 use trail_testkit::Fixture;
+use trail_testkit::GixFixture;
 
 use crate::{
     META, Observer, open_git,
@@ -46,8 +47,9 @@ fn adopts_an_existing_tracking_commit_without_rebuilding_it() {
 
 #[test]
 fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
-    let backend = Mem::default();
-    let store = initialized(backend.clone());
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
     let (old, task) = write(&store, None, create());
     let (remote, _) = write(&store, Some(task.entity()), body("remote"));
     reset(&backend, remote, old);
@@ -75,7 +77,8 @@ fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
 
 #[test]
 fn absent_equal_or_older_tracking_tips_leave_the_local_ref_alone() {
-    let store = initialized(Mem::default());
+    let repo = GixFixture::new();
+    let store = initialized(repo.open());
     let (older, task) = write(&store, None, create());
     let (local, _) = write(&store, Some(task.entity()), body("local"));
     let lock = store.lock(|_| {}).unwrap();
@@ -195,8 +198,9 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
 
 #[test]
 fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
-    let backend = Mem::default();
-    let store = initialized(backend.clone());
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
     let (base, task) = write(&store, None, create());
     let id = task.entity();
     let (_, theirs) = write(&store, Some(id), body("remote"));
@@ -224,7 +228,7 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     assert_eq!(snapshot.log(&ty, id).unwrap().unwrap().records, records);
     for (tip, only) in [(remote, remote_only), (local, local_only)] {
         let entity = only.entity();
-        let location = |snap: &trail_store::Snapshot<'_, Mem>| {
+        let location = |snap: &trail_store::Snapshot<'_, Git>| {
             snap.locations().find(|&(_, id, _)| id == entity).unwrap().2
         };
         assert_eq!(
@@ -236,8 +240,9 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
 
 #[test]
 fn two_sides_editing_different_entities_keep_their_original_log_trees() {
-    let backend = Mem::default();
-    let store = initialized(backend.clone());
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
     let (_, first) = write(&store, None, create());
     let (base, second) = write(&store, None, create());
     let (remote, _) = write(&store, Some(first.entity()), body("remote"));
@@ -257,7 +262,7 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
     let merged = store.snapshot(TY).unwrap();
     for (commit, id) in [(remote, first.entity()), (local, second.entity())] {
         let side = store.snapshot_at(TY, Some(commit)).unwrap();
-        let tree = |snap: &trail_store::Snapshot<'_, Mem>| {
+        let tree = |snap: &trail_store::Snapshot<'_, Git>| {
             snap.locations()
                 .find(|&(_, entity, _)| entity == id)
                 .unwrap()
@@ -269,13 +274,13 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
 
 struct NoTwoSidedLogs;
 
-impl MergeObserver<Mem> for NoTwoSidedLogs {
+impl MergeObserver<Git> for NoTwoSidedLogs {
     type Error = std::convert::Infallible;
 
     fn augment(
         &mut self,
-        _: &Store<Mem>,
-        _: MergeLog<'_, u64>,
+        _: &Store<Git>,
+        _: MergeLog<'_, <Git as Backend>::Id>,
     ) -> Result<Vec<Record>, Self::Error> {
         panic!("neither log was changed on both sides");
     }
@@ -313,8 +318,9 @@ fn independent_histories_keep_both_sides_without_a_common_parent() {
 
 #[test]
 fn a_merge_passes_the_two_sides_to_the_observer_and_keeps_its_records() {
-    let backend = Mem::default();
-    let store = initialized(backend.clone());
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
     let (base, task) = write(&store, None, create());
     let id = task.entity();
     let (remote, theirs) = write(&store, Some(id), body("remote"));
@@ -403,18 +409,18 @@ impl<B: Backend> MergeObserver<B> for RefuseSecond {
 }
 
 struct ObserveOne {
-    tips: [u64; 2],
+    tips: [<Git as Backend>::Id; 2],
     added: [trail_id::OpId; 2],
     conflict: Record,
 }
 
-impl MergeObserver<Mem> for ObserveOne {
+impl MergeObserver<Git> for ObserveOne {
     type Error = std::convert::Infallible;
 
     fn augment(
         &mut self,
-        _: &Store<Mem>,
-        log: MergeLog<'_, u64>,
+        _: &Store<Git>,
+        log: MergeLog<'_, <Git as Backend>::Id>,
     ) -> Result<Vec<Record>, Self::Error> {
         assert_eq!(log.ref_type, TY);
         assert_eq!(log.tips, self.tips);

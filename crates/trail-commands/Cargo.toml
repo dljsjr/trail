@@ -35,6 +35,6 @@ trail-task = { path = "../trail-task" }
 trail-schema = { path = "../trail-schema" }
 
 [dev-dependencies]
-trail-backend-mem = { path = "../trail-backend-mem" }
+trail-backend-gix = { path = "../trail-backend-gix" }
 trail-nonce = { path = "../trail-nonce" }
 trail-testkit = { path = "../trail-testkit" }

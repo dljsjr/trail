@@ -1,10 +1,10 @@
 use std::cell::RefCell;
 
 use trail_backend::{BLOB_MODE, Backend, Commit, Entry, Swap, TrackingTips};
-use trail_backend_mem::Mem;
 use trail_config::{Config, ConfigMismatch};
 use trail_layout::StoreRef;
 use trail_store::{Error, Store};
+use trail_testkit::GixFixture;
 
 use trail_testkit::Fixture;
 
@@ -12,7 +12,8 @@ use crate::{GOOD_CONFIG, META, Observer, open_git, raw_ref};
 
 #[test]
 fn joining_adopts_the_exact_validated_config_commit() {
-    let backend = Mem::default();
+    let repo = GixFixture::new();
+    let backend = repo.open();
     let tip = candidate(&backend, GOOD_CONFIG);
     let mut observer = Observer(Vec::new());
     let tracking = tracking_config(tip);
@@ -34,14 +35,15 @@ fn joining_adopts_the_exact_validated_config_commit() {
 
 #[test]
 fn joining_refuses_to_claim_a_local_ref_without_its_config() {
-    let backend = Mem::default();
+    let repo = GixFixture::new();
+    let backend = repo.open();
     let tip = candidate(&backend, GOOD_CONFIG);
     let name = StoreRef::Entity(trail_op::EntityType::Task);
     let old = raw_ref(&backend, name, b"existing data", BLOB_MODE, false, vec![]);
     let tracking = tracking_config(tip);
 
     let result = Store::open_or_join(
-        backend.clone(),
+        repo.open(),
         &"fork".parse().unwrap(),
         &tracking,
         |_| {},
@@ -55,7 +57,8 @@ fn joining_refuses_to_claim_a_local_ref_without_its_config() {
 
 #[test]
 fn joining_does_not_adopt_a_config_this_version_cannot_read() {
-    let backend = Mem::default();
+    let repo = GixFixture::new();
+    let backend = repo.open();
     let bytes = std::str::from_utf8(GOOD_CONFIG)
         .unwrap()
         .replace("\"format\":1", "\"format\":2");
@@ -63,7 +66,7 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
     let tracking = tracking_config(tip);
 
     let result = Store::open_or_join(
-        backend.clone(),
+        repo.open(),
         &"fork".parse().unwrap(),
         &tracking,
         |_| {},
@@ -76,11 +79,12 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
 
 #[test]
 fn neither_side_holding_trail_data_names_the_requested_remote() {
-    let backend = Mem::default();
+    let repo = GixFixture::new();
+    let backend = repo.open();
     let tracking = std::iter::empty().collect();
 
     let result = Store::open_or_join(
-        backend.clone(),
+        repo.open(),
         &"fork".parse().unwrap(),
         &tracking,
         |_| {},

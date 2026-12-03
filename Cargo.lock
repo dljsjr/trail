@@ -1718,7 +1718,6 @@ dependencies = [
  "gix",
  "thiserror",
  "trail-backend",
- "trail-backend-mem",
  "trail-discover",
  "trail-fsync",
  "trail-layout",
@@ -1726,15 +1725,6 @@ dependencies = [
  "trail-op",
  "trail-repo-check",
  "trail-testkit",
-]
-
-[[package]]
-name = "trail-backend-mem"
-version = "0.0.0"
-dependencies = [
- "thiserror",
- "trail-backend",
- "trail-layout",
 ]
 
 [[package]]
@@ -1836,7 +1826,7 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-backend",
- "trail-backend-mem",
+ "trail-backend-gix",
  "trail-config",
  "trail-conflict-detect",
  "trail-conflict-view",
@@ -2260,7 +2250,6 @@ dependencies = [
  "thiserror",
  "trail-backend",
  "trail-backend-gix",
- "trail-backend-mem",
  "trail-config",
  "trail-discover",
  "trail-gc-guard",
@@ -2291,13 +2280,18 @@ dependencies = [
 name = "trail-testkit"
 version = "0.0.0"
 dependencies = [
+ "gix",
  "tempfile",
  "trail-backend",
+ "trail-backend-gix",
+ "trail-discover",
+ "trail-fsync",
  "trail-id",
  "trail-layout",
  "trail-name-grammar",
  "trail-op",
  "trail-prolly",
+ "trail-repo-check",
  "trail-store",
 ]
 

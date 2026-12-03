@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use trail_backend::Backend;
-use trail_backend_mem::Mem;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_store::{Error, NewOperation, Store};
 use trail_testkit::Fixture;
+use trail_testkit::GixFixture;
 
 use crate::{META, Observer, open_git};
 
@@ -35,14 +35,8 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
 
 #[test]
 fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
-    let store = Store::init(
-        Mem::default(),
-        MinKeyLength::default(),
-        &META,
-        |_| {},
-        &mut (),
-    )
-    .unwrap();
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
     let mut txn = locked.txn(EntityType::Task).unwrap();
     let change = operation(OpKind::SetBody, br#"{"body":"append"}"#);
@@ -63,14 +57,8 @@ fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
 
 #[test]
 fn ordinary_appends_refuse_merge_operations() {
-    let store = Store::init(
-        Mem::default(),
-        MinKeyLength::default(),
-        &META,
-        |_| {},
-        &mut (),
-    )
-    .unwrap();
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
     let mut txn = locked.txn(EntityType::Task).unwrap();
     let entity = txn.append(None, vec![create()]).unwrap()[0].entity();
@@ -169,11 +157,7 @@ fn grows_an_index<B: Backend>(backend: B) {
 }
 
 #[test]
-fn mem_grafts_the_old_root_when_the_log_grows_an_index() {
-    grows_an_index(Mem::default());
-}
 
-#[test]
 fn git_grafts_the_old_root_when_the_log_grows_an_index() {
     let fixture = Fixture::new();
     let path = fixture.bare_repo("repo");
@@ -225,11 +209,7 @@ fn refuses_invalid_appends<B: Backend>(backend: B) {
 }
 
 #[test]
-fn mem_refuses_bad_operation_sequences_without_moving_the_ref() {
-    refuses_invalid_appends(Mem::default());
-}
 
-#[test]
 fn git_refuses_bad_operation_sequences_without_moving_the_ref() {
     let fixture = Fixture::new();
     let path = fixture.bare_repo("repo");
@@ -237,11 +217,7 @@ fn git_refuses_bad_operation_sequences_without_moving_the_ref() {
 }
 
 #[test]
-fn mem_appends_multiple_entities_in_one_commit_and_refuses_a_stale_plan() {
-    append(Mem::default());
-}
 
-#[test]
 fn git_appends_multiple_entities_in_one_commit_and_refuses_a_stale_plan() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");

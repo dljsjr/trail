@@ -11,12 +11,12 @@ use std::path::Path;
 
 use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap};
 use trail_backend_gix::Git;
-use trail_backend_mem::Mem;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_op::EntityType;
 use trail_store::{Error, Movement, RefObserver, Store};
 use trail_testkit::Fixture;
+use trail_testkit::GixFixture;
 
 const GOOD_CONFIG: &[u8] =
     b"{\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n";
@@ -71,11 +71,6 @@ fn creates_only_the_immutable_config_ref<B: Backend>(fresh: impl Fn() -> B) {
     }
 }
 
-#[test]
-fn mem_initializes_only_config() {
-    creates_only_the_immutable_config_ref(Mem::default);
-}
-
 fn raw_ref<B: Backend>(
     backend: &B,
     name: StoreRef,
@@ -124,11 +119,7 @@ fn refuses_to_claim_orphaned_entity_refs<B: Backend>(backend: B) {
 }
 
 #[test]
-fn mem_refuses_to_claim_orphaned_entity_refs() {
-    refuses_to_claim_orphaned_entity_refs(Mem::default());
-}
 
-#[test]
 fn git_refuses_to_claim_orphaned_entity_refs() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
@@ -176,7 +167,8 @@ fn refuses_invalid_config_commits<B: Backend>(fresh: impl Fn() -> B) {
 
 #[test]
 fn a_config_from_a_newer_trail_is_newer_data_not_damage() {
-    let backend = Mem::default();
+    let repo = GixFixture::new();
+    let backend = repo.open();
     raw_ref(
         &backend,
         StoreRef::Config,
@@ -192,11 +184,7 @@ fn a_config_from_a_newer_trail_is_newer_data_not_damage() {
 }
 
 #[test]
-fn mem_refuses_invalid_config_commits() {
-    refuses_invalid_config_commits(Mem::default);
-}
 
-#[test]
 fn git_refuses_invalid_config_commits() {
     use std::cell::Cell;
     let fixture = Fixture::new();
@@ -233,11 +221,7 @@ fn refuses_reinitialization<B: Backend>(backend: B) -> B::Id {
 }
 
 #[test]
-fn mem_refuses_to_reinitialize_the_store() {
-    refuses_reinitialization(Mem::default());
-}
 
-#[test]
 fn git_refuses_to_reinitialize_the_store() {
     let fixture = Fixture::new();
     let path = fixture.bare_repo("repo");

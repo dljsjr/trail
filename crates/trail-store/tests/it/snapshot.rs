@@ -1,5 +1,5 @@
 use trail_backend::{BLOB_MODE, Backend, Commit, Entry, Swap, TREE_MODE};
-use trail_backend_mem::Mem;
+
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
 use trail_op::{EntityType, Record};
@@ -141,22 +141,14 @@ fn refuses_invalid_tree<B: Backend>(fresh: impl Fn() -> B) {
 }
 
 #[test]
-fn mem_reads_unknown_types_without_reencoding() {
-    reads_unknown_type(Mem::default());
-}
 
-#[test]
 fn git_reads_unknown_types_without_reencoding() {
     let fixture = Fixture::new();
     reads_unknown_type(open_git(&fixture.bare_repo("future")));
 }
 
 #[test]
-fn mem_refuses_invalid_entity_trees() {
-    refuses_invalid_tree(Mem::default);
-}
 
-#[test]
 fn git_refuses_invalid_entity_trees() {
     use std::cell::Cell;
     let fixture = Fixture::new();

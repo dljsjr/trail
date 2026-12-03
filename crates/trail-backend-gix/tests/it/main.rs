@@ -4,7 +4,7 @@ use std::path::Path;
 
 use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap};
 use trail_backend_gix::Git;
-use trail_backend_mem::Mem;
+
 use trail_layout::StoreRef;
 use trail_op::EntityType;
 use trail_testkit::Fixture;
@@ -86,11 +86,7 @@ fn exercise_cas<B: Backend>(backend: &B) -> B::Id {
 }
 
 #[test]
-fn mem_reads_objects_and_moves_only_the_expected_ref() {
-    exercise_cas(&Mem::default());
-}
 
-#[test]
 fn git_reads_objects_and_moves_only_the_expected_ref() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
@@ -131,11 +127,7 @@ fn refuses_to_confirm_a_commit_whose_parent_cannot_be_read<B: Backend>(backend: 
 }
 
 #[test]
-fn mem_refuses_to_confirm_a_commit_whose_parent_cannot_be_read() {
-    refuses_to_confirm_a_commit_whose_parent_cannot_be_read(&Mem::default(), u64::MAX);
-}
 
-#[test]
 fn git_refuses_to_confirm_a_commit_whose_parent_cannot_be_read() {
     let fixture = Fixture::new();
     let backend = open(&fixture.git_repo("repo"));

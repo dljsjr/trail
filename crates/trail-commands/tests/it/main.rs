@@ -9,11 +9,11 @@ mod tasks;
 use std::cell::RefCell;
 use std::error::Error;
 
-use trail_backend_mem::Mem;
 use trail_commands::{IdentityConfig, Session, StoreView, TaskFiles, TaskFilesError};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
+use trail_testkit::GixFixture;
 
 type BoxError = Box<dyn Error + Send + Sync>;
 
@@ -52,9 +52,10 @@ impl TaskFiles for &mut FileWrites {
 
 #[test]
 fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
+    let repo = GixFixture::new();
     let mut task_files = FileWrites::default();
     let mut session = Session::init(
-        Mem::default(),
+        repo.open(),
         CloneConfig::default(),
         &mut task_files,
         Default::default(),
@@ -71,9 +72,10 @@ fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
 
 #[test]
 fn creates_a_project_and_writes_its_file_in_a_new_store() {
+    let repo = GixFixture::new();
     let mut task_files = FileWrites::default();
     let mut session = Session::init(
-        Mem::default(),
+        repo.open(),
         CloneConfig::default(),
         &mut task_files,
         Default::default(),

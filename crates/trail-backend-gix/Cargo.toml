@@ -20,7 +20,6 @@ trail-lock = { path = "../trail-lock" }
 trail-repo-check = { path = "../trail-repo-check" }
 
 [dev-dependencies]
-trail-backend-mem = { path = "../trail-backend-mem" }
 trail-discover = { path = "../trail-discover" }
 trail-op = { path = "../trail-op" }
 trail-testkit = { path = "../trail-testkit" }

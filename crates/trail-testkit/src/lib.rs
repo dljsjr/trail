@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 mod gc;
+mod gix_fixture;
 
 pub use gc::FrozenGc;
+pub use gix_fixture::GixFixture;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

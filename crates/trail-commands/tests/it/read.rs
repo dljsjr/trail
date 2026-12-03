@@ -2,25 +2,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use trail_backend::Backend;
-use trail_backend_mem::Mem;
 use trail_commands::{
     FilesByPath, HandEdits, ReadCheck, Session, StoreView, TaskFiles, TaskFilesError, TaskFilter,
 };
 use trail_id::EntityId;
 use trail_store::Store;
+use trail_testkit::GixFixture;
 
 use crate::{CloneConfig, project};
 
 #[test]
 fn a_hand_edit_to_a_body_conflict_block_is_held() {
-    let repo = Mem::default();
+    let repo = GixFixture::new();
     let editing = Arc::new(AtomicBool::new(false));
     let task_files = BodyBlock {
         editing: editing.clone(),
         tips: None,
     };
     let mut session = Session::init(
-        repo,
+        repo.open(),
         CloneConfig::default(),
         task_files,
         Default::default(),
@@ -146,9 +146,9 @@ impl TaskFiles for DuringWrite {
 
 #[test]
 fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
-    let repo = Mem::default();
+    let repo = Arc::new(GixFixture::new());
     Session::init(
-        repo.clone(),
+        repo.open(),
         CloneConfig::default(),
         (),
         Default::default(),
@@ -157,7 +157,7 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
     .unwrap();
     let writing = Arc::new(AtomicBool::new(true));
     let (first_check_done, first_check) = mpsc::channel();
-    let write = repo.lock(|_| {}).unwrap();
+    let write = repo.open().lock(|_| {}).unwrap();
 
     let reader = std::thread::spawn({
         let repo = repo.clone();
@@ -168,7 +168,7 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
                 first_check_done,
             };
             let mut session = Session::open(
-                Store::open(repo).unwrap(),
+                Store::open(repo.open()).unwrap(),
                 CloneConfig::default(),
                 task_files,
                 |_| {},

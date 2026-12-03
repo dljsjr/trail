@@ -1,7 +1,6 @@
 use std::{cell::RefCell, io, rc::Rc};
 
 use trail_backend::{Backend, CommitMeta};
-use trail_backend_mem::Mem;
 use trail_commands::{Error, IdentityConfig, Session, StoreView, TaskFiles, TaskFilesError};
 use trail_id::EntityId;
 use trail_identity::Identity;
@@ -10,6 +9,7 @@ use trail_layout::StoreRef;
 use trail_op::{CanonicalObject, EntityType, Form, OpKind, Source};
 use trail_store::{NewOperation, Store};
 use trail_task::{Changes, Draft};
+use trail_testkit::GixFixture;
 
 use crate::{BoxError, CloneConfig, project};
 
@@ -23,13 +23,13 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Seed a future operation",
 };
 
-struct RecordingConfig {
-    repo: Mem,
+struct RecordingConfig<'a> {
+    repo: &'a GixFixture,
     saved: Rc<RefCell<Vec<EntityId>>>,
     fail: bool,
 }
 
-impl IdentityConfig for RecordingConfig {
+impl IdentityConfig for RecordingConfig<'_> {
     fn identity(&self) -> Result<Option<EntityId>, BoxError> {
         Ok(self.saved.borrow().last().copied())
     }
@@ -39,8 +39,8 @@ impl IdentityConfig for RecordingConfig {
     }
 
     fn set_identity(&self, id: EntityId) -> Result<(), BoxError> {
-        assert_eq!(self.repo.tip(PROJECTS).unwrap(), None);
-        let records = Store::open(self.repo.clone())
+        assert_eq!(self.repo.open().tip(PROJECTS).unwrap(), None);
+        let records = Store::open(self.repo.open())
             .unwrap()
             .snapshot(EntityType::Identity)
             .unwrap()
@@ -65,25 +65,25 @@ impl IdentityConfig for RecordingConfig {
 
 #[test]
 fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
-    let repo = Mem::default();
+    let repo = GixFixture::new();
     let saved = Rc::new(RefCell::new(Vec::new()));
     let config = RecordingConfig {
-        repo: repo.clone(),
+        repo: &repo,
         saved: saved.clone(),
         fail: false,
     };
-    let mut session = Session::init(repo.clone(), config, (), Default::default(), |_| {}).unwrap();
-    assert_eq!(repo.tip(IDENTITIES).unwrap(), None);
+    let mut session = Session::init(repo.open(), config, (), Default::default(), |_| {}).unwrap();
+    assert_eq!(repo.open().tip(IDENTITIES).unwrap(), None);
 
     let project_id = session.project_create(project("APP")).unwrap().id;
     let identity = saved.borrow()[0];
-    let identity_tip = repo.tip(IDENTITIES).unwrap();
+    let identity_tip = repo.open().tip(IDENTITIES).unwrap();
     assert!(identity_tip.is_some());
     session.project_create(project("DOCS")).unwrap();
 
     assert_eq!(*saved.borrow(), vec![identity]);
-    assert_eq!(repo.tip(IDENTITIES).unwrap(), identity_tip);
-    let store = Store::open(repo).unwrap();
+    assert_eq!(repo.open().tip(IDENTITIES).unwrap(), identity_tip);
+    let store = Store::open(repo.open()).unwrap();
     let projects = store.snapshot(EntityType::Project).unwrap();
     let first = projects
         .logs()
@@ -99,28 +99,28 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
 
 #[test]
 fn a_config_write_failure_leaves_only_the_identity_committed() {
-    let repo = Mem::default();
+    let repo = GixFixture::new();
     let saved = Rc::new(RefCell::new(Vec::new()));
     let config = RecordingConfig {
-        repo: repo.clone(),
+        repo: &repo,
         saved: saved.clone(),
         fail: true,
     };
-    let mut session = Session::init(repo.clone(), config, (), Default::default(), |_| {}).unwrap();
+    let mut session = Session::init(repo.open(), config, (), Default::default(), |_| {}).unwrap();
 
     let error = session.project_create(project("APP")).unwrap_err();
 
     assert!(matches!(error, Error::SaveIdentity(_)));
-    assert!(repo.tip(IDENTITIES).unwrap().is_some());
-    assert_eq!(repo.tip(PROJECTS).unwrap(), None);
+    assert!(repo.open().tip(IDENTITIES).unwrap().is_some());
+    assert_eq!(repo.open().tip(PROJECTS).unwrap(), None);
     assert!(saved.borrow().is_empty());
 }
 
 #[test]
 fn reads_what_it_knows_but_refuses_writes_to_a_log_with_newer_data() {
-    let repo = Mem::default();
+    let repo = GixFixture::new();
     let mut session = Session::init(
-        repo.clone(),
+        repo.open(),
         CloneConfig::default(),
         (),
         Default::default(),
@@ -142,7 +142,7 @@ fn reads_what_it_knows_but_refuses_writes_to_a_log_with_newer_data() {
         .unwrap();
     let reference = task.id.to_string().parse().unwrap();
 
-    let store = Store::open(repo.clone()).unwrap();
+    let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn(EntityType::Task).unwrap();
     txn.append(
@@ -183,14 +183,14 @@ fn reads_what_it_knows_but_refuses_writes_to_a_log_with_newer_data() {
         matches!(error, Error::NewerData(ref key) if *key == task.key),
         "{error}"
     );
-    assert_eq!(repo.tip(TASKS).unwrap(), Some(tip));
+    assert_eq!(repo.open().tip(TASKS).unwrap(), Some(tip));
 }
 
 #[test]
 fn completing_a_task_publishes_both_fields_in_one_commit() {
-    let repo = Mem::default();
+    let repo = GixFixture::new();
     let mut session = Session::init(
-        repo.clone(),
+        repo.open(),
         CloneConfig::default(),
         (),
         Default::default(),
@@ -210,16 +210,16 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
             },
         )
         .unwrap();
-    let before = repo.tip(TASKS).unwrap().unwrap();
+    let before = repo.open().tip(TASKS).unwrap().unwrap();
     let resolution = session.schema().parse_task_resolution("WONTFIX").unwrap();
 
     session
         .task_complete(&task.id.to_string().parse().unwrap(), resolution)
         .unwrap();
 
-    let after = repo.tip(TASKS).unwrap().unwrap();
-    assert_eq!(repo.commit(after).unwrap().parents, vec![before]);
-    let store = Store::open(repo).unwrap();
+    let after = repo.open().tip(TASKS).unwrap().unwrap();
+    assert_eq!(repo.open().commit(after).unwrap().parents, vec![before]);
+    let store = Store::open(repo.open()).unwrap();
     let records = store
         .snapshot(EntityType::Task)
         .unwrap()
@@ -240,9 +240,9 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
 
 #[test]
 fn reads_missing_references_and_preserves_wrong_form_fields() {
-    let repo = Mem::default();
+    let repo = GixFixture::new();
     let mut session = Session::init(
-        repo.clone(),
+        repo.open(),
         CloneConfig::default(),
         (),
         Default::default(),
@@ -276,7 +276,7 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
         }),
     })
     .unwrap();
-    let store = Store::open(repo).unwrap();
+    let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn(EntityType::Task).unwrap();
     let task = txn
@@ -333,9 +333,9 @@ impl TaskFiles for UnreadableFiles {
 
 #[test]
 fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
-    let repo = Mem::default();
+    let repo = GixFixture::new();
     let mut session = Session::init(
-        repo.clone(),
+        repo.open(),
         CloneConfig::default(),
         UnreadableFiles,
         Default::default(),
@@ -346,8 +346,8 @@ fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
     let error = session.project_create(project("APP")).unwrap_err();
 
     assert!(matches!(error, Error::CheckTaskFiles(_)));
-    assert_eq!(repo.tip(IDENTITIES).unwrap(), None);
-    assert_eq!(repo.tip(PROJECTS).unwrap(), None);
+    assert_eq!(repo.open().tip(IDENTITIES).unwrap(), None);
+    assert_eq!(repo.open().tip(PROJECTS).unwrap(), None);
     assert!(matches!(
         session.task_list(Default::default()),
         Err(Error::CheckTaskFiles(_))

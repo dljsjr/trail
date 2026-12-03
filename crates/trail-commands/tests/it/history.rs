@@ -1,5 +1,5 @@
 use trail_backend::CommitMeta;
-use trail_backend_mem::Mem;
+use trail_backend_gix::Git;
 use trail_commands::{
     Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, Session, Set, TargetPart,
     TaskView,
@@ -13,7 +13,7 @@ use trail_payload::ConflictKind;
 use trail_schema::Schema;
 use trail_store::{NewOperation, Store};
 use trail_task::{Changes, Draft};
-use trail_testkit::append_records;
+use trail_testkit::{GixFixture, append_records};
 
 use crate::{CloneConfig, project};
 
@@ -24,10 +24,9 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Append test changes",
 };
 
-fn session() -> (Session<Mem, CloneConfig, ()>, Mem) {
-    let repo = Mem::default();
+fn session(repo: &GixFixture) -> Session<Git, CloneConfig, ()> {
     let mut session = Session::init(
-        repo.clone(),
+        repo.open(),
         CloneConfig::default(),
         (),
         Default::default(),
@@ -35,7 +34,7 @@ fn session() -> (Session<Mem, CloneConfig, ()>, Mem) {
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
-    (session, repo)
+    session
 }
 
 fn draft(title: &str) -> Draft {
@@ -102,7 +101,8 @@ fn merge_record(
 
 #[test]
 fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
-    let (mut session, _) = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let created = session
         .task_create(&"APP".parse().unwrap(), None, draft("First"))
         .unwrap();
@@ -161,7 +161,8 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
 
 #[test]
 fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
-    let (mut session, repo) = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let created = session
         .task_create(&"APP".parse().unwrap(), None, draft("First"))
         .unwrap();
@@ -185,7 +186,7 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
         vec![conflict.id()],
         &format!(r#"{{"parents":["{base}"],"targets":[{target}],"value":"LOW"}}"#),
     );
-    append_records(|| repo.clone(), &[conflict.clone(), resolve]);
+    append_records(|| repo.open(), &[conflict.clone(), resolve]);
 
     let changes = session.task_history(&task).unwrap();
 
@@ -216,8 +217,8 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
 }
 
 /// Appends changes through the store's writer, as a hand edit import does.
-fn append(repo: &Mem, task: &TaskView, ts: u64, source: Source, changes: &[(OpKind, &str)]) {
-    let store = Store::open(repo.clone()).unwrap();
+fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: &[(OpKind, &str)]) {
+    let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn(EntityType::Task).unwrap();
     let ops = changes
@@ -239,7 +240,8 @@ fn append(repo: &Mem, task: &TaskView, ts: u64, source: Source, changes: &[(OpKi
 
 #[test]
 fn names_the_parts_that_body_relation_and_placement_changes_set() {
-    let (mut session, repo) = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let app: ProjectKey = "APP".parse().unwrap();
     let peer = session.task_create(&app, None, draft("Peer")).unwrap();
     let created = session.task_create(&app, None, draft("First")).unwrap();
@@ -294,7 +296,8 @@ fn names_the_parts_that_body_relation_and_placement_changes_set() {
 
 #[test]
 fn keeps_each_source_as_stored_and_the_log_order_whatever_the_clock_said() {
-    let (mut session, repo) = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let created = session
         .task_create(&"APP".parse().unwrap(), None, draft("First"))
         .unwrap();
@@ -325,7 +328,8 @@ fn keeps_each_source_as_stored_and_the_log_order_whatever_the_clock_said() {
 
 #[test]
 fn names_every_part_a_conflict_targets_and_lets_a_resolve_close_it_without_a_value() {
-    let (mut session, repo) = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let app: ProjectKey = "APP".parse().unwrap();
     let other = session.task_create(&app, None, draft("Other")).unwrap();
     let created = session.task_create(&app, None, draft("First")).unwrap();
@@ -357,7 +361,7 @@ fn names_every_part_a_conflict_targets_and_lets_a_resolve_close_it_without_a_val
         vec![conflict.id()],
         &format!(r#"{{"parents":[],"targets":[{targets}]}}"#),
     );
-    append_records(|| repo.clone(), &[conflict, close]);
+    append_records(|| repo.open(), &[conflict, close]);
 
     let changes = session.task_history(&created.key.parse().unwrap()).unwrap();
 
@@ -399,7 +403,8 @@ fn names_every_part_a_conflict_targets_and_lets_a_resolve_close_it_without_a_val
 
 #[test]
 fn keeps_a_newer_trails_changes_and_shows_only_what_it_can_read_of_them() {
-    let (mut session, repo) = session();
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
     let created = session
         .task_create(&"APP".parse().unwrap(), None, draft("First"))
         .unwrap();
@@ -421,7 +426,7 @@ fn keeps_a_newer_trails_changes_and_shows_only_what_it_can_read_of_them() {
             .as_bytes(),
     )
     .unwrap();
-    append_records(|| repo.clone(), &[payload, envelope_too]);
+    append_records(|| repo.open(), &[payload, envelope_too]);
 
     let changes = session.task_history(&created.key.parse().unwrap()).unwrap();
 
