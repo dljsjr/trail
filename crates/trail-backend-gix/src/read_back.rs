@@ -1,10 +1,8 @@
-use gix::{
-    ObjectId,
-    objs::{Find, FindExt, Kind},
-};
+use gix::objs::{Find, FindExt, Kind};
 use trail_backend::Commit;
+use trail_object_id::ObjectId;
 
-use crate::{Error, Git, Guard, decode_commit};
+use crate::{Error, Git, Guard, decode_commit, raw};
 
 pub(crate) fn read_back(git: &Git, guard: &Guard, commit: ObjectId) -> Result<(), Error> {
     let objects = git.repo.objects.store_ref().path();
@@ -18,7 +16,7 @@ pub(crate) fn read_back(git: &Git, guard: &Guard, commit: ObjectId) -> Result<()
     let mut buffer = Vec::new();
     for (id, object) in guard.written.borrow_mut().iter_mut() {
         let found = disk
-            .try_find(id, &mut buffer)
+            .try_find(&raw(*id), &mut buffer)
             .map_err(|source| unreadable(object.kind, *id, source))?;
         if found.is_none() {
             git.write_known(object.kind, &object.bytes, *id)?;
@@ -41,7 +39,7 @@ fn confirm_readable(disk: &gix::odb::Handle, commit: ObjectId) -> Result<(), Err
     let mut buffer = Vec::new();
     let mut read_commit = |id: ObjectId| {
         let data = disk
-            .find(&id, &mut buffer)
+            .find(&raw(id), &mut buffer)
             .map_err(|source| unreadable(Kind::Commit, id, source))?;
         decode_commit(data.data).map_err(|source| unreadable(Kind::Commit, id, source))
     };
@@ -49,7 +47,7 @@ fn confirm_readable(disk: &gix::odb::Handle, commit: ObjectId) -> Result<(), Err
     for parent in parents {
         read_commit(parent)?;
     }
-    disk.find_tree(&tree, &mut buffer)
+    disk.find_tree(&raw(tree), &mut buffer)
         .map_err(|source| unreadable(Kind::Tree, tree, source))?;
     Ok(())
 }

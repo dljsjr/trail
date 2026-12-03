@@ -4,7 +4,6 @@ use std::path::Path;
 
 use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap};
 use trail_backend_gix::Git;
-
 use trail_layout::StoreRef;
 use trail_op::EntityType;
 use trail_testkit::Fixture;
@@ -131,7 +130,7 @@ fn refuses_to_confirm_a_commit_whose_parent_cannot_be_read<B: Backend>(backend: 
 fn git_refuses_to_confirm_a_commit_whose_parent_cannot_be_read() {
     let fixture = Fixture::new();
     let backend = open(&fixture.git_repo("repo"));
-    let gone = gix::ObjectId::from_hex(&[b'a'; 40]).unwrap();
+    let gone = [0xaa; 20].into();
     refuses_to_confirm_a_commit_whose_parent_cannot_be_read(&backend, gone);
 }
 

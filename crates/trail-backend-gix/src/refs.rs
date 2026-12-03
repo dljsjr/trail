@@ -1,7 +1,6 @@
 use std::{fs, io, thread, time::Duration};
 
 use gix::{
-    ObjectId,
     lock::acquire::Fail,
     refs::{
         FullNameRef, Target,
@@ -12,8 +11,9 @@ use gix::{
 use trail_backend::Swap;
 use trail_fsync::Syncer;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 
-use crate::Error;
+use crate::{Error, object_id, raw};
 
 pub(crate) fn tip(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<ObjectId>, Error> {
     let relative =
@@ -25,7 +25,9 @@ pub(crate) fn tip(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<O
                 loose::Reference::try_from_path(name.to_owned(), &bytes, repo.object_hash())
                     .map_err(|source| read_error(name, source))?;
             return match reference.target {
-                Target::Object(id) => Ok(Some(id)),
+                Target::Object(id) => object_id(id)
+                    .map(Some)
+                    .map_err(|source| read_error(name, source)),
                 Target::Symbolic(_) => Err(Error::SymbolicRef(name.as_bstr().to_string())),
             };
         }
@@ -46,7 +48,9 @@ pub(crate) fn tip(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<O
     let reference = packed
         .try_find(name.as_bstr())
         .map_err(|source| read_error(name, source))?;
-    Ok(reference.map(|reference| reference.target()))
+    reference
+        .map(|reference| object_id(reference.target()).map_err(|source| read_error(name, source)))
+        .transpose()
 }
 
 pub(crate) fn swap(
@@ -68,9 +72,9 @@ pub(crate) fn swap(
                 message: "trail".into(),
             },
             expected: expected.map_or(PreviousValue::MustNotExist, |id| {
-                PreviousValue::MustExistAndMatch(Target::Object(id))
+                PreviousValue::MustExistAndMatch(Target::Object(raw(id)))
             }),
-            new: Target::Object(new),
+            new: Target::Object(raw(new)),
         },
     };
     let common = repo.common_dir();
@@ -164,7 +168,7 @@ mod tests {
         let mut repo = gix::open(&path).unwrap();
         repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
         let name = StoreRef::Entity(EntityType::Task);
-        let expected = repo.head_id().unwrap().detach();
+        let expected = object_id(repo.head_id().unwrap().detach()).unwrap();
         fixture.git(&path, &["pack-refs", "--all"]);
         let file = repo.refs.packed_refs_path();
         let original_time = fs::metadata(&file).unwrap().modified().unwrap();
@@ -183,7 +187,7 @@ mod tests {
         assert_eq!(tip(&repo, full_name).unwrap(), Some(expected));
 
         fixture.git(&path, &["commit", "--allow-empty", "-m", "Next commit"]);
-        let new = repo.head_id().unwrap().detach();
+        let new = object_id(repo.head_id().unwrap().detach()).unwrap();
         assert_eq!(
             swap(
                 &repo,

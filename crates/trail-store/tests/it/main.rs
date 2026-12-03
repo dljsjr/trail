@@ -15,8 +15,7 @@ use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_op::EntityType;
 use trail_store::{Error, Movement, RefObserver, Store};
-use trail_testkit::Fixture;
-use trail_testkit::GixFixture;
+use trail_testkit::{Fixture, GixFixture};
 
 const GOOD_CONFIG: &[u8] =
     b"{\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n";
@@ -119,7 +118,6 @@ fn refuses_to_claim_orphaned_entity_refs<B: Backend>(backend: B) {
 }
 
 #[test]
-
 fn git_refuses_to_claim_orphaned_entity_refs() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
@@ -184,7 +182,6 @@ fn a_config_from_a_newer_trail_is_newer_data_not_damage() {
 }
 
 #[test]
-
 fn git_refuses_invalid_config_commits() {
     use std::cell::Cell;
     let fixture = Fixture::new();
@@ -221,7 +218,6 @@ fn refuses_reinitialization<B: Backend>(backend: B) -> B::Id {
 }
 
 #[test]
-
 fn git_refuses_to_reinitialize_the_store() {
     let fixture = Fixture::new();
     let path = fixture.bare_repo("repo");

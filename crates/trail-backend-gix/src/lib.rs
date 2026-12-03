@@ -16,6 +16,7 @@ use gix::objs::{Kind, Write, WriteTo};
 use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TrackingTips};
 use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
+use trail_object_id::ObjectId;
 use trail_repo_check::Checked;
 
 pub struct Git {
@@ -29,7 +30,7 @@ pub struct Git {
 pub struct Guard {
     _lock: trail_lock::Guard,
     /// The objects written under this lock that no read-back has confirmed.
-    written: RefCell<BTreeMap<gix::ObjectId, Written>>,
+    written: RefCell<BTreeMap<ObjectId, Written>>,
 }
 
 struct Written {
@@ -84,14 +85,14 @@ pub enum Error {
     #[error("Couldn't read Git {kind} {id}")]
     ReadObject {
         kind: Kind,
-        id: gix::ObjectId,
+        id: ObjectId,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
     #[error("Trail data is damaged: couldn't read Git {kind} {id} after saving your change")]
     ReadBack {
         kind: Kind,
-        id: gix::ObjectId,
+        id: ObjectId,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
@@ -134,13 +135,14 @@ impl Git {
         syncer
     }
 
-    fn write(&self, guard: &Guard, kind: Kind, bytes: &[u8]) -> Result<gix::ObjectId, Error> {
+    fn write(&self, guard: &Guard, kind: Kind, bytes: &[u8]) -> Result<ObjectId, Error> {
         let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha1);
         hasher.update(&gix::objs::encode::loose_header(kind, bytes.len() as u64));
         hasher.update(bytes);
         let id = hasher
             .try_finalize()
             .map_err(|source| write_error(kind, source))?;
+        let id = object_id(id).map_err(|source| write_error(kind, source))?;
         self.write_known(kind, bytes, id)?;
         guard.written.borrow_mut().insert(
             id,
@@ -153,15 +155,15 @@ impl Git {
         Ok(id)
     }
 
-    fn write_known(&self, kind: Kind, bytes: &[u8], id: gix::ObjectId) -> Result<(), Error> {
+    fn write_known(&self, kind: Kind, bytes: &[u8], id: ObjectId) -> Result<(), Error> {
         self.repo
             .objects
-            .write_buf_with_known_id(kind, bytes, id)
+            .write_buf_with_known_id(kind, bytes, raw(id))
             .map_err(|source| write_error(kind, source))?;
         Ok(())
     }
 
-    fn encode_and_write(&self, guard: &Guard, value: impl WriteTo) -> Result<gix::ObjectId, Error> {
+    fn encode_and_write(&self, guard: &Guard, value: impl WriteTo) -> Result<ObjectId, Error> {
         let kind = value.kind();
         let mut bytes = Vec::new();
         value
@@ -197,7 +199,7 @@ impl Git {
 }
 
 impl Backend for Git {
-    type Id = gix::ObjectId;
+    type Id = ObjectId;
     type Guard<'a> = Guard;
     type Error = Error;
 
@@ -261,7 +263,7 @@ impl Backend for Git {
     fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Error> {
         let commit = self
             .repo
-            .find_commit(id)
+            .find_commit(raw(id))
             .map_err(|source| read_error(Kind::Commit, id, source))?;
         decode_commit(&commit.data).map_err(|source| Error::ReadObject {
             kind: Kind::Commit,
@@ -273,7 +275,7 @@ impl Backend for Git {
     fn tree(&self, id: Self::Id) -> Result<Vec<Entry<Self::Id>>, Error> {
         let tree = self
             .repo
-            .find_tree(id)
+            .find_tree(raw(id))
             .map_err(|source| read_error(Kind::Tree, id, source))?;
         tree.iter()
             .map(|entry| {
@@ -281,7 +283,8 @@ impl Backend for Git {
                 Ok(Entry {
                     name: entry.filename().to_vec(),
                     mode: entry.mode().value(),
-                    id: entry.object_id(),
+                    id: object_id(entry.object_id())
+                        .map_err(|source| read_error(Kind::Tree, id, source))?,
                 })
             })
             .collect()
@@ -290,7 +293,7 @@ impl Backend for Git {
     fn blob(&self, id: Self::Id) -> Result<Vec<u8>, Error> {
         let mut blob = self
             .repo
-            .find_blob(id)
+            .find_blob(raw(id))
             .map_err(|source| read_error(Kind::Blob, id, source))?;
         Ok(std::mem::take(&mut blob.data))
     }
@@ -311,7 +314,7 @@ impl Backend for Git {
                     mode: gix::objs::tree::EntryMode::try_from(u32::from(entry.mode))
                         .map_err(|_| Error::Mode(entry.mode))?,
                     filename: entry.name.into(),
-                    oid: entry.id,
+                    oid: raw(entry.id),
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -336,8 +339,8 @@ impl Backend for Git {
         self.encode_and_write(
             guard,
             gix::objs::Commit {
-                tree: value.tree,
-                parents: value.parents.into_iter().collect(),
+                tree: raw(value.tree),
+                parents: value.parents.into_iter().map(raw).collect(),
                 author: signature.clone(),
                 committer: signature,
                 encoding: None,
@@ -368,23 +371,41 @@ impl Backend for Git {
     }
 }
 
+fn raw(id: ObjectId) -> gix::ObjectId {
+    id.into_bytes().into()
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("The Git object ID isn't SHA-1: {0}")]
+struct UnsupportedObjectId(gix::ObjectId);
+
+fn object_id(id: gix::ObjectId) -> Result<ObjectId, UnsupportedObjectId> {
+    match id {
+        gix::ObjectId::Sha1(bytes) => Ok(bytes.into()),
+        _ => Err(UnsupportedObjectId(id)),
+    }
+}
+
 /// The tree and parents of a commit. Nothing else in it is parsed.
 fn decode_commit(
     data: &[u8],
-) -> Result<Commit<gix::ObjectId>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Commit<ObjectId>, Box<dyn std::error::Error + Send + Sync>> {
     let tree = gix::objs::CommitRefIter::from_bytes(data, gix::hash::Kind::Sha1).tree_id()?;
     let parents = data
         .split(|&byte| byte == b'\n')
         .skip(1)
         .map_while(|line| line.strip_prefix(b"parent "))
-        .map(gix::ObjectId::from_hex)
-        .collect::<Result<_, _>>()?;
-    Ok(Commit { tree, parents })
+        .map(|line| Ok(object_id(gix::ObjectId::from_hex(line)?)?))
+        .collect::<Result<_, Box<dyn std::error::Error + Send + Sync>>>()?;
+    Ok(Commit {
+        tree: object_id(tree)?,
+        parents,
+    })
 }
 
 fn read_error(
     kind: Kind,
-    id: gix::ObjectId,
+    id: ObjectId,
     source: impl std::error::Error + Send + Sync + 'static,
 ) -> Error {
     Error::ReadObject {

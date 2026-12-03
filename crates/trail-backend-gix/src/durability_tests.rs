@@ -238,7 +238,7 @@ fn read_back_reports_a_new_object_that_is_there_but_unreadable() {
     assert_eq!(fs::read(file).unwrap(), b"not zlib");
 }
 
-fn loose_file(repo: &Path, id: gix::ObjectId) -> PathBuf {
+fn loose_file(repo: &Path, id: ObjectId) -> PathBuf {
     let hex = id.to_string();
     repo.join(".git/objects").join(&hex[..2]).join(&hex[2..])
 }

@@ -141,14 +141,12 @@ fn refuses_invalid_tree<B: Backend>(fresh: impl Fn() -> B) {
 }
 
 #[test]
-
 fn git_reads_unknown_types_without_reencoding() {
     let fixture = Fixture::new();
     reads_unknown_type(open_git(&fixture.bare_repo("future")));
 }
 
 #[test]
-
 fn git_refuses_invalid_entity_trees() {
     use std::cell::Cell;
     let fixture = Fixture::new();

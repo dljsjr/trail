@@ -1722,6 +1722,7 @@ dependencies = [
  "trail-fsync",
  "trail-layout",
  "trail-lock",
+ "trail-object-id",
  "trail-op",
  "trail-repo-check",
  "trail-testkit",
@@ -2121,6 +2122,14 @@ dependencies = [
  "getrandom",
  "thiserror",
  "trail-base32",
+]
+
+[[package]]
+name = "trail-object-id"
+version = "0.0.0"
+dependencies = [
+ "faster-hex",
+ "thiserror",
 ]
 
 [[package]]

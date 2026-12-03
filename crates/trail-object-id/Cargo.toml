@@ -1,0 +1,19 @@
+[package]
+name = "trail-object-id"
+description = "SHA-1 Git object IDs and their hexadecimal text form"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"
+
+[dependencies]
+faster-hex.workspace = true
+thiserror.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

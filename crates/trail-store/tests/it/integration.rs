@@ -5,8 +5,7 @@ use trail_id::EntityId;
 use trail_layout::StoreRef;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Store};
-use trail_testkit::Fixture;
-use trail_testkit::GixFixture;
+use trail_testkit::{Fixture, GixFixture};
 
 use crate::{
     META, Observer, open_git,

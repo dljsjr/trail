@@ -5,12 +5,13 @@ use trail_backend_gix::Error;
 use trail_backend_gix::Git;
 use trail_fsync::Durability;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_testkit::Fixture;
 
 #[test]
 fn each_error_names_what_trail_could_not_do_with_git() {
     let path = PathBuf::from("/work/repo/.git");
-    let id = gix::ObjectId::empty_tree(gix::hash::Kind::Sha1);
+    let id: ObjectId = "4b825dc642cb6eb9a060e54bf8d69288fbee4904".parse().unwrap();
     let cases = [
         (
             Error::LockDirectory {

@@ -5,8 +5,7 @@ use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_store::{Error, NewOperation, Store};
-use trail_testkit::Fixture;
-use trail_testkit::GixFixture;
+use trail_testkit::{Fixture, GixFixture};
 
 use crate::{META, Observer, open_git};
 
@@ -157,7 +156,6 @@ fn grows_an_index<B: Backend>(backend: B) {
 }
 
 #[test]
-
 fn git_grafts_the_old_root_when_the_log_grows_an_index() {
     let fixture = Fixture::new();
     let path = fixture.bare_repo("repo");
@@ -209,7 +207,6 @@ fn refuses_invalid_appends<B: Backend>(backend: B) {
 }
 
 #[test]
-
 fn git_refuses_bad_operation_sequences_without_moving_the_ref() {
     let fixture = Fixture::new();
     let path = fixture.bare_repo("repo");
@@ -217,7 +214,6 @@ fn git_refuses_bad_operation_sequences_without_moving_the_ref() {
 }
 
 #[test]
-
 fn git_appends_multiple_entities_in_one_commit_and_refuses_a_stale_plan() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");

@@ -4,9 +4,8 @@ use trail_backend::{BLOB_MODE, Backend, Commit, Entry, Swap, TrackingTips};
 use trail_config::{Config, ConfigMismatch};
 use trail_layout::StoreRef;
 use trail_store::{Error, Store};
-use trail_testkit::GixFixture;
 
-use trail_testkit::Fixture;
+use trail_testkit::{Fixture, GixFixture};
 
 use crate::{GOOD_CONFIG, META, Observer, open_git, raw_ref};
 
