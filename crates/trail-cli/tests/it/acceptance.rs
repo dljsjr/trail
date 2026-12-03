@@ -24,6 +24,12 @@ fn sprint_02_script_passes_between_clones() {
     assert_script_passes(2);
 }
 
+#[test]
+#[ignore = "red until sprint 3 is built; run with `--run-ignored only`"]
+fn sprint_03_script_passes() {
+    assert_script_passes(3);
+}
+
 fn assert_script_passes(sprint: u8) {
     for tool in ["git", "jj", "jq"] {
         require_tool(tool);
