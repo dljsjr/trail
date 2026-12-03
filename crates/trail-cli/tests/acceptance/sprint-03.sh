@@ -89,7 +89,8 @@ t r task complete "$closed" --resolution DONE >/dev/null
 shown r "$closed" | jq -e '.resolution == "DONE"' >/dev/null || fail "the task has no resolution"
 reject r "$closed" 's/^status: COMPLETE$/status: NOT STARTED/;s/^resolution: DONE$/resolution: null/' resolution task show "$closed"
 # Read as the string "~", this would import.
-reject r "$closed" 's/^title: Closed$/title: ~/' title task show "$closed"
+tilde=$(new_task r "Tilde")
+reject r "$tilde" 's/^title: Tilde$/title: ~/' title task show "$tilde"
 edit "$(task_file r "$closed")" 's/^status: COMPLETE$/status: NOT STARTED/;/^resolution: DONE$/d'
 shown r "$closed" | jq -e '.status == "NOT STARTED" and (has("resolution") | not)' >/dev/null || fail "the deleted line didn't unset the resolution"
 t r -f json task history "$closed" | jq -e 'any(.[]; .op == "unset_field" and .source == "manual_edit")' >/dev/null ||
