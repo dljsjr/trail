@@ -38,7 +38,7 @@ fn within(limit: Duration, test: impl FnOnce() + Send + 'static) {
 
 #[test]
 fn a_write_beside_git_gc_prune_now_waits_for_it_and_survives() {
-    survives_git_gc_prune_now("full");
+    survives_git_gc_prune_now("on");
 }
 
 #[test]

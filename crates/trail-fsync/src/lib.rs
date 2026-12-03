@@ -9,15 +9,14 @@ use std::{
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Durability {
     #[default]
-    Full,
-    Ordered,
+    On,
     Off,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `{}`",
+        "Git setting `trail.durability` must be `on` or `off`, not `{}`",
         .0.escape_debug()
     )]
     InvalidDurability(String),
@@ -34,8 +33,7 @@ impl FromStr for Durability {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "full" => Ok(Self::Full),
-            "ordered" => Ok(Self::Ordered),
+            "on" => Ok(Self::On),
             "off" => Ok(Self::Off),
             _ => Err(Error::InvalidDurability(value.to_owned())),
         }
@@ -49,19 +47,13 @@ pub enum Method {
     SyncFileRange,
     #[cfg(target_os = "macos")]
     FullFsync,
-    #[cfg(target_os = "macos")]
-    BarrierFsync,
 }
 
 impl Method {
     #[cfg(target_os = "linux")]
-    const FULL: Self = Self::Fsync;
+    const FLUSH: Self = Self::Fsync;
     #[cfg(target_os = "macos")]
-    const FULL: Self = Self::FullFsync;
-    #[cfg(target_os = "linux")]
-    const ORDERED: Self = Self::Fsync;
-    #[cfg(target_os = "macos")]
-    const ORDERED: Self = Self::BarrierFsync;
+    const FLUSH: Self = Self::FullFsync;
 
     fn sync(self, file: &File) -> io::Result<()> {
         let fd = file.as_raw_fd();
@@ -80,8 +72,6 @@ impl Method {
                 ),
                 #[cfg(target_os = "macos")]
                 Self::FullFsync => libc::fcntl(fd, libc::F_FULLFSYNC),
-                #[cfg(target_os = "macos")]
-                Self::BarrierFsync => libc::fcntl(fd, libc::F_BARRIERFSYNC),
             }
         };
         if result == -1 {
@@ -128,12 +118,7 @@ impl<'a> Syncer<'a> {
     }
 
     pub fn flush(&self, path: &Path) -> Result<(), Error> {
-        let method = if self.durability == Durability::Ordered {
-            Method::ORDERED
-        } else {
-            Method::FULL
-        };
-        self.sync(path, method)
+        self.sync(path, Method::FLUSH)
     }
 
     /// Record the rename performed by an opaque operation, such as a gix ref commit.

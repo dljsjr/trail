@@ -286,7 +286,7 @@ fn does_not_follow_a_symbolic_store_ref() {
 
 fn open(repo: &Path) -> Git {
     let checked = trail_repo_check::check(trail_discover::discover(repo).unwrap()).unwrap();
-    Git::open(&checked, trail_fsync::Durability::Full).unwrap()
+    Git::open(&checked, trail_fsync::Durability::On).unwrap()
 }
 
 fn refs_except_trail(fixture: &Fixture, repo: &Path) -> Vec<Vec<u8>> {

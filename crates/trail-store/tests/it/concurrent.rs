@@ -74,7 +74,7 @@ fn run_writer() -> bool {
 }
 
 fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
-    fixture.git(primary, &["config", "--local", "trail.durability", "full"]);
+    fixture.git(primary, &["config", "--local", "trail.durability", "on"]);
     let store = Store::init(
         open_git(primary),
         MinKeyLength::default(),

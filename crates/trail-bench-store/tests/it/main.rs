@@ -97,7 +97,7 @@ fn writes_task_files_and_prints_a_task_id_for_the_timing_commands() {
 }
 
 #[test]
-fn leaves_the_finished_store_configured_for_full_durability() {
+fn leaves_the_finished_store_configured_with_durability_on() {
     let fixture = Fixture::new();
     let repo = fixture.root().join("repo");
     build(&fixture, &repo, "1", "1", "3,1,797\n");
@@ -105,7 +105,7 @@ fn leaves_the_finished_store_configured_for_full_durability() {
     let checked = trail_repo_check::check(trail_discover::discover(&repo).unwrap()).unwrap();
     assert_eq!(
         trail_git_config::read(&checked).unwrap().durability,
-        Durability::Full
+        Durability::On
     );
 }
 

@@ -96,7 +96,7 @@ fn reads_per_clone_settings() {
             Settings {
                 identity: Some(ID.parse().unwrap()),
                 remote: Some("upstream".into()),
-                durability: Durability::Full,
+                durability: Durability::On,
                 prune_expire_warning: None,
             }
         );
@@ -118,8 +118,7 @@ fn reads_durability_from_git_and_rejects_invalid_values() {
     if let Ok(value) = std::env::var(CHILD) {
         let result = read(&checked(Path::new(".")));
         match value.as_str() {
-            "full" => assert_eq!(result.unwrap().durability, Durability::Full),
-            "ordered" => assert_eq!(result.unwrap().durability, Durability::Ordered),
+            "on" => assert_eq!(result.unwrap().durability, Durability::On),
             "off" => assert_eq!(result.unwrap().durability, Durability::Off),
             _ => {
                 assert!(
@@ -132,32 +131,32 @@ fn reads_durability_from_git_and_rejects_invalid_values() {
 
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
-    fixture.git(
-        &repo,
-        &["config", "--global", "trail.durability", "ordered"],
-    );
-    let run = |value: &str| {
+    fixture.git(&repo, &["config", "--global", "trail.durability", "off"]);
+    let run = |value: &str, environment: &[(&str, &str)]| {
         run_child(
             &fixture,
             &repo,
             "reads_durability_from_git_and_rejects_invalid_values",
             |child| {
-                child.env(CHILD, value);
-                if value == "off" {
-                    child
-                        .env("GIT_CONFIG_COUNT", "1")
-                        .env("GIT_CONFIG_KEY_0", "trail.durability")
-                        .env("GIT_CONFIG_VALUE_0", "off");
-                }
+                child.env(CHILD, value).envs(environment.iter().copied());
             },
         );
     };
-    run("ordered");
-    fixture.git(&repo, &["config", "--local", "trail.durability", "full"]);
-    run("full");
-    run("off");
+    run("off", &[]);
     fixture.git(&repo, &["config", "--local", "trail.durability", "on"]);
-    run("on");
+    run("on", &[]);
+    run(
+        "off",
+        &[
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "trail.durability"),
+            ("GIT_CONFIG_VALUE_0", "off"),
+        ],
+    );
+    for removed in ["full", "ordered"] {
+        fixture.git(&repo, &["config", "--local", "trail.durability", removed]);
+        run(removed, &[]);
+    }
 }
 
 #[test]
@@ -230,7 +229,7 @@ fn writes_identity_only_to_the_local_config_shared_by_worktrees() {
         &["config", "--worktree", "trail.identity", "worktree-id"],
     );
 
-    set_identity(&checked(&worktree), ID.parse().unwrap(), Durability::Full).unwrap();
+    set_identity(&checked(&worktree), ID.parse().unwrap(), Durability::On).unwrap();
     let expected_local = format!("{ID}\n");
 
     for (scope, key, expected) in [
@@ -254,7 +253,7 @@ fn writes_new_identity_to_non_colocated_jj_git_config() {
     let repo = fixture.jj_repo("internal", false);
     let git_dir = repo.join(".jj/repo/store/git");
 
-    set_identity(&checked(&repo), ID.parse().unwrap(), Durability::Full).unwrap();
+    set_identity(&checked(&repo), ID.parse().unwrap(), Durability::On).unwrap();
 
     let output = fixture.git(
         &repo,
@@ -325,7 +324,7 @@ fn identity_write_preserves_private_config_permissions() {
     let config = repo.join(".git/config");
     set_permissions(&config, Permissions::from_mode(0o600)).unwrap();
 
-    set_identity(&checked(&repo), ID.parse().unwrap(), Durability::Full).unwrap();
+    set_identity(&checked(&repo), ID.parse().unwrap(), Durability::On).unwrap();
 
     assert_eq!(
         metadata(config).unwrap().permissions().mode() & 0o777,
@@ -384,7 +383,7 @@ fn a_bad_durability_setting_shows_the_setting_as_its_own_message() {
 
     assert_eq!(
         error.to_string(),
-        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `x`"
+        "Git setting `trail.durability` must be `on` or `off`, not `x`"
     );
 }
 

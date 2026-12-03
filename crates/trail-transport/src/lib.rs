@@ -96,13 +96,13 @@ fn fetch_command(git_dir: &Path, remote: &RemoteName, durability: Durability) ->
     let tracking = format!("{}*", remote.tracking_prefix());
     let mut git = git_command(git_dir);
     git.args(["-c", "fetch.writeCommitGraph=false"]);
-    if durability != Durability::Off {
-        let method = if durability == Durability::Ordered && cfg!(target_os = "macos") {
-            "core.fsyncMethod=writeout-only"
-        } else {
-            "core.fsyncMethod=batch"
-        };
-        git.args(["-c", "core.fsync=objects,derived-metadata", "-c", method]);
+    if durability == Durability::On {
+        git.args([
+            "-c",
+            "core.fsync=objects,derived-metadata",
+            "-c",
+            "core.fsyncMethod=batch",
+        ]);
     }
     git.args([
         "fetch",
@@ -137,31 +137,19 @@ mod tests {
     #[test]
     fn fetch_flushes_objects_but_not_tracking_refs_when_durability_is_on() {
         let remote = "origin".parse().unwrap();
-        for (durability, method) in [
-            (Durability::Full, "core.fsyncMethod=batch"),
-            (
-                Durability::Ordered,
-                if cfg!(target_os = "macos") {
-                    "core.fsyncMethod=writeout-only"
-                } else {
-                    "core.fsyncMethod=batch"
-                },
-            ),
-        ] {
-            let command = fetch_command(Path::new("/repo/.git"), &remote, durability);
-            let args = command.get_args().collect::<Vec<_>>();
-            assert!(
-                args.windows(5).any(|args| args
-                    == [
-                        "-c",
-                        "core.fsync=objects,derived-metadata",
-                        "-c",
-                        method,
-                        "fetch"
-                    ]),
-                "{args:?}"
-            );
-        }
+        let command = fetch_command(Path::new("/repo/.git"), &remote, Durability::On);
+        let args = command.get_args().collect::<Vec<_>>();
+        assert!(
+            args.windows(5).any(|args| args
+                == [
+                    "-c",
+                    "core.fsync=objects,derived-metadata",
+                    "-c",
+                    "core.fsyncMethod=batch",
+                    "fetch"
+                ]),
+            "{args:?}"
+        );
     }
 
     #[test]

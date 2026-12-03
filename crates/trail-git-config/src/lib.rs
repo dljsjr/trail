@@ -212,16 +212,10 @@ mod tests {
         let path = dir.join("config");
         let lock = dir.join("config.lock");
         #[cfg(target_os = "linux")]
-        let modes = [
-            (Durability::Full, Some(Method::Fsync)),
-            (Durability::Ordered, Some(Method::Fsync)),
-        ];
+        let flush = Method::Fsync;
         #[cfg(target_os = "macos")]
-        let modes = [
-            (Durability::Full, Some(Method::FullFsync)),
-            (Durability::Ordered, Some(Method::BarrierFsync)),
-        ];
-        for (mode, method) in modes.into_iter().chain([(Durability::Off, None)]) {
+        let flush = Method::FullFsync;
+        for (mode, method) in [(Durability::On, Some(flush)), (Durability::Off, None)] {
             fixture.git(&repo, &["config", "--local", "trail.identity", "old-id"]);
             let events = RefCell::new(Vec::new());
             let observe = |event: Event<'_>| {

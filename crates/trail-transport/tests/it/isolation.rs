@@ -94,7 +94,7 @@ fn round_trip(jj_mode: Option<&str>) {
     .unwrap();
     let before = snapshot(&f, &local, git_dir, jj_mode.is_some());
 
-    fetch(&origin, Durability::Ordered).unwrap();
+    fetch(&origin, Durability::On).unwrap();
 
     assert_eq!(snapshot(&f, &local, git_dir, jj_mode.is_some()), before);
     assert_eq!(

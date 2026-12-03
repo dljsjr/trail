@@ -126,7 +126,7 @@ fn fetch_updates_and_prunes_only_the_chosen_remotes_tracking_refs() {
 
     let repo = checked(&local);
     let remote = remote(&repo, &"fork".parse().unwrap()).unwrap();
-    fetch(&remote, Durability::Full).unwrap();
+    fetch(&remote, Durability::On).unwrap();
 
     assert_eq!(outside_tracking(&f, &local), before);
     assert_eq!(fs::read(&fetch_head).unwrap(), b"Existing FETCH_HEAD\n");

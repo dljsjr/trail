@@ -465,7 +465,7 @@ fn a_bad_durability_setting_names_the_values_that_work() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `sometimes`\n"
+        "Error: Git setting `trail.durability` must be `on` or `off`, not `sometimes`\n"
     );
 }
 

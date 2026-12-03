@@ -3,48 +3,25 @@ use std::{cell::Cell, error::Error as _, fs, io, path::Path};
 use trail_fsync::{Durability, Error, Event, Method, Syncer};
 
 #[test]
-fn durability_parses_all_documented_values() {
-    assert_eq!("full".parse::<Durability>().unwrap(), Durability::Full);
-    assert_eq!(
-        "ordered".parse::<Durability>().unwrap(),
-        Durability::Ordered
-    );
+fn durability_is_on_or_off() {
+    assert_eq!("on".parse::<Durability>().unwrap(), Durability::default());
     assert_eq!("off".parse::<Durability>().unwrap(), Durability::Off);
-    assert!("on".parse::<Durability>().is_err());
+    for removed in ["full", "ordered"] {
+        assert!(removed.parse::<Durability>().is_err(), "{removed}");
+    }
 }
 
 #[test]
-fn durability_defaults_to_full() {
-    assert_eq!(Durability::default(), Durability::Full);
-}
-
-#[test]
-fn full_flushes_the_ref_lock_on_the_native_platform() {
+fn on_flushes_the_ref_lock_on_the_native_platform() {
     let file = tempfile::NamedTempFile::new().unwrap();
     #[cfg(target_os = "linux")]
     let method = Method::Fsync;
     #[cfg(target_os = "macos")]
     let method = Method::FullFsync;
 
-    assert_sync(Durability::Full, file.path(), method, |syncer, path| {
+    assert_sync(Durability::On, file.path(), method, |syncer, path| {
         syncer.flush(path)
     });
-}
-
-#[test]
-fn ordered_flushes_the_ref_directory_on_the_native_platform() {
-    let directory = tempfile::tempdir().unwrap();
-    #[cfg(target_os = "linux")]
-    let method = Method::Fsync;
-    #[cfg(target_os = "macos")]
-    let method = Method::BarrierFsync;
-
-    assert_sync(
-        Durability::Ordered,
-        directory.path(),
-        method,
-        |syncer, path| syncer.flush(path),
-    );
 }
 
 #[test]
@@ -55,7 +32,7 @@ fn object_files_are_written_out_without_a_drive_cache_flush() {
     #[cfg(target_os = "macos")]
     let method = Method::Fsync;
 
-    assert_sync(Durability::Full, file.path(), method, |syncer, path| {
+    assert_sync(Durability::On, file.path(), method, |syncer, path| {
         syncer.write_out_file(path)
     });
 }
@@ -65,7 +42,7 @@ fn object_directories_are_synced() {
     let directory = tempfile::tempdir().unwrap();
 
     assert_sync(
-        Durability::Full,
+        Durability::On,
         directory.path(),
         Method::Fsync,
         |syncer, path| syncer.write_out_directory(path),
@@ -89,7 +66,7 @@ fn off_skips_syncs_without_even_opening_the_path() {
 fn a_failed_sync_reports_path_context_and_retains_its_cause() {
     let directory = tempfile::tempdir().unwrap();
     let missing = directory.path().join("not-written");
-    let syncer = Syncer::new(Durability::Full).with_observer(&|event| {
+    let syncer = Syncer::new(Durability::On).with_observer(&|event| {
         panic!("reported a sync that failed: {event:?}");
     });
 
@@ -153,7 +130,7 @@ fn an_unknown_durability_names_the_setting_and_the_values_that_work() {
 
     assert_eq!(
         error.to_string(),
-        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `sometimes`"
+        "Git setting `trail.durability` must be `on` or `off`, not `sometimes`"
     );
 }
 
@@ -161,6 +138,6 @@ fn an_unknown_durability_names_the_setting_and_the_values_that_work() {
 fn a_durability_value_with_a_control_character_is_shown_escaped() {
     assert_eq!(
         Error::InvalidDurability("a\nb".to_owned()).to_string(),
-        "Git setting `trail.durability` must be `full`, `ordered`, or `off`, not `a\\nb`"
+        "Git setting `trail.durability` must be `on` or `off`, not `a\\nb`"
     );
 }

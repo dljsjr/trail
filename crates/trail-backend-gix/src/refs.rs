@@ -190,7 +190,7 @@ mod tests {
                 name,
                 Some(expected),
                 new,
-                &Syncer::new(trail_fsync::Durability::Full)
+                &Syncer::new(trail_fsync::Durability::On)
             )
             .unwrap(),
             Swap::Moved

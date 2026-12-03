@@ -141,7 +141,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
             ..Changes::default()
         },
     )?;
-    git(path, &["config", "--local", "trail.durability", "full"])?;
+    git(path, &["config", "--local", "trail.durability", "on"])?;
     println!("{id}");
     Ok(())
 }

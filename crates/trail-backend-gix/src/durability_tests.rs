@@ -30,15 +30,7 @@ const META: CommitMeta<'static> = CommitMeta {
 
 #[test]
 fn store_write_orders_objects_then_ref_lock_then_rename_then_ref_directory() {
-    #[cfg(target_os = "linux")]
-    let ordered = Method::Fsync;
-    #[cfg(target_os = "macos")]
-    let ordered = Method::BarrierFsync;
-    for (mode, flush) in [
-        (Durability::Full, Some(FULL)),
-        (Durability::Ordered, Some(ordered)),
-        (Durability::Off, None),
-    ] {
+    for (mode, flush) in [(Durability::On, Some(FULL)), (Durability::Off, None)] {
         assert_write_order(mode, flush);
     }
 }
@@ -109,7 +101,7 @@ fn assert_write_order(mode: Durability, flush: Option<Method>) {
 
 #[test]
 fn read_back_writes_a_deleted_object_again_and_makes_it_durable() {
-    for (mode, flush) in [(Durability::Full, Some(FULL)), (Durability::Off, None)] {
+    for (mode, flush) in [(Durability::On, Some(FULL)), (Durability::Off, None)] {
         let fixture = Fixture::new();
         let path = fixture.git_repo("repo");
         let objects = path.join(".git/objects");
@@ -255,7 +247,7 @@ fn loose_file(repo: &Path, id: gix::ObjectId) -> PathBuf {
 fn fast_forward_adoption_flushes_only_the_ref() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
-    let (backend, observed) = observe(&path, Durability::Full);
+    let (backend, observed) = observe(&path, Durability::On);
     let guard = backend.lock(|_| unreachable!()).unwrap();
     let tree = backend.write_tree(&guard, vec![]).unwrap();
     let base = backend
@@ -307,7 +299,7 @@ fn fast_forward_adoption_flushes_only_the_ref() {
 fn a_compare_and_swap_to_the_current_tip_needs_no_ref_flush() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
-    let (backend, observed) = observe(&path, Durability::Full);
+    let (backend, observed) = observe(&path, Durability::On);
     let name = StoreRef::Entity(trail_op::EntityType::Task);
     fixture.git(&path, &["update-ref", name.as_str(), "HEAD"]);
     let guard = backend.lock(|_| unreachable!()).unwrap();
@@ -327,7 +319,7 @@ fn a_compare_and_swap_to_the_current_tip_needs_no_ref_flush() {
 fn a_failed_object_sync_does_not_move_the_ref() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
-    let (backend, observed) = observe(&path, Durability::Full);
+    let (backend, observed) = observe(&path, Durability::On);
     let guard = backend.lock(|_| unreachable!()).unwrap();
     let tree = backend.write_tree(&guard, vec![]).unwrap();
     let id = backend
