@@ -8,14 +8,14 @@ use trail_commands::{
 use trail_jcs::Value;
 use trail_payload::{ConflictKind, FieldName, Part};
 
-use crate::field;
+use crate::{field, relations};
 
 pub fn initialized(repository: &Path) -> Json {
     json!({"path": repository.display().to_string()})
 }
 
 pub fn task(task: &TaskView) -> Json {
-    json!({
+    let mut shown = json!({
         "key": task.key,
         "id": task.id.to_string(),
         "title": stored(&task.fields, "title"),
@@ -31,7 +31,11 @@ pub fn task(task: &TaskView) -> Json {
         "created_at": task.created_at.map(trail_timestamp::utc),
         "updated_at": task.updated_at.map(trail_timestamp::utc),
         "holds_newer_data": task.holds_newer_data,
-    })
+    });
+    for (relation, peers) in relations(task) {
+        shown[relation.as_str()] = json!(peers);
+    }
+    shown
 }
 
 pub fn task_show(view: &TaskView) -> Json {

@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use trail_commands::{Label, RelationView};
 use trail_jcs::Value as Stored;
 use trail_output::Format;
 
@@ -26,6 +27,9 @@ fn a_task_in_json_has_one_member_per_fact() {
             "parent": null,
             "assignee": {"id": USER_ID, "name": "Test User"},
             "reporter": {"id": USER_ID, "name": null},
+            "blocked_by": [],
+            "depends_on": [],
+            "related": [],
             "body": "Body text\nsecond line\n",
             "created_at": "2026-11-30T00:53:20.123Z",
             "updated_at": "2026-11-30T00:54:20.000Z",
@@ -56,6 +60,56 @@ fn a_task_in_json_shows_values_of_another_type_as_stored() {
     assert_eq!(output["resolution"], json!([null]));
     assert_eq!(output["assignee"], json!(null));
     assert_eq!(output["parent"], json!("APP-ef01"));
+}
+
+/// Peers in the order the store gives them, which isn't the order of their keys.
+fn task_with_relations() -> trail_commands::TaskView {
+    let link = |relation: &str, name: Option<&str>| RelationView {
+        relation: relation.parse().unwrap(),
+        peer: Label {
+            id: crate::id(USER_ID),
+            name: name.map(str::to_owned),
+        },
+    };
+    let mut task = task();
+    task.relations = vec![
+        link("blocked_by", Some("OPS-ef01")),
+        link("blocked_by", Some("APP-ef01")),
+        link("related", None),
+    ];
+    task
+}
+
+#[test]
+fn a_task_in_json_lists_the_keys_of_its_peers_by_relation_type() {
+    let output = parse(&Format::Json.task_show(&task_with_relations()));
+
+    assert_eq!(output["blocked_by"], json!(["APP-ef01", "OPS-ef01"]));
+    assert_eq!(output["depends_on"], json!([]));
+    assert_eq!(output["related"], json!([USER_ID]));
+}
+
+#[test]
+fn a_task_in_text_has_a_line_for_each_relation_type_with_peers() {
+    let mut task = task_with_relations();
+    task.parent = Some(Label {
+        id: crate::id(USER_ID),
+        name: Some("APP-0001".into()),
+    });
+
+    let output = Format::Text.task_show(&task);
+
+    assert!(
+        output.contains(&format!(
+            "\
+Parent:     APP-0001
+Blocked by: APP-ef01, OPS-ef01
+Related:    {USER_ID}
+Assignee:"
+        )),
+        "{output}"
+    );
+    assert!(!output.contains("Depends on"), "{output}");
 }
 
 #[test]

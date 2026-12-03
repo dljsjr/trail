@@ -16,6 +16,7 @@ thiserror.workspace = true
 trail-commands = { path = "../trail-commands" }
 trail-jcs = { path = "../trail-jcs" }
 trail-payload = { path = "../trail-payload" }
+trail-schema = { path = "../trail-schema" }
 trail-timestamp = { path = "../trail-timestamp" }
 
 [dev-dependencies]

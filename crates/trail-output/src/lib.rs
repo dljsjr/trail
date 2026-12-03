@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, path::Path, str::FromStr};
 use trail_commands::{Change, ProjectView, SyncReport, TaskView};
 use trail_jcs::Value;
 use trail_payload::FieldName;
+use trail_schema::{RelationType, Schema};
 
 mod json;
 mod text;
@@ -104,6 +105,24 @@ impl Format {
             Self::Json => json::array(projects.iter().map(json::project)),
         }
     }
+}
+
+/// The keys of a task's peers, sorted, for each relation type of the schema.
+fn relations(task: &TaskView) -> Vec<(RelationType, Vec<String>)> {
+    Schema::format_1()
+        .relation_types()
+        .iter()
+        .map(|relation| {
+            let mut peers: Vec<_> = task
+                .relations
+                .iter()
+                .filter(|link| link.relation.as_str() == relation.as_str())
+                .map(|link| link.peer.full())
+                .collect();
+            peers.sort();
+            (relation.clone(), peers)
+        })
+        .collect()
 }
 
 fn field<'a>(fields: &'a BTreeMap<FieldName, Value>, name: &str) -> Option<&'a Value> {

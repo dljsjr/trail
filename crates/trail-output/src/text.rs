@@ -4,31 +4,56 @@ use trail_commands::{
 };
 use trail_jcs::Value;
 use trail_payload::ConflictKind;
+use trail_schema::RelationType;
 
-use crate::{field, json};
+use crate::{field, json, relations};
 
 pub fn task(task: &TaskView) -> String {
     let stored = |name| field(&task.fields, name).map(shown);
+    let relations: Vec<_> = relations(task)
+        .into_iter()
+        .map(|(relation, peers)| {
+            let line = (!peers.is_empty()).then(|| peers.join(", "));
+            (relation_label(&relation), line)
+        })
+        .collect();
+    let mut facts = vec![
+        ("Status", stored("status")),
+        ("Priority", stored("priority")),
+        ("Resolution", stored("resolution")),
+        ("Kind", task.kind.clone()),
+        ("Project", task.project.as_ref().map(Label::full)),
+        ("Parent", task.parent.as_ref().map(Label::full)),
+    ];
+    facts.extend(
+        relations
+            .iter()
+            .map(|(label, line)| (label.as_str(), line.clone())),
+    );
+    facts.extend([
+        ("Assignee", task.assignee.as_ref().map(identity)),
+        ("Reporter", task.reporter.as_ref().map(identity)),
+        ("Created", task.created_at.map(trail_timestamp::utc)),
+        ("Updated", task.updated_at.map(trail_timestamp::utc)),
+    ]);
     page(
         format!(
             "{}: {}",
             task.key,
             mark_newer_data(stored("title").unwrap_or_default(), task.holds_newer_data)
         ),
-        [
-            ("Status", stored("status")),
-            ("Priority", stored("priority")),
-            ("Resolution", stored("resolution")),
-            ("Kind", task.kind.clone()),
-            ("Project", task.project.as_ref().map(Label::full)),
-            ("Parent", task.parent.as_ref().map(Label::full)),
-            ("Assignee", task.assignee.as_ref().map(identity)),
-            ("Reporter", task.reporter.as_ref().map(identity)),
-            ("Created", task.created_at.map(trail_timestamp::utc)),
-            ("Updated", task.updated_at.map(trail_timestamp::utc)),
-        ],
+        facts,
         &task.body,
     )
+}
+
+/// `blocked_by` as `Blocked by`.
+fn relation_label(relation: &RelationType) -> String {
+    let mut label = relation.as_str().replace('_', " ");
+    if let Some(first) = label.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    label
 }
 
 pub fn task_show(view: &TaskView) -> String {
@@ -279,7 +304,12 @@ fn project_key(project: &ProjectView) -> String {
 }
 
 /// A heading, the facts that have a value (labels line up across all of them), and the body after a blank line.
-fn page<const N: usize>(heading: String, facts: [(&str, Option<String>); N], body: &str) -> String {
+fn page<'a>(
+    heading: String,
+    facts: impl IntoIterator<Item = (&'a str, Option<String>)>,
+    body: &str,
+) -> String {
+    let facts: Vec<_> = facts.into_iter().collect();
     let width = facts
         .iter()
         .map(|(label, _)| label.len())

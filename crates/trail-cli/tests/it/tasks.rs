@@ -112,6 +112,36 @@ fn task_show_prints_what_create_printed() {
 }
 
 #[test]
+fn task_show_prints_the_relations_that_a_hand_edit_added() {
+    let trail = session();
+    let task = create(&trail, &["-p", "APP", "-t", "Blocked"]);
+    let first = create(&trail, &["-p", "APP", "-t", "First"]);
+    let second = create(&trail, &["-p", "OPS", "-t", "Second"]);
+    let file = trail.dir.join(format!(".trail/tasks/APP/{task}.md"));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let page = text.strip_suffix("---\n").unwrap();
+    std::fs::write(
+        &file,
+        format!("{page}blocked_by:\n  - {second}\n  - {first}\nrelated:\n  - {first}\n---\n"),
+    )
+    .unwrap();
+
+    let shown = trail.json(&["task", "show", &task]);
+    let text = trail.ok(&["task", "show", &task]);
+
+    assert_eq!(shown["blocked_by"], json!([first, second]));
+    assert_eq!(shown["depends_on"], json!([]));
+    assert_eq!(shown["related"], json!([first]));
+    assert!(
+        text.contains(&format!(
+            "Blocked by: {first}, {second}\nRelated:    {first}\n"
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("Depends on"), "{text}");
+}
+
+#[test]
 fn task_list_prints_every_task_oldest_first_and_filters_by_project_status_and_parent() {
     let trail = session();
     let first = create(&trail, &["-p", "APP", "-t", "First task"]);
