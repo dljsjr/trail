@@ -1,4 +1,4 @@
-//! Vocabulary for writes and rule checks (storage spec 5.5).
+//! Schema for writes and rule checks (storage spec 5.5).
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("must be {accepted}")]
@@ -19,16 +19,16 @@ impl UnknownValue {
     }
 }
 
-macro_rules! vocabulary {
+macro_rules! schema {
     ($($value:ident, $parse:ident, $values:ident;)*) => {
         #[derive(Debug)]
-        pub struct Vocabulary {
+        pub struct Schema {
             $($values: Vec<$value>,)*
             closed_task_statuses: Vec<TaskStatus>,
             task_identity_fields: &'static [&'static str],
         }
 
-        impl Vocabulary {
+        impl Schema {
             $(pub fn $parse(&self, input: &str) -> Result<$value, UnknownValue> {
                 let spelling = normalize(input);
                 self.$values.iter()
@@ -51,7 +51,7 @@ macro_rules! vocabulary {
     }
 }
 
-vocabulary! {
+schema! {
     TaskStatus, parse_task_status, task_statuses;
     TaskKind, parse_task_kind, task_kinds;
     TaskPriority, parse_task_priority, task_priorities;
@@ -78,7 +78,7 @@ const TASK_KIND: &str = "TASK";
 const SUBTASK_KIND: &str = "SUBTASK";
 const DEFAULT_PRIORITY: &str = "MEDIUM";
 
-impl Vocabulary {
+impl Schema {
     pub fn initial_status(&self) -> TaskStatus {
         self.parse_task_status(INITIAL_STATUS)
             .expect("built-in initial status")

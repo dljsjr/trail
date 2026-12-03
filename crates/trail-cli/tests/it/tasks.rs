@@ -223,7 +223,7 @@ fn task_complete_sets_the_status_and_resolution_and_reopen_clears_the_resolution
 }
 
 #[test]
-fn a_value_outside_the_vocabulary_is_a_usage_error_that_lists_the_accepted_values() {
+fn a_value_outside_the_schema_is_a_usage_error_that_lists_the_accepted_values() {
     let trail = session();
 
     for (args, accepted) in [

@@ -1767,10 +1767,10 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-repo-check",
+ "trail-schema",
  "trail-store",
  "trail-task",
  "trail-testkit",
- "trail-vocab",
 ]
 
 [[package]]
@@ -1813,12 +1813,12 @@ dependencies = [
  "trail-project",
  "trail-prolly",
  "trail-repo-check",
+ "trail-schema",
  "trail-store",
  "trail-task",
  "trail-testkit",
  "trail-text",
  "trail-transport",
- "trail-vocab",
 ]
 
 [[package]]
@@ -1846,10 +1846,10 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-projection",
+ "trail-schema",
  "trail-store",
  "trail-task",
  "trail-testkit",
- "trail-vocab",
 ]
 
 [[package]]
@@ -2027,8 +2027,8 @@ dependencies = [
  "trail-keys",
  "trail-payload",
  "trail-project",
+ "trail-schema",
  "trail-task",
- "trail-vocab",
 ]
 
 [[package]]
@@ -2191,8 +2191,8 @@ dependencies = [
  "trail-jcs",
  "trail-keys",
  "trail-payload",
+ "trail-schema",
  "trail-text",
- "trail-vocab",
 ]
 
 [[package]]
@@ -2231,6 +2231,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-schema"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "trail-store"
 version = "0.0.0"
 dependencies = [
@@ -2260,8 +2267,8 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-payload",
+ "trail-schema",
  "trail-text",
- "trail-vocab",
 ]
 
 [[package]]
@@ -2301,13 +2308,6 @@ dependencies = [
  "trail-layout",
  "trail-repo-check",
  "trail-testkit",
-]
-
-[[package]]
-name = "trail-vocab"
-version = "0.0.0"
-dependencies = [
- "thiserror",
 ]
 
 [[package]]

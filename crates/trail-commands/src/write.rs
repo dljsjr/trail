@@ -8,8 +8,8 @@ use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_payload::{Assignment, Create, Part, Resolution, Resolve, Target};
+use trail_schema::Schema;
 use trail_store::{Locked, NewOperation, RefObserver, Txn};
-use trail_vocab::Vocabulary;
 
 use crate::{
     Error, IdentityConfig, Notice, Session, StoreView, TaskFiles, commit_meta,
@@ -248,7 +248,7 @@ pub(crate) struct LockedSession<'a, B: Backend, C, R> {
     pub observer: &'a mut dyn RefObserver<B::Id>,
     pub config: &'a C,
     pub task_files: &'a mut R,
-    pub vocabulary: &'a Vocabulary,
+    pub schema: &'a Schema,
     pub notices: &'a mut Vec<Notice>,
     pub state: State,
     pub held: HeldFiles,
@@ -356,7 +356,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
             observer: self.observer.as_mut(),
             config: &self.clone_config,
             task_files: &mut self.task_files,
-            vocabulary: &self.vocabulary,
+            schema: &self.schema,
             notices: &mut self.notices,
             state,
             held: Default::default(),
@@ -370,12 +370,12 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
 
     pub(crate) fn write(
         &mut self,
-        prepare: impl for<'a> FnOnce(&'a State, &Vocabulary, EntityId) -> Result<Command<'a>, Error>,
+        prepare: impl for<'a> FnOnce(&'a State, &Schema, EntityId) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, StoreView), Error> {
         let mut session = self.lock()?;
         let ts = now()?;
         let mut author = Author::load(session.config, session.edit_access(), &session.lock, ts)?;
-        let command = prepare(&session.state, session.vocabulary, author.id)?;
+        let command = prepare(&session.state, session.schema, author.id)?;
         let mut txn = session.lock.txn(command.ty)?;
         let staged = command.change.stage(
             &mut txn,

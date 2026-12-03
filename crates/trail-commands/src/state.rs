@@ -149,12 +149,12 @@ impl State {
     pub fn view(&self) -> StoreView {
         let keys = self.task_keys();
         let identities = self.identity_labels();
-        let vocabulary = trail_vocab::Vocabulary::format_1();
+        let schema = trail_schema::Schema::format_1();
         let labels = ConflictLabels {
             state: self,
             keys: &keys,
             identities: &identities,
-            vocabulary: &vocabulary,
+            schema: &schema,
         };
         let mut conflicts = self.conflicts_by_target();
         let mut take_conflicts = |id, task| {

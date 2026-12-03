@@ -124,7 +124,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
             tasks: state.task_keys(),
             identities: state.identity_labels(),
             state: &state,
-            vocabulary: self.vocabulary(),
+            schema: self.schema(),
         };
         Ok(state.tasks[&id]
             .log
@@ -138,7 +138,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
 /// Turns operations into changes that name things by their current labels.
 struct Reader<'a> {
     state: &'a State,
-    vocabulary: &'a trail_vocab::Vocabulary,
+    schema: &'a trail_schema::Schema,
     tasks: BTreeMap<EntityId, String>,
     identities: BTreeMap<EntityId, String>,
 }
@@ -244,11 +244,7 @@ impl Reader<'_> {
     }
 
     fn field(&self, name: &FieldName, value: &Value) -> Set {
-        let identity = if self
-            .vocabulary
-            .task_identity_fields()
-            .contains(&name.as_str())
-        {
+        let identity = if self.schema.task_identity_fields().contains(&name.as_str()) {
             identity_reference(value, &self.identities)
         } else {
             None

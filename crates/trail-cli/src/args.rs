@@ -5,9 +5,9 @@ use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_layout::RemoteName;
 use trail_output::Format;
+use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus, UnknownValue};
 use trail_task::{Body, Title};
 use trail_text::OneLine;
-use trail_vocab::{TaskKind, TaskPriority, TaskResolution, TaskStatus, UnknownValue, Vocabulary};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -183,20 +183,20 @@ impl FromStr for Assignee {
     }
 }
 
-static VOCABULARY: LazyLock<Vocabulary> = LazyLock::new(Vocabulary::format_1);
+static SCHEMA: LazyLock<Schema> = LazyLock::new(Schema::format_1);
 
 fn kind(input: &str) -> Result<TaskKind, UnknownValue> {
-    VOCABULARY.parse_task_kind(input)
+    SCHEMA.parse_task_kind(input)
 }
 
 fn priority(input: &str) -> Result<TaskPriority, UnknownValue> {
-    VOCABULARY.parse_task_priority(input)
+    SCHEMA.parse_task_priority(input)
 }
 
 fn status(input: &str) -> Result<TaskStatus, UnknownValue> {
-    VOCABULARY.parse_task_status(input)
+    SCHEMA.parse_task_status(input)
 }
 
 fn resolution(input: &str) -> Result<TaskResolution, UnknownValue> {
-    VOCABULARY.parse_task_resolution(input)
+    SCHEMA.parse_task_resolution(input)
 }

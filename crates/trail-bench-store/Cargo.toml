@@ -27,7 +27,7 @@ trail-files = { path = "../trail-files" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
-trail-vocab = { path = "../trail-vocab" }
+trail-schema = { path = "../trail-schema" }
 
 [dev-dependencies]
 trail-testkit = { path = "../trail-testkit" }

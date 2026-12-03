@@ -1,8 +1,8 @@
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_payload::{Create, FieldName};
+use trail_schema::{ProjectStatus, Schema, UnknownValue};
 use trail_text::OneLine;
-use trail_vocab::{ProjectStatus, UnknownValue, Vocabulary};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FieldValueError {
@@ -19,7 +19,7 @@ pub enum FieldValueError {
 pub fn read_field(
     field: &FieldName,
     value: &Value,
-    vocabulary: &Vocabulary,
+    schema: &Schema,
 ) -> Result<Value, FieldValueError> {
     if value == &Value::Null {
         return if matches!(field.as_str(), "key" | "name") {
@@ -34,10 +34,7 @@ pub fn read_field(
     };
     match field.as_str() {
         "status" => Ok(Value::String(
-            vocabulary
-                .parse_project_status(text()?)?
-                .as_str()
-                .to_owned(),
+            schema.parse_project_status(text()?)?.as_str().to_owned(),
         )),
         "name" | "description" | "when_to_read" => {
             Ok(Value::String(OneLine::try_from(text()?.to_owned())?.into()))

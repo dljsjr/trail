@@ -69,7 +69,7 @@ pub(crate) struct ConflictLabels<'a> {
     pub state: &'a State,
     pub keys: &'a BTreeMap<EntityId, String>,
     pub identities: &'a BTreeMap<EntityId, String>,
-    pub vocabulary: &'a trail_vocab::Vocabulary,
+    pub schema: &'a trail_schema::Schema,
 }
 
 impl ConflictLabels<'_> {
@@ -85,11 +85,8 @@ impl ConflictLabels<'_> {
         };
         match part {
             Part::Field(name) => {
-                let identity_field = task
-                    && self
-                        .vocabulary
-                        .task_identity_fields()
-                        .contains(&name.as_str());
+                let identity_field =
+                    task && self.schema.task_identity_fields().contains(&name.as_str());
                 let values = map_sides(ids, base, sides, |value| {
                     let PartValue::Field(value) = value else {
                         unreachable!("a field has a field value")

@@ -6,7 +6,7 @@ use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_payload::{Assignment, Relation};
-use trail_vocab::Vocabulary;
+use trail_schema::Schema;
 
 fn compare(
     edited: &ParsedFile,
@@ -35,7 +35,7 @@ fn plan(
             base: keys,
             tip: keys,
             interrupted_base: None,
-            vocabulary: &Vocabulary::format_1(),
+            schema: &Schema::format_1(),
         },
     )
 }
@@ -172,7 +172,7 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
             identities: &[],
         },
         interrupted_base: None,
-        vocabulary: &Vocabulary::format_1(),
+        schema: &Schema::format_1(),
     };
 
     let expected = [(retained, false), (added, true)].map(|(peer, held)| Assignment::Relation {
@@ -261,7 +261,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
             identities: &identities,
         },
         interrupted_base: None,
-        vocabulary: &Vocabulary::format_1(),
+        schema: &Schema::format_1(),
     };
     let base = task("title: First\nreporter: Alice\nassignee: Bob", "");
     let tip = task("title: First\nreporter: Alice (abcd)\nassignee: Bob", "");
@@ -294,7 +294,7 @@ fn project_details_can_be_edited_but_the_key_is_held() {
         base: keys,
         tip: keys,
         interrupted_base: None,
-        vocabulary: &Vocabulary::format_1(),
+        schema: &Schema::format_1(),
     };
 
     assert_eq!(
@@ -313,7 +313,7 @@ fn project_details_can_be_edited_but_the_key_is_held() {
 }
 
 #[test]
-fn changed_vocabulary_values_must_be_valid_and_are_stored_in_their_standard_form() {
+fn changed_values_must_match_the_schema_and_are_stored_in_their_standard_form() {
     let base = file_with_priority("Original", "MEDIUM");
     let invalid = file_with_priority("Edited", "Urgent");
     let low = file_with_priority("Original", "low");
@@ -357,7 +357,7 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         base: keys,
         tip: keys,
         interrupted_base: None,
-        vocabulary: &Vocabulary::format_1(),
+        schema: &Schema::format_1(),
     };
     let with_assignee = |value| task(&format!("title: First\nassignee: {value}"), "");
     let assignee: trail_payload::FieldName = "assignee".parse().unwrap();
@@ -471,7 +471,7 @@ fn replacing_a_project_key_block_is_held_as_a_rename() {
         base: keys,
         tip: keys,
         interrupted_base: None,
-        vocabulary: &Vocabulary::format_1(),
+        schema: &Schema::format_1(),
     };
 
     assert_eq!(

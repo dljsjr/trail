@@ -1,19 +1,19 @@
 use trail_jcs::Value;
 use trail_project::{Draft, FieldValueError, read_field};
-use trail_vocab::Vocabulary;
+use trail_schema::Schema;
 
 #[test]
 fn only_the_required_project_fields_refuse_null() {
-    let vocabulary = Vocabulary::format_1();
+    let schema = Schema::format_1();
     for required in ["key", "name"] {
         assert_eq!(
-            read_field(&required.parse().unwrap(), &Value::Null, &vocabulary),
+            read_field(&required.parse().unwrap(), &Value::Null, &schema),
             Err(FieldValueError::Required)
         );
     }
     for optional in ["description", "when_to_read", "status"] {
         assert_eq!(
-            read_field(&optional.parse().unwrap(), &Value::Null, &vocabulary),
+            read_field(&optional.parse().unwrap(), &Value::Null, &schema),
             Ok(Value::Null)
         );
     }
@@ -26,11 +26,7 @@ fn creates_a_project_with_key_name_and_typed_optional_fields() {
         "App".parse().unwrap(),
         Some("Test project".parse().unwrap()),
         Some("Tests".parse().unwrap()),
-        Some(
-            Vocabulary::format_1()
-                .parse_project_status("ACTIVE")
-                .unwrap(),
-        ),
+        Some(Schema::format_1().parse_project_status("ACTIVE").unwrap()),
     );
     assert_eq!(draft.key().as_str(), "APP");
     assert_eq!(

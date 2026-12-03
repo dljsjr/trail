@@ -13,7 +13,7 @@ use trail_jcs::Value;
 use trail_keys::DisplayKeys;
 use trail_op::EntityType;
 use trail_payload::{Assignment, RelationType, Target};
-use trail_vocab::Vocabulary;
+use trail_schema::Schema;
 
 use crate::{
     CheckedFile, EditedFile, Error, FileContents, FilesByPath, IdentityConfig, Notice, ReadHeld,
@@ -289,7 +289,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
                     snapshot(&base.written),
                     tip,
                     base.interrupted.as_ref().map(snapshot),
-                    self.vocabulary,
+                    self.schema,
                 )
             } else {
                 Err(FileRefusal::MissingBase)
@@ -342,7 +342,7 @@ fn compare_file(
     base: Materialized<'_>,
     tip: Materialized<'_>,
     interrupted: Option<Materialized<'_>>,
-    vocabulary: &Vocabulary,
+    schema: &Schema,
 ) -> Result<FileEdit, FileRefusal> {
     let tip_contents = tip.contents;
     let base_contents = base.contents;
@@ -361,7 +361,7 @@ fn compare_file(
     let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
     let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;
     let relations: Vec<RelationType> = if matches!(kind, FileKind::Task) {
-        let mut types: Vec<_> = vocabulary
+        let mut types: Vec<_> = schema
             .relation_types()
             .iter()
             .map(|relation| {
@@ -438,7 +438,7 @@ fn compare_file(
             identities: &tip_identities,
         },
         interrupted_base,
-        vocabulary,
+        schema,
     };
     let plan = trail_hand_edits::compare(&edited, &base_file, &tip_file, &context)?;
     let replacements = plan.replacements.into_iter().filter(|assignment| {
@@ -449,7 +449,7 @@ fn compare_file(
     let mut assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
     if matches!(kind, FileKind::Task)
         && let Some((field, value)) = trail_task::plan_resolution_change(
-            vocabulary,
+            schema,
             |key| {
                 latest
                     .projection

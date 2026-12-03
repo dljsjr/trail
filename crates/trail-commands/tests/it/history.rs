@@ -10,10 +10,10 @@ use trail_keys::ProjectKey;
 use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_payload::ConflictKind;
+use trail_schema::Schema;
 use trail_store::{NewOperation, Store};
 use trail_task::{Changes, Draft};
 use trail_testkit::append_records;
-use trail_vocab::Vocabulary;
 
 use crate::{CloneConfig, project};
 
@@ -111,7 +111,7 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
         .task_update(
             &task,
             Changes {
-                priority: Some(Vocabulary::format_1().parse_task_priority("HIGH").unwrap()),
+                priority: Some(Schema::format_1().parse_task_priority("HIGH").unwrap()),
                 ..Changes::default()
             },
         )

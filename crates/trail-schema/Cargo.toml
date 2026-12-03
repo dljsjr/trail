@@ -1,6 +1,6 @@
 [package]
-name = "trail-vocab"
-description = "Built-in board vocabulary (storage spec 5.5)."
+name = "trail-schema"
+description = "Built-in values and their roles in Trail's rules (storage spec 5.5)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

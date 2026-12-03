@@ -12,8 +12,8 @@ use trail_backend::{Backend, CommitMeta};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
+use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
-use trail_vocab::Vocabulary;
 
 mod conflicts;
 mod hand_edits;
@@ -186,7 +186,7 @@ pub struct Session<B: Backend, C, R> {
     observer: Box<dyn RefObserver<B::Id>>,
     clone_config: C,
     task_files: R,
-    vocabulary: Vocabulary,
+    schema: Schema,
     waiting: Wait,
     notices: Vec<Notice>,
 }
@@ -217,7 +217,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
             observer: Box::new(()),
             clone_config,
             task_files,
-            vocabulary: Vocabulary::format_1(),
+            schema: Schema::format_1(),
             waiting: Box::new(waiting),
             notices: Vec::new(),
         }
@@ -233,8 +233,8 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
         std::mem::take(&mut self.notices)
     }
 
-    pub fn vocabulary(&self) -> &Vocabulary {
-        &self.vocabulary
+    pub fn schema(&self) -> &Schema {
+        &self.schema
     }
 
     pub(crate) fn read(&mut self) -> Result<(State, hand_edits::HeldFiles), Error> {

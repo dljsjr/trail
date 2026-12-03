@@ -211,10 +211,7 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
         )
         .unwrap();
     let before = repo.tip(TASKS).unwrap().unwrap();
-    let resolution = session
-        .vocabulary()
-        .parse_task_resolution("WONTFIX")
-        .unwrap();
+    let resolution = session.schema().parse_task_resolution("WONTFIX").unwrap();
 
     session
         .task_complete(&task.id.to_string().parse().unwrap(), resolution)

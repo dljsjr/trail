@@ -8,9 +8,9 @@ use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Source};
+use trail_schema::Schema;
 use trail_store::{NewOperation, Store};
 use trail_task::{Body, Changes, Draft};
-use trail_vocab::Vocabulary;
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -114,7 +114,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
         for task in 1..=count.get() {
             let row = &rows[rng.sample(rows.len())];
             let (ops, deferred_body) =
-                task_history(session.vocabulary(), project.id, author, task, row)?;
+                task_history(session.schema(), project.id, author, task, row)?;
             let records = txn.append(None, ops)?;
             let log = Log::new(&task_type, records.iter().cloned())?;
             if let Some(body) = deferred_body {
@@ -147,7 +147,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
 }
 
 fn task_history(
-    vocabulary: &Vocabulary,
+    schema: &Schema,
     project: EntityId,
     author: EntityId,
     task: usize,
@@ -171,7 +171,7 @@ fn task_history(
     };
     let mut ops = vec![op(
         OpKind::Create,
-        trail_payload::encode_create(draft.create(vocabulary, project, None, author)?)?,
+        trail_payload::encode_create(draft.create(schema, project, None, author)?)?,
     )];
     let body = |revision| -> Result<NewOperation> {
         let text = body_text(task, revision, row.body_bytes);

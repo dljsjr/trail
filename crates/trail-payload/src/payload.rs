@@ -64,7 +64,7 @@ pub struct Relation {
     pub peer: EntityId,
 }
 
-/// Where a task is (storage spec 5.2). The kind is a string: the vocabulary
+/// Where a task is (storage spec 5.2). The kind is a string: the schema
 /// is not checked here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {

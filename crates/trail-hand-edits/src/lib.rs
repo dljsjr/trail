@@ -5,7 +5,7 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, InvalidTaskRef, ResolveError};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
-use trail_vocab::Vocabulary;
+use trail_schema::Schema;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum HeldReason {
@@ -76,7 +76,7 @@ pub struct FileContext<'a> {
     pub base: FileKeys<'a>,
     pub tip: FileKeys<'a>,
     pub interrupted_base: Option<(&'a ParsedFile, FileKeys<'a>)>,
-    pub vocabulary: &'a Vocabulary,
+    pub schema: &'a Schema,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -176,19 +176,22 @@ pub fn compare(
         }
         let value =
             match context.kind {
-                FileKind::Task => trail_task::read_field(&field, value, context.vocabulary)
-                    .map_err(|source| HeldReason::TaskField {
-                        field: field.clone(),
-                        source,
-                    }),
-                FileKind::Project => trail_project::read_field(&field, value, context.vocabulary)
+                FileKind::Task => {
+                    trail_task::read_field(&field, value, context.schema).map_err(|source| {
+                        HeldReason::TaskField {
+                            field: field.clone(),
+                            source,
+                        }
+                    })
+                }
+                FileKind::Project => trail_project::read_field(&field, value, context.schema)
                     .map_err(|source| HeldReason::ProjectField {
                         field: field.clone(),
                         source,
                     }),
             }?;
         let value = if matches!(context.kind, FileKind::Task)
-            && context.vocabulary.task_identity_fields().contains(&key)
+            && context.schema.task_identity_fields().contains(&key)
         {
             if !matches!(value, Value::String(_) | Value::Null) {
                 return Err(HeldReason::IdentityValue(field));

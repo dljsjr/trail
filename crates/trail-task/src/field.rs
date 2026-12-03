@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 use trail_payload::FieldName;
-use trail_vocab::{UnknownValue, Vocabulary};
+use trail_schema::{Schema, UnknownValue};
 
 use crate::Title;
 
@@ -11,7 +11,7 @@ pub enum FieldValueError {
     #[error("The value must be text or `null`")]
     NotText,
     #[error("The value isn't in Trail's vocabulary")]
-    Vocabulary(#[from] UnknownValue),
+    Schema(#[from] UnknownValue),
     #[error("The title isn't valid")]
     Title(#[from] crate::Error),
 }
@@ -19,7 +19,7 @@ pub enum FieldValueError {
 pub fn read_field(
     field: &FieldName,
     value: &Value,
-    vocabulary: &Vocabulary,
+    schema: &Schema,
 ) -> Result<Value, FieldValueError> {
     if value == &Value::Null {
         return if matches!(field.as_str(), "title" | "status" | "priority" | "reporter") {
@@ -33,12 +33,9 @@ pub fn read_field(
         _ => Err(FieldValueError::NotText),
     };
     let normalized = match field.as_str() {
-        "priority" => vocabulary.parse_task_priority(text()?)?.as_str().to_owned(),
-        "status" => vocabulary.parse_task_status(text()?)?.as_str().to_owned(),
-        "resolution" => vocabulary
-            .parse_task_resolution(text()?)?
-            .as_str()
-            .to_owned(),
+        "priority" => schema.parse_task_priority(text()?)?.as_str().to_owned(),
+        "status" => schema.parse_task_status(text()?)?.as_str().to_owned(),
+        "resolution" => schema.parse_task_resolution(text()?)?.as_str().to_owned(),
         "title" => text()?.parse::<Title>()?.as_str().to_owned(),
         "legacy_key" => text()?.to_owned(),
         _ => return Ok(value.clone()),

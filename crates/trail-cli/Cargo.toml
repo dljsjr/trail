@@ -42,7 +42,7 @@ trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-text = { path = "../trail-text" }
 trail-transport = { path = "../trail-transport" }
-trail-vocab = { path = "../trail-vocab" }
+trail-schema = { path = "../trail-schema" }
 
 [dev-dependencies]
 trail-fsync = { path = "../trail-fsync" }

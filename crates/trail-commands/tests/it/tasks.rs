@@ -98,7 +98,7 @@ fn updates_fields_and_body_and_runs_workflow() {
 
     let changes = Changes {
         title: Some("Updated".parse().unwrap()),
-        priority: Some(session.vocabulary().parse_task_priority("high").unwrap()),
+        priority: Some(session.schema().parse_task_priority("high").unwrap()),
         assignee: Some(None),
         body: Some("one\ntwo\n".parse().unwrap()),
         ..Changes::default()
@@ -111,10 +111,7 @@ fn updates_fields_and_body_and_runs_workflow() {
     assert_eq!(edited.created_at, initial.created_at);
     assert!(edited.updated_at >= edited.created_at);
 
-    let resolution = session
-        .vocabulary()
-        .parse_task_resolution("wontfix")
-        .unwrap();
+    let resolution = session.schema().parse_task_resolution("wontfix").unwrap();
     let complete = session.task_complete(&reference, resolution).unwrap();
     assert_eq!(text(&complete, "status"), Some("COMPLETE"));
     assert_eq!(text(&complete, "resolution"), Some("WONTFIX"));
@@ -140,10 +137,7 @@ fn filters_tasks_by_project_exact_status_and_resolved_parent() {
         .unwrap();
     session.task_pickup(&child.key.parse().unwrap()).unwrap();
 
-    let status = session
-        .vocabulary()
-        .parse_task_status("in_progress")
-        .unwrap();
+    let status = session.schema().parse_task_status("in_progress").unwrap();
     let rows = session
         .task_list(TaskFilter {
             project: Some(&app),

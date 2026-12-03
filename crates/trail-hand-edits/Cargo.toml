@@ -19,4 +19,4 @@ trail-file-format = { path = "../trail-file-format" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-task = { path = "../trail-task" }
-trail-vocab = { path = "../trail-vocab" }
+trail-schema = { path = "../trail-schema" }

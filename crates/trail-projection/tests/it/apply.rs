@@ -154,7 +154,7 @@ fn move_replaces_the_whole_placement() {
 }
 
 #[test]
-fn field_names_and_values_are_not_checked_against_a_vocabulary() {
+fn projection_does_not_check_field_names_and_values_against_the_schema() {
     let mut build = Build::new(create_op("First", None));
     build.add(set_field(2, "status", r#""NOT A STATUS""#));
     build.add(set_field(3, "priority", "42"));

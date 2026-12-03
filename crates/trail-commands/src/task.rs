@@ -4,8 +4,8 @@ use trail_jcs::Value;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_op::EntityType;
 use trail_payload::Assignment;
+use trail_schema::{TaskResolution, TaskStatus};
 use trail_task::{Changes, Draft, Edit, Patch};
-use trail_vocab::{TaskResolution, TaskStatus};
 
 use crate::{
     Error, IdentityConfig, Session, StoreView, TaskFiles, TaskView,
@@ -28,7 +28,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
         parent: Option<&TaskRef>,
         draft: Draft,
     ) -> Result<TaskView, Error> {
-        let (id, view) = self.write(|state, vocabulary, author| {
+        let (id, view) = self.write(|state, schema, author| {
             let project = resolve_project(state, project)?;
             let parent = parent
                 .map(|reference| {
@@ -41,7 +41,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
                     Ok::<_, Error>((id, placement))
                 })
                 .transpose()?;
-            let create = draft.create(vocabulary, project, parent, author)?;
+            let create = draft.create(schema, project, parent, author)?;
             Ok(Command {
                 ty: EntityType::Task,
                 change: Change::Create(create),
@@ -77,7 +77,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
         message: &'static str,
         edit: impl FnOnce(EntityId) -> Edit,
     ) -> Result<TaskView, Error> {
-        let (id, view) = self.write(|state, vocabulary, author| {
+        let (id, view) = self.write(|state, schema, author| {
             let id = resolve_task(state, task)?;
             let task = state.writable_task(id)?;
             let edit = edit(author);
@@ -87,11 +87,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
             {
                 return Err(Error::IdentityNotFound(assignee));
             }
-            task_command(
-                task,
-                edit.plan(vocabulary, &task.projection.fields)?,
-                message,
-            )
+            task_command(task, edit.plan(schema, &task.projection.fields)?, message)
         })?;
         Ok(take_task(view, id))
     }
