@@ -34,6 +34,8 @@ impl Entry {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(transparent)]
+    NewerOperation(#[from] trail_op::NewerData),
     #[error("The history is empty")]
     EmptyLog,
     #[error("An append needs at least one change")]
@@ -139,10 +141,13 @@ pub fn read_chunk(name: &ChunkName, bytes: &[u8]) -> Result<Vec<Record>, Error> 
         .split(|&byte| byte == b'\n')
         .enumerate()
         .map(|(i, line)| {
-            Record::parse(line).map_err(|source| Error::Record {
-                chunk: name.clone(),
-                line: i + 1,
-                source,
+            Record::parse(line).map_err(|source| match source {
+                trail_op::Error::NewerOperation(newer) => newer.into(),
+                source => Error::Record {
+                    chunk: name.clone(),
+                    line: i + 1,
+                    source,
+                },
             })
         })
         .collect()

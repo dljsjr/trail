@@ -5,7 +5,7 @@ use trail_jcs::{Object, Value, parse_canonical};
 
 use trail_name_grammar::TypeName;
 
-use crate::{EntityType, Error, OpKind, Operation, Record, Source};
+use crate::{EntityType, Error, NewerData, OpKind, Operation, Record, Source};
 
 const KNOWN_MEMBERS: &[&str] = &[
     "v", "type", "entity", "op", "payload", "lamport", "nonce", "ts", "author", "source",
@@ -24,7 +24,7 @@ pub(crate) fn record(bytes: &[u8]) -> Result<Record, Error> {
 }
 
 fn operation(object: &Object) -> Result<Operation, Error> {
-    let version = integer(object, "v")?;
+    let version = positive_integer(object, "v")?;
     let name: TypeName = string(object, "type")?
         .parse()
         .map_err(|_| Error::WrongForm {
@@ -37,7 +37,7 @@ fn operation(object: &Object) -> Result<Operation, Error> {
         EntityType::from_name(name.as_str()),
         OpKind::from_name(op),
     ) else {
-        return Err(Error::NewerOperation);
+        return Err(NewerData.into());
     };
     if let Some((name, _)) = object
         .iter()
@@ -51,13 +51,7 @@ fn operation(object: &Object) -> Result<Operation, Error> {
         (OpKind::Create, None) | (_, Some(_)) => {}
         (_, None) => return Err(Error::MissingMember("entity")),
     }
-    let lamport = integer(object, "lamport")?;
-    if lamport == 0 {
-        return Err(Error::WrongForm {
-            member: "lamport",
-            expected: "a whole number from 1 to 2^53 - 1",
-        });
-    }
+    let lamport = positive_integer(object, "lamport")?;
     let source = Source::from_name(string(object, "source")?).ok_or(Error::WrongForm {
         member: "source",
         expected: "`command`, `manual_edit`, or `merge`",
@@ -124,6 +118,16 @@ fn integer(object: &Object, member: &'static str) -> Result<u64, Error> {
         member,
         expected: SAFE_INTEGER,
     })
+}
+
+fn positive_integer(object: &Object, member: &'static str) -> Result<u64, Error> {
+    match integer(object, member)? {
+        0 => Err(Error::WrongForm {
+            member,
+            expected: "a whole number from 1 to 2^53 - 1",
+        }),
+        n => Ok(n),
+    }
 }
 
 fn text_as<T: FromStr>(

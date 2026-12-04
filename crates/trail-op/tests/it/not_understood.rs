@@ -1,5 +1,5 @@
 use trail_jcs::Error as JsonError;
-use trail_op::{Error, Record};
+use trail_op::{Error, NewerData, Record};
 
 use crate::support::Members;
 
@@ -7,7 +7,7 @@ use crate::support::Members;
 fn an_unsupported_version_type_or_op_stops_decoding() {
     for (name, value) in [("v", "2"), ("type", r#""sprint""#), ("op", r#""teleport""#)] {
         let bytes = Members::task_create().set(name, value).bytes();
-        assert_eq!(Record::parse(&bytes), Err(Error::NewerOperation));
+        assert_eq!(Record::parse(&bytes), Err(Error::NewerOperation(NewerData)));
     }
 }
 
@@ -15,7 +15,7 @@ fn an_unsupported_version_type_or_op_stops_decoding() {
 fn an_unknown_header_does_not_require_the_rest_of_the_current_envelope() {
     assert_eq!(
         Record::parse(br#"{"op":"create","type":"task","v":2}"#),
-        Err(Error::NewerOperation)
+        Err(Error::NewerOperation(NewerData))
     );
 }
 

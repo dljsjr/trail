@@ -103,7 +103,10 @@ pub(crate) fn changed_logs(
         return Ok(logs);
     }
     for ty in changed_directories(backend, old, new)? {
-        type_directory(expected, &ty.name).map_err(|source| Error::Layout { tree: new, source })?;
+        type_directory(expected, &ty.name).map_err(|source| match source {
+            trail_layout::Error::NewerDirectory(newer) => newer.into(),
+            source => Error::Layout { tree: new, source },
+        })?;
         for c0 in changed_directories(backend, ty.old, ty.new)? {
             for c1 in changed_directories(backend, c0.old, c0.new)? {
                 for leaf in changed_directories(backend, c1.old, c1.new)? {

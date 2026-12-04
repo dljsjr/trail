@@ -8,6 +8,6 @@ mod parse;
 mod record;
 
 pub use canonical_object::CanonicalObject;
-pub use error::Error;
+pub use error::{Error, NewerData};
 pub use operation::{EntityType, OpKind, Operation, Source};
 pub use record::Record;

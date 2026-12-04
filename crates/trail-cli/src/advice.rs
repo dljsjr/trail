@@ -12,17 +12,7 @@ use trail_repo_check::Refusal;
 
 use crate::Error;
 
-pub(crate) const UPDATE_TRAIL: &str = "Update Trail.";
-
-pub(crate) fn needs_newer_trail(error: &(dyn StdError + 'static)) -> bool {
-    matches!(
-        error.downcast_ref::<trail_op::Error>(),
-        Some(trail_op::Error::NewerOperation)
-    ) || matches!(
-        error.downcast_ref::<trail_layout::Error>(),
-        Some(trail_layout::Error::NewerDirectory)
-    )
-}
+const UPDATE_TRAIL: &str = "Update Trail.";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Advice {
@@ -40,9 +30,6 @@ fn hint(text: impl Into<String>) -> Option<Advice> {
 pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     if let Some(error) = error.downcast_ref::<Error>() {
         return cli(error);
-    }
-    if let Some(reason) = error.downcast_ref::<trail_commands::FileRefusal>() {
-        return refusal(reason);
     }
     if let Some(error) = error.downcast_ref::<trail_files::Error>() {
         return task_files(error);
@@ -156,15 +143,6 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
     }
 }
 
-fn refusal(reason: &trail_commands::FileRefusal) -> Option<Advice> {
-    use trail_commands::FileRefusal;
-
-    match reason {
-        FileRefusal::NewerTarget | FileRefusal::NewerConflict(_) => hint(UPDATE_TRAIL),
-        _ => None,
-    }
-}
-
 fn store(error: &trail_store::Error) -> Option<Advice> {
     match error {
         trail_store::Error::MissingConfig | trail_store::Error::NoSyncStore(_) => {
@@ -178,7 +156,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
             "Delete it with `git update-ref -d {}`.",
             name.escape_debug()
         )),
-        trail_store::Error::NewerConfig(_) => hint(UPDATE_TRAIL),
+        trail_store::Error::NewerConfig(_) | trail_store::Error::Newer(_) => hint(UPDATE_TRAIL),
         trail_store::Error::ConfigMismatch { remote, .. } => hint(format!(
             "Check that `{remote}` is the Git remote you want to sync with."
         )),

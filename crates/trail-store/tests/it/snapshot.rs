@@ -130,13 +130,13 @@ fn git_stops_at_a_well_formed_unknown_type_directory() {
         None,
     );
 
-    assert!(matches!(
-        store.snapshot(EntityType::Task),
-        Err(Error::Layout {
-            source: trail_layout::Error::NewerDirectory,
-            ..
-        })
-    ));
+    let Err(error) = store.snapshot(EntityType::Task) else {
+        panic!("the unknown type directory must stop the read");
+    };
+    assert_eq!(
+        error.to_string(),
+        "Trail data was written by a newer version of Trail"
+    );
 }
 
 #[test]

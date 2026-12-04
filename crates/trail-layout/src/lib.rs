@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use trail_id::EntityId;
 use trail_name_grammar::TypeName;
 use trail_object_id::ObjectId;
-use trail_op::EntityType;
+use trail_op::{EntityType, NewerData};
 
 pub const STORE_REF_PREFIX: &str = "refs/trail/";
 
@@ -112,7 +112,7 @@ pub fn type_directory(expected: EntityType, name: &[u8]) -> Result<(), Error> {
     match EntityType::from_name(ty.as_str()) {
         Some(known) if known == expected => Ok(()),
         Some(known) => Err(Error::WrongType(known)),
-        None => Err(Error::NewerDirectory),
+        None => Err(NewerData.into()),
     }
 }
 
@@ -134,8 +134,8 @@ pub enum Error {
     TypeDirectory(String),
     #[error("The `{}` directory is on the wrong Git ref", .0.as_str())]
     WrongType(EntityType),
-    #[error("Trail data was written by a newer version of Trail")]
-    NewerDirectory,
+    #[error(transparent)]
+    NewerDirectory(#[from] NewerData),
     #[error("`{}` isn't an item directory, or it's in the wrong place", .0.escape_debug())]
     EntityDirectory(String),
 }

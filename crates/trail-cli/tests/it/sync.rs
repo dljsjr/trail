@@ -1,7 +1,7 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
-use trail_op::EntityType;
-use trail_testkit::append_unchecked_record;
+use trail_op::{EntityType, Record};
+use trail_testkit::{append_records, append_unchecked_record};
 
 use crate::Trail;
 
@@ -96,7 +96,7 @@ fn a_sync_does_not_move_to_a_remote_history_that_has_no_create() {
             .as_bytes(),
     )
     .unwrap();
-    append_records_on(|| theirs.backend(), EntityType::Task, &[record]);
+    append_records(|| theirs.backend(), &[record]);
     theirs.git(&["push", "origin", "refs/trail/*:refs/trail/*"]);
     let before = store_refs(&ours, &ours.dir);
 

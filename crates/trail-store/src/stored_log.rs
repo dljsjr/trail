@@ -79,11 +79,7 @@ fn read_seeing(
             records: log.records().to_vec(),
         })
     };
-    read().map_err(|source| Error::InvalidLog {
-        entity,
-        tree,
-        source: Box::new(source),
-    })
+    read().map_err(|source| log_error(entity, tree, source))
 }
 
 /// The records of a changed log that its old tree doesn't hold.
@@ -100,11 +96,7 @@ pub(crate) fn added(backend: &Git, ty: EntityType, log: &ChangedLog) -> Result<V
         }
         Ok(added)
     };
-    read().map_err(|source| Error::InvalidLog {
-        entity: log.entity,
-        tree: log.new,
-        source: Box::new(source),
-    })
+    read().map_err(|source| log_error(log.entity, log.new, source))
 }
 
 /// The history parts that only one of two log trees holds.
@@ -223,11 +215,18 @@ pub(crate) fn tail(backend: &Git, entity: EntityId, root: ObjectId) -> Result<Ta
             at = id;
         }
     };
-    read().map_err(|source| Error::InvalidLog {
-        entity,
-        tree: root,
-        source: Box::new(source),
-    })
+    read().map_err(|source| log_error(entity, root, source))
+}
+
+fn log_error(entity: EntityId, tree: ObjectId, source: Error) -> Error {
+    match source {
+        Error::Newer(_) => source,
+        source => Error::InvalidLog {
+            entity,
+            tree,
+            source: Box::new(source),
+        },
+    }
 }
 
 fn read_node(backend: &Git, tree: ObjectId) -> Result<Vec<Child>, Error> {
@@ -295,7 +294,7 @@ mod tests {
             .unwrap();
         let mut reusable = Reusable::default();
         reusable
-            .read(&backend, &"task".parse().unwrap(), entity, tree)
+            .read(&backend, EntityType::Task, entity, tree)
             .unwrap();
         let hex = blob.to_string();
         std::fs::remove_file(repo.path().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();

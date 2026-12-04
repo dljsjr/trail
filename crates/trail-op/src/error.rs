@@ -4,8 +4,8 @@ pub enum Error {
     Json(#[from] trail_jcs::Error),
     #[error("The change record isn't a JSON object")]
     NotAnObject,
-    #[error("Trail data was written by a newer version of Trail")]
-    NewerOperation,
+    #[error(transparent)]
+    NewerOperation(#[from] NewerData),
     #[error("The change record has unexpected key `{}`", .0.escape_debug())]
     UnknownMember(String),
     #[error("The change record is missing key `{0}`")]
@@ -18,3 +18,7 @@ pub enum Error {
         expected: &'static str,
     },
 }
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("Trail data was written by a newer version of Trail")]
+pub struct NewerData;

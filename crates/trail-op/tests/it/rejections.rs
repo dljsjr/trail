@@ -104,6 +104,14 @@ fn rejects_an_integer_member_outside_0_to_2_to_the_53_minus_1() {
 }
 
 #[test]
+fn rejects_a_zero_version_as_corrupt() {
+    assert_rejects(
+        Members::task_create().set("v", "0"),
+        wrong_form("v", "a whole number from 1 to 2^53 - 1"),
+    );
+}
+
+#[test]
 fn rejects_a_lamport_time_of_zero() {
     assert_rejects(
         Members::task_create().set("lamport", "0"),

@@ -72,6 +72,8 @@ pub enum Error {
     AlreadyInitialized,
     #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
     NewerConfig(u64),
+    #[error(transparent)]
+    Newer(#[from] trail_op::NewerData),
     #[error(
         "Trail isn't set up in this repository, but Git {} Trail data",
         holders(first, rest)
@@ -134,7 +136,7 @@ pub enum Error {
         source: trail_prolly::NameError,
     },
     #[error(transparent)]
-    Prolly(#[from] trail_prolly::Error),
+    Prolly(trail_prolly::Error),
     #[error(transparent)]
     Guard(#[from] trail_gc_guard::Error),
     #[error("Trail data is damaged: change {0} is stored in the wrong history")]
@@ -218,6 +220,15 @@ fn existing(first: StoreRef, rest: &[StoreRef]) -> String {
 }
 
 /// The remotes, as an English list between its noun and its verb.
+impl From<trail_prolly::Error> for Error {
+    fn from(source: trail_prolly::Error) -> Self {
+        match source {
+            trail_prolly::Error::NewerOperation(newer) => newer.into(),
+            other => Self::Prolly(other),
+        }
+    }
+}
+
 fn holders(first: &RemoteName, rest: &[RemoteName]) -> String {
     let (noun, verb) = if rest.is_empty() {
         ("remote", "has")

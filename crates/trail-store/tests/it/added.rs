@@ -85,6 +85,33 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
 }
 
 #[test]
+fn a_newer_record_stops_store_reads_and_appends_without_reporting_damage() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let (before, created) = commit(&store, vec![(None, vec![create()])]);
+    let entity = created[0].entity();
+    let record =
+        format!(r#"{{"entity":"{entity}","lamport":2,"op":"teleport","type":"task","v":2}}"#);
+    trail_testkit::append_unchecked_record(|| repo.open(), TASKS, entity, record.as_bytes());
+    let snapshot = store.snapshot(TASKS).unwrap();
+    let tip = snapshot.tip().unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn(TASKS).unwrap();
+
+    for error in [
+        snapshot.log(entity).unwrap_err(),
+        store.added(TASKS, Some(before), tip).unwrap_err(),
+        txn.append(Some(entity), vec![body("new body")])
+            .unwrap_err(),
+    ] {
+        assert_eq!(
+            error.to_string(),
+            "Trail data was written by a newer version of Trail"
+        );
+    }
+}
+
+#[test]
 fn a_merge_adds_to_each_parent_what_the_other_one_brought() {
     let repo = GixFixture::new();
     let store = store(&repo);
