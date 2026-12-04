@@ -67,10 +67,7 @@ impl Change<'_> {
     }
 }
 
-pub(crate) fn open_conflicts_for<'a>(
-    entity: &'a Entity,
-    part: &'a Part,
-) -> impl Iterator<Item = OpId> + 'a {
+fn open_conflicts_for<'a>(entity: &'a Entity, part: &'a Part) -> impl Iterator<Item = OpId> + 'a {
     entity
         .projection
         .open_conflicts

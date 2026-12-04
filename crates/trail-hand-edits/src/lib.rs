@@ -45,159 +45,207 @@ pub enum EditRefusal {
     Body(trail_task::Error),
 }
 
-#[derive(Clone, Copy)]
-pub struct FileKeys<'a> {
-    pub tasks: &'a DisplayKeys<'a>,
+/// A file as Trail writes it from one state of the store, and how that state
+/// names tasks and identities.
+pub struct Written<'a> {
+    pub file: ParsedFile,
+    pub tasks: DisplayKeys<'a>,
     pub identities: &'a Identities<'a>,
 }
 
-pub struct FileContext<'a> {
-    pub base: FileKeys<'a>,
-    pub tip: FileKeys<'a>,
-    pub schema: &'a Schema,
-}
-
-#[derive(Debug, Default, PartialEq)]
-pub struct ImportPlan {
-    pub assignments: Vec<Assignment>,
-    pub replacements: Vec<Assignment>,
-}
-
+/// The changes that the hand edits of a file make (spec 13.6). `base` is the
+/// file as written from the state that the edited file was written from, and
+/// `tip` as written from the current state.
 pub fn compare(
     edited: &ParsedFile,
-    base: &ParsedFile,
-    tip: &ParsedFile,
-    context: &FileContext<'_>,
-) -> Result<ImportPlan, EditRefusal> {
-    let replaced = replaced_blocks(edited, base)?;
-    let ty = match &edited.kind {
-        ParsedKind::Task { .. } => {
-            if changed(placement(edited), placement(base), placement(tip)) {
-                return Err(EditRefusal::Placement);
-            }
-            EntityType::Task
-        }
-        ParsedKind::Project => {
-            let part = BlockPart::Field(fields::KEY);
-            let [edited, base, tip] = [edited, base, tip].map(|file| file.fields.get(&fields::KEY));
-            if replaced.contains(&part) || changed(edited, base, tip) {
-                return Err(EditRefusal::ProjectKey);
-            }
-            EntityType::Project
-        }
-    };
-    let files = [edited, base, tip];
-    check_time("created_at", files.map(|file| file.created_at.as_ref()))?;
-    check_time("updated_at", files.map(|file| file.updated_at.as_ref()))?;
-
-    let mut plan = ImportPlan::default();
-    for field in fields_to_compare(edited, base, &replaced) {
-        let value = edited.fields.get(&field);
-        let part = BlockPart::Field(field.clone());
-        let replacement = replaced.contains(&part);
-        let known = [
-            Some((base, context.base)),
-            (!replacement).then_some((tip, context.tip)),
-        ]
-        .map(|prior| {
-            prior
-                .filter(|(file, _)| !has_part(file, &part))
-                .map(|(file, keys)| (file.fields.get(&field), keys))
-        });
-        if known.iter().flatten().any(|(known, _)| value == *known) {
-            continue;
-        }
-        let value = match &edited.kind {
-            ParsedKind::Task { .. } => trail_task::read_field(&field, value, context.schema)
-                .map_err(|source| EditRefusal::TaskField {
-                    field: field.clone(),
-                    source,
-                }),
-            ParsedKind::Project => trail_project::read_field(&field, value, context.schema)
-                .map_err(|source| EditRefusal::ProjectField {
-                    field: field.clone(),
-                    source,
-                }),
-        }?;
-        let value = if fields::is_identity_reference(ty, &field) {
-            let label = value
-                .as_ref()
-                .map(|value| {
-                    value
-                        .as_str()
-                        .ok_or_else(|| EditRefusal::IdentityValue(field.clone()))
-                })
-                .transpose()?;
-            let edited = identity_id(label, context.base.identities)?;
-            if known.iter().flatten().any(|(known, keys)| {
-                identity_id(known.and_then(Value::as_str), keys.identities).ok() == Some(edited)
-            }) {
-                continue;
-            }
-            edited.map(|id| Value::String(id.to_string()))
-        } else {
-            if known
-                .iter()
-                .flatten()
-                .any(|(known, _)| value.as_ref() == *known)
-            {
-                continue;
-            }
-            value
-        };
-        let assignment = match value {
-            Some(value) => Assignment::Field { field, value },
-            None => Assignment::UnsetField(field),
-        };
-        if replacement {
-            plan.replacements.push(assignment);
-        } else {
-            plan.assignments.push(assignment);
-        }
+    base: &Written<'_>,
+    tip: &Written<'_>,
+    schema: &Schema,
+) -> Result<Vec<Assignment>, EditRefusal> {
+    let written = [base, tip];
+    let replaced = replaced_blocks(edited, &base.file)?;
+    refuse_fixed_changes(edited, written)?;
+    let mut edits = Vec::new();
+    for field in fields_to_compare(edited, &base.file, &replaced) {
+        edits.extend(field_edit(field, edited, written, schema)?);
     }
-    let file_relations = relations(edited, |peer| {
-        resolve_task([context.base.tasks, context.tip.tasks], peer)
-    })?;
-    let base_relations = relations(base, |peer| resolve_task([context.base.tasks], peer))?;
-    let tip_relations = relations(tip, |peer| resolve_task([context.tip.tasks], peer))?;
-    for relation in file_relations.symmetric_difference(&base_relations) {
-        let held = file_relations.contains(relation);
-        if held != tip_relations.contains(relation) {
-            plan.assignments.push(Assignment::Relation {
-                relation: relation.clone(),
-                held,
-            });
-        }
-    }
-    let body_replaced = replaced.contains(&BlockPart::Body);
-    let body_unchanged = [Some(base), (!body_replaced).then_some(tip)]
-        .into_iter()
-        .flatten()
-        .any(|file| !has_part(file, &BlockPart::Body) && edited.body == file.body);
-    if !has_part(edited, &BlockPart::Body) && !body_unchanged {
+    edits.extend(relation_edits(edited, written)?);
+    let part = BlockPart::Body;
+    let shown = written.map(|written| at(&written.file, &part, &written.file.body));
+    if !has_part(edited, &part) && is_edit(&&edited.body, shown) {
         let body = edited
             .body
             .parse::<trail_task::Body>()
             .map_err(EditRefusal::Body)?;
-        let edits = if body_replaced {
-            &mut plan.replacements
-        } else {
-            &mut plan.assignments
-        };
         edits.push(Assignment::Body(body.as_str().to_owned()));
     }
-    Ok(plan)
+    Ok(edits)
 }
 
-/// Refuses a time that the edited file lost or changed.
+/// Refuses an edit of what no change can set: a task's placement, a project's
+/// key, and the two times (spec 13.6 rules 2 and 4).
+fn refuse_fixed_changes(
+    edited: &ParsedFile,
+    written: [&Written<'_>; 2],
+) -> Result<(), EditRefusal> {
+    match &edited.kind {
+        ParsedKind::Task { .. } => {
+            let shown = written.map(|written| Shown::Plain(placement(&written.file)));
+            if is_edit(&placement(edited), shown) {
+                return Err(EditRefusal::Placement);
+            }
+        }
+        ParsedKind::Project => {
+            let part = BlockPart::Field(fields::KEY);
+            let shown = written
+                .map(|written| at(&written.file, &part, written.file.fields.get(&fields::KEY)));
+            if !has_part(edited, &part) && is_edit(&edited.fields.get(&fields::KEY), shown) {
+                return Err(EditRefusal::ProjectKey);
+            }
+        }
+    }
+    check_time("created_at", edited, written, |file| {
+        file.created_at.as_ref()
+    })?;
+    check_time("updated_at", edited, written, |file| {
+        file.updated_at.as_ref()
+    })
+}
+
+/// What a written file shows where a value goes.
+enum Shown<T> {
+    Plain(T),
+    /// A conflict block stands in the value's place.
+    Block,
+}
+
+fn at<T>(file: &ParsedFile, part: &BlockPart, value: T) -> Shown<T> {
+    if has_part(file, part) {
+        Shown::Block
+    } else {
+        Shown::Plain(value)
+    }
+}
+
+/// Whether a value in an edited file is a hand edit (spec 13.6 rules 1 and 6):
+/// neither the base nor the tip shows it. A block shows no value, so what
+/// replaced a removed block is an edit unless the tip already shows it.
+fn is_edit<T: PartialEq>(edited: &T, written: [Shown<T>; 2]) -> bool {
+    !written
+        .iter()
+        .any(|shown| matches!(shown, Shown::Plain(value) if value == edited))
+}
+
 fn check_time(
     key: &'static str,
-    [edited, base, tip]: [Option<&Value>; 3],
+    edited: &ParsedFile,
+    written: [&Written<'_>; 2],
+    time: fn(&ParsedFile) -> Option<&Value>,
 ) -> Result<(), EditRefusal> {
-    if edited.is_none() || changed(edited, base, tip) {
+    if is_edit(
+        &time(edited),
+        written.map(|written| Shown::Plain(time(&written.file))),
+    ) {
         return Err(EditRefusal::Timestamp(key));
     }
     Ok(())
+}
+
+/// The change to `field`, if its edited value is a hand edit as the file
+/// spells it and also as Trail stores it.
+fn field_edit(
+    field: FieldName,
+    edited: &ParsedFile,
+    written: [&Written<'_>; 2],
+    schema: &Schema,
+) -> Result<Option<Assignment>, EditRefusal> {
+    let part = BlockPart::Field(field.clone());
+    let shown = || written.map(|written| at(&written.file, &part, written.file.fields.get(&field)));
+    let value = edited.fields.get(&field);
+    // A value left as it was written isn't judged.
+    if !is_edit(&value, shown()) {
+        return Ok(None);
+    }
+    let (ty, value) = match &edited.kind {
+        ParsedKind::Task { .. } => (
+            EntityType::Task,
+            trail_task::read_field(&field, value, schema).map_err(|source| {
+                EditRefusal::TaskField {
+                    field: field.clone(),
+                    source,
+                }
+            })?,
+        ),
+        ParsedKind::Project => (
+            EntityType::Project,
+            trail_project::read_field(&field, value, schema).map_err(|source| {
+                EditRefusal::ProjectField {
+                    field: field.clone(),
+                    source,
+                }
+            })?,
+        ),
+    };
+    let value = if fields::is_identity_reference(ty, &field) {
+        // Each file names identities as its own state does.
+        let [base, _] = written;
+        let id = identity_id(label(&field, value.as_ref())?, base.identities)?;
+        let shown = written.map(|written| {
+            let label = written.file.fields.get(&field).and_then(Value::as_str);
+            at(
+                &written.file,
+                &part,
+                identity_id(label, written.identities).ok(),
+            )
+        });
+        if !is_edit(&Some(id), shown) {
+            return Ok(None);
+        }
+        id.map(|id| Value::String(id.to_string()))
+    } else {
+        if !is_edit(&value.as_ref(), shown()) {
+            return Ok(None);
+        }
+        value
+    };
+    Ok(Some(match value {
+        Some(value) => Assignment::Field { field, value },
+        None => Assignment::UnsetField(field),
+    }))
+}
+
+/// The text of an identity reference.
+fn label<'a>(field: &FieldName, value: Option<&'a Value>) -> Result<Option<&'a str>, EditRefusal> {
+    value
+        .map(|value| {
+            value
+                .as_str()
+                .ok_or_else(|| EditRefusal::IdentityValue(field.clone()))
+        })
+        .transpose()
+}
+
+/// The relations that an edit adds or removes: each one is a value of its own,
+/// present or not.
+fn relation_edits(
+    edited: &ParsedFile,
+    [base, tip]: [&Written<'_>; 2],
+) -> Result<Vec<Assignment>, EditRefusal> {
+    // An edited reference can be a key that either state knows.
+    let edited = relations(edited, [&base.tasks, &tip.tasks])?;
+    let [base, tip] = [base, tip].map(|written| relations(&written.file, [&written.tasks]));
+    let (base, tip) = (base?, tip?);
+    Ok(edited
+        .union(&base)
+        .filter_map(|relation| {
+            let held = edited.contains(relation);
+            let shown = [&base, &tip].map(|written| Shown::Plain(written.contains(relation)));
+            is_edit(&held, shown).then(|| Assignment::Relation {
+                relation: relation.clone(),
+                held,
+            })
+        })
+        .collect())
 }
 
 fn has_part(file: &ParsedFile, part: &BlockPart) -> bool {
@@ -250,9 +298,9 @@ fn placement(file: &ParsedFile) -> Option<&Placement> {
     }
 }
 
-fn relations(
+fn relations<'k, const N: usize>(
     file: &ParsedFile,
-    resolve: impl Fn(&TaskReference) -> Result<EntityId, EditRefusal>,
+    keys: [&DisplayKeys<'k>; N],
 ) -> Result<BTreeSet<Relation>, EditRefusal> {
     let ParsedKind::Task { relations, .. } = &file.kind else {
         return Ok(BTreeSet::new());
@@ -263,14 +311,14 @@ fn relations(
         .map(|(relation, peer)| {
             Ok(Relation {
                 relation: relation.clone(),
-                peer: resolve(peer)?,
+                peer: resolve_task(keys, peer)?,
             })
         })
         .collect()
 }
 
-fn resolve_task<'a>(
-    keys: impl IntoIterator<Item = &'a DisplayKeys<'a>>,
+fn resolve_task<'a, 'k: 'a>(
+    keys: impl IntoIterator<Item = &'a DisplayKeys<'k>>,
     reference: &TaskReference,
 ) -> Result<EntityId, EditRefusal> {
     let key = match reference {
@@ -300,8 +348,4 @@ fn identity_id(
             Unresolved::Unknown => EditRefusal::UnknownIdentity(label.to_owned()),
             Unresolved::Ambiguous => EditRefusal::AmbiguousIdentity(label.to_owned()),
         })
-}
-
-fn changed<T: PartialEq>(edited: T, base: T, tip: T) -> bool {
-    edited != base && edited != tip
 }

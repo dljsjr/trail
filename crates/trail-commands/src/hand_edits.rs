@@ -1,18 +1,17 @@
 use std::collections::BTreeMap;
 
 use trail_file_format::ParsedFile;
-use trail_hand_edits::{FileContext, FileKeys};
+use trail_hand_edits::Written;
 use trail_id::EntityId;
-use trail_keys::DisplayKeys;
+use trail_identity_labels::Identities;
+use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_op::EntityType;
 use trail_payload::Assignment;
 use trail_schema::Schema;
 
 use crate::{
     CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
-    TaskFiles,
-    state::State,
-    write::{LockedSession, open_conflicts_for},
+    TaskFiles, state::State, write::LockedSession,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +50,28 @@ enum FileType {
     Project,
 }
 
+impl FileType {
+    fn entity_type(self) -> EntityType {
+        match self {
+            Self::Task => EntityType::Task,
+            Self::Project => EntityType::Project,
+        }
+    }
+
+    fn parse(
+        self,
+        bytes: &[u8],
+        schema: &Schema,
+        body_in_conflict: bool,
+    ) -> Result<ParsedFile, FileRefusal> {
+        let text = std::str::from_utf8(bytes)?;
+        Ok(match self {
+            Self::Task => trail_file_format::parse_task(text, schema, body_in_conflict)?,
+            Self::Project => trail_file_format::parse_project(text, body_in_conflict)?,
+        })
+    }
+}
+
 struct FileEdit {
     file_type: FileType,
     assignments: Vec<Assignment>,
@@ -87,10 +108,6 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let mut plans = Vec::new();
         for file in found.changed {
             let result = if let Some(base) = &file.base {
-                let tip = Materialized {
-                    state: &self.state,
-                    contents: &tip_contents,
-                };
                 if base != self.state.tips()
                     && let std::collections::btree_map::Entry::Vacant(entry) = bases.entry(*base)
                 {
@@ -101,10 +118,12 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                         .map_err(Error::CheckTaskFiles)?;
                     entry.insert((state, contents));
                 }
-                let base = bases
+                let tip = Snapshot::new(&self.state, &tip_contents);
+                let earlier = bases
                     .get(base)
-                    .map_or(tip, |(state, contents)| Materialized { state, contents });
-                compare_file(&file.bytes, file.entity, base, tip, self.schema)
+                    .map(|(state, contents)| Snapshot::new(state, contents));
+                let base = earlier.as_ref().unwrap_or(&tip);
+                compare_file(&file.bytes, file.entity, base, &tip, self.schema)
             } else {
                 Err(FileRefusal::MissingBase)
             };
@@ -152,65 +171,67 @@ pub(crate) fn reject(edits: Vec<RejectedEdit>, change_saved: bool) -> Result<(),
     }
 }
 
-#[derive(Clone, Copy)]
-struct Materialized<'a> {
+/// What one state of the store gives a comparison: the files that Trail writes
+/// from it, and how it names tasks and identities.
+struct Snapshot<'a> {
     state: &'a State,
     contents: &'a FilesByPath,
+    task_keys: Vec<TaskKeyEntry<'a>>,
+    identities: Identities<'a>,
+}
+
+impl<'a> Snapshot<'a> {
+    fn new(state: &'a State, contents: &'a FilesByPath) -> Self {
+        Self {
+            state,
+            contents,
+            task_keys: state.key_entries(),
+            identities: state.identity_names(),
+        }
+    }
+
+    fn contents_of(&self, entity: EntityId) -> Option<&'a FileContents> {
+        self.contents.values().find(|file| file.entity == entity)
+    }
+
+    /// One of these files, read back, with this state's names.
+    fn written(
+        &self,
+        file: &FileContents,
+        file_type: FileType,
+        schema: &Schema,
+    ) -> Result<Written<'_>, FileRefusal> {
+        Ok(Written {
+            file: file_type.parse(&file.bytes, schema, file.body_in_conflict)?,
+            tasks: DisplayKeys::new(&self.task_keys, self.state.min_key_length()),
+            identities: &self.identities,
+        })
+    }
 }
 
 fn compare_file(
     bytes: &[u8],
     entity: EntityId,
-    base: Materialized<'_>,
-    tip: Materialized<'_>,
+    base: &Snapshot<'_>,
+    tip: &Snapshot<'_>,
     schema: &Schema,
 ) -> Result<FileEdit, FileRefusal> {
-    let tip_contents = tip.contents;
-    let base_contents = base.contents;
-    let tip = tip.state;
-    let base = base.state;
-    let (ty, file_type) = if tip.tasks.contains_key(&entity) {
-        (EntityType::Task, FileType::Task)
+    let file_type = if tip.state.tasks.contains_key(&entity) {
+        FileType::Task
     } else {
-        (EntityType::Project, FileType::Project)
+        FileType::Project
     };
-    let latest = tip.entity(ty, entity).ok_or(FileRefusal::MissingTarget)?;
-    let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
-    let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;
-    let parse = |bytes: &[u8], body_in_conflict| -> Result<ParsedFile, FileRefusal> {
-        let text = std::str::from_utf8(bytes)?;
-        Ok(match file_type {
-            FileType::Task => trail_file_format::parse_task(text, schema, body_in_conflict)?,
-            FileType::Project => trail_file_format::parse_project(text, body_in_conflict)?,
-        })
-    };
-    let edited = parse(bytes, base_file.body_in_conflict)?;
-    let base_file = parse(&base_file.bytes, base_file.body_in_conflict)?;
-    let tip_file = parse(&tip_file.bytes, tip_file.body_in_conflict)?;
-    let base_entries = base.key_entries();
-    let tip_entries = tip.key_entries();
-    let base_tasks = DisplayKeys::new(&base_entries, base.min_key_length());
-    let tip_tasks = DisplayKeys::new(&tip_entries, tip.min_key_length());
-    let base_identities = base.identity_names();
-    let tip_identities = tip.identity_names();
-    let context = FileContext {
-        base: FileKeys {
-            tasks: &base_tasks,
-            identities: &base_identities,
-        },
-        tip: FileKeys {
-            tasks: &tip_tasks,
-            identities: &tip_identities,
-        },
-        schema,
-    };
-    let plan = trail_hand_edits::compare(&edited, &base_file, &tip_file, &context)?;
-    let replacements = plan.replacements.into_iter().filter(|assignment| {
-        let part = assignment.part();
-        open_conflicts_for(latest, &part).next().is_some()
-            || latest.projection.value_for(&part) != Some(assignment.clone().into())
-    });
-    let mut assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
+    let latest = tip
+        .state
+        .entity(file_type.entity_type(), entity)
+        .ok_or(FileRefusal::MissingTarget)?;
+    let base_contents = base.contents_of(entity).ok_or(FileRefusal::MissingBase)?;
+    let tip_contents = tip.contents_of(entity).ok_or(FileRefusal::MissingTarget)?;
+    // The edited file started as the base, so it has a body block where that had one.
+    let edited = file_type.parse(bytes, schema, base_contents.body_in_conflict)?;
+    let base = base.written(base_contents, file_type, schema)?;
+    let tip = tip.written(tip_contents, file_type, schema)?;
+    let mut assignments = trail_hand_edits::compare(&edited, &base, &tip, schema)?;
     if matches!(file_type, FileType::Task)
         && let Some(clear) = trail_task::plan_resolution_change(
             schema,
@@ -225,8 +246,4 @@ fn compare_file(
         file_type,
         assignments,
     })
-}
-
-fn contents_of(contents: &FilesByPath, entity: EntityId) -> Option<&FileContents> {
-    contents.values().find(|file| file.entity == entity)
 }

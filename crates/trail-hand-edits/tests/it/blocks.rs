@@ -1,11 +1,9 @@
-use trail_hand_edits::{EditRefusal, FileContext, FileKeys};
+use trail_hand_edits::EditRefusal;
 use trail_identity_labels::IdentityNames;
 use trail_jcs::Value;
-use trail_keys::DisplayKeys;
 use trail_payload::Assignment;
-use trail_schema::Schema;
 
-use crate::{id, known, plan, task};
+use crate::{compare, compare_knowing, id, known, task};
 
 const PRIORITY: &str = "\
 title: First
@@ -23,7 +21,7 @@ fn removing_the_block_of_a_field_that_must_have_a_value_is_refused() {
     let edited = task("title: First", "");
 
     assert!(matches!(
-        plan(&edited, &base, &base),
+        compare(&edited, &base, &base),
         Err(EditRefusal::TaskField {
             field,
             source: trail_task::FieldValueError::Required,
@@ -39,9 +37,10 @@ fn a_removed_block_with_no_line_chooses_no_value() {
     let base = task(&fields, "");
     let edited = task("title: First", "");
 
-    let edits = plan(&edited, &base, &base).unwrap();
-    assert!(edits.assignments.is_empty());
-    assert_eq!(edits.replacements, [crate::unset("legacy_key")]);
+    assert_eq!(
+        compare(&edited, &base, &base).unwrap(),
+        [crate::unset("legacy_key")]
+    );
 }
 
 #[test]
@@ -60,7 +59,7 @@ title: Second
     let edited = task("title: \"\"", "");
 
     assert!(
-        matches!(plan(&edited, &base, &base), Err(EditRefusal::TaskField { field, source: trail_task::FieldValueError::Title(trail_one_line::InvalidTitle::Empty) }) if field.as_str() == "title")
+        matches!(compare(&edited, &base, &base), Err(EditRefusal::TaskField { field, source: trail_task::FieldValueError::Title(trail_one_line::InvalidTitle::Empty) }) if field.as_str() == "title")
     );
 }
 
@@ -94,30 +93,63 @@ assignee: Bob
             aliases: vec![],
         },
     ]);
-    let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &tasks,
-        identities: &identities,
-    };
-    let context = FileContext {
-        base: keys,
-        tip: keys,
-        schema: &Schema::format_1(),
-    };
     for (text, expected) in [
         ("Alice", id("aaaa")),
         ("Al", id("aaaa")),
         ("Bob (bbbb)", id("bbbb")),
     ] {
         let edited = task(&format!("title: First\nassignee: {text}"), "");
-        let edits = trail_hand_edits::compare(&edited, &base, &base, &context).unwrap();
-        assert!(edits.assignments.is_empty());
+
         assert_eq!(
-            edits.replacements,
+            compare_knowing(&identities, &edited, &base, &base).unwrap(),
             [Assignment::Field {
                 field: "assignee".parse().unwrap(),
                 value: Value::String(expected.to_string()),
             }]
         );
     }
+}
+
+#[test]
+fn a_removed_block_imports_its_replacement_unless_the_tip_plainly_shows_it() {
+    let base = task(PRIORITY, "");
+    let chosen = Assignment::Field {
+        field: "priority".parse().unwrap(),
+        value: Value::String("LOW".into()),
+    };
+    let still_in_conflict = PRIORITY;
+    let settled_otherwise = "title: First\npriority: HIGH";
+    let settled_the_same_way = "title: First\npriority: LOW";
+    for (word, tip, expected) in [
+        ("LOW", still_in_conflict, vec![chosen.clone()]),
+        ("LOW", settled_otherwise, vec![chosen.clone()]),
+        ("LOW", settled_the_same_way, vec![]),
+        ("low", still_in_conflict, vec![chosen]),
+        ("low", settled_the_same_way, vec![]),
+    ] {
+        let edited = task(&format!("title: First\npriority: {word}"), "");
+
+        let edits = compare(&edited, &base, &task(tip, "")).unwrap();
+
+        assert_eq!(edits, expected, "{word}, {tip}");
+    }
+}
+
+#[test]
+fn a_removed_body_block_imports_nothing_when_the_tip_already_shows_the_text() {
+    let body = "\
+<<<<<<< conflict body: side 1 of 2
+Ours
+||||||| base
+=======
+Theirs
+>>>>>>> conflict body: side 2 of 2";
+    let base = crate::body_in_conflict("title: First", body);
+    let edited = task("title: First", "Theirs");
+
+    let already = compare(&edited, &base, &task("title: First", "Theirs")).unwrap();
+    assert_eq!(already, []);
+
+    let open = compare(&edited, &base, &base).unwrap();
+    assert_eq!(open, [Assignment::Body("Theirs".into())]);
 }

@@ -1,7 +1,7 @@
 mod blocks;
 
 use trail_file_format::{ParsedFile, parse_project, parse_task};
-use trail_hand_edits::{EditRefusal, FileContext, FileKeys, ImportPlan};
+use trail_hand_edits::{EditRefusal, Written};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_jcs::Value;
@@ -13,38 +13,46 @@ pub fn known(identities: Vec<IdentityNames<'_>>) -> Identities<'_> {
     Identities::new(identities, Default::default())
 }
 
+/// `file` as written from a state that has the tasks `tasks` and knows
+/// `identities`.
+pub fn written<'a>(
+    file: &ParsedFile,
+    tasks: &'a [TaskKeyEntry<'a>],
+    identities: &'a Identities<'a>,
+) -> Written<'a> {
+    Written {
+        file: file.clone(),
+        tasks: DisplayKeys::new(tasks, Default::default()),
+        identities,
+    }
+}
+
+/// Compares files from states that know the same tasks and identities.
+fn compare_knowing(
+    identities: &Identities<'_>,
+    edited: &ParsedFile,
+    base: &ParsedFile,
+    tip: &ParsedFile,
+) -> Result<Vec<Assignment>, EditRefusal> {
+    let [base, tip] = [base, tip].map(|file| written(file, &[], identities));
+    trail_hand_edits::compare(edited, &base, &tip, &Schema::format_1())
+}
+
 fn compare(
     edited: &ParsedFile,
     base: &ParsedFile,
     tip: &ParsedFile,
 ) -> Result<Vec<Assignment>, EditRefusal> {
-    plan(edited, base, tip).map(|plan| plan.assignments)
-}
-
-fn plan(
-    edited: &ParsedFile,
-    base: &ParsedFile,
-    tip: &ParsedFile,
-) -> Result<ImportPlan, EditRefusal> {
-    let no_keys = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &no_keys,
-        identities: &known(vec![]),
-    };
-    trail_hand_edits::compare(
-        edited,
-        base,
-        tip,
-        &FileContext {
-            base: keys,
-            tip: keys,
-            schema: &Schema::format_1(),
-        },
-    )
+    compare_knowing(&known(vec![]), edited, base, tip)
 }
 
 fn task(fields: &str, body: &str) -> ParsedFile {
     read(&task_text(fields, body))
+}
+
+/// A task file whose body was in conflict when it was written.
+fn body_in_conflict(fields: &str, body: &str) -> ParsedFile {
+    parse_task(&task_text(fields, body), &Schema::format_1(), true).unwrap()
 }
 
 fn read(text: &str) -> ParsedFile {
@@ -187,8 +195,6 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         project_key: Some(&project),
         legacy_key: None,
     });
-    let base_keys = DisplayKeys::new(&base_entries, Default::default());
-    let tip_keys = DisplayKeys::new(&tip_entries, Default::default());
     let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
     let tip = task(
         "title: First\nrelated: [APP-abcd0, APP-aced, APP-abcd1]",
@@ -198,17 +204,8 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         "title: First\nrelated: [APP-ad00, APP-abcd, APP-abcd1, APP-ad00]",
         "",
     );
-    let context = FileContext {
-        base: FileKeys {
-            tasks: &base_keys,
-            identities: &known(vec![]),
-        },
-        tip: FileKeys {
-            tasks: &tip_keys,
-            identities: &known(vec![]),
-        },
-        schema: &Schema::format_1(),
-    };
+    let nobody = known(vec![]);
+    let written = |file, entries| written(file, entries, &nobody);
 
     let expected = [(retained, false), (added, true)].map(|(peer, held)| Assignment::Relation {
         relation: Relation {
@@ -218,9 +215,13 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         held,
     });
     assert_eq!(
-        trail_hand_edits::compare(&file, &base, &tip, &context)
-            .unwrap()
-            .assignments,
+        trail_hand_edits::compare(
+            &file,
+            &written(&base, &base_entries),
+            &written(&tip, &tip_entries),
+            &Schema::format_1()
+        )
+        .unwrap(),
         expected
     );
 }
@@ -286,26 +287,19 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
             },
         ]
     };
-    let no_tasks = DisplayKeys::new(&[], Default::default());
-    let context = FileContext {
-        base: FileKeys {
-            tasks: &no_tasks,
-            identities: &known(everyone().into_iter().take(3).collect()),
-        },
-        tip: FileKeys {
-            tasks: &no_tasks,
-            identities: &known(everyone()),
-        },
-        schema: &Schema::format_1(),
-    };
+    let [then, now] = [3, 4].map(|count| known(everyone().into_iter().take(count).collect()));
     let base = task("title: First\nreporter: Alice\nassignee: Bob", "");
     let tip = task("title: First\nreporter: Alice (abcd)\nassignee: Bob", "");
     let file = task("title: First\nreporter: Ali\nassignee: Carol (ca)", "");
 
     assert_eq!(
-        trail_hand_edits::compare(&file, &base, &tip, &context)
-            .unwrap()
-            .assignments,
+        trail_hand_edits::compare(
+            &file,
+            &written(&base, &[], &then),
+            &written(&tip, &[], &now),
+            &Schema::format_1()
+        )
+        .unwrap(),
         [Assignment::Field {
             field: "assignee".parse().unwrap(),
             value: Value::String(carol.to_string())
@@ -320,25 +314,13 @@ fn project_details_can_be_edited_but_the_key_is_refused() {
     let base = read(text);
     let new_name = read(&text.replace("name: Application", "name: Program"));
     let new_key = read(&text.replace("key: APP", "key: XYZ"));
-    let no_tasks = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &no_tasks,
-        identities: &known(vec![]),
-    };
-    let context = FileContext {
-        base: keys,
-        tip: keys,
-        schema: &Schema::format_1(),
-    };
 
     assert_eq!(
-        trail_hand_edits::compare(&new_key, &base, &base, &context).unwrap_err(),
+        compare(&new_key, &base, &base).unwrap_err(),
         EditRefusal::ProjectKey
     );
     assert_eq!(
-        trail_hand_edits::compare(&new_name, &base, &base, &context)
-            .unwrap()
-            .assignments,
+        compare(&new_name, &base, &base).unwrap(),
         [Assignment::Field {
             field: "name".parse().unwrap(),
             value: Value::String("Program".into())
@@ -385,20 +367,10 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
             })
             .into(),
     );
-    let no_tasks = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &no_tasks,
-        identities: &identities,
-    };
-    let context = FileContext {
-        base: keys,
-        tip: keys,
-        schema: &Schema::format_1(),
-    };
     let with_assignee = |value| task(&format!("title: First\nassignee: {value}"), "");
     let assignee: trail_payload::FieldName = "assignee".parse().unwrap();
     let base = with_assignee("Unknown old data");
-    let compare = |file| trail_hand_edits::compare(&with_assignee(file), &base, &base, &context);
+    let compare = |file| compare_knowing(&identities, &with_assignee(file), &base, &base);
 
     for (input, expected) in [
         ("Alice", EditRefusal::AmbiguousIdentity("Alice".into())),
@@ -409,14 +381,14 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
     }
     let full = id("abcd").to_string();
     assert_eq!(
-        compare(&full).unwrap().assignments,
+        compare(&full).unwrap(),
         [Assignment::Field {
             field: assignee.clone(),
             value: Value::String(full.clone()),
         }]
     );
-    let deleted = trail_hand_edits::compare(&task("title: First", ""), &base, &base, &context);
-    assert_eq!(deleted.unwrap().assignments, [unset("assignee")]);
+    let deleted = compare_knowing(&identities, &task("title: First", ""), &base, &base);
+    assert_eq!(deleted.unwrap(), [unset("assignee")]);
 }
 
 #[test]
@@ -443,35 +415,24 @@ fn editing_inside_conflict_markers_holds_the_file() {
         EditRefusal::ConflictBlock
     );
     let plain = file_with_priority("Edited", "LOW");
-    let replacement = plan(&plain, &base, &base).unwrap();
+    let title = Assignment::Field {
+        field: "title".parse().unwrap(),
+        value: Value::String("Edited".into()),
+    };
+    let priority = Assignment::Field {
+        field: "priority".parse().unwrap(),
+        value: Value::String("LOW".into()),
+    };
     assert_eq!(
-        replacement.replacements,
-        [Assignment::Field {
-            field: "priority".parse().unwrap(),
-            value: Value::String("LOW".into()),
-        }]
-    );
-    assert_eq!(
-        replacement.assignments,
-        [Assignment::Field {
-            field: "title".parse().unwrap(),
-            value: Value::String("Edited".into()),
-        }]
+        compare(&plain, &base, &base).unwrap(),
+        [priority, title.clone()]
     );
     let unedited_block = read(
         &text
             .replace("title: First", "title: Edited")
             .replace("priority: HIGH", "priority: 'HIGH'"),
     );
-    let unchanged = plan(&unedited_block, &base, &base).unwrap();
-    assert!(unchanged.replacements.is_empty());
-    assert_eq!(
-        unchanged.assignments,
-        [Assignment::Field {
-            field: "title".parse().unwrap(),
-            value: Value::String("Edited".into()),
-        }]
-    );
+    assert_eq!(compare(&unedited_block, &base, &base).unwrap(), [title]);
 }
 
 #[test]
@@ -482,19 +443,10 @@ fn replacing_a_project_key_block_is_refused_as_a_rename() {
     ), false).unwrap();
     let edited =
         parse_project(&format!("---\nkey: APP\nname: App\n{times}\n---\n"), false).unwrap();
-    let no_keys = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &no_keys,
-        identities: &known(vec![]),
-    };
-    let context = FileContext {
-        base: keys,
-        tip: keys,
-        schema: &Schema::format_1(),
-    };
 
+    // The tip is still in conflict.
     assert_eq!(
-        trail_hand_edits::compare(&edited, &base, &edited, &context).unwrap_err(),
+        compare(&edited, &base, &base).unwrap_err(),
         EditRefusal::ProjectKey
     );
 }
@@ -509,4 +461,60 @@ fn a_kind_written_in_another_way_is_no_move() {
     let edited = read(&task_text("title: Original", "").replace("kind: TASK", "kind: task"));
 
     assert_eq!(compare(&edited, &base, &base).unwrap(), []);
+}
+
+const TIMES: &str = "created_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z";
+
+fn project(lines: &str) -> ParsedFile {
+    parse_project(&format!("---\n{lines}\n{TIMES}\n---\n"), false).unwrap()
+}
+
+fn key_in_conflict() -> ParsedFile {
+    project(
+        "<<<<<<< conflict field key: side 1 of 2\nkey: APP\n||||||| base\nkey: AAA\n=======\nkey: WEB\n>>>>>>> conflict field key: side 2 of 2\nname: App",
+    )
+}
+
+#[test]
+fn a_removed_key_block_that_the_tip_already_settled_the_same_way_is_no_rename() {
+    let edited = project("key: APP\nname: App");
+
+    assert_eq!(compare(&edited, &key_in_conflict(), &edited).unwrap(), []);
+}
+
+#[test]
+fn deleting_the_key_line_while_the_tip_shows_a_key_conflict_is_a_refused_rename() {
+    let base = project("key: APP\nname: App");
+
+    assert_eq!(
+        compare(&project("name: App"), &base, &key_in_conflict()).unwrap_err(),
+        EditRefusal::ProjectKey
+    );
+}
+
+#[test]
+fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
+    let peer = id("abcd");
+    let without = task("title: First", "");
+    let with = task(&format!("title: First\nrelated: [\"{peer}\"]"), "");
+
+    assert_eq!(compare(&with, &without, &with).unwrap(), []);
+    assert_eq!(compare(&without, &with, &without).unwrap(), []);
+}
+
+#[test]
+fn a_body_that_the_tip_already_shows_is_no_edit() {
+    let base = task("title: First", "Old");
+    let edited = task("title: First", "New");
+
+    assert_eq!(compare(&edited, &base, &edited).unwrap(), []);
+}
+
+#[test]
+fn a_word_written_in_another_case_than_the_base_shows_it_is_no_edit() {
+    let base = task("title: First\nstatus: IN PROGRESS", "");
+    let tip = task("title: First\nstatus: COMPLETE", "");
+    let edited = task("title: First\nstatus: in progress", "");
+
+    assert_eq!(compare(&edited, &base, &tip).unwrap(), []);
 }
