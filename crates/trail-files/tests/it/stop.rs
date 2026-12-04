@@ -63,7 +63,10 @@ fn a_new_modification_time_on_the_same_bytes_is_not_an_edit() {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000),
     );
 
-    checkout.task_files.check_unchanged(None).unwrap();
+    assert!(matches!(
+        checkout.task_files.check_unchanged(None).unwrap(),
+        ReadCheck::Unchanged
+    ));
 }
 
 #[test]
@@ -71,7 +74,10 @@ fn a_deleted_file_does_not_stop_a_command() {
     let (mut checkout, path) = checkout_with_task_files();
     fs::remove_file(&path).unwrap();
 
-    checkout.task_files.check_unchanged(None).unwrap();
+    assert!(matches!(
+        checkout.task_files.check_unchanged(None).unwrap(),
+        ReadCheck::Unchanged
+    ));
 }
 
 #[test]
@@ -92,7 +98,10 @@ fn the_next_command_writes_files_after_an_unrecorded_ref_move() {
     moved.fields.insert("title".parse().unwrap(), text("Moved"));
     checkout.restart();
 
-    checkout.task_files.check_unchanged(None).unwrap();
+    assert!(matches!(
+        checkout.task_files.check_unchanged(None).unwrap(),
+        ReadCheck::Unchanged
+    ));
     checkout
         .task_files
         .write(&store_view(vec![moved], vec![]), Vec::new())
@@ -113,7 +122,10 @@ fn a_file_written_by_an_interrupted_write_is_not_a_hand_edit() {
     save_intended(&checkout, before, TASK_FILE, written);
     checkout.restart();
 
-    checkout.task_files.check_unchanged(None).unwrap();
+    assert!(matches!(
+        checkout.task_files.check_unchanged(None).unwrap(),
+        ReadCheck::Unchanged
+    ));
     checkout.task_files.write(&view, Vec::new()).unwrap();
 
     let record = checkout.manifest().unwrap();
