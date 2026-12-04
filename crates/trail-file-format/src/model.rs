@@ -1,10 +1,13 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeMap, fmt};
 
+use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_name_grammar::Name;
-use trail_schema::fields;
+use trail_keys::{ProjectKey, TaskRef};
+use trail_op::EntityType;
+use trail_payload::{FieldName, RelationType};
+use trail_schema::{TaskKind, fields};
 
-use crate::{Error, ParsedBlock};
+use crate::ParsedBlock;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Slot<'a> {
@@ -19,10 +22,9 @@ pub(crate) enum Slot<'a> {
 }
 
 impl<'a> Slot<'a> {
-    pub(crate) fn of(key: &'a str, task: bool, relation: bool) -> Self {
-        if relation {
-            return Self::Relation(key);
-        }
+    /// The place of a key that isn't a relation type.
+    pub(crate) fn of(key: &'a str, ty: EntityType) -> Self {
+        let task = ty == EntityType::Task;
         match (task, key) {
             (true, key) if key == fields::TITLE.as_str() => Self::Title,
             (true, "project") => Self::Project,
@@ -35,51 +37,58 @@ impl<'a> Slot<'a> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Entry {
-    Value(Value),
-    List(Vec<String>),
-}
-
-/// The entries of a file's frontmatter in file order. No key occurs twice.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Frontmatter(Vec<(Name, Entry)>);
-
-impl Frontmatter {
-    pub(crate) fn new<'a>(
-        entries: Vec<(Name, Entry)>,
-        block_keys: impl IntoIterator<Item = &'a str>,
-    ) -> Result<Self, Error> {
-        let mut seen = BTreeSet::new();
-        for key in block_keys {
-            if !seen.insert(key) {
-                return Err(Error::DuplicateKey(key.to_owned()));
-            }
-        }
-        for (key, _) in &entries {
-            if !seen.insert(key.as_str()) {
-                return Err(Error::DuplicateKey(key.as_str().to_owned()));
-            }
-        }
-        Ok(Frontmatter(entries))
-    }
-
-    pub fn get(&self, key: &str) -> Option<&Entry> {
-        self.0
-            .iter()
-            .find(|(k, _)| k.as_str() == key)
-            .map(|(_, e)| e)
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&Name, &Entry)> {
-        self.0.iter().map(|(key, entry)| (key, entry))
-    }
-}
-
-/// A task or project file as read from the working tree.
+/// A task or project file as read from the working tree. A part that is in
+/// conflict, or whose line was removed, has no value here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedFile {
-    pub frontmatter: Frontmatter,
+    pub kind: ParsedKind,
+    /// The fields with their values as read, none of which is null. The
+    /// schema judges them.
+    pub fields: BTreeMap<FieldName, Value>,
+    /// Trail writes the two times; a reader only compares them.
+    pub created_at: Option<Value>,
+    pub updated_at: Option<Value>,
     pub body: String,
     pub blocks: Vec<ParsedBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParsedKind {
+    Task {
+        placement: Placement,
+        relations: BTreeMap<RelationType, Vec<TaskReference>>,
+    },
+    Project,
+}
+
+/// Where a task file says its task is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Placement {
+    pub project: Option<ProjectReference>,
+    pub kind: Option<TaskKind>,
+    pub parent: Option<TaskReference>,
+}
+
+/// A task as a file names it: by its ID, or by a key that a reader resolves
+/// (spec 13.4).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TaskReference {
+    Id(EntityId),
+    Key(TaskRef),
+}
+
+impl fmt::Display for TaskReference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Id(id) => id.fmt(f),
+            Self::Key(key) => key.fmt(f),
+        }
+    }
+}
+
+/// A project as a task file names it (spec 13.3).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectReference {
+    Id(EntityId),
+    Key(ProjectKey),
 }

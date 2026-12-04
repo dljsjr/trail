@@ -1,13 +1,12 @@
 use std::collections::BTreeMap;
 
 use trail_jcs::Value;
-use trail_name_grammar::Name;
-use trail_op::Timestamp;
+use trail_op::{EntityType, Timestamp};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::fields;
 
 use crate::{
-    BlockPart, Entry, Error, Frontmatter,
+    BlockPart, Error,
     block::{MARKERS, MIN_MARKER, run},
     model::Slot,
     scalar,
@@ -32,32 +31,35 @@ pub struct TaskFile {
 
 impl TaskFile {
     pub fn write(&self) -> Result<String, Error> {
-        let mut entries = vec![(
-            fields::TITLE.as_ref().clone(),
-            Entry::Value(self.title.clone()),
+        let ty = EntityType::Task;
+        let title = fields::TITLE;
+        let mut lines = vec![(
+            Slot::Title,
+            title.as_str(),
+            Written::Value(self.title.clone()),
         )];
-        entries.extend(
-            placement_fields(&self.project, &self.kind, self.parent.as_deref())
-                .map(|(key, text)| (fixed(key), Entry::Value(Value::String(text.to_owned())))),
+        lines.extend(
+            placement_fields(&self.project, &self.kind, self.parent.as_deref()).map(
+                |(key, text)| {
+                    let value = Written::Value(Value::String(text.to_owned()));
+                    (Slot::of(key, ty), key, value)
+                },
+            ),
         );
-        entries.extend(field_entries(&self.fields));
-        entries.extend(times(self.created_at, self.updated_at));
-        entries.extend(
+        lines.extend(field_lines(&self.fields, ty));
+        lines.extend(times(self.created_at, self.updated_at, ty));
+        lines.extend(
             self.relations
                 .iter()
                 .filter(|(_, peers)| !peers.is_empty())
-                .map(|(key, peers)| {
+                .map(|(relation, peers)| {
                     let mut peers = peers.clone();
                     peers.sort();
-                    (key.as_ref().clone(), Entry::List(peers))
+                    let key = relation.as_str();
+                    (Slot::Relation(key), key, Written::List(peers))
                 }),
         );
-        write_file(
-            &Frontmatter::new(entries, [])?,
-            &self.body,
-            &self.conflicts,
-            true,
-        )
+        write_file(lines, &self.body, &self.conflicts, ty)
     }
 }
 
@@ -72,14 +74,10 @@ pub struct ProjectFile {
 
 impl ProjectFile {
     pub fn write(&self) -> Result<String, Error> {
-        let mut entries: Vec<_> = field_entries(&self.fields).collect();
-        entries.extend(times(self.created_at, self.updated_at));
-        write_file(
-            &Frontmatter::new(entries, [])?,
-            &self.body,
-            &self.conflicts,
-            false,
-        )
+        let ty = EntityType::Project;
+        let mut lines: Vec<_> = field_lines(&self.fields, ty).collect();
+        lines.extend(times(self.created_at, self.updated_at, ty));
+        write_file(lines, &self.body, &self.conflicts, ty)
     }
 }
 
@@ -106,45 +104,45 @@ fn placement_fields<'a>(
         .chain(parent.map(|value| ("parent", value)))
 }
 
-fn fixed(name: &str) -> Name {
-    name.parse().expect("a fixed key is a valid name")
+/// What stands after a key.
+enum Written {
+    Value(Value),
+    List(Vec<String>),
 }
 
-fn field_entries(fields: &[(FieldName, Value)]) -> impl Iterator<Item = (Name, Entry)> {
-    fields
-        .iter()
-        .map(|(key, value)| (key.as_ref().clone(), Entry::Value(value.clone())))
+type Keyed<'a> = (Slot<'a>, &'a str, Written);
+
+fn field_lines(fields: &[(FieldName, Value)], ty: EntityType) -> impl Iterator<Item = Keyed<'_>> {
+    fields.iter().map(move |(name, value)| {
+        let key = name.as_str();
+        (Slot::of(key, ty), key, Written::Value(value.clone()))
+    })
 }
 
-fn times(created_at: Timestamp, updated_at: Timestamp) -> [(Name, Entry); 2] {
-    let time = |instant: Timestamp| Entry::Value(Value::String(instant.to_string()));
-    [
-        (fixed("created_at"), time(created_at)),
-        (fixed("updated_at"), time(updated_at)),
-    ]
+fn times<'a>(created_at: Timestamp, updated_at: Timestamp, ty: EntityType) -> [Keyed<'a>; 2] {
+    [("created_at", created_at), ("updated_at", updated_at)].map(|(key, instant)| {
+        let value = Written::Value(Value::String(instant.to_string()));
+        (Slot::of(key, ty), key, value)
+    })
 }
 
 enum Item<'a> {
-    Entry(&'a str, &'a Entry),
+    Line(&'a str, Written),
     Block(&'a ConflictBlock),
 }
 
 fn write_file(
-    frontmatter: &Frontmatter,
+    lines: Vec<Keyed<'_>>,
     body: &str,
     conflicts: &[ConflictBlock],
-    task: bool,
+    ty: EntityType,
 ) -> Result<String, Error> {
-    let mut items: BTreeMap<_, _> = frontmatter
-        .iter()
-        .map(|(key, entry)| {
-            let key = key.as_str();
-            (
-                Slot::of(key, task, matches!(entry, Entry::List(_))),
-                Item::Entry(key, entry),
-            )
-        })
-        .collect();
+    let mut items = BTreeMap::new();
+    for (slot, key, value) in lines {
+        if items.insert(slot, Item::Line(key, value)).is_some() {
+            return Err(Error::DuplicateKey(key.to_owned()));
+        }
+    }
     let mut body_block = None;
     for block in conflicts {
         let key = match block {
@@ -156,7 +154,7 @@ fn write_file(
                 continue;
             }
         };
-        let old = items.insert(Slot::of(key, task, false), Item::Block(block));
+        let old = items.insert(Slot::of(key, ty), Item::Block(block));
         if matches!(old, Some(Item::Block(_))) {
             return Err(Error::DuplicateKey(key.to_owned()));
         }
@@ -166,12 +164,12 @@ fn write_file(
     for item in items.into_values() {
         match item {
             // A part without a value has no line (spec 13.4).
-            Item::Entry(_, Entry::Value(Value::Null)) => {}
-            Item::Entry(key, Entry::Value(value)) => text.push_str(&field_line(key, value)?),
-            Item::Entry(key, Entry::List(items)) => {
+            Item::Line(_, Written::Value(Value::Null)) => {}
+            Item::Line(key, Written::Value(value)) => text.push_str(&field_line(key, &value)?),
+            Item::Line(key, Written::List(items)) => {
                 text.push_str(&format!("{key}:\n"));
                 for item in items {
-                    let item = scalar::write_string(item).map_err(unwritable(key))?;
+                    let item = scalar::write_string(&item).map_err(unwritable(key))?;
                     text.push_str(&format!("  - {item}\n"));
                 }
             }

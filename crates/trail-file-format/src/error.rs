@@ -48,4 +48,16 @@ pub enum Error {
 pub enum ValueError {
     #[error("The value must be a list of task keys or IDs")]
     NotAList,
+    #[error("The value must be text")]
+    NotText,
+    #[error("`{}` isn't a task reference", .reference.escape_debug())]
+    TaskReference {
+        reference: String,
+        #[source]
+        source: trail_keys::InvalidTaskRef,
+    },
+    #[error("`{}` isn't a project key or ID", .0.escape_debug())]
+    ProjectReference(String),
+    #[error("The kind isn't in Trail's vocabulary")]
+    Kind(#[from] trail_schema::UnknownValue),
 }

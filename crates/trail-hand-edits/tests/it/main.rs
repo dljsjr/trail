@@ -1,7 +1,7 @@
 mod blocks;
 
 use trail_file_format::{ParsedFile, parse_project, parse_task};
-use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind, ImportPlan};
+use trail_hand_edits::{EditRefusal, FileContext, FileKeys, ImportPlan};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_jcs::Value;
@@ -36,7 +36,6 @@ fn plan(
         base,
         tip,
         &FileContext {
-            kind: FileKind::Task,
             base: keys,
             tip: keys,
             schema: &Schema::format_1(),
@@ -49,7 +48,7 @@ fn task(fields: &str, body: &str) -> ParsedFile {
 }
 
 fn read(text: &str) -> ParsedFile {
-    parse_task(text, &["related".parse().unwrap()], false).unwrap()
+    parse_task(text, &Schema::format_1(), false).unwrap()
 }
 
 fn task_text(fields: &str, body: &str) -> String {
@@ -203,7 +202,6 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         "",
     );
     let context = FileContext {
-        kind: FileKind::Task,
         base: FileKeys {
             tasks: &base_keys,
             identities: &known(vec![]),
@@ -293,7 +291,6 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
     };
     let no_tasks = DisplayKeys::new(&[], Default::default());
     let context = FileContext {
-        kind: FileKind::Task,
         base: FileKeys {
             tasks: &no_tasks,
             identities: &known(everyone().into_iter().take(3).collect()),
@@ -332,7 +329,6 @@ fn project_details_can_be_edited_but_the_key_is_refused() {
         identities: &known(vec![]),
     };
     let context = FileContext {
-        kind: FileKind::Project,
         base: keys,
         tip: keys,
         schema: &Schema::format_1(),
@@ -398,7 +394,6 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
         identities: &identities,
     };
     let context = FileContext {
-        kind: FileKind::Task,
         base: keys,
         tip: keys,
         schema: &Schema::format_1(),
@@ -496,7 +491,6 @@ fn replacing_a_project_key_block_is_refused_as_a_rename() {
         identities: &known(vec![]),
     };
     let context = FileContext {
-        kind: FileKind::Project,
         base: keys,
         tip: keys,
         schema: &Schema::format_1(),
@@ -510,4 +504,12 @@ fn replacing_a_project_key_block_is_refused_as_a_rename() {
 
 fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
+}
+
+#[test]
+fn a_kind_written_in_another_way_is_no_move() {
+    let base = task("title: Original", "");
+    let edited = read(&task_text("title: Original", "").replace("kind: TASK", "kind: task"));
+
+    assert_eq!(compare(&edited, &base, &base).unwrap(), []);
 }

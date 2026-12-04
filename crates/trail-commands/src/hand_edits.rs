@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_file_format::ParsedFile;
-use trail_hand_edits::{FileContext, FileKeys, FileKind};
+use trail_hand_edits::{FileContext, FileKeys};
 use trail_id::EntityId;
 use trail_keys::DisplayKeys;
 use trail_op::EntityType;
@@ -46,7 +46,7 @@ impl Edits {
 }
 
 struct FileEdit {
-    kind: FileKind,
+    entity_type: EntityType,
     assignments: Vec<Assignment>,
 }
 
@@ -108,11 +108,15 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let mut checked = Vec::new();
         for (file, result) in plans {
             let refusal = match result {
-                Ok(FileEdit { kind, assignments }) => {
+                Ok(FileEdit {
+                    entity_type,
+                    assignments,
+                }) => {
                     if !assignments.is_empty() {
-                        let group = match kind {
-                            FileKind::Task => &mut edits.tasks,
-                            FileKind::Project => &mut edits.projects,
+                        let group = if entity_type == EntityType::Task {
+                            &mut edits.tasks
+                        } else {
+                            &mut edits.projects
                         };
                         group.insert(file.entity, assignments);
                     }
@@ -160,21 +164,20 @@ fn compare_file(
     let base_contents = base.contents;
     let tip = tip.state;
     let base = base.state;
-    let (ty, kind) = if tip.tasks.contains_key(&entity) {
-        (EntityType::Task, FileKind::Task)
+    let ty = if tip.tasks.contains_key(&entity) {
+        EntityType::Task
     } else {
-        (EntityType::Project, FileKind::Project)
+        EntityType::Project
     };
     let latest = tip.entity(ty, entity).ok_or(FileRefusal::MissingTarget)?;
     let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
     let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;
     let parse = |bytes: &[u8], body_in_conflict| -> Result<ParsedFile, FileRefusal> {
         let text = std::str::from_utf8(bytes)?;
-        Ok(match kind {
-            FileKind::Task => {
-                trail_file_format::parse_task(text, schema.relation_types(), body_in_conflict)?
-            }
-            FileKind::Project => trail_file_format::parse_project(text, body_in_conflict)?,
+        Ok(if ty == EntityType::Task {
+            trail_file_format::parse_task(text, schema, body_in_conflict)?
+        } else {
+            trail_file_format::parse_project(text, body_in_conflict)?
         })
     };
     let edited = parse(bytes, base_file.body_in_conflict)?;
@@ -187,7 +190,6 @@ fn compare_file(
     let base_identities = base.identity_names();
     let tip_identities = tip.identity_names();
     let context = FileContext {
-        kind,
         base: FileKeys {
             tasks: &base_tasks,
             identities: &base_identities,
@@ -205,7 +207,7 @@ fn compare_file(
             || latest.projection.value_for(&part) != Some(assignment.clone().into())
     });
     let mut assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
-    if matches!(kind, FileKind::Task)
+    if ty == EntityType::Task
         && let Some((field, value)) = trail_task::plan_resolution_change(
             schema,
             |key| latest.projection.fields.get(key),
@@ -218,7 +220,10 @@ fn compare_file(
     {
         assignments.insert(0, Assignment::Field { field, value });
     }
-    Ok(FileEdit { kind, assignments })
+    Ok(FileEdit {
+        entity_type: ty,
+        assignments,
+    })
 }
 
 fn contents_of(contents: &FilesByPath, entity: EntityId) -> Option<&FileContents> {

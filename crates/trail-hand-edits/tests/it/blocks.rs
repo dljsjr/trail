@@ -1,4 +1,4 @@
-use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind};
+use trail_hand_edits::{EditRefusal, FileContext, FileKeys};
 use trail_identity_labels::IdentityNames;
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
@@ -106,7 +106,6 @@ assignee: Bob
         identities: &identities,
     };
     let context = FileContext {
-        kind: FileKind::Task,
         base: keys,
         tip: keys,
         schema: &Schema::format_1(),

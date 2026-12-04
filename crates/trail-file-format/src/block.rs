@@ -31,7 +31,8 @@ impl fmt::Display for BlockPart {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BlockValue {
-    Field(Value),
+    /// `None` for a side without a line: the field has no value.
+    Field(Option<Value>),
     Body(String),
 }
 
@@ -129,7 +130,7 @@ fn read_value(part: &BlockPart, lines: Vec<Line<'_>>, opening: usize) -> Result<
                 .join("\n"),
         ),
         BlockPart::Field(name) => match yaml::read(&lines)?.as_slice() {
-            [] => BlockValue::Field(Value::Null),
+            [] => BlockValue::Field(None),
             [entry] if entry.key == name.as_str() => match &entry.value {
                 Value::Null => {
                     return Err(Error::NoValue {
@@ -138,7 +139,7 @@ fn read_value(part: &BlockPart, lines: Vec<Line<'_>>, opening: usize) -> Result<
                         list: false,
                     });
                 }
-                value => BlockValue::Field(value.clone()),
+                value => BlockValue::Field(Some(value.clone())),
             },
             _ => return Err(Error::InvalidConflictValue { line: opening }),
         },

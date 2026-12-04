@@ -1,7 +1,7 @@
-use trail_file_format::{BlockPart, BlockValue, Entry, Error, ParsedBlock, parse_task};
-use trail_jcs::Value;
+use trail_file_format::{BlockPart, BlockValue, Error, ParsedBlock, parse_task};
+use trail_schema::Schema;
 
-use crate::{parse, relation_types};
+use crate::{field, parse, string};
 
 // The diff3 example in storage spec 13.5, followed by an ordinary field.
 const DIFF3_FIELD: &str = "\
@@ -27,8 +27,8 @@ Their body
 #[test]
 fn only_a_body_that_was_in_conflict_is_read_as_a_body_block() {
     let text = format!("---\n---\n\n{DIFF3_BODY}");
-    let ordinary = parse_task(&text, &relation_types(), false).unwrap();
-    let conflicted = parse_task(&text, &relation_types(), true).unwrap();
+    let ordinary = parse_task(&text, &Schema::format_1(), false).unwrap();
+    let conflicted = parse_task(&text, &Schema::format_1(), true).unwrap();
 
     assert_eq!(ordinary.body, DIFF3_BODY.trim_end_matches('\n'));
     assert!(ordinary.blocks.is_empty());
@@ -55,13 +55,13 @@ fn plain_text_beside_a_body_block_does_not_replace_the_block() {
     ] {
         let text = format!("---\n---\n\n{body}");
         assert!(matches!(
-            parse_task(&text, &relation_types(), true),
+            parse_task(&text, &Schema::format_1(), true),
             Err(Error::MisplacedConflict { .. })
         ));
     }
     let text =
         "---\n---\n\nA plain replacement, even with literal markers\n<<<<<<<<< ordinary text\n";
-    let plain = parse_task(text, &relation_types(), true).unwrap();
+    let plain = parse_task(text, &Schema::format_1(), true).unwrap();
     assert!(plain.blocks.is_empty());
     assert_eq!(
         plain.body,
@@ -95,7 +95,7 @@ fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
         let text = format!("---\n---\n\n{body}");
         assert!(
             matches!(
-                parse_task(&text, &relation_types(), true),
+                parse_task(&text, &Schema::format_1(), true),
                 Err(Error::MalformedConflict { line: 4 })
             ),
             "{text}"
@@ -106,10 +106,10 @@ fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
 #[test]
 fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
     let text = format!("---\n---\n\n{SNAPSHOT_BODY}");
-    let lf = parse_task(&text, &relation_types(), true).unwrap();
+    let lf = parse_task(&text, &Schema::format_1(), true).unwrap();
     let crlf = parse_task(
         &text.trim_end_matches('\n').replace('\n', "\r\n"),
-        &relation_types(),
+        &Schema::format_1(),
         true,
     )
     .unwrap();
@@ -153,7 +153,7 @@ fn placement_and_note_blocks_are_not_supported() {
     for block in [DIFF3_PLACEMENT, &rule, &note] {
         assert!(
             matches!(
-                parse(&format!("---\n{block}---\n"), &relation_types()),
+                parse(&format!("---\n{block}---\n")),
                 Err(Error::MalformedConflict { line: 2 })
             ),
             "{block}"
@@ -166,16 +166,16 @@ fn title_is_the_label_for_a_conflict_on_the_title_field() {
     let block = DIFF3_FIELD
         .replace("field priority", "title")
         .replace("priority:", "title:");
-    let file = parse(&format!("---\n{block}---\n"), &relation_types()).unwrap();
+    let file = parse(&format!("---\n{block}---\n")).unwrap();
 
     assert_eq!(
         file.blocks[0],
         ParsedBlock {
             part: BlockPart::Field("title".parse().unwrap()),
-            base: BlockValue::Field(Value::String("MEDIUM".to_owned())),
+            base: BlockValue::Field(Some(string("MEDIUM"))),
             sides: vec![
-                BlockValue::Field(Value::String("HIGH".to_owned())),
-                BlockValue::Field(Value::String("LOW".to_owned())),
+                BlockValue::Field(Some(string("HIGH"))),
+                BlockValue::Field(Some(string("LOW"))),
             ],
         }
     );
@@ -188,18 +188,14 @@ fn field_title_is_not_the_label_for_a_title_conflict() {
         .replace("priority:", "title:");
 
     assert!(matches!(
-        parse(&format!("---\n{block}---\n"), &relation_types()),
+        parse(&format!("---\n{block}---\n")),
         Err(Error::MalformedConflict { line: 2 })
     ));
 }
 
 #[test]
 fn a_diff3_field_block_reads_the_same_values_with_wider_markers_and_quoted_scalars() {
-    let write = |block: &str| {
-        parse(&format!("---\n{block}---\n"), &relation_types())
-            .unwrap()
-            .blocks
-    };
+    let write = |block: &str| parse(&format!("---\n{block}---\n")).unwrap().blocks;
     let alternate = ["<", "|", "=", ">"]
         .iter()
         .fold(DIFF3_FIELD.to_owned(), |block, marker| {
@@ -222,7 +218,7 @@ fn a_field_cannot_appear_beside_its_own_conflict_block() {
     ] {
         let text = format!("---\n{frontmatter}---\n");
 
-        let result = parse(&text, &relation_types());
+        let result = parse(&text);
         assert!(
             matches!(&result, Err(Error::DuplicateKey(key)) if key == "priority"),
             "{result:?}"
@@ -241,10 +237,7 @@ fn a_diff3_field_block_requires_matching_markers() {
     ] {
         let text = format!("---\ntitle: Example\n{block}---\n");
         assert!(
-            matches!(
-                parse(&text, &relation_types()),
-                Err(Error::MalformedConflict { line: 3 })
-            ),
+            matches!(parse(&text), Err(Error::MalformedConflict { line: 3 })),
             "{text}"
         );
     }
@@ -256,7 +249,7 @@ fn a_block_that_reaches_eof_without_an_end_marker_names_the_opening_line() {
     let text = format!("---\ntitle: Example\n{open}");
 
     assert!(matches!(
-        parse(&text, &relation_types()),
+        parse(&text),
         Err(Error::MalformedConflict { line: 3 })
     ));
 }
@@ -267,7 +260,7 @@ fn a_field_side_cannot_show_another_field_or_more_than_one_value() {
         let block = DIFF3_FIELD.replace("priority: HIGH", side);
         let text = format!("---\n{block}---\n");
         assert!(matches!(
-            parse(&text, &relation_types()),
+            parse(&text),
             Err(Error::InvalidConflictValue { line: 2 })
         ));
     }
@@ -277,7 +270,7 @@ fn a_field_side_cannot_show_another_field_or_more_than_one_value() {
 fn a_conflict_block_cannot_name_a_field_outside_the_file_types_schema() {
     let text = format!("---\n{}---\n", DIFF3_FIELD.replace("priority", "email"));
     assert!(matches!(
-        parse(&text, &relation_types()),
+        parse(&text),
         Err(Error::UnknownKey(key)) if key == "email"
     ));
     let text = format!("---\n{DIFF3_FIELD}---\n");
@@ -290,11 +283,8 @@ fn a_conflict_block_cannot_name_a_field_outside_the_file_types_schema() {
 #[test]
 fn a_diff3_field_block_takes_the_place_of_the_field() {
     let text = format!("---\n{DIFF3_FIELD}title: Example\n---\n");
-    let file = parse(&text, &relation_types()).unwrap();
+    let file = parse(&text).unwrap();
 
-    assert_eq!(file.frontmatter.get("priority"), None);
-    assert_eq!(
-        file.frontmatter.get("title"),
-        Some(&Entry::Value(Value::String("Example".to_owned())))
-    );
+    assert_eq!(field(&file, "priority"), None);
+    assert_eq!(field(&file, "title"), Some(&string("Example")));
 }

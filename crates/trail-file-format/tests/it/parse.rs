@@ -1,11 +1,8 @@
-use trail_file_format::Entry;
+use trail_file_format::{ParsedKind, ProjectReference};
 use trail_jcs::Value;
+use trail_schema::Schema;
 
-use crate::{parse, relation_types};
-
-fn string(text: &str) -> Entry {
-    Entry::Value(Value::String(text.to_owned()))
-}
+use crate::{field, parse, peers, string};
 
 // Storage spec appendix A.4.
 const SPEC_FILE: &str = "---
@@ -26,28 +23,41 @@ Show progress while large files import. See APP-q8w5 for the parser.
 ";
 
 #[test]
-fn the_spec_example_file_reads_as_its_entries_and_body() {
-    let file = parse(SPEC_FILE, &relation_types()).unwrap();
+fn the_spec_example_file_reads_as_its_parts() {
+    let file = parse(SPEC_FILE).unwrap();
 
-    let entries: Vec<_> = file
-        .frontmatter
+    let ParsedKind::Task { placement, .. } = &file.kind else {
+        panic!("not a task file");
+    };
+    assert_eq!(
+        placement.project,
+        Some(ProjectReference::Key("APP".parse().unwrap()))
+    );
+    assert_eq!(
+        placement.kind,
+        Some(Schema::format_1().parse_task_kind("TASK").unwrap())
+    );
+    assert_eq!(placement.parent, None);
+    let fields: Vec<_> = file
+        .fields
         .iter()
-        .map(|(key, entry)| (key.as_str(), entry.clone()))
+        .map(|(name, value)| (name.as_str(), value.clone()))
         .collect();
     assert_eq!(
-        entries,
+        fields,
         [
-            ("title", string("Import progress indicator")),
-            ("project", string("APP")),
-            ("kind", string("TASK")),
             ("assignee", string("Doug Stephen")),
             ("priority", string("MEDIUM")),
             ("reporter", string("Doug Stephen")),
             ("status", string("IN PROGRESS")),
-            ("created_at", string("2026-11-27T00:00:00.000Z")),
-            ("updated_at", string("2026-11-28T12:00:00.000Z")),
-            ("depends_on", Entry::List(vec!["APP-7hd2".to_owned()])),
+            ("title", string("Import progress indicator")),
         ]
+    );
+    assert_eq!(file.created_at, Some(string("2026-11-27T00:00:00.000Z")));
+    assert_eq!(file.updated_at, Some(string("2026-11-28T12:00:00.000Z")));
+    assert_eq!(
+        peers(&file, "depends_on"),
+        Some(vec!["APP-7hd2".to_owned()])
     );
     assert_eq!(
         file.body,
@@ -55,17 +65,13 @@ fn the_spec_example_file_reads_as_its_entries_and_body() {
     );
 }
 
-fn value_of(line: &str) -> Entry {
-    let file = parse(
-        &format!("---\nlegacy_key: {line}\n---\n"),
-        &relation_types(),
-    )
-    .unwrap();
-    file.frontmatter.get("legacy_key").unwrap().clone()
+fn value_of(line: &str) -> Value {
+    let file = parse(&format!("---\nlegacy_key: {line}\n---\n")).unwrap();
+    field(&file, "legacy_key").unwrap().clone()
 }
 
-fn number(n: f64) -> Entry {
-    Entry::Value(Value::Number(trail_jcs::Number::new(n).unwrap()))
+fn number(n: f64) -> Value {
+    Value::Number(trail_jcs::Number::new(n).unwrap())
 }
 
 #[test]
@@ -76,8 +82,8 @@ fn a_plain_number_is_a_number() {
 
 #[test]
 fn a_plain_true_or_false_is_a_boolean() {
-    assert_eq!(value_of("true"), Entry::Value(Value::Bool(true)));
-    assert_eq!(value_of("false"), Entry::Value(Value::Bool(false)));
+    assert_eq!(value_of("true"), Value::Bool(true));
+    assert_eq!(value_of("false"), Value::Bool(false));
 }
 
 #[test]
@@ -103,11 +109,11 @@ fn a_single_quoted_value_is_a_yaml_single_quoted_string() {
 
 #[test]
 fn a_value_that_starts_with_a_bracket_or_brace_is_a_collection() {
-    let Entry::Value(Value::Array(items)) = value_of(r#"["a", 1, null]"#) else {
+    let Value::Array(items) = value_of(r#"["a", 1, null]"#) else {
         panic!("not an array");
     };
     assert_eq!(items.len(), 3);
-    let Entry::Value(Value::Object(object)) = value_of(r#"{"b":1,"a":[]}"#) else {
+    let Value::Object(object) = value_of(r#"{"b":1,"a":[]}"#) else {
         panic!("not an object");
     };
     assert_eq!(object.get("a"), Some(&Value::Array(vec![])));

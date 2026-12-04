@@ -1,25 +1,16 @@
 //! Frontmatter and conflict-block sides read as YAML 1.2 (spec 13.4).
 
-use trail_file_format::{Entry, Error};
+use trail_file_format::{Error, ParsedFile};
 use trail_jcs::Value;
 
-use crate::{parse, relation_types};
+use crate::{field, parse, peers, string};
 
-fn read(frontmatter: &str) -> Result<trail_file_format::ParsedFile, Error> {
-    parse(&format!("---\n{frontmatter}\n---\n"), &relation_types())
+fn read(frontmatter: &str) -> Result<ParsedFile, Error> {
+    parse(&format!("---\n{frontmatter}\n---\n"))
 }
 
-fn value_of(frontmatter: &str, key: &str) -> Entry {
-    read(frontmatter)
-        .unwrap()
-        .frontmatter
-        .get(key)
-        .unwrap()
-        .clone()
-}
-
-fn string(text: &str) -> Entry {
-    Entry::Value(Value::String(text.to_owned()))
+fn value_of(frontmatter: &str, name: &str) -> Value {
+    field(&read(frontmatter).unwrap(), name).unwrap().clone()
 }
 
 #[test]
@@ -59,7 +50,7 @@ fn only_core_booleans_are_booleans() {
     for word in ["True", "FALSE"] {
         assert!(matches!(
             value_of(&format!("legacy_key: {word}"), "legacy_key"),
-            Entry::Value(Value::Bool(_))
+            Value::Bool(_)
         ));
     }
 }
@@ -88,8 +79,8 @@ fn a_relation_list_may_be_a_block_list_without_indentation_or_an_unquoted_flow_l
         "depends_on: [APP-k3x9,\n  APP-7hd2]",
     ] {
         assert_eq!(
-            value_of(yaml, "depends_on"),
-            Entry::List(vec!["APP-k3x9".to_owned(), "APP-7hd2".to_owned()]),
+            peers(&read(yaml).unwrap(), "depends_on"),
+            Some(vec!["APP-k3x9".to_owned(), "APP-7hd2".to_owned()]),
             "{yaml}"
         );
     }
@@ -178,15 +169,36 @@ fn a_key_may_not_repeat_across_a_conflict_block() {
 fn crlf_line_ends_leave_no_carriage_return_in_a_value() {
     let text = "---\r\ntitle: a\r\nlegacy_key: |\r\n  one\r\n  two\r\ndepends_on:\r\n- APP-k3x9\r\n---\r\n";
 
-    let file = parse(text, &relation_types()).unwrap();
+    let file = parse(text).unwrap();
 
-    assert_eq!(file.frontmatter.get("title"), Some(&string("a")));
+    assert_eq!(field(&file, "title"), Some(&string("a")));
+    assert_eq!(field(&file, "legacy_key"), Some(&string("one\ntwo\n")));
     assert_eq!(
-        file.frontmatter.get("legacy_key"),
-        Some(&string("one\ntwo\n"))
+        peers(&file, "depends_on"),
+        Some(vec!["APP-k3x9".to_owned()])
     );
-    assert_eq!(
-        file.frontmatter.get("depends_on"),
-        Some(&Entry::List(vec!["APP-k3x9".to_owned()]))
-    );
+}
+
+#[test]
+fn a_reference_or_placement_that_cannot_mean_anything_is_refused_with_its_line() {
+    for (line, expected) in [
+        (
+            "depends_on: [APP-k3x9, 'no such']",
+            "`no such` isn't a task reference",
+        ),
+        ("parent: APP-", "`APP-` isn't a task reference"),
+        ("parent: 12", "The value must be text"),
+        ("project: app", "`app` isn't a project key or ID"),
+        ("kind: EPIC", "The kind isn't in Trail's vocabulary"),
+    ] {
+        let result = read(&format!("title: a\n{line}"));
+
+        let Err(Error::InvalidValue {
+            line: 3, source, ..
+        }) = &result
+        else {
+            panic!("{line}: {result:?}");
+        };
+        assert_eq!(source.to_string(), expected, "{line}");
+    }
 }

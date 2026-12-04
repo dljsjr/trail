@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 
-use trail_file_format::{BlockPart, Entry, ParsedFile};
+use trail_file_format::{BlockPart, ParsedFile, ParsedKind, Placement, TaskReference};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, Unresolved};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, InvalidTaskRef, ResolveError};
+use trail_keys::{DisplayKeys, ResolveError};
 use trail_op::EntityType;
-use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
+use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, fields};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -19,14 +19,6 @@ pub enum EditRefusal {
     ProjectKey,
     #[error("A conflict block was added or edited without removing its markers")]
     ConflictBlock,
-    #[error(transparent)]
-    FieldName(#[from] InvalidFieldName),
-    #[error("`{reference}` isn't a task reference")]
-    TaskReference {
-        reference: String,
-        #[source]
-        source: InvalidTaskRef,
-    },
     #[error(transparent)]
     Resolve(#[from] ResolveError),
     #[error("Field `{0}` must name an identity")]
@@ -59,14 +51,7 @@ pub struct FileKeys<'a> {
     pub identities: &'a Identities<'a>,
 }
 
-#[derive(Clone, Copy)]
-pub enum FileKind {
-    Task,
-    Project,
-}
-
 pub struct FileContext<'a> {
-    pub kind: FileKind,
     pub base: FileKeys<'a>,
     pub tip: FileKeys<'a>,
     pub schema: &'a Schema,
@@ -85,33 +70,29 @@ pub fn compare(
     context: &FileContext<'_>,
 ) -> Result<ImportPlan, EditRefusal> {
     let replaced = replaced_blocks(edited, base)?;
-    match context.kind {
-        FileKind::Task => {
+    let ty = match &edited.kind {
+        ParsedKind::Task { .. } => {
             if changed(placement(edited), placement(base), placement(tip)) {
                 return Err(EditRefusal::Placement);
             }
+            EntityType::Task
         }
-        FileKind::Project => {
+        ParsedKind::Project => {
             let part = BlockPart::Field(fields::KEY);
-            let [edited, base, tip] =
-                [edited, base, tip].map(|file| value_at(file, fields::KEY.as_str()));
+            let [edited, base, tip] = [edited, base, tip].map(|file| value_at(file, &fields::KEY));
             if replaced.contains(&part) || changed(edited, base, tip) {
                 return Err(EditRefusal::ProjectKey);
             }
+            EntityType::Project
         }
-    }
-    for key in ["created_at", "updated_at"] {
-        let current = edited.frontmatter.get(key);
-        if current.is_none()
-            || changed(current, base.frontmatter.get(key), tip.frontmatter.get(key))
-        {
-            return Err(EditRefusal::Timestamp(key));
-        }
-    }
+    };
+    let files = [edited, base, tip];
+    check_time("created_at", files.map(|file| file.created_at.as_ref()))?;
+    check_time("updated_at", files.map(|file| file.updated_at.as_ref()))?;
+
     let mut plan = ImportPlan::default();
-    for field in fields_to_compare(edited, base, &replaced)? {
-        let key = field.as_str();
-        let value = value_at(edited, key);
+    for field in fields_to_compare(edited, base, &replaced) {
+        let value = value_at(edited, &field);
         let part = BlockPart::Field(field.clone());
         let replacement = replaced.contains(&part);
         let known = [
@@ -121,30 +102,24 @@ pub fn compare(
         .map(|prior| {
             prior
                 .filter(|(file, _)| !has_part(file, &part))
-                .map(|(file, keys)| (value_at(file, key), keys))
+                .map(|(file, keys)| (value_at(file, &field), keys))
         });
         if known.iter().flatten().any(|(known, _)| value == *known) {
             continue;
         }
-        let value =
-            match context.kind {
-                FileKind::Task => {
-                    trail_task::read_field(&field, value, context.schema).map_err(|source| {
-                        EditRefusal::TaskField {
-                            field: field.clone(),
-                            source,
-                        }
-                    })
-                }
-                FileKind::Project => trail_project::read_field(&field, value, context.schema)
-                    .map_err(|source| EditRefusal::ProjectField {
-                        field: field.clone(),
-                        source,
-                    }),
-            }?;
-        let value = if matches!(context.kind, FileKind::Task)
-            && fields::is_identity_reference(EntityType::Task, &field)
-        {
+        let value = match &edited.kind {
+            ParsedKind::Task { .. } => trail_task::read_field(&field, value, context.schema)
+                .map_err(|source| EditRefusal::TaskField {
+                    field: field.clone(),
+                    source,
+                }),
+            ParsedKind::Project => trail_project::read_field(&field, value, context.schema)
+                .map_err(|source| EditRefusal::ProjectField {
+                    field: field.clone(),
+                    source,
+                }),
+        }?;
+        let value = if fields::is_identity_reference(ty, &field) {
             if !matches!(value, Value::String(_) | Value::Null) {
                 return Err(EditRefusal::IdentityValue(field));
             }
@@ -204,6 +179,17 @@ pub fn compare(
     Ok(plan)
 }
 
+/// Refuses a time that the edited file lost or changed.
+fn check_time(
+    key: &'static str,
+    [edited, base, tip]: [Option<&Value>; 3],
+) -> Result<(), EditRefusal> {
+    if edited.is_none() || changed(edited, base, tip) {
+        return Err(EditRefusal::Timestamp(key));
+    }
+    Ok(())
+}
+
 fn has_part(file: &ParsedFile, part: &BlockPart) -> bool {
     file.blocks.iter().any(|block| &block.part == part)
 }
@@ -214,21 +200,18 @@ fn fields_to_compare(
     edited: &ParsedFile,
     base: &ParsedFile,
     replaced: &BTreeSet<&BlockPart>,
-) -> Result<BTreeSet<FieldName>, EditRefusal> {
-    let lines = [edited, base]
-        .into_iter()
-        .flat_map(|file| file.frontmatter.iter())
-        .filter(|(name, entry)| {
-            matches!(entry, Entry::Value(_))
-                && !["project", "kind", "parent", "created_at", "updated_at"]
-                    .contains(&name.as_str())
-        })
-        .map(|(name, _)| name.as_str().parse());
+) -> BTreeSet<FieldName> {
     let blocks = replaced.iter().filter_map(|part| match part {
-        BlockPart::Field(name) => Some(Ok(name.clone())),
+        BlockPart::Field(name) => Some(name),
         BlockPart::Body => None,
     });
-    Ok(lines.chain(blocks).collect::<Result<_, _>>()?)
+    edited
+        .fields
+        .keys()
+        .chain(base.fields.keys())
+        .chain(blocks)
+        .cloned()
+        .collect()
 }
 
 fn replaced_blocks<'a>(
@@ -250,53 +233,53 @@ fn replaced_blocks<'a>(
     Ok(replaced)
 }
 
-fn placement(file: &ParsedFile) -> [Option<&Entry>; 3] {
-    ["project", "kind", "parent"].map(|key| file.frontmatter.get(key))
+fn placement(file: &ParsedFile) -> Option<&Placement> {
+    match &file.kind {
+        ParsedKind::Task { placement, .. } => Some(placement),
+        ParsedKind::Project => None,
+    }
 }
 
-fn value_at<'a>(file: &'a ParsedFile, key: &str) -> &'a Value {
-    match file.frontmatter.get(key) {
-        Some(Entry::Value(value)) => value,
-        _ => &Value::Null,
-    }
+/// The value of `field` in `file`: `null`, which no line can hold, for a field
+/// without one.
+fn value_at<'a>(file: &'a ParsedFile, field: &FieldName) -> &'a Value {
+    file.fields.get(field).unwrap_or(&Value::Null)
 }
 
 fn relations(
     file: &ParsedFile,
-    resolve: impl Fn(&str) -> Result<EntityId, EditRefusal>,
+    resolve: impl Fn(&TaskReference) -> Result<EntityId, EditRefusal>,
 ) -> Result<BTreeSet<Relation>, EditRefusal> {
-    let mut relations = BTreeSet::new();
-    for (name, entry) in file.frontmatter.iter() {
-        let Entry::List(peers) = entry else { continue };
-        let relation = RelationType::from(name.clone());
-        for peer in peers {
-            relations.insert(Relation {
+    let ParsedKind::Task { relations, .. } = &file.kind else {
+        return Ok(BTreeSet::new());
+    };
+    relations
+        .iter()
+        .flat_map(|(relation, peers)| peers.iter().map(move |peer| (relation, peer)))
+        .map(|(relation, peer)| {
+            Ok(Relation {
                 relation: relation.clone(),
                 peer: resolve(peer)?,
-            });
-        }
-    }
-    Ok(relations)
+            })
+        })
+        .collect()
 }
 
 fn resolve_task<'a>(
     keys: impl IntoIterator<Item = &'a DisplayKeys<'a>>,
-    input: &str,
+    reference: &TaskReference,
 ) -> Result<EntityId, EditRefusal> {
-    if let Ok(id) = input.parse() {
-        return Ok(id);
-    }
-    let reference = input.parse().map_err(|source| EditRefusal::TaskReference {
-        reference: input.to_owned(),
-        source,
-    })?;
+    let key = match reference {
+        TaskReference::Id(id) => return Ok(*id),
+        TaskReference::Key(key) => key,
+    };
     for keys in keys {
-        match keys.resolve_task(&reference) {
+        match keys.resolve_task(key) {
             Err(ResolveError::NotFound(_)) => continue,
             result => return Ok(result?),
         }
     }
-    Err(ResolveError::NotFound(input.to_owned()).into())
+    Err(ResolveError::NotFound(key.to_string()).into())
 }
 
 fn identity_id(

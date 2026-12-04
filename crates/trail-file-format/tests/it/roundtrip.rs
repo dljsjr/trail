@@ -1,11 +1,10 @@
 use proptest::prelude::*;
-use trail_file_format::{
-    BlockPart, BlockValue, ConflictBlock, Entry, ParsedBlock, ParsedFile, TaskFile,
-};
+use trail_file_format::{BlockPart, BlockValue, ConflictBlock, ParsedBlock, ParsedFile, TaskFile};
 use trail_jcs::{Number, Object, Value};
 use trail_payload::{FieldName, RelationType};
+use trail_schema::Schema;
 
-use crate::{parse, relation_types};
+use crate::{field as field_of, parse, peers as peers_of, string};
 
 const AWKWARD: &[&str] = &[
     "",
@@ -99,6 +98,12 @@ const AWKWARD: &[&str] = &[
     "<<",
 ];
 
+/// A task as a file may name it, a key of digits and letters that a YAML
+/// reader might take for a number included.
+fn reference() -> impl Strategy<Value = String> {
+    "([A-Z]{2,4}-)?[0-9a-fbx]{1,6}"
+}
+
 /// Text that a YAML reader might take for a number.
 fn number_like() -> impl Strategy<Value = String> {
     "[+-]?(0[bBoOxX])?[0-9a-fA-F_.:eE+-]{0,6}"
@@ -121,36 +126,40 @@ fn task_file_with(title: &str, field: Value, peers: Vec<String>) -> TaskFile {
 
 fn read_back(file: &TaskFile) -> ParsedFile {
     let text = file.write().unwrap();
-    parse(&text, &relation_types()).unwrap_or_else(|error| panic!("{error}\n{text}"))
-}
-
-fn string(text: &str) -> Value {
-    Value::String(text.to_owned())
+    parse(&text).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
 #[test]
-fn an_awkward_string_reads_back_unchanged_as_a_title_a_field_or_a_list_item() {
+fn an_awkward_string_reads_back_unchanged_as_a_title_or_a_field() {
     for text in AWKWARD {
-        let file = read_back(&task_file_with(
-            text,
-            string(text),
-            vec![(*text).to_owned()],
-        ));
+        let file = read_back(&task_file_with(text, string(text), vec![]));
 
         assert_eq!(
-            file.frontmatter.get("title"),
-            Some(&Entry::Value(string(text))),
+            field_of(&file, "title"),
+            Some(&string(text)),
             "title {text:?}"
         );
         assert_eq!(
-            file.frontmatter.get("legacy_key"),
-            Some(&Entry::Value(string(text))),
+            field_of(&file, "legacy_key"),
+            Some(&string(text)),
             "field {text:?}"
         );
+    }
+}
+
+#[test]
+fn a_reference_that_reads_like_a_number_reads_back_as_a_reference() {
+    for reference in ["42", "012", "1e5", "0b101", "0x1f"] {
+        let file = read_back(&task_file_with(
+            "t",
+            string("f"),
+            vec![reference.to_owned()],
+        ));
+
         assert_eq!(
-            file.frontmatter.get("related"),
-            Some(&Entry::List(vec![(*text).to_owned()])),
-            "peer {text:?}"
+            peers_of(&file, "related"),
+            Some(vec![reference.to_owned()]),
+            "{reference}"
         );
     }
 }
@@ -178,11 +187,7 @@ fn json_values_read_back_unchanged() {
     ] {
         let file = read_back(&task_file_with("t", value.clone(), vec![]));
 
-        assert_eq!(
-            file.frontmatter.get("legacy_key"),
-            Some(&Entry::Value(value.clone())),
-            "{value:?}"
-        );
+        assert_eq!(field_of(&file, "legacy_key"), Some(&value), "{value:?}");
     }
 }
 
@@ -230,7 +235,7 @@ proptest! {
         file.conflicts.push(ConflictBlock::Body { base: base.clone(), sides: text.clone() });
 
         let bytes = file.write().unwrap();
-        let read = trail_file_format::parse_task(&bytes, &relation_types(), true).unwrap();
+        let read = trail_file_format::parse_task(&bytes, &Schema::format_1(), true).unwrap();
         prop_assert_eq!(&read.blocks[0], &ParsedBlock {
             part: BlockPart::Body,
             base: BlockValue::Body(base),
@@ -245,7 +250,7 @@ proptest! {
     fn any_task_file_reads_back_unchanged(
         title in prop_oneof![any::<String>(), number_like()],
         fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_key", "reporter", "assignee", "resolution"]), value(), 0..5),
-        peers in prop::collection::btree_set("[ -~]{0,8}", 0..4),
+        peers in prop::collection::btree_set(reference(), 0..4),
         body in "[^\r]*",
     ) {
         let file = TaskFile {
@@ -263,16 +268,13 @@ proptest! {
 
         let read = read_back(&file);
 
-        prop_assert_eq!(read.body, body);
-        prop_assert_eq!(read.frontmatter.get("title"), Some(&Entry::Value(Value::String(title))));
+        prop_assert_eq!(&read.body, &body);
+        prop_assert_eq!(field_of(&read, "title"), Some(&Value::String(title)));
         for (name, value) in &fields {
-            let expected = (value != &Value::Null).then(|| Entry::Value(value.clone()));
-            prop_assert_eq!(read.frontmatter.get(name), expected.as_ref());
+            let expected = (value != &Value::Null).then_some(value);
+            prop_assert_eq!(field_of(&read, name), expected);
         }
-        if peers.is_empty() {
-            prop_assert_eq!(read.frontmatter.get("depends_on"), None);
-        } else {
-            prop_assert_eq!(read.frontmatter.get("depends_on"), Some(&Entry::List(peers.into_iter().collect())));
-        }
+        let written = (!peers.is_empty()).then(|| peers.into_iter().collect::<Vec<_>>());
+        prop_assert_eq!(peers_of(&read, "depends_on"), written);
     }
 }
