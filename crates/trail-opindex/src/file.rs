@@ -1,7 +1,7 @@
 //! The index file: records in blocks, each closed by a hash of its lines, so
 //! that a torn append is damage and never half of what it held.
 
-use std::{fmt::Write as _, fs, io, io::Write as _, path::PathBuf};
+use std::{fs, io, io::Write as _, path::PathBuf};
 
 use trail_id::OpId;
 use trail_object_id::ObjectId;
@@ -105,14 +105,14 @@ fn block(entries: &[Entry]) -> String {
     for entry in entries {
         match entry {
             Entry::Commit { id, parents } => {
-                write!(lines, "C {id}").expect("writing to a string");
+                lines.push_str(&format!("C {id}"));
                 for parent in parents {
-                    write!(lines, " {parent}").expect("writing to a string");
+                    lines.push_str(&format!(" {parent}"));
                 }
                 lines.push('\n');
             }
             Entry::Introduced { operation, commit } => {
-                writeln!(lines, "I {operation} {commit}").expect("writing to a string");
+                lines.push_str(&format!("I {operation} {commit}\n"));
             }
             Entry::Tip(commit) => {
                 lines.push_str(&format!("T {commit}\n"));

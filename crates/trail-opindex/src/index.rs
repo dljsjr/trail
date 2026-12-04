@@ -85,14 +85,12 @@ impl OpIndex {
     fn replay(&mut self, entries: impl IntoIterator<Item = Entry>) -> bool {
         entries.into_iter().all(|entry| match entry {
             Entry::Commit { id, parents } => {
-                let added = self.graph.position(id).is_none()
-                    && parents
-                        .iter()
-                        .all(|&parent| self.graph.position(parent).is_some());
-                if added {
-                    self.graph.add(id, &parents);
-                }
-                added
+                self.graph.position(id).is_none()
+                    && self
+                        .graph
+                        .positions(&parents)
+                        .map(|parents| self.graph.add(id, parents))
+                        .is_ok()
             }
             Entry::Introduced { operation, commit } => {
                 let commit = self.graph.position(commit);
@@ -141,37 +139,49 @@ impl OpIndex {
     /// Adds `tip` and every commit before it that the index lacks, and returns
     /// where `tip` is.
     fn walk(&mut self, store: &Store, tip: ObjectId) -> Result<usize, Error> {
-        let mut pending = vec![tip];
-        while let Some(&commit) = pending.last() {
-            if self.graph.position(commit).is_some() {
-                pending.pop();
-                continue;
-            }
-            let parents = store.parents(commit)?;
-            let before = pending.len();
-            pending.extend(
-                parents
-                    .iter()
-                    .filter(|&&parent| self.graph.position(parent).is_none()),
-            );
-            if pending.len() == before {
-                let introduced = introduced(store, commit, &parents)?;
-                let position = self.graph.add(commit, &parents);
-                self.unsaved.push(Entry::Commit {
-                    id: commit,
-                    parents,
-                });
-                for operation in introduced {
-                    self.graph.introduce(operation, position);
-                    self.unsaved.push(Entry::Introduced { operation, commit });
+        if let Some(position) = self.graph.position(tip) {
+            return Ok(position);
+        }
+        // Each commit here waits for the one after it.
+        let mut waiting = Vec::new();
+        let mut next = (tip, store.parents(tip)?);
+        loop {
+            match self.graph.positions(&next.1) {
+                Err(missing) => {
+                    waiting.push(next);
+                    next = (missing, store.parents(missing)?);
                 }
-                pending.pop();
+                Ok(positions) => {
+                    let (commit, parents) = next;
+                    let position = self.record(store, commit, parents, positions)?;
+                    let Some(child) = waiting.pop() else {
+                        return Ok(position);
+                    };
+                    next = child;
+                }
             }
         }
-        Ok(self
-            .graph
-            .position(tip)
-            .expect("the walk adds the tip that it starts from"))
+    }
+
+    /// Adds `commit`, whose parents the graph holds, and what it introduced.
+    fn record(
+        &mut self,
+        store: &Store,
+        commit: ObjectId,
+        parents: Vec<ObjectId>,
+        positions: Vec<usize>,
+    ) -> Result<usize, Error> {
+        let introduced = introduced(store, commit, &parents)?;
+        let position = self.graph.add(commit, positions);
+        self.unsaved.push(Entry::Commit {
+            id: commit,
+            parents,
+        });
+        for operation in introduced {
+            self.graph.introduce(operation, position);
+            self.unsaved.push(Entry::Introduced { operation, commit });
+        }
+        Ok(position)
     }
 }
 

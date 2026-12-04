@@ -32,12 +32,20 @@ impl Graph {
         self.positions.get(&id).copied()
     }
 
-    /// Adds a commit whose parents the graph holds, and returns where it is.
-    pub fn add(&mut self, id: ObjectId, parents: &[ObjectId]) -> usize {
-        let parents: Vec<usize> = parents
+    /// Where each of `parents` is, or the last of them that the graph lacks.
+    pub fn positions(&self, parents: &[ObjectId]) -> Result<Vec<usize>, ObjectId> {
+        let mut positions = parents
             .iter()
-            .map(|parent| self.positions[parent])
-            .collect();
+            .rev()
+            .map(|&parent| self.position(parent).ok_or(parent))
+            .collect::<Result<Vec<_>, _>>()?;
+        positions.reverse();
+        Ok(positions)
+    }
+
+    /// Adds a commit with its parents where [`Self::positions`] found them,
+    /// and returns where it is.
+    pub fn add(&mut self, id: ObjectId, parents: Vec<usize>) -> usize {
         let generation = 1 + parents
             .iter()
             .map(|&parent| self.commits[parent].generation)
