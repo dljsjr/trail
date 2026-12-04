@@ -283,8 +283,47 @@ fn an_object_the_repository_lacks_is_told_apart_from_one_it_holds() {
     let backend = open(&repo);
     let held = String::from_utf8(fixture.git(&repo, &["rev-parse", "HEAD"]).stdout).unwrap();
 
-    assert!(backend.has_object(held.trim_end().parse().unwrap()));
-    assert!(!backend.has_object([0xff; 20].into()));
+    assert!(
+        backend
+            .has_object(held.trim_end().parse().unwrap())
+            .unwrap()
+    );
+    assert!(!backend.has_object([0xff; 20].into()).unwrap());
+}
+
+#[test]
+fn an_object_that_cannot_be_read_is_neither_held_nor_lacking() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    let backend = open(&repo);
+    let damaged = ObjectId::from([0xfe; 20]);
+    let hex = damaged.to_string();
+    let directory = repo.join(".git/objects").join(&hex[..2]);
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join(&hex[2..]), "not a Git object").unwrap();
+
+    let error = backend.has_object(damaged).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!("Couldn't look up Git object {damaged}")
+    );
+}
+
+#[test]
+fn an_unreadable_pack_directory_leaves_no_object_known_to_be_missing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    let packs = repo.join(".git/objects/pack");
+    let backend = open(&repo);
+    std::fs::set_permissions(&packs, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let result = backend.has_object([0xff; 20].into());
+
+    std::fs::set_permissions(&packs, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(result.is_err(), "{result:?}");
 }
 
 fn open(repo: &Path) -> Git {

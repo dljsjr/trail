@@ -8,10 +8,10 @@ use trail_op::{EntityType, Record};
 use crate::{Error, Store, snapshot::changed_logs, stored_log};
 
 impl Store {
-    /// Whether the repository holds a Git object of this ID. A damaged one is
-    /// held too, and reading it fails.
-    pub fn has_commit(&self, commit: ObjectId) -> bool {
-        self.backend.has_object(commit)
+    /// Whether the repository holds a Git object of this ID. One that can't
+    /// be read is an error, not a missing object.
+    pub fn has_commit(&self, commit: ObjectId) -> Result<bool, Error> {
+        Ok(self.backend.has_object(commit)?)
     }
 
     pub fn parents(&self, commit: ObjectId) -> Result<Vec<ObjectId>, Error> {

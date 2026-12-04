@@ -94,7 +94,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             recorded_tips: Some(tips),
             ..
         }) = &found
-            && !State::has_commits(self.store, tips)
+            && !State::has_commits(self.store, tips)?
         {
             self.task_files
                 .discard_manifest()

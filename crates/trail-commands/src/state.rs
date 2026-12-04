@@ -47,11 +47,16 @@ impl State {
     }
 
     /// Whether the store still has every commit that `recorded` names.
-    pub fn has_commits(store: &Store, recorded: &Tips) -> bool {
-        [recorded.identities, recorded.projects, recorded.tasks]
+    pub fn has_commits(store: &Store, recorded: &Tips) -> Result<bool, Error> {
+        for commit in [recorded.identities, recorded.projects, recorded.tasks]
             .into_iter()
             .flatten()
-            .all(|commit| store.has_commit(commit))
+        {
+            if !store.has_commit(commit)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn from_snapshots(

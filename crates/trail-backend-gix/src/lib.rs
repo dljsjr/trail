@@ -86,6 +86,12 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("Couldn't look up Git object {id}")]
+    FindObject {
+        id: ObjectId,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     #[error("Couldn't read Git {kind} {id}")]
     ReadObject {
         kind: Kind,
@@ -130,6 +136,7 @@ impl Recover for Error {
             | Self::SymbolicRef(_)
             | Self::MoveRef { .. }
             | Self::ObjectStore { .. }
+            | Self::FindObject { .. }
             | Self::ReadObject { .. }
             | Self::ReadBack { .. }
             | Self::WriteObject { .. }
@@ -288,8 +295,18 @@ impl Git {
         refs::tip(&self.repo, name.as_str().try_into().unwrap())
     }
 
-    pub fn has_object(&self, id: ObjectId) -> bool {
-        self.repo.has_object(raw(id))
+    /// Whether the repository holds a Git object of this ID.
+    pub fn has_object(&self, id: ObjectId) -> Result<bool, Error> {
+        // `has_object` of gix answers from a file's presence, and says "no"
+        // when it fails to search.
+        let header = self
+            .repo
+            .try_find_header(raw(id))
+            .map_err(|source| Error::FindObject {
+                id,
+                source: Box::new(source),
+            })?;
+        Ok(header.is_some())
     }
 
     pub fn commit(&self, id: ObjectId) -> Result<Commit, Error> {

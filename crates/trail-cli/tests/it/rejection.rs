@@ -323,6 +323,10 @@ fn a_recorded_commit_that_is_damaged_stops_the_command() {
     assert!(run.stderr.contains(&damaged), "{}", run.stderr);
     assert_eq!(saved_copies(&trail), Vec::<PathBuf>::new());
     assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+    assert_eq!(
+        manifest.load().unwrap().unwrap().tips.tasks,
+        recorded.tips.tasks
+    );
 }
 
 #[test]

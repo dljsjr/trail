@@ -57,6 +57,13 @@ fn each_error_names_what_trail_could_not_do_with_git() {
             format!("Couldn't read Git tree {id}"),
         ),
         (
+            Error::FindObject {
+                id,
+                source: "bad".into(),
+            },
+            format!("Couldn't look up Git object {id}"),
+        ),
+        (
             Error::WriteObject {
                 kind: Kind::Blob,
                 source: "bad".into(),
