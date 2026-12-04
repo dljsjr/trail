@@ -9,7 +9,7 @@ use trail_payload::{
     Target, encode_concurrent_conflict, encode_create, encode_relation, encode_resolve,
     encode_set_field,
 };
-use trail_schema::{FieldError, LogError, Schema};
+use trail_schema::{FieldError, LogError, Schema, fields::Form};
 
 fn id(seed: u8) -> EntityId {
     OpId::of(&[seed]).into()
@@ -228,21 +228,19 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
 #[test]
 fn adding_or_removing_a_relation_requires_a_type_the_schema_knows() {
     let schema = Schema::format_1();
-    let reporter = id(0);
-    let task = task_create(&format!(
-        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
-    ));
+    let task = task();
+    let relation = Relation {
+        relation: "follows".parse().unwrap(),
+        peer: id(2),
+    };
     for op in [OpKind::AddRelation, OpKind::RemoveRelation] {
-        let payload = encode_relation(Relation {
-            relation: "follows".parse().unwrap(),
-            peer: id(2),
-        })
-        .unwrap();
+        let payload = encode_relation(relation.clone()).unwrap();
         let changed = change(&task, op, payload);
-        let operation = changed.id();
-        assert!(
-            matches!(schema.read_log(EntityType::Task, task.entity(), [task.clone(), changed]),
-            Err(LogError::InvalidOperation { operation: failed, .. }) if failed == operation)
+        assert_rejected(
+            &schema,
+            &task,
+            changed,
+            FieldError::UnknownRelation(relation.relation.clone()),
         );
     }
 }
@@ -257,66 +255,48 @@ fn resolve_checks_each_target_and_the_value_it_sets() {
         relation: "follows".parse().unwrap(),
         peer: id(2),
     };
-    for resolution in [
-        Resolution::Sets {
-            entity,
-            assignment: Assignment::Field {
+    let sets = |assignment| Resolution::Sets { entity, assignment };
+    let closes = |part| Resolution::Closes(vec![Target { entity, part }]);
+    let bad_relation = FieldError::UnknownRelation(unknown_relation.relation.clone());
+    for (resolution, expected) in [
+        (
+            sets(Assignment::Field {
                 field: field("unlisted"),
                 value: Value::Null,
-            },
-        },
-        Resolution::Sets {
-            entity,
-            assignment: Assignment::Field {
+            }),
+            FieldError::Unknown(field("unlisted")),
+        ),
+        (
+            sets(Assignment::Field {
                 field: field("title"),
                 value: Value::Bool(false),
+            }),
+            FieldError::WrongForm {
+                field: field("title"),
+                expected: Form::Title,
             },
-        },
-        Resolution::Sets {
-            entity,
-            assignment: Assignment::Relation {
+        ),
+        (
+            sets(Assignment::Relation {
                 relation: unknown_relation.clone(),
                 held: true,
-            },
-        },
-        Resolution::Closes(vec![Target {
-            entity,
-            part: Part::Field(field("email")),
-        }]),
-        Resolution::Closes(vec![Target {
-            entity: id(2),
-            part: Part::Field(field("unlisted")),
-        }]),
-        Resolution::Closes(vec![Target {
-            entity,
-            part: Part::Relation(unknown_relation),
-        }]),
+            }),
+            FieldError::UnknownRelation(unknown_relation.relation.clone()),
+        ),
+        (
+            closes(Part::Field(field("email"))),
+            FieldError::Unknown(field("email")),
+        ),
+        (closes(Part::Relation(unknown_relation)), bad_relation),
     ] {
         let payload = encode_resolve(&Resolve {
             parents: vec![],
-            resolution: resolution.clone(),
+            resolution,
         })
         .unwrap();
         let changed = change(&task, OpKind::Resolve, payload);
-        let operation = changed.id();
-        assert!(
-            matches!(schema.read_log(EntityType::Task, entity, [task.clone(), changed]),
-            Err(LogError::InvalidOperation { operation: failed, .. }) if failed == operation),
-            "{resolution:?}"
-        );
+        assert_rejected(&schema, &task, changed, expected);
     }
-    let payload = encode_resolve(&Resolve {
-        parents: vec![],
-        resolution: Resolution::Closes(vec![Target {
-            entity: id(2),
-            part: Part::Field(field("email")),
-        }]),
-    })
-    .unwrap();
-    let changed = change(&task, OpKind::Resolve, payload);
-    schema
-        .read_log(EntityType::Task, entity, [task, changed])
-        .unwrap();
 }
 
 #[test]
@@ -364,19 +344,20 @@ fn stored_vocabularies_require_exact_members_not_normalized_user_spellings() {
         r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
     ));
     let project = create(EntityType::Project, r#"{"name":"App","key":"APP"}"#);
-    for (initial, field, text) in [
-        (&task, "status", "not_started"),
-        (&task, "priority", "high"),
-        (&task, "resolution", "done"),
-        (&project, "status", "ACTIVE"),
+    for (initial, field, text, expected) in [
+        (&task, "status", "not_started", Form::TaskStatus),
+        (&task, "priority", "high", Form::TaskPriority),
+        (&task, "resolution", "done", Form::TaskResolution),
+        (&project, "status", "ACTIVE", Form::ProjectStatus),
     ] {
-        let payload = encode_set_field(field.parse().unwrap(), Value::String(text.into())).unwrap();
+        let field: trail_payload::FieldName = field.parse().unwrap();
+        let payload = encode_set_field(field.clone(), Value::String(text.into())).unwrap();
         let changed = change(initial, OpKind::SetField, payload);
-        let operation = changed.id();
-        assert!(
-            matches!(schema.read_log(initial.entity_type(), initial.entity(), [initial.clone(), changed]),
-            Err(LogError::InvalidOperation { operation: failed, .. }) if failed == operation),
-            "{field}: {text}"
+        assert_rejected(
+            &schema,
+            initial,
+            changed,
+            FieldError::WrongForm { field, expected },
         );
     }
     let invalid_kind = make_create(
@@ -394,6 +375,20 @@ fn stored_vocabularies_require_exact_members_not_normalized_user_spellings() {
     );
     assert!(matches!(
         schema.read_log(EntityType::Task, invalid_kind.entity(), [invalid_kind]),
-        Err(LogError::InvalidOperation { .. })
+        Err(LogError::InvalidOperation { source: FieldError::UnknownKind(kind), .. }) if kind == "task"
     ));
+}
+
+fn assert_rejected(schema: &Schema, initial: &Record, changed: Record, error: FieldError) {
+    let changed_id = changed.id();
+    let got = schema.read_log(
+        initial.entity_type(),
+        initial.entity(),
+        [initial.clone(), changed],
+    );
+    let Err(LogError::InvalidOperation { operation, source }) = got else {
+        panic!("expected invalid operation {changed_id}: {error}");
+    };
+    assert_eq!(operation, changed_id);
+    assert_eq!(source, error);
 }

@@ -18,7 +18,7 @@ pub enum LogError {
     },
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FieldError {
     #[error("Unknown field `{0}`")]
     Unknown(FieldName),
@@ -29,7 +29,7 @@ pub enum FieldError {
         field: FieldName,
         expected: fields::Form,
     },
-    #[error("Unknown task kind `{0}`")]
+    #[error("Unknown task kind `{}`", .0.escape_debug())]
     UnknownKind(String),
     #[error("Unknown relation type `{0}`")]
     UnknownRelation(RelationType),
@@ -44,7 +44,7 @@ impl Schema {
     ) -> Result<Log, LogError> {
         let log = Log::at(entity_type, entity, records)?;
         for entry in log.entries() {
-            self.check_payload(entity_type, entity, entry.payload())
+            self.check_payload(entity_type, entry.payload())
                 .map_err(|source| LogError::InvalidOperation {
                     operation: entry.record().id(),
                     source,
@@ -53,12 +53,7 @@ impl Schema {
         Ok(log)
     }
 
-    fn check_payload(
-        &self,
-        entity_type: EntityType,
-        entity: EntityId,
-        payload: &Payload,
-    ) -> Result<(), FieldError> {
+    fn check_payload(&self, entity_type: EntityType, payload: &Payload) -> Result<(), FieldError> {
         match payload {
             Payload::Create(create) => {
                 if let Some(placement) = &create.placement
@@ -97,18 +92,7 @@ impl Schema {
                 },
                 Resolution::Closes(targets) => {
                     targets.iter().try_for_each(|target| match &target.part {
-                        Part::Field(field) if target.entity == entity => {
-                            known_field(entity_type, field).map(|_| ())
-                        }
-                        // A close can name an entity of unknown type, including one not in this repository.
-                        Part::Field(field)
-                            if EntityType::ALL
-                                .into_iter()
-                                .any(|ty| fields::is_known(ty, field.as_str())) =>
-                        {
-                            Ok(())
-                        }
-                        Part::Field(field) => Err(FieldError::Unknown(field.clone())),
+                        Part::Field(field) => known_field(entity_type, field).map(|_| ()),
                         Part::Relation(relation) => self.check_relation(&relation.relation),
                         Part::Body => Ok(()),
                     })

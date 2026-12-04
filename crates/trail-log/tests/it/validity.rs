@@ -107,7 +107,7 @@ fn a_create_whose_payload_misses_what_its_type_needs_is_rejected() {
 }
 
 #[test]
-fn an_operation_that_sets_or_concurs_on_a_part_of_another_entity_is_rejected() {
+fn a_conflict_or_resolve_that_targets_another_entity_is_rejected() {
     let create = create();
     let entity = entity_of(&create);
     let target = |entity: u8| format!(r#"{{"entity":"{}","part":"body"}}"#, id(entity));
@@ -134,31 +134,19 @@ fn an_operation_that_sets_or_concurs_on_a_part_of_another_entity_is_rejected() {
         })
     );
 
-    let resolve = encode(&operation(
-        OpKind::Resolve,
-        Some(entity),
-        2,
-        &format!(r#"{{"parents":[],"targets":[{}],"value":"x"}}"#, target(9)),
-    ));
-    assert_eq!(
-        Log::new(EntityType::Task, [create, resolve.clone()]),
-        Err(Error::InvalidPayload {
-            operation: resolve.id(),
-            source: other_entity()
-        })
-    );
-}
-
-#[test]
-fn a_resolve_without_a_value_may_name_other_entities() {
-    let create = create();
-    let entity = entity_of(&create);
-    let target = format!(r#"{{"entity":"{}","part":"body"}}"#, id(9));
-    let closes = encode(&operation(
-        OpKind::Resolve,
-        Some(entity),
-        3,
-        &format!(r#"{{"parents":[],"targets":[{target}]}}"#),
-    ));
-    assert!(Log::new(EntityType::Task, [create, closes]).is_ok());
+    for value in [r#", "value":"x""#, ""] {
+        let resolve = encode(&operation(
+            OpKind::Resolve,
+            Some(entity),
+            2,
+            &format!(r#"{{"parents":[],"targets":[{}]{value}}}"#, target(9)),
+        ));
+        assert_eq!(
+            Log::new(EntityType::Task, [create.clone(), resolve.clone()]),
+            Err(Error::InvalidPayload {
+                operation: resolve.id(),
+                source: other_entity()
+            })
+        );
+    }
 }

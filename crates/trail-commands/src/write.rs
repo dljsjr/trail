@@ -29,6 +29,7 @@ impl Change<'_> {
     fn stage(
         self,
         txn: &mut Txn<'_, '_>,
+        schema: &Schema,
         ty: EntityType,
         origin: NewOrigin,
         ts: Timestamp,
@@ -62,7 +63,7 @@ impl Change<'_> {
             })
             .collect();
         let staged = txn.append(previous.map(Log::entity), ops)?;
-        validate(ty, previous, staged)
+        validate(schema, ty, previous, staged)
     }
 }
 
@@ -96,16 +97,23 @@ fn encode(assignment: Assignment) -> Result<(OpKind, CanonicalObject), trail_op:
     })
 }
 
-fn validate(ty: EntityType, previous: Option<&Log>, staged: &[Record]) -> Result<EntityId, Error> {
-    let entity = staged[0].entity();
+fn validate(
+    schema: &Schema,
+    ty: EntityType,
+    previous: Option<&Log>,
+    staged: &[Record],
+) -> Result<EntityId, Error> {
+    let entity = staged
+        .first()
+        .ok_or(trail_store::Error::EmptyAppend)?
+        .entity();
     let old = previous
         .into_iter()
         .flat_map(|log| log.entries().iter().map(|entry| entry.record()));
     let records = old.chain(staged).cloned();
-    Log::new(ty, records).map_err(|source| Error::Log {
-        entity,
-        source: source.into(),
-    })?;
+    schema
+        .read_log(ty, entity, records)
+        .map_err(|source| Error::StagedLog { entity, source })?;
     Ok(entity)
 }
 
@@ -119,6 +127,7 @@ struct Author<'a, 'store> {
 impl<'a, 'store> Author<'a, 'store> {
     fn load(
         config: &impl IdentityConfig,
+        schema: &Schema,
         state: &State,
         lock: &'a Locked<'store>,
         ts: Timestamp,
@@ -152,6 +161,7 @@ impl<'a, 'store> Author<'a, 'store> {
         let mut txn = lock.txn(EntityType::Identity)?;
         let id = Change::Create(user.create()).stage(
             &mut txn,
+            schema,
             EntityType::Identity,
             NewOrigin::CreateIdentity,
             ts,
@@ -215,7 +225,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             return Ok(());
         }
         let ts = now()?;
-        let mut author = Author::load(self.config, &self.state, &self.lock, ts)?;
+        let mut author = Author::load(self.config, self.schema, &self.state, &self.lock, ts)?;
         let mut txns = Vec::new();
         for (ty, group) in [
             (EntityType::Project, edits.projects),
@@ -232,6 +242,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     .expect("planned file edit has an existing entity");
                 Change::Edit(existing, edits).stage(
                     &mut txn,
+                    self.schema,
                     ty,
                     NewOrigin::ManualEdit(author.id),
                     ts,
@@ -283,17 +294,81 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     ) -> Result<(EntityId, StoreView), Error> {
         let mut session = self.lock()?;
         let ts = now()?;
-        let mut author = Author::load(session.config, &session.state, &session.lock, ts)?;
+        let mut author = Author::load(
+            session.config,
+            session.schema,
+            &session.state,
+            &session.lock,
+            ts,
+        )?;
         let command = prepare(&session.state, session.schema, author.id)?;
         let mut txn = session.lock.txn(command.ty)?;
-        let id = command
-            .change
-            .stage(&mut txn, command.ty, NewOrigin::Command(author.id), ts)?;
+        let id = command.change.stage(
+            &mut txn,
+            session.schema,
+            command.ty,
+            NewOrigin::Command(author.id),
+            ts,
+        )?;
 
         author.commit_identity(session.config, session.observer, ts)?;
         author.commit(txn, session.observer, ts, command.message)?;
 
         drop(author);
         Ok((id, session.finish()?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_id::OpId;
+    use trail_jcs::Value;
+    use trail_layout::StoreRef;
+    use trail_store::Store;
+    use trail_testkit::GixFixture;
+
+    use super::*;
+
+    #[test]
+    fn a_staged_write_rejects_data_that_a_reader_would_refuse() {
+        let repo = GixFixture::new();
+        let ts = 1_u64.try_into().unwrap();
+        let store = Store::init(
+            repo.open(),
+            Default::default(),
+            &commit_meta("Trail", "trail@example.com", ts, "Set up Trail"),
+            |_| {},
+            &mut (),
+        )
+        .unwrap();
+        let lock = store.lock(|_| {}).unwrap();
+        let mut txn = lock.txn(EntityType::Project).unwrap();
+        let change = Change::Create(Create {
+            fields: [
+                (fields::KEY, Value::String("APP".into())),
+                (fields::NAME, Value::String("App".into())),
+                (fields::STATUS, Value::String("open".into())),
+            ]
+            .into(),
+            body: String::new(),
+            placement: None,
+        });
+
+        let result = change.stage(
+            &mut txn,
+            &Schema::format_1(),
+            EntityType::Project,
+            NewOrigin::Command(OpId::of(b"author").into()),
+            ts,
+        );
+
+        assert!(
+            matches!(result, Err(Error::StagedLog { source: trail_schema::LogError::InvalidOperation { source: trail_schema::FieldError::WrongForm { ref field, expected: fields::Form::ProjectStatus }, .. }, .. }) if field == &fields::STATUS),
+            "{result:?}"
+        );
+        assert_eq!(
+            store.tip(StoreRef::Entity(EntityType::Project)).unwrap(),
+            None
+        );
     }
 }

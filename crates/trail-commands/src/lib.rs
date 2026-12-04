@@ -52,6 +52,12 @@ pub enum Error {
         #[source]
         source: trail_schema::LogError,
     },
+    #[error("Trail prepared an invalid change for item {entity}")]
+    StagedLog {
+        entity: EntityId,
+        #[source]
+        source: trail_schema::LogError,
+    },
     #[error(transparent)]
     IdentityConfig(BoxError),
     #[error("Git setting `trail.identity` names an identity that isn't in this repository: {0}")]
@@ -96,6 +102,7 @@ pub enum Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
+            Self::StagedLog { .. } => Some(Recovery::Bug),
             Self::Store(error) => error.recovery(),
             Self::Index(error) => error.recovery(),
             Self::CheckTaskFiles(error) | Self::WriteTaskFiles(error) => error.recovery(),

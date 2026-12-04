@@ -1,8 +1,11 @@
 use std::{collections::HashMap, fs, path::PathBuf, sync::mpsc, time::Duration};
 
 use trail_file_manifest::{Intended, Manifest, ManifestFile};
+use trail_id::EntityId;
+use trail_jcs::Value;
 use trail_nonce::Nonce;
-use trail_op::{EntityType, Record};
+use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
+use trail_schema::fields;
 use trail_testkit::append_records;
 
 use crate::{Run, Trail};
@@ -301,6 +304,66 @@ fn show_imports_a_changed_task_file_before_printing_it() {
     let history = trail.json(&["task", "history", key]);
     assert_eq!(history.as_array().unwrap().len(), 2);
     assert_eq!(history[1]["source"], "manual_edit");
+}
+
+#[test]
+fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
+    let (trail, key, path) = task_file("Migrated task");
+    let task = trail.json(&["task", "show", &key]);
+    let task_id = task["id"].as_str().unwrap().parse().unwrap();
+    let reporter: EntityId = task["reporter"]["id"].as_str().unwrap().parse().unwrap();
+    let update = |ty, entity, field, value| {
+        Operation::new(
+            ty,
+            OpKind::SetField,
+            Subject::Change(entity),
+            Origin::Command {
+                nonce: Nonce::generate(),
+                author: Author::Identity(reporter),
+            },
+            OperationData {
+                lamport: 2_u64.try_into().unwrap(),
+                resolves: Default::default(),
+                ts: 1_u64.try_into().unwrap(),
+                payload: trail_payload::encode_set_field(field, value).unwrap(),
+            },
+        )
+        .unwrap()
+        .encode()
+        .unwrap()
+    };
+    append_records(
+        || trail.backend(),
+        &[update(
+            EntityType::Task,
+            task_id,
+            fields::LEGACY_KEY,
+            Value::String("APP-12".into()),
+        )],
+    );
+    append_records(
+        || trail.backend(),
+        &[update(
+            EntityType::Identity,
+            reporter,
+            fields::ALIASES,
+            Value::Array(vec![Value::String("Legacy author".into())]),
+        )],
+    );
+    assert_eq!(trail.json(&["task", "show", "APP-12"])["id"], task["id"]);
+    trail.ok(&["task", "update", &key, "--priority", "HIGH"]);
+    let edited = fs::read_to_string(&path).unwrap().replace(
+        "title: Migrated task\n",
+        "title: Migrated task\nassignee: Legacy author\n",
+    );
+    fs::write(&path, edited).unwrap();
+
+    let shown = trail.json(&["task", "show", "APP-12"]);
+
+    assert_eq!(shown["assignee"], task["reporter"]);
+    let restored = fs::read_to_string(path).unwrap();
+    assert!(restored.contains("legacy_key: APP-12\n"));
+    assert!(!restored.contains("assignee: Legacy author\n"));
 }
 
 #[test]

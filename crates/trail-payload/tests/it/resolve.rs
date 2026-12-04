@@ -215,7 +215,13 @@ fn a_resolve_with_a_value_sets_a_part_of_its_own_entity() {
 }
 
 #[test]
-fn a_resolve_without_a_value_may_name_another_entity() {
-    let json = json("", &[target_of(2, "body")], None);
-    assert!(decoded(EntityType::Task, OpKind::Resolve, &json).is_ok());
+fn a_resolve_that_closes_a_conflict_only_names_parts_of_its_own_entity() {
+    let mut mixed = [target("body"), target_of(2, "field:status")];
+    mixed.sort();
+    for targets in [&mixed[..], &[target_of(2, "field:status")]] {
+        assert_eq!(
+            decoded(EntityType::Task, OpKind::Resolve, &json("", targets, None)),
+            wrong("targets", "parts of the item that the change belongs to")
+        );
+    }
 }

@@ -131,7 +131,6 @@ fn a_resolve_with_a_value_targets_the_part_that_the_value_sets() {
 #[test]
 fn a_resolve_without_a_value_writes_its_parents_and_targets_as_sets() {
     let [first, second] = ascending([3, 4]);
-    let [low, high] = ascending([5, 6]);
     let resolve = |parents: Vec<OpId>, targets: Vec<Target>| Resolve {
         parents,
         resolution: Resolution::Closes(targets),
@@ -139,7 +138,7 @@ fn a_resolve_without_a_value_writes_its_parents_and_targets_as_sets() {
 
     let encoded = encode_resolve(&resolve(
         vec![op_id(second), op_id(first)],
-        vec![target(high, "body"), target(low, "field:status")],
+        vec![target(1, "field:status"), target(1, "body")],
     ))
     .unwrap();
 
@@ -147,7 +146,7 @@ fn a_resolve_without_a_value_writes_its_parents_and_targets_as_sets() {
         round_trip(OpKind::Resolve, encoded),
         Payload::Resolve(resolve(
             vec![op_id(first), op_id(second)],
-            vec![target(low, "field:status"), target(high, "body")],
+            vec![target(1, "body"), target(1, "field:status")],
         ))
     );
     let nothing_observed = resolve(vec![], vec![target(1, "body")]);

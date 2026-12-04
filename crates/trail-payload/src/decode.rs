@@ -219,6 +219,9 @@ fn conflict(wire: ConflictWire, own: Option<EntityId>) -> Result<Conflict, Error
 fn resolve(wire: ResolveWire, own: Option<EntityId>) -> Result<Resolve, Error> {
     let parents = ids(wire.parents, "a set of IDs")?;
     let mut targets = targets(wire.targets)?;
+    for target in &targets {
+        check_own_entity(target.entity, own)?;
+    }
     let resolution = match wire.value {
         None => Resolution::Closes(targets),
         Some(value) => {
@@ -228,7 +231,6 @@ fn resolve(wire: ResolveWire, own: Option<EntityId>) -> Result<Resolve, Error> {
                     expected: "exactly one target when there is a value",
                 });
             };
-            check_own_entity(entity, own)?;
             Resolution::Sets {
                 entity,
                 assignment: assignment(part, value)?,
