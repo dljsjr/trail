@@ -344,6 +344,6 @@ fn identity_id(
         .map(Some)
         .map_err(|unresolved| match unresolved {
             Unresolved::Unknown => EditRefusal::UnknownIdentity(label.to_owned()),
-            Unresolved::Ambiguous => EditRefusal::AmbiguousIdentity(label.to_owned()),
+            Unresolved::Ambiguous(_) => EditRefusal::AmbiguousIdentity(label.to_owned()),
         })
 }

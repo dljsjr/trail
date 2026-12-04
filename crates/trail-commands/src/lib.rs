@@ -35,7 +35,7 @@ pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
 pub use history::{Change, ConflictTarget, Detail, Envelope, FieldValue, Set};
 pub use sync::{Integrated, SyncReport, SyncSource};
-pub use task::TaskFilter;
+pub use task::{Assignee, TaskFilter};
 pub use view::{Label, ProjectView, RelationView, StoreView, TaskView};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
@@ -80,6 +80,13 @@ pub enum Error {
     ParentPlacement(EntityId),
     #[error("No identity has the ID {0}")]
     IdentityNotFound(EntityId),
+    #[error("No identity matches `{}`", .0.escape_debug())]
+    UnknownIdentity(String),
+    #[error("More than one identity matches `{}`", .name.escape_debug())]
+    AmbiguousIdentity {
+        name: String,
+        candidates: Vec<Label>,
+    },
     #[error("Nothing to update")]
     EmptyUpdate,
     #[error(transparent)]
@@ -118,6 +125,8 @@ impl Recover for Error {
             | Self::AmbiguousProject(_)
             | Self::ParentPlacement(_)
             | Self::IdentityNotFound(_)
+            | Self::UnknownIdentity(_)
+            | Self::AmbiguousIdentity { .. }
             | Self::EmptyUpdate
             | Self::Resolve(_)
             | Self::Task(_)

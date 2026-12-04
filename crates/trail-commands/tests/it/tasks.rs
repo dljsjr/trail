@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use trail_commands::{Error, Session, TaskFilter, TaskView};
+use trail_commands::{Assignee, Error, Session, TaskFilter, TaskView};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_task::{Changes, Draft};
@@ -104,14 +104,14 @@ fn updates_fields_and_body_and_runs_workflow() {
     let changes = Changes {
         title: Some("Updated".parse().unwrap()),
         priority: Some(session.schema().parse_task_priority("high").unwrap()),
-        assignee: Some(None),
+        assignee: Some(Assignee::Unassign),
         body: Some("one\ntwo\n".parse().unwrap()),
         ..Changes::default()
     };
     let edited = session.task_update(&reference, changes).unwrap();
     assert_eq!(text(&edited, "title"), Some("Updated"));
     assert_eq!(text(&edited, "priority"), Some("HIGH"));
-    assert!(edited.assignee.is_none());
+    assert_eq!(edited.assignee.unwrap().id, trail_schema::UNASSIGNED);
     assert_eq!(edited.body, "one\ntwo\n");
     assert_eq!(edited.created_at, initial.created_at);
     assert!(edited.updated_at >= edited.created_at);

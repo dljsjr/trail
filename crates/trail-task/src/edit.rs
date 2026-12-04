@@ -8,14 +8,25 @@ use trail_schema::{Schema, TaskPriority, TaskResolution, TaskStatus, fields};
 
 use crate::{Body, Error};
 
-#[derive(Debug, Default)]
-pub struct Changes {
+#[derive(Debug)]
+pub struct Changes<A = EntityId> {
     pub title: Option<Title>,
     pub status: Option<TaskStatus>,
     pub priority: Option<TaskPriority>,
-    /// None leaves the assignee unchanged; Some(None) clears it.
-    pub assignee: Option<Option<EntityId>>,
+    pub assignee: Option<A>,
     pub body: Option<Body>,
+}
+
+impl<A> Default for Changes<A> {
+    fn default() -> Self {
+        Self {
+            title: None,
+            status: None,
+            priority: None,
+            assignee: None,
+            body: None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -38,7 +49,7 @@ impl Edit {
             Self::Pickup(author) => (
                 Changes {
                     status: Some(schema.pickup_status().clone()),
-                    assignee: Some(Some(author)),
+                    assignee: Some(author),
                     ..Changes::default()
                 },
                 None,
@@ -71,10 +82,7 @@ impl Edit {
             patch.push(set_text(fields::PRIORITY, priority.as_str()));
         }
         if let Some(assignee) = changes.assignee {
-            patch.push(match assignee {
-                Some(id) => set_text(fields::ASSIGNEE, &id.to_string()),
-                None => Assignment::UnsetField(fields::ASSIGNEE),
-            });
+            patch.push(set_text(fields::ASSIGNEE, &assignee.to_string()));
         }
         if let Some(body) = changes.body {
             patch.push(Assignment::Body(body.0));

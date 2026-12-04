@@ -318,21 +318,35 @@ fn waiting_for_the_lock_is_announced_on_stderr() {
 }
 
 #[test]
-fn a_bad_assignee_names_the_value_and_the_two_forms() {
+fn an_unknown_assignee_name_is_a_command_error() {
     let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = trail.json(&["task", "create", "-p", "APP", "-t", "Test"]);
+    let key = task["key"].as_str().unwrap();
 
-    let run = trail.run(&["task", "update", "APP-abcd", "-a", "someone"]);
+    let run = trail.run(&["task", "update", key, "-a", "none"]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stderr, "Error: No identity matches `none`\n");
+    assert!(run.stdout.is_empty());
+}
+
+#[test]
+fn assigning_and_unassigning_at_once_is_a_usage_error() {
+    let trail = Trail::default();
+    let run = trail.run(&[
+        "task",
+        "update",
+        "APP-abcd",
+        "--unassign",
+        "--assignee",
+        "Someone",
+    ]);
 
     assert_eq!(run.code, 2);
-    assert!(
-        run.stderr.contains(
-            "for '--assignee <ASSIGNEE>': must be an identity ID, or 'none' to unassign\n"
-        ) && run
-            .stderr
-            .starts_with("error: invalid value 'someone' for '--assignee <ASSIGNEE>'"),
-        "{}",
-        run.stderr
-    );
+    assert!(run.stderr.contains("cannot be used with"), "{}", run.stderr);
+    assert!(run.stderr.contains("--unassign"), "{}", run.stderr);
+    assert!(run.stderr.contains("--assignee <NAME>"), "{}", run.stderr);
 }
 
 #[test]
@@ -472,7 +486,8 @@ fn argument_help_is_one_short_line() {
     for line in [
         "<TASK>  The task key (APP-9dv4) or ID\n",
         "-t, --title <TITLE>        The new title\n",
-        "-a, --assignee <ASSIGNEE>  The identity ID to assign, or \"none\" to unassign\n",
+        "-a, --assignee <NAME>      The identity name or ID to assign\n",
+        "--unassign             Leave the task unassigned\n",
     ] {
         assert!(update.stdout.contains(line), "{}", update.stdout);
     }

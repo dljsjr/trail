@@ -8,7 +8,7 @@ use trail_output::Format;
 use trail_repository::Checked;
 use trail_schema::Schema;
 
-use trail_commands::TaskFilter;
+use trail_commands::{Assignee, TaskFilter};
 use trail_task::{Changes, Draft};
 
 use crate::{
@@ -122,13 +122,18 @@ fn task(
             status,
             priority,
             assignee,
+            unassign,
             description,
         } => {
             let changes = Changes {
                 title,
                 status,
                 priority,
-                assignee: assignee.map(|assignee| assignee.0),
+                assignee: if unassign {
+                    Some(Assignee::Unassign)
+                } else {
+                    assignee.map(Assignee::Name)
+                },
                 body: description,
             };
             format.task(&session.task_update(&task, changes)?, session.schema())

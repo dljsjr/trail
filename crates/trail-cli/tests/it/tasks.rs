@@ -287,17 +287,29 @@ fn task_update_changes_the_named_fields_only() {
 }
 
 #[test]
-fn task_update_sets_and_clears_the_assignee_by_identity_id() {
+fn task_update_accepts_identity_labels_and_the_unassign_flag() {
     let trail = session();
     let key = create(&trail, &["-p", "APP", "-t", "Task"]);
-    let picked = trail.json(&["task", "pickup", &key]);
-    let id = picked["assignee"]["id"].as_str().unwrap();
+    let initial = trail.json(&["task", "show", &key]);
+    let assigned = trail.json(&["task", "update", &key, "-a", "Test User"]);
+    assert_eq!(assigned["assignee"], initial["reporter"]);
 
-    let cleared = trail.json(&["task", "update", &key, "-a", "none"]);
-    let assigned = trail.json(&["task", "update", &key, "-a", id]);
+    let unassigned = trail.json(&["task", "update", &key, "--unassign"]);
+    assert_eq!(unassigned["assignee"], initial["assignee"]);
+    let changes = trail.json(&["task", "history", &key]);
+    let unset_assignee = changes.as_array().unwrap().last().unwrap();
+    assert_eq!(unset_assignee["op"], "set_field");
+    assert_eq!(unset_assignee["set"]["assignee"], initial["assignee"]);
 
-    assert_eq!(cleared.get("assignee"), None);
-    assert_eq!(assigned["assignee"], picked["assignee"]);
+    let id = initial["reporter"]["id"].as_str().unwrap();
+    assert_eq!(
+        trail.json(&["task", "update", &key, "--assignee", id])["assignee"],
+        initial["reporter"]
+    );
+    assert_eq!(
+        trail.json(&["task", "update", &key, "--assignee", "UNASSIGNED"])["assignee"],
+        initial["assignee"]
+    );
 }
 
 #[test]
@@ -387,7 +399,7 @@ fn other_malformed_task_arguments_are_usage_errors() {
         &["task", "create", "-p", "APP", "-t", "x", "--desc", "a\rb"],
         &["task", "create", "-p", "app", "-t", "x"],
         &["task", "show", "not a key"],
-        &["task", "update", "APP-abcd", "-a", "someone"],
+        &["task", "update", "APP-abcd", "-a"],
         &["task", "complete", "APP-abcd"],
     ] {
         let run = trail.run(args);

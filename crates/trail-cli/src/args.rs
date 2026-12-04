@@ -1,10 +1,9 @@
-use std::{ffi::OsStr, path::PathBuf, str::FromStr, sync::Arc};
+use std::{ffi::OsStr, path::PathBuf, sync::Arc};
 
 use clap::{
     Args, FromArgMatches, Subcommand,
     builder::{PossibleValue, StringValueParser, TypedValueParser},
 };
-use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_layout::RemoteName;
 use trail_one_line::{OneLine, Title};
@@ -148,9 +147,12 @@ pub enum TaskCommand {
         /// The new priority
         #[arg(id = PRIORITY, long, value_parser = StringValueParser::new())]
         priority: Option<TaskPriority>,
-        /// The identity ID to assign, or "none" to unassign
-        #[arg(short, long)]
-        assignee: Option<Assignee>,
+        /// The identity name or ID to assign
+        #[arg(short, long, value_name = "NAME")]
+        assignee: Option<String>,
+        /// Leave the task unassigned
+        #[arg(long, conflicts_with = "assignee")]
+        unassign: bool,
         /// The new task description
         #[arg(long = "desc")]
         description: Option<Body>,
@@ -174,28 +176,6 @@ pub enum TaskCommand {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
     },
-}
-
-/// The value of `--assignee`: an identity, or `none` for no assignee.
-#[derive(Debug, Clone)]
-pub struct Assignee(pub Option<EntityId>);
-
-#[derive(Debug, thiserror::Error)]
-#[error("must be an identity ID, or 'none' to unassign")]
-pub struct InvalidAssignee;
-
-impl FromStr for Assignee {
-    type Err = InvalidAssignee;
-
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        if input == "none" {
-            return Ok(Self(None));
-        }
-        input
-            .parse()
-            .map(|id| Self(Some(id)))
-            .map_err(|_| InvalidAssignee)
-    }
 }
 
 impl Cli {

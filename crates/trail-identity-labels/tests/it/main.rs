@@ -28,7 +28,10 @@ fn an_identity_is_found_by_its_name_an_alias_or_its_name_with_an_id_prefix() {
 
     assert_eq!(identities.resolve("sam@work"), Ok(id("abcd")));
     assert_eq!(identities.resolve("Sam (abce)"), Ok(id("abce")));
-    assert_eq!(identities.resolve("Sam"), Err(Unresolved::Ambiguous));
+    assert_eq!(
+        identities.resolve("Sam"),
+        Err(Unresolved::Ambiguous(vec![id("abcd"), id("abce")]))
+    );
     assert_eq!(identities.resolve("Pat"), Err(Unresolved::Unknown));
     assert_eq!(
         identities.resolve("sam@work (abcd)"),
@@ -131,5 +134,8 @@ fn an_identity_that_a_person_names_unassigned_is_told_apart_from_the_reserved_on
         identities.label(id("abcd")),
         Some("UNASSIGNED (abcd)".to_owned())
     );
-    assert_eq!(identities.resolve("UNASSIGNED"), Err(Unresolved::Ambiguous));
+    assert_eq!(
+        identities.resolve("UNASSIGNED"),
+        Err(Unresolved::Ambiguous(vec![id("abcd"), id("beef")]))
+    );
 }

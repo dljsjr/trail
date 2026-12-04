@@ -24,7 +24,6 @@ trail-config = { path = "../trail-config" }
 trail-repository = { path = "../trail-repository" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }
-trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-keys = { path = "../trail-keys" }
 trail-layout = { path = "../trail-layout" }
@@ -41,6 +40,7 @@ trail-schema = { path = "../trail-schema" }
 trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
+trail-id = { path = "../trail-id" }
 trail-file-manifest = { path = "../trail-file-manifest" }
 trail-jcs = { path = "../trail-jcs" }
 trail-op = { path = "../trail-op" }

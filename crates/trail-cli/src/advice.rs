@@ -134,6 +134,13 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
                 "Use more characters of the ID. These tasks match:{lines}"
             ))
         }
+        trail_commands::Error::AmbiguousIdentity { candidates, .. } => {
+            let lines: String = candidates
+                .iter()
+                .map(|label| format!("\n  {}", label.full()))
+                .collect();
+            hint(format!("Use one of these identity labels:{lines}"))
+        }
         trail_commands::Error::IdentityConfig(error) => identity_config(error.as_ref()),
         trail_commands::Error::MissingIdentity(_) => hint(
             "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",

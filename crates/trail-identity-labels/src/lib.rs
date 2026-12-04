@@ -22,7 +22,7 @@ pub struct Identities<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unresolved {
     Unknown,
-    Ambiguous,
+    Ambiguous(Vec<EntityId>),
 }
 
 impl<'a> Identities<'a> {
@@ -36,14 +36,19 @@ impl<'a> Identities<'a> {
         if let Ok(id) = spelling.parse() {
             return Ok(id);
         }
-        let mut called = self
+        let mut called: Vec<_> = self
             .known
             .iter()
-            .filter(|identity| identity.is_called(spelling));
-        match (called.next(), called.next()) {
-            (Some(identity), None) => Ok(identity.id),
-            (None, _) => Err(Unresolved::Unknown),
-            _ => Err(Unresolved::Ambiguous),
+            .filter(|identity| identity.is_called(spelling))
+            .map(|identity| identity.id)
+            .collect();
+        match called.as_slice() {
+            [] => Err(Unresolved::Unknown),
+            [id] => Ok(*id),
+            _ => {
+                called.sort_unstable();
+                Err(Unresolved::Ambiguous(called))
+            }
         }
     }
 

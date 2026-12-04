@@ -110,6 +110,56 @@ fn a_written_label_reads_back_as_its_identity() {
 }
 
 #[test]
+fn the_name_none_is_not_an_unassign_command() {
+    let trail = Trail::initialized();
+    trail.git(&["config", "user.name", "none"]);
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = trail.json(&["task", "create", "-p", "APP", "-t", "Test"]);
+    let key = task["key"].as_str().unwrap();
+
+    let assigned = trail.json(&["task", "update", key, "--assignee", "none"]);
+
+    assert_eq!(assigned["assignee"], task["reporter"]);
+    assert_eq!(assigned["assignee"]["name"], "none");
+}
+
+#[test]
+fn a_real_user_named_unassigned_is_distinct_and_the_bare_name_is_ambiguous() {
+    let trail = Trail::initialized();
+    trail.git(&["config", "user.name", "UNASSIGNED"]);
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = trail.json(&["task", "create", "-p", "APP", "-t", "Test"]);
+    let key = task["key"].as_str().unwrap();
+    let label = |field: &str| task[field]["name"].as_str().unwrap();
+    for field in ["reporter", "assignee"] {
+        let id = task[field]["id"].as_str().unwrap();
+        assert_eq!(label(field), format!("UNASSIGNED ({})", &id[..4]));
+    }
+    assert_ne!(task["reporter"]["id"], task["assignee"]["id"]);
+
+    let ambiguous = trail.run(&["task", "update", key, "--assignee", "UNASSIGNED"]);
+    assert_eq!(ambiguous.code, 1);
+    assert!(
+        ambiguous
+            .stderr
+            .starts_with("Error: More than one identity matches `UNASSIGNED`\n")
+    );
+    for field in ["reporter", "assignee"] {
+        assert!(
+            ambiguous
+                .stderr
+                .contains(&format!("\n  {}\n", label(field))),
+            "{}",
+            ambiguous.stderr
+        );
+    }
+    let assigned = trail.json(&["task", "update", key, "--assignee", label("reporter")]);
+    assert_eq!(assigned["assignee"], task["reporter"]);
+    let unassigned = trail.json(&["task", "update", key, "--unassign"]);
+    assert_eq!(unassigned["assignee"], task["assignee"]);
+}
+
+#[test]
 fn a_name_that_two_identities_answer_to_is_refused_in_a_task_file() {
     let shared = shared_name();
 

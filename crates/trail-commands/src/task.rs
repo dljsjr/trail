@@ -1,17 +1,24 @@
 use trail_id::EntityId;
+use trail_identity_labels::Unresolved;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_op::EntityType;
 use trail_payload::Assignment;
-use trail_schema::{TaskResolution, TaskStatus, fields};
+use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED, fields};
 use trail_task::{Changes, Draft, Edit};
 
 use crate::{
-    Error, IdentityConfig, Session, StoreView, TaskFiles, TaskView,
+    Error, IdentityConfig, Label, Session, StoreView, TaskFiles, TaskView,
     project::resolve_project,
     state::{Entity, State},
     write::{Change, Command},
 };
+
+#[derive(Debug)]
+pub enum Assignee {
+    Name(String),
+    Unassign,
+}
 
 #[derive(Debug, Default)]
 pub struct TaskFilter<'a> {
@@ -50,12 +57,34 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         Ok(take_task(view, id))
     }
 
-    pub fn task_update(&mut self, task: &TaskRef, changes: Changes) -> Result<TaskView, Error> {
-        self.task_edit(task, "Update task", |_| Edit::Update(changes))
+    pub fn task_update(
+        &mut self,
+        task: &TaskRef,
+        changes: Changes<Assignee>,
+    ) -> Result<TaskView, Error> {
+        self.task_edit(task, "Update task", |state, _| {
+            let Changes {
+                title,
+                status,
+                priority,
+                assignee,
+                body,
+            } = changes;
+            let assignee = assignee
+                .map(|choice| resolve_assignee(choice, state))
+                .transpose()?;
+            Ok(Edit::Update(Changes {
+                title,
+                status,
+                priority,
+                assignee,
+                body,
+            }))
+        })
     }
 
     pub fn task_pickup(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        self.task_edit(task, "Pick up task", Edit::Pickup)
+        self.task_edit(task, "Pick up task", |_, author| Ok(Edit::Pickup(author)))
     }
 
     pub fn task_complete(
@@ -63,18 +92,18 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         task: &TaskRef,
         resolution: TaskResolution,
     ) -> Result<TaskView, Error> {
-        self.task_edit(task, "Complete task", |_| Edit::Complete(resolution))
+        self.task_edit(task, "Complete task", |_, _| Ok(Edit::Complete(resolution)))
     }
 
     pub fn task_reopen(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        self.task_edit(task, "Reopen task", |_| Edit::Reopen)
+        self.task_edit(task, "Reopen task", |_, _| Ok(Edit::Reopen))
     }
 
     fn task_edit(
         &mut self,
         task: &TaskRef,
         message: &'static str,
-        edit: impl FnOnce(EntityId) -> Edit,
+        edit: impl FnOnce(&State, EntityId) -> Result<Edit, Error>,
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
             let id = resolve_task(state, task)?;
@@ -82,13 +111,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
                 .tasks
                 .get(&id)
                 .ok_or_else(|| trail_keys::ResolveError::NotFound(task.as_str().to_owned()))?;
-            let edit = edit(author);
-            if let Edit::Update(changes) = &edit
-                && let Some(Some(assignee)) = changes.assignee
-                && !state.identities.contains_key(&assignee)
-            {
-                return Err(Error::IdentityNotFound(assignee));
-            }
+            let edit = edit(state, author)?;
             task_command(task, edit.plan(schema, &task.projection.fields)?, message)
         })?;
         Ok(take_task(view, id))
@@ -128,6 +151,28 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         });
         tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
         Ok(tasks)
+    }
+}
+
+fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> {
+    let Assignee::Name(name) = choice else {
+        return Ok(UNASSIGNED);
+    };
+    let names = state.identity_names();
+    match names.resolve(&name) {
+        Ok(id) if id == UNASSIGNED || state.identities.contains_key(&id) => Ok(id),
+        Ok(id) => Err(Error::IdentityNotFound(id)),
+        Err(Unresolved::Unknown) => Err(Error::UnknownIdentity(name)),
+        Err(Unresolved::Ambiguous(ids)) => Err(Error::AmbiguousIdentity {
+            name,
+            candidates: ids
+                .into_iter()
+                .map(|id| Label {
+                    id,
+                    name: names.label(id),
+                })
+                .collect(),
+        }),
     }
 }
 
