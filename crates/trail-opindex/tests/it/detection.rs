@@ -94,7 +94,7 @@ fn a_merge_of_two_git_histories_records_their_conflict() {
     )
     .unwrap();
     let create = format!(
-        r#"{{"fields":{{"status":"todo","title":"T"}},"placement":{{"kind":"TASK","parent":null,"project":"{ZERO}"}}}}"#
+        r#"{{"fields":{{"status":"todo","title":"T"}},"placement":{{"kind":"TASK","project":"{ZERO}"}}}}"#
     );
     let (base, task) = write(&store, None, OpKind::Create, &create);
     let status = |value: &str| format!(r#"{{"field":"status","value":"{value}"}}"#);

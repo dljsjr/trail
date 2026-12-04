@@ -23,7 +23,7 @@ fn fields<const N: usize>(fields: [(&str, Value); N]) -> BTreeMap<FieldName, Val
 }
 
 fn task_placement() -> String {
-    format!(r#"{{"kind":"TASK","parent":null,"project":"{}"}}"#, id(2))
+    format!(r#"{{"kind":"TASK","project":"{}"}}"#, id(2))
 }
 
 #[test]

@@ -115,14 +115,14 @@ pub fn encode_relation(relation: Relation) -> Result<CanonicalObject, trail_op::
 
 impl From<Placement> for Value {
     fn from(placement: Placement) -> Self {
-        let parent = placement
-            .parent
-            .map_or(Value::Null, |id| Value::String(id.to_string()));
-        Value::Object(object([
+        let mut members = vec![
             ("kind", Value::String(placement.kind)),
-            ("parent", parent),
             ("project", Value::String(placement.project.to_string())),
-        ]))
+        ];
+        if let Some(parent) = placement.parent {
+            members.push(("parent", Value::String(parent.to_string())));
+        }
+        Value::Object(object(members))
     }
 }
 

@@ -61,7 +61,7 @@ pub fn encode(operation: &Operation) -> Record {
 
 pub fn create_payload(title: &str) -> String {
     format!(
-        r#"{{"fields":{{"title":"{title}"}},"placement":{{"kind":"TASK","parent":null,"project":"{}"}}}}"#,
+        r#"{{"fields":{{"title":"{title}"}},"placement":{{"kind":"TASK","project":"{}"}}}}"#,
         id(2)
     )
 }

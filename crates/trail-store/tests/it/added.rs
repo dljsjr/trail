@@ -32,7 +32,7 @@ fn create() -> NewOperation {
     operation(
         OpKind::Create,
         &format!(
-            r#"{{"fields":{{"title":"New task"}},"placement":{{"kind":"task","parent":null,"project":"{ZERO}"}}}}"#
+            r#"{{"fields":{{"title":"New task"}},"placement":{{"kind":"task","project":"{ZERO}"}}}}"#
         ),
     )
 }

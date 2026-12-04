@@ -20,7 +20,7 @@ fn record(text: String) -> Record {
 fn a_log_of_stored_records_projects_to_the_state_the_last_operation_leaves() {
     let (author, project_id) = (id(1), id(2));
     let create = record(format!(
-        r#"{{"author":"{author}","lamport":1,"nonce":"{}","op":"create","payload":{{"fields":{{"priority":"MEDIUM","reporter":"{author}","status":"NOT STARTED","title":"Import progress indicator"}},"placement":{{"kind":"TASK","parent":null,"project":"{project_id}"}}}},"source":"command","ts":1795824000000,"type":"task","v":1}}"#,
+        r#"{{"author":"{author}","lamport":1,"nonce":"{}","op":"create","payload":{{"fields":{{"priority":"MEDIUM","reporter":"{author}","status":"NOT STARTED","title":"Import progress indicator"}},"placement":{{"kind":"TASK","project":"{project_id}"}}}},"source":"command","ts":1795824000000,"type":"task","v":1}}"#,
         nonce()
     ));
     let entity = create.id();

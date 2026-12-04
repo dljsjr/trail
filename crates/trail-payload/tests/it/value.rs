@@ -13,7 +13,7 @@ fn text(text: &str) -> Value {
 }
 
 fn placement_json() -> String {
-    format!(r#"{{"kind":"TASK","parent":null,"project":"{}"}}"#, id(2))
+    format!(r#"{{"kind":"TASK","project":"{}"}}"#, id(2))
 }
 
 #[test]

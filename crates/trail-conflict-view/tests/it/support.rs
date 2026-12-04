@@ -48,7 +48,7 @@ pub fn create() -> Record {
         OpKind::Create,
         1,
         &format!(
-            r#"{{"fields":{{"title":"Task"}},"placement":{{"kind":"TASK","parent":null,"project":"{PROJECT}"}}}}"#
+            r#"{{"fields":{{"title":"Task"}},"placement":{{"kind":"TASK","project":"{PROJECT}"}}}}"#
         ),
         vec![],
     )

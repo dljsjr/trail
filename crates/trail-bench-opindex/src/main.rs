@@ -162,7 +162,7 @@ fn create_tasks(store: &Store, tasks: usize) -> Result<Vec<EntityId>> {
     let ids = (0..tasks)
         .map(|number| {
             let create = format!(
-                r#"{{"fields":{{"title":"Task {number}"}},"placement":{{"kind":"TASK","parent":null,"project":"{AUTHOR}"}}}}"#
+                r#"{{"fields":{{"title":"Task {number}"}},"placement":{{"kind":"TASK","project":"{AUTHOR}"}}}}"#
             );
             let create = operation(OpKind::Create, CanonicalObject::from_bytes(create.as_bytes())?)?;
             Ok(txn.append(None, vec![create])?[0].entity())

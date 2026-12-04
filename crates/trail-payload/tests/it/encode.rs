@@ -34,6 +34,29 @@ fn create_preserves_placement_with_or_without_a_parent() {
 }
 
 #[test]
+fn a_task_create_without_a_parent_omits_the_parent_member() {
+    let create = Create {
+        fields: Default::default(),
+        body: String::new(),
+        placement: Some(Placement {
+            kind: "TASK".into(),
+            parent: None,
+            project: id(2).parse().unwrap(),
+        }),
+    };
+    let encoded = encode_create(create.clone()).unwrap();
+    assert_eq!(
+        encoded.as_bytes(),
+        format!(
+            r#"{{"fields":{{}},"placement":{{"kind":"TASK","project":"{}"}}}}"#,
+            id(2)
+        )
+        .as_bytes()
+    );
+    assert_eq!(round_trip(OpKind::Create, encoded), Payload::Create(create));
+}
+
+#[test]
 fn set_field_preserves_a_nested_value_or_null() {
     for value in [parse(br#"{"nested":["name",true]}"#).unwrap(), Value::Null] {
         let field: trail_payload::FieldName = "field".parse().unwrap();

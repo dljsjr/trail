@@ -45,7 +45,7 @@ impl Scene {
             OpKind::Create,
             1,
             &format!(
-                r#"{{"fields":{{"title":"T","status":"todo"}},"placement":{{"kind":"TASK","parent":null,"project":"{}"}}}}"#,
+                r#"{{"fields":{{"title":"T","status":"todo"}},"placement":{{"kind":"TASK","project":"{}"}}}}"#,
                 id(1)
             ),
         );

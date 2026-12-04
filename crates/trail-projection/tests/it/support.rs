@@ -72,11 +72,8 @@ impl Op {
 }
 
 pub fn placement_json(kind: &str, parent: Option<u8>) -> String {
-    let parent = parent.map_or("null".to_owned(), |n| format!(r#""{}""#, id(n)));
-    format!(
-        r#"{{"kind":"{kind}","parent":{parent},"project":"{}"}}"#,
-        id(2)
-    )
+    let parent = parent.map_or_else(String::new, |n| format!(r#","parent":"{}""#, id(n)));
+    format!(r#"{{"kind":"{kind}","project":"{}"{parent}}}"#, id(2))
 }
 
 pub fn create_op(title: &str, body: Option<&str>) -> Op {

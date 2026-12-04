@@ -27,7 +27,7 @@ struct CreateWire {
 #[serde(deny_unknown_fields)]
 struct PlacementWire {
     kind: String,
-    #[serde(deserialize_with = "Deserialize::deserialize")]
+    #[serde(default, deserialize_with = "trail_jcs::present")]
     parent: Option<String>,
     project: String,
 }
@@ -163,7 +163,7 @@ fn decode_placement(wire: PlacementWire) -> Result<Placement, Error> {
         parent: wire
             .parent
             .as_deref()
-            .map(|id| named(id, "parent", "an ID or null"))
+            .map(|id| named(id, "parent", "an ID"))
             .transpose()?,
         project: named(&wire.project, "project", "an ID")?,
     })

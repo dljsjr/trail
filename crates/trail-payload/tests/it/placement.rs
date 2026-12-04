@@ -1,29 +1,17 @@
-use trail_id::EntityId;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Error, Payload, Placement};
+use trail_payload::Error;
 
-use crate::support::{decoded, id, payload};
-
-fn entity(n: u8) -> EntityId {
-    id(n).parse().unwrap()
-}
+use crate::support::{decoded, id};
 
 #[test]
-fn a_placement_without_a_parent_has_a_null_parent() {
+fn a_placement_with_a_null_parent_is_corrupt() {
     let json = format!(
-        r#"{{"fields":{{}},"placement":{{"kind":"A-KIND-NOT-IN-THE-VOCABULARY","parent":null,"project":"{}"}}}}"#,
+        r#"{{"fields":{{}},"placement":{{"kind":"TASK","parent":null,"project":"{}"}}}}"#,
         id(2)
     );
-    let Payload::Create(create) = payload(EntityType::Task, OpKind::Create, &json) else {
-        panic!("expected task create");
-    };
-    assert_eq!(
-        create.placement,
-        Some(Placement {
-            kind: "A-KIND-NOT-IN-THE-VOCABULARY".to_owned(),
-            parent: None,
-            project: entity(2),
-        })
+    crate::support::assert_wire_error(
+        decoded(EntityType::Task, OpKind::Create, &json),
+        "expected a string",
     );
 }
 
@@ -50,18 +38,11 @@ fn placement_is_not_an_array_of_members() {
 }
 
 #[test]
-fn a_placement_needs_a_kind_a_parent_and_a_project() {
+fn a_placement_needs_a_kind_and_a_project() {
     let project = id(2);
     for (placement, member) in [
-        (
-            format!(r#"{{"parent":null,"project":"{project}"}}"#),
-            "kind",
-        ),
-        (
-            format!(r#"{{"kind":"TASK","project":"{project}"}}"#),
-            "parent",
-        ),
-        (r#"{"kind":"TASK","parent":null}"#.to_owned(), "project"),
+        (format!(r#"{{"project":"{project}"}}"#), "kind"),
+        (r#"{"kind":"TASK"}"#.to_owned(), "project"),
     ] {
         let json = format!(r#"{{"fields":{{}},"placement":{placement}}}"#);
         crate::support::assert_wire_error(
@@ -75,8 +56,8 @@ fn a_placement_needs_a_kind_a_parent_and_a_project() {
 fn a_placement_with_members_of_the_wrong_form_is_corrupt() {
     let project = id(2);
     for placement in [
-        format!(r#"{{"kind":1,"parent":null,"project":"{project}"}}"#),
-        r#"{"kind":"TASK","parent":null,"project":null}"#.to_owned(),
+        format!(r#"{{"kind":1,"project":"{project}"}}"#),
+        r#"{"kind":"TASK","project":null}"#.to_owned(),
     ] {
         let json = format!(r#"{{"fields":{{}},"placement":{placement}}}"#);
         crate::support::assert_wire_error(
@@ -91,7 +72,7 @@ fn a_placement_with_members_of_the_wrong_form_is_corrupt() {
         decoded(EntityType::Task, OpKind::Create, &json),
         Err(Error::WrongForm {
             member: "parent",
-            expected: "an ID or null",
+            expected: "an ID",
         })
     );
 }
@@ -99,7 +80,7 @@ fn a_placement_with_members_of_the_wrong_form_is_corrupt() {
 #[test]
 fn a_placement_with_an_unknown_member_is_corrupt() {
     let json = format!(
-        r#"{{"fields":{{}},"placement":{{"kind":"TASK","parent":null,"project":"{}","rank":1}}}}"#,
+        r#"{{"fields":{{}},"placement":{{"kind":"TASK","project":"{}","rank":1}}}}"#,
         id(2)
     );
     crate::support::assert_wire_error(
