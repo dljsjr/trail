@@ -6,7 +6,7 @@ use trail_layout::{RemoteName, StoreRef};
 use trail_log::Log;
 use trail_op::{EntityType, Record};
 use trail_opindex::{OpIndex, SaveError};
-use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store};
+use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store, StoredLog};
 
 use crate::{BoxError, Error, IdentityConfig, Session, TaskFiles, now};
 
@@ -102,6 +102,11 @@ where
     F: FnOnce() -> Result<OpIndex, trail_store::Error>,
 {
     type Error = BoxError;
+
+    fn check(&mut self, log: &StoredLog) -> Result<(), BoxError> {
+        Log::new(&log.entity_type, log.records.iter().cloned())?;
+        Ok(())
+    }
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, BoxError> {
         let merged = Log::new(log.entity_type, log.records.iter().cloned())?;

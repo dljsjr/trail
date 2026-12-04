@@ -202,6 +202,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         | trail_store::Error::WrongRecord(_)
         | trail_store::Error::InvalidLog { .. }
         | trail_store::Error::MergeAuthor(_)
+        | trail_store::Error::BroughtLog { .. }
         | trail_store::Error::Encode(_)
         | trail_store::Error::MixedNode(_) => None,
         trail_store::Error::Guard(error) => gc_guard(error),

@@ -114,6 +114,113 @@ fn a_fast_forward_reads_no_history_below_where_the_refs_part() {
     );
 }
 
+/// A commit on `parent` whose tree also holds a log that isn't one.
+fn with_a_damaged_log(backend: &Git, parent: Option<ObjectId>) -> ObjectId {
+    let guard = backend.lock(|_| {}).unwrap();
+    let entry = |name: &str, mode, id| trail_backend_gix::Entry {
+        name: name.as_bytes().to_vec(),
+        mode,
+        id,
+    };
+    let blob = backend.write_blob(&guard, b"not a change\n").unwrap();
+    let chunk = entry(
+        "0000000000001-0000000000000000",
+        trail_backend_gix::BLOB_MODE,
+        blob,
+    );
+    let directory = |name: &str, entries: Vec<trail_backend_gix::Entry>| {
+        let tree = backend.write_tree(&guard, entries).unwrap();
+        entry(name, trail_backend_gix::TREE_MODE, tree)
+    };
+    let entity = format!("zz{}", "0".repeat(50));
+    let shard = directory(
+        "z",
+        vec![directory("z", vec![directory(&entity, vec![chunk])])],
+    );
+    let mut types = parent.map_or_else(Vec::new, |parent| {
+        backend.tree(backend.commit(parent).unwrap().tree).unwrap()
+    });
+    let mut shards = types
+        .pop()
+        .map_or_else(Vec::new, |task| backend.tree(task.id).unwrap());
+    shards.push(shard);
+    shards.sort_by(|a, b| a.name.cmp(&b.name));
+    let root = backend
+        .write_tree(&guard, vec![directory("task", shards)])
+        .unwrap();
+    let commit = trail_backend_gix::Commit {
+        tree: root,
+        parents: parent.into_iter().collect(),
+    };
+    backend.write_commit(&guard, commit, &META).unwrap()
+}
+
+#[test]
+fn a_commit_with_a_damaged_log_is_not_adopted_or_fast_forwarded_to() {
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
+    let adopted = with_a_damaged_log(&backend, None);
+    let (local, _) = {
+        let lock = store.lock(|_| {}).unwrap();
+        let result = lock.integrate(
+            TY,
+            Some(adopted),
+            || panic!("not a merge"),
+            &mut (),
+            &mut Observer(Vec::new()),
+        );
+        assert!(
+            matches!(result, Err(trail_store::Error::InvalidLog { .. })),
+            "{result:?}"
+        );
+        assert_eq!(store.tip(REF).unwrap(), None);
+        drop(lock);
+        write(&store, None, create())
+    };
+    let ahead = with_a_damaged_log(&backend, Some(local));
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = lock.integrate(
+        TY,
+        Some(ahead),
+        || panic!("not a merge"),
+        &mut (),
+        &mut Observer(Vec::new()),
+    );
+
+    assert!(
+        matches!(result, Err(trail_store::Error::InvalidLog { .. })),
+        "{result:?}"
+    );
+    assert_eq!(store.tip(REF).unwrap(), Some(local));
+}
+
+#[test]
+fn a_merge_does_not_bring_in_a_damaged_log_that_only_the_remote_holds() {
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
+    let (base, _) = write(&store, None, create());
+    let remote = with_a_damaged_log(&backend, Some(base));
+    let (local, _) = write(&store, None, create());
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = lock.integrate(
+        TY,
+        Some(remote),
+        || Ok(author()),
+        &mut (),
+        &mut Observer(Vec::new()),
+    );
+
+    assert!(
+        matches!(result, Err(trail_store::Error::InvalidLog { .. })),
+        "{result:?}"
+    );
+    assert_eq!(store.tip(REF).unwrap(), Some(local));
+}
+
 #[test]
 fn absent_equal_or_older_tracking_tips_leave_the_local_ref_alone() {
     let repo = GixFixture::new();

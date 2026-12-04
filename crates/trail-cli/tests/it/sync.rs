@@ -83,6 +83,39 @@ fn a_rejected_edit_fails_a_sync_before_it_integrates_or_pushes() {
 }
 
 #[test]
+fn a_sync_does_not_move_to_a_remote_history_that_has_no_create() {
+    let ours = Trail::initialized();
+    let upstream = bare_remote(&ours, "origin");
+    new_task(&ours, "First");
+    ours.ok(&["sync"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    let entity = format!("zz{}", "0".repeat(50));
+    let record = Record::parse(
+        format!(r#"{{"author":"{entity}","entity":"{entity}","lamport":2,"nonce":"00000000000000000000000000","op":"set_body","payload":{{"body":"x"}},"source":"command","ts":1,"type":"task","v":1}}"#)
+            .as_bytes(),
+    )
+    .unwrap();
+    append_records_on(|| theirs.backend(), EntityType::Task, &[record]);
+    theirs.git(&["push", "origin", "refs/trail/*:refs/trail/*"]);
+    let before = store_refs(&ours, &ours.dir);
+
+    let result = ours.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(
+        result.stderr.contains(&format!(
+            "Error: Trail data is damaged: the history of item {entity} from the Git remote isn't valid\n"
+        )),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(store_refs(&ours, &ours.dir), before);
+    ours.ok(&["task", "list"]);
+}
+
+#[test]
 fn a_foreign_store_refusal_precedes_even_the_hand_edit_import() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "fork");

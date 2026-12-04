@@ -9,8 +9,8 @@ use trail_op::{EntityType, Record};
 use trail_prolly::{Entry, Log};
 
 use crate::{
-    Error, Locked, Movement, Receipt, RefObserver, Store, move_ref, snapshot::changed_logs,
-    stored_log, tree_edits::TreeEdits,
+    Error, Locked, Movement, Receipt, RefObserver, Store, StoredLog, move_ref,
+    snapshot::changed_logs, stored_log, tree_edits::TreeEdits,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,12 @@ pub struct MergeLog<'a> {
 
 pub trait MergeObserver {
     type Error: Into<Box<dyn StdError + Send + Sync>>;
+
+    /// Judges a log that an integration brings in as the remote holds it.
+    /// Refusing it leaves the local ref where it is.
+    fn check(&mut self, _: &StoredLog) -> Result<(), Self::Error> {
+        Ok(())
+    }
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error>;
 }
@@ -82,7 +88,7 @@ impl Locked<'_> {
             })
         };
         let Some(local) = local else {
-            backend.commit(tracking)?;
+            check_brought(self.store, ty, None, tracking, merge)?;
             return finish(tracking).map(Integration::Adopted);
         };
         let base = backend.merge_base(local, tracking)?;
@@ -90,6 +96,7 @@ impl Locked<'_> {
             return Ok(Integration::Unchanged);
         }
         if base == Some(local) {
+            check_brought(self.store, ty, Some(local), tracking, merge)?;
             return finish(tracking).map(Integration::FastForwarded);
         }
         let roots = |commit| {
@@ -126,6 +133,32 @@ impl Locked<'_> {
     }
 }
 
+/// Reads and judges each log that moving a ref from `old` to the commit `new`
+/// brings, so that a ref never moves to a log that later commands can't read.
+fn check_brought(
+    store: &Store,
+    ty: EntityType,
+    old: Option<ObjectId>,
+    new: ObjectId,
+    observer: &mut impl MergeObserver,
+) -> Result<(), Error> {
+    let backend = &store.backend;
+    let tree = |id| backend.commit(id).map(|commit| commit.tree);
+    let old = old.map(tree).transpose()?;
+    for change in changed_logs(backend, ty, old, tree(new)?)? {
+        let log = stored_log::read(backend, &change.entity_type, change.entity, change.new)?;
+        judge(observer, &log)?;
+    }
+    Ok(())
+}
+
+fn judge(observer: &mut impl MergeObserver, log: &StoredLog) -> Result<(), Error> {
+    observer.check(log).map_err(|source| Error::BroughtLog {
+        entity: log.entity,
+        source: source.into(),
+    })
+}
+
 fn union(
     store: &Store,
     ty: EntityType,
@@ -139,6 +172,8 @@ fn union(
         let path = entity_path(&change.entity_type, change.entity);
         let path = || path.each_ref().map(String::as_bytes);
         let Some(old) = change.old else {
+            let theirs = stored_log::read(backend, &change.entity_type, change.entity, change.new)?;
+            judge(merge, &theirs)?;
             edits.descend(path()).graft([], change.new);
             continue;
         };
@@ -146,22 +181,22 @@ fn union(
         let mut ours = reusable
             .read(backend, &change.entity_type, change.entity, old)?
             .records;
-        let theirs = reusable
-            .read(backend, &change.entity_type, change.entity, change.new)?
-            .records;
+        let brought = reusable.read(backend, &change.entity_type, change.entity, change.new)?;
         let our_ids: BTreeSet<_> = ours.iter().map(Record::id).collect();
-        let their_ids: BTreeSet<_> = theirs.iter().map(Record::id).collect();
+        let their_ids: BTreeSet<_> = brought.records.iter().map(Record::id).collect();
         let their_additions: BTreeSet<_> = their_ids.difference(&our_ids).copied().collect();
         if their_additions.is_empty() {
             continue;
         }
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
+            judge(merge, &brought)?;
             edits.descend(path()).graft([], change.new);
             continue;
         }
         ours.extend(
-            theirs
+            brought
+                .records
                 .into_iter()
                 .filter(|record| their_additions.contains(&record.id())),
         );

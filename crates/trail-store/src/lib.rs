@@ -176,6 +176,12 @@ pub enum Error {
     MergeAppend,
     #[error("Couldn't prepare the commit to combine Trail changes")]
     MergeAuthor(#[source] Box<dyn StdError + Send + Sync>),
+    #[error("Trail data is damaged: the history of item {entity} from the Git remote isn't valid")]
+    BroughtLog {
+        entity: EntityId,
+        #[source]
+        source: Box<dyn StdError + Send + Sync>,
+    },
     #[error("Couldn't combine changes for {entity}")]
     MergeObserver {
         entity: EntityId,
