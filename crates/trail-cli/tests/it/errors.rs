@@ -468,6 +468,42 @@ fn several_causes_print_as_a_numbered_list_under_caused_by() {
 }
 
 #[test]
+fn a_stored_change_to_an_unknown_field_is_damaged() {
+    let trail = Trail::initialized();
+    let key = crate::sync::new_task(&trail, "First");
+    let task = trail.json(&["task", "show", &key]);
+    let entity = task["id"].as_str().unwrap().parse().unwrap();
+    let author = task["reporter"]["id"].as_str().unwrap();
+    let nonce = trail_nonce::Nonce::generate();
+    let record = format!(
+        r#"{{"author":"{author}","entity":"{entity}","lamport":2,"nonce":"{nonce}","op":"set_field","payload":{{"field":"unlisted","value":"No"}},"source":"command","ts":0,"type":"task","v":1}}"#
+    );
+    trail_testkit::append_unchecked_record(
+        || trail.backend(),
+        trail_op::EntityType::Task,
+        entity,
+        record.as_bytes(),
+    );
+
+    let run = trail.run(&["task", "show", &key]);
+
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(run.stdout.is_empty());
+    assert!(
+        run.stderr.starts_with(&format!(
+            "Error: Trail data is damaged: the history of item {entity} isn't valid\n"
+        )),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains("Unknown field `unlisted`"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
 fn a_complete_history_in_the_wrong_directory_is_damaged() {
     use trail_op::EntityType;
     use trail_store::Store;

@@ -12,3 +12,7 @@ layer = "domain"
 
 [dependencies]
 thiserror.workspace = true
+trail-id = { path = "../trail-id" }
+trail-log = { path = "../trail-log" }
+trail-op = { path = "../trail-op" }
+trail-payload = { path = "../trail-payload" }

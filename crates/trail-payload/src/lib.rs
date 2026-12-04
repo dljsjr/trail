@@ -13,6 +13,8 @@ pub use encode::{
     encode_set_field,
 };
 pub use error::Error;
+#[doc(hidden)]
+pub use names::FieldNameLiteral;
 pub use names::{FieldName, InvalidFieldName, RelationType};
 pub use part::InvalidPart;
 pub use payload::{

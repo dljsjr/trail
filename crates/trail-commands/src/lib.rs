@@ -50,7 +50,7 @@ pub enum Error {
     Log {
         entity: EntityId,
         #[source]
-        source: trail_log::Error,
+        source: trail_schema::LogError,
     },
     #[error(transparent)]
     IdentityConfig(BoxError),
@@ -291,7 +291,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         {
             ReadCheck::Unchanged => match state {
                 Some(state) => Ok(state),
-                None => State::read(&self.store),
+                None => State::read(&self.store, &self.schema),
             },
             ReadCheck::Changed => Ok(self.lock()?.state),
         }

@@ -31,18 +31,18 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub fn read(store: &Store) -> Result<Self, Error> {
+    pub fn read(store: &Store, schema: &Schema) -> Result<Self, Error> {
         let identities = store.snapshot(EntityType::Identity)?;
         let projects = store.snapshot(EntityType::Project)?;
         let tasks = store.snapshot(EntityType::Task)?;
-        Self::from_snapshots(store, identities, projects, tasks)
+        Self::from_snapshots(store, schema, identities, projects, tasks)
     }
 
-    pub fn read_at(store: &Store, tips: &Tips) -> Result<Self, Error> {
+    pub fn read_at(store: &Store, schema: &Schema, tips: &Tips) -> Result<Self, Error> {
         let identities = store.snapshot_at(EntityType::Identity, tips.identities)?;
         let projects = store.snapshot_at(EntityType::Project, tips.projects)?;
         let tasks = store.snapshot_at(EntityType::Task, tips.tasks)?;
-        Self::from_snapshots(store, identities, projects, tasks)
+        Self::from_snapshots(store, schema, identities, projects, tasks)
     }
 
     /// Whether the store still has every commit that `recorded` names.
@@ -55,6 +55,7 @@ impl State {
 
     fn from_snapshots(
         store: &Store,
+        schema: &Schema,
         identities: Snapshot<'_>,
         projects: Snapshot<'_>,
         tasks: Snapshot<'_>,
@@ -64,8 +65,8 @@ impl State {
             tasks: tasks.tip(),
             projects: projects.tip(),
         };
-        let identities = load(EntityType::Identity, &identities)?;
-        let projects = load(EntityType::Project, &projects)?;
+        let identities = load(schema, EntityType::Identity, &identities)?;
+        let projects = load(schema, EntityType::Project, &projects)?;
         let project_keys = projects
             .iter()
             .filter_map(|(&id, project)| {
@@ -75,7 +76,7 @@ impl State {
         Ok(Self {
             identities,
             projects,
-            tasks: load(EntityType::Task, &tasks)?,
+            tasks: load(schema, EntityType::Task, &tasks)?,
             project_keys,
             minimum: store.config().min_key_length,
             tips,
@@ -263,15 +264,21 @@ pub(crate) fn identity_reference(
     })
 }
 
-fn load(ty: EntityType, snapshot: &Snapshot<'_>) -> Result<BTreeMap<EntityId, Entity>, Error> {
+fn load(
+    schema: &Schema,
+    ty: EntityType,
+    snapshot: &Snapshot<'_>,
+) -> Result<BTreeMap<EntityId, Entity>, Error> {
     snapshot
         .logs()?
         .into_iter()
         .map(|stored| {
-            let log = Log::at(ty, stored.entity, stored.records).map_err(|source| Error::Log {
-                entity: stored.entity,
-                source,
-            })?;
+            let log = schema
+                .read_log(ty, stored.entity, stored.records)
+                .map_err(|source| Error::Log {
+                    entity: stored.entity,
+                    source,
+                })?;
             let projection = project(&log);
             Ok((stored.entity, Entity { log, projection }))
         })

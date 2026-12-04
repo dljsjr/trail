@@ -1,4 +1,9 @@
-//! Schema for writes and rule checks (storage spec 5.5).
+//! Schema for reads, writes and rule checks (storage spec §5).
+
+pub mod fields;
+mod history;
+
+pub use history::{FieldError, LogError};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("must be {accepted}")]

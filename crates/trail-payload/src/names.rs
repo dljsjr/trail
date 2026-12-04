@@ -1,21 +1,24 @@
 use std::fmt;
 use std::str::FromStr;
 
-use trail_name_grammar::{InvalidName, Name};
+use trail_name_grammar::{InvalidName, LiteralIdent, Name};
 
 /// Names that task files use for other purposes (storage spec 4.2). The
 /// relation types of format 1 are among them, so a field never equals one.
-const RESERVED: [&str; 9] = [
-    "body",
-    "created_at",
-    "kind",
-    "parent",
-    "project",
-    "updated_at",
-    "blocked_by",
-    "depends_on",
-    "related",
-];
+const fn reserved(text: &str) -> bool {
+    matches!(
+        text.as_bytes(),
+        b"body"
+            | b"created_at"
+            | b"kind"
+            | b"parent"
+            | b"project"
+            | b"updated_at"
+            | b"blocked_by"
+            | b"depends_on"
+            | b"related"
+    )
+}
 
 /// The name of a field: a name that is not reserved (storage spec 4.2).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -45,7 +48,7 @@ impl FromStr for FieldName {
     type Err = InvalidFieldName;
 
     fn from_str(text: &str) -> Result<Self, InvalidFieldName> {
-        if RESERVED.contains(&text) {
+        if reserved(text) {
             return Err(InvalidFieldName::Reserved(text.to_owned()));
         }
         Ok(FieldName(text.parse()?))
@@ -87,4 +90,37 @@ impl fmt::Display for RelationType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
+}
+
+/// A checked field name literal.
+#[doc(hidden)]
+pub struct FieldNameLiteral(LiteralIdent<64>);
+
+impl FieldNameLiteral {
+    pub const fn parse(text: &'static str) -> Option<Self> {
+        if reserved(text) {
+            return None;
+        }
+        match LiteralIdent::parse(text) {
+            Some(name) => Some(Self(name)),
+            None => None,
+        }
+    }
+
+    pub const fn into_name(self) -> FieldName {
+        FieldName(self.0.into_ident())
+    }
+}
+
+/// A field name whose spelling the compiler checks.
+#[macro_export]
+macro_rules! field_name {
+    ($name:literal) => {
+        const {
+            match $crate::FieldNameLiteral::parse($name) {
+                Some(name) => name.into_name(),
+                None => panic!("invalid field name"),
+            }
+        }
+    };
 }

@@ -34,7 +34,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     pub fn project_show(&mut self, key: &ProjectKey) -> Result<ProjectView, Error> {
-        let state = State::read(&self.store)?;
+        let state = State::read(&self.store, &self.schema)?;
         let id = resolve_project(&state, key)?;
         let state = self.read(Some(id), Some(state))?;
         Ok(state

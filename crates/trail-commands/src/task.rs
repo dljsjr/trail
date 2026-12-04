@@ -95,7 +95,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     pub(crate) fn read_task(&mut self, task: &TaskRef) -> Result<(State, EntityId), Error> {
-        let state = State::read(&self.store)?;
+        let state = State::read(&self.store, &self.schema)?;
         let id = resolve_task(&state, task)?;
         Ok((self.read(Some(id), Some(state))?, id))
     }

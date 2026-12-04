@@ -88,7 +88,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                 if base != self.state.tips()
                     && let std::collections::btree_map::Entry::Vacant(entry) = bases.entry(*base)
                 {
-                    let state = State::read_at(self.store, base)?;
+                    let state = State::read_at(self.store, self.schema, base)?;
                     let contents = self
                         .task_files
                         .contents(&state.view(self.schema))

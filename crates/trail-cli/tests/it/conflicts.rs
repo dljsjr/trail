@@ -533,7 +533,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     };
     std::fs::write(
         trail.dir.join(&path),
-        read_file(&trail.dir).replacen("title: Task\n", "title: Task\nmemo: Original\n", 1),
+        read_file(&trail.dir).replacen("title: Task\n", "title: Task\nlegacy_key: TRAIL-12\n", 1),
     )
     .unwrap();
     trail.ok(&["task", "show", key]);
@@ -546,7 +546,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     let linked = trail.fixture.git_worktree(&trail.dir, "linked");
     run(&linked, &["sync", "--push"]);
     let original = read_file(&linked);
-    assert!(original.contains("memo: Original\n"));
+    assert!(original.contains("legacy_key: TRAIL-12\n"));
     assert!(original.ends_with("\n\nOriginal body\n"));
 
     trail.fixture.git(
@@ -555,9 +555,15 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     );
     let other = trail.fixture.root().join("other");
     run(&other, &["sync", "--push"]);
-    for (dir, side) in [(&trail.dir, "Alpha"), (&other, "Beta")] {
+    for (dir, side, legacy_key) in [
+        (&trail.dir, "Alpha", "TRAIL-13"),
+        (&other, "Beta", "TRAIL-14"),
+    ] {
         let edited = read_file(dir)
-            .replace("memo: Original\n", &format!("memo: {side}\n"))
+            .replace(
+                "legacy_key: TRAIL-12\n",
+                &format!("legacy_key: {legacy_key}\n"),
+            )
             .replace("Original body", side);
         std::fs::write(dir.join(&path), edited).unwrap();
         run(dir, &["task", "show", key]);
@@ -570,7 +576,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     assert_eq!(read_file(&linked), original);
 
     let edited = original
-        .replace("memo: Original\n", "memo: null\n")
+        .replace("legacy_key: TRAIL-12\n", "legacy_key: null\n")
         .replace("\n\nOriginal body\n", "\n");
     std::fs::write(linked.join(&path), edited).unwrap();
     let shown: serde_json::Value =
@@ -583,7 +589,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     let last_two = &history[history.len() - 2..];
     let cleared = last_two
         .iter()
-        .find(|change| change["unset"] == json!(["memo"]))
+        .find(|change| change["unset"] == json!(["legacy_key"]))
         .unwrap();
     let emptied = last_two
         .iter()

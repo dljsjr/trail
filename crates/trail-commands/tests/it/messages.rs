@@ -20,7 +20,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         (
             Error::Log {
                 entity: item,
-                source: trail_log::Error::Empty,
+                source: trail_log::Error::Empty.into(),
             },
             format!("Trail data is damaged: the history of item {item} isn't valid"),
         ),

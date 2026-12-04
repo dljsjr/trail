@@ -102,7 +102,10 @@ fn validate(ty: EntityType, previous: Option<&Log>, staged: &[Record]) -> Result
         .into_iter()
         .flat_map(|log| log.entries().iter().map(|entry| entry.record()));
     let records = old.chain(staged).cloned();
-    Log::new(ty, records).map_err(|source| Error::Log { entity, source })?;
+    Log::new(ty, records).map_err(|source| Error::Log {
+        entity,
+        source: source.into(),
+    })?;
     Ok(entity)
 }
 
@@ -195,7 +198,7 @@ pub(crate) struct LockedSession<'a, C, R> {
 
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
-        self.state = State::read(self.store)?;
+        self.state = State::read(self.store, self.schema)?;
         let view = self.state.view(self.schema);
         let rejected = self
             .task_files
@@ -238,7 +241,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         for txn in txns {
             author.commit(txn, self.observer, ts, "Import hand edits")?;
         }
-        self.state = State::read(self.store)?;
+        self.state = State::read(self.store, self.schema)?;
         Ok(())
     }
 }
@@ -258,7 +261,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             .store
             .lock(|message: &dyn Display| diagnostics.progress(message))?;
         let checked = check(&self.store, &lock)?;
-        let state = State::read(&self.store)?;
+        let state = State::read(&self.store, &self.schema)?;
         let mut session = LockedSession {
             store: &self.store,
             lock,

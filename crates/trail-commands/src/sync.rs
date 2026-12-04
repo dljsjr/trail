@@ -3,10 +3,10 @@ use std::{path::PathBuf, rc::Rc};
 use trail_backend_gix::TrackingTips;
 use trail_config::{ConfigMatch, PushPermit};
 use trail_layout::{RemoteName, StoreRef};
-use trail_log::Log;
 use trail_op::{EntityType, Record};
 use trail_opindex::OpIndex;
 use trail_recovery::{Recover, Recovery};
+use trail_schema::Schema;
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store, StoredLog};
 
 use crate::{Error, IdentityConfig, Session, TaskFiles, now};
@@ -56,6 +56,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         })?;
         let store = session.store;
         let mut detector = Detector {
+            schema: session.schema,
             load: || {
                 let diagnostics = Rc::clone(&diagnostics);
                 OpIndex::load(
@@ -132,7 +133,7 @@ fn compare(store: &Store, source: &SyncSource) -> Result<(PushPermit, bool), Err
 #[derive(Debug, thiserror::Error)]
 enum DetectorError {
     #[error(transparent)]
-    Log(#[from] trail_log::Error),
+    Log(#[from] trail_schema::LogError),
     #[error(transparent)]
     Index(#[from] trail_opindex::Error),
     #[error(transparent)]
@@ -149,12 +150,13 @@ impl Recover for DetectorError {
     }
 }
 
-struct Detector<F> {
+struct Detector<'a, F> {
+    schema: &'a Schema,
     load: F,
     index: Option<OpIndex>,
 }
 
-impl<F: FnMut() -> Result<OpIndex, trail_opindex::Error>> Detector<F> {
+impl<F: FnMut() -> Result<OpIndex, trail_opindex::Error>> Detector<'_, F> {
     fn index(&mut self) -> Result<&mut OpIndex, trail_opindex::Error> {
         Ok(match &mut self.index {
             Some(index) => index,
@@ -163,19 +165,22 @@ impl<F: FnMut() -> Result<OpIndex, trail_opindex::Error>> Detector<F> {
     }
 }
 
-impl<F> MergeObserver for Detector<F>
+impl<F> MergeObserver for Detector<'_, F>
 where
     F: FnMut() -> Result<OpIndex, trail_opindex::Error>,
 {
     type Error = DetectorError;
 
     fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), DetectorError> {
-        Log::at(ty, log.entity, log.records.iter().cloned())?;
+        self.schema
+            .read_log(ty, log.entity, log.records.iter().cloned())?;
         Ok(())
     }
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, DetectorError> {
-        let merged = Log::at(log.entity_type, log.entity, log.records.iter().cloned())?;
+        let merged =
+            self.schema
+                .read_log(log.entity_type, log.entity, log.records.iter().cloned())?;
         let causality = self.index()?.causality(store, log.entity_type, log.tips)?;
         Ok(trail_conflict_detect::detect(
             &merged, log.added, &causality,
