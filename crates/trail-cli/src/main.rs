@@ -1,3 +1,6 @@
+// `eprint!` panics when stderr is closed: everything goes through `console`.
+#![deny(clippy::print_stderr)]
+
 use std::{
     io::{self, Write},
     process::ExitCode,
@@ -7,6 +10,7 @@ use clap::Parser;
 
 mod advice;
 mod args;
+mod console;
 mod error;
 mod run;
 
@@ -31,6 +35,6 @@ fn fail(error: &Error) -> ExitCode {
     {
         return ExitCode::from(141);
     }
-    eprint!("{}", error.report());
+    console::write(&error.report());
     ExitCode::FAILURE
 }

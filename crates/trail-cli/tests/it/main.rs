@@ -1,5 +1,6 @@
 mod acceptance;
 mod conflicts;
+mod diagnostics;
 mod errors;
 mod gc;
 mod history;

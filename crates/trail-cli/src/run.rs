@@ -14,6 +14,7 @@ use trail_task::{Changes, Draft};
 use crate::{
     advice::{Advice, advice},
     args::{Cli, Command, ProjectCommand, TaskCommand},
+    console,
     error::Error,
 };
 
@@ -148,21 +149,23 @@ fn open(directory: &Path) -> Result<GitSession<TaskDirectory>, Error> {
 }
 
 fn notify(message: &dyn Display) {
-    eprintln!("{message}");
+    console::write(&format!("{message}\n"));
 }
 
 fn warn_unsaved(error: &SaveError) {
-    eprintln!("Warning: {error}");
+    let mut report = format!("Warning: {error}\n");
     for cause in iter::successors(error.source(), |&cause| cause.source()) {
-        eprintln!("Caused by: {cause}");
+        report.push_str(&format!("Caused by: {cause}\n"));
     }
+    console::write(&report);
 }
 
 fn warn(warning: Option<PruneExpireWarning>) {
     if let Some(warning) = warning {
-        eprintln!("Warning: {warning}");
+        let mut report = format!("Warning: {warning}\n");
         if let Some(Advice::Hint(hint)) = advice(&warning) {
-            eprintln!("Hint: {hint}");
+            report.push_str(&format!("Hint: {hint}\n"));
         }
+        console::write(&report);
     }
 }
