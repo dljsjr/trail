@@ -1,0 +1,79 @@
+//! How a reference to an identity is spelled (storage spec 13.4): one rule
+//! reads a spelling, and a writer only writes what that rule gives back.
+
+use std::iter;
+
+use trail_config::MinKeyLength;
+use trail_id::EntityId;
+
+/// What an identity can be called.
+pub struct IdentityNames<'a> {
+    pub id: EntityId,
+    pub name: Option<&'a str>,
+    pub aliases: Vec<&'a str>,
+}
+
+/// The identities that a spelling can refer to.
+pub struct Identities<'a> {
+    known: Vec<IdentityNames<'a>>,
+    minimum: MinKeyLength,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unresolved {
+    Unknown,
+    Ambiguous,
+}
+
+impl<'a> Identities<'a> {
+    pub fn new(known: Vec<IdentityNames<'a>>, minimum: MinKeyLength) -> Self {
+        Self { known, minimum }
+    }
+
+    /// The identity that `spelling` refers to (spec 13.4). A full id is that
+    /// id, whether or not the identity is known.
+    pub fn resolve(&self, spelling: &str) -> Result<EntityId, Unresolved> {
+        if let Ok(id) = spelling.parse() {
+            return Ok(id);
+        }
+        let mut called = self
+            .known
+            .iter()
+            .filter(|identity| identity.is_called(spelling));
+        match (called.next(), called.next()) {
+            (Some(identity), None) => Ok(identity.id),
+            (None, _) => Err(Unresolved::Unknown),
+            _ => Err(Unresolved::Ambiguous),
+        }
+    }
+
+    /// How a writer spells a reference to `id`: the first of its name and its
+    /// name with an id prefix, shortest first, that [`Self::resolve`] gives
+    /// back as `id`. `None` if neither does, so that only the full id will.
+    pub fn label(&self, id: EntityId) -> Option<String> {
+        let name = self.known.iter().find(|identity| identity.id == id)?.name?;
+        let encoded = id.to_string();
+        let prefixed = (usize::from(self.minimum.get())..=encoded.len())
+            .map(|length| format!("{name} ({})", &encoded[..length]));
+        iter::once(name.to_owned())
+            .chain(prefixed)
+            .find(|label| self.resolve(label) == Ok(id))
+    }
+}
+
+impl IdentityNames<'_> {
+    /// Whether `spelling` is this identity's name, one of its aliases, or its
+    /// name followed by a prefix of its id, as in `Sam (k3x9)`.
+    fn is_called(&self, spelling: &str) -> bool {
+        self.name == Some(spelling)
+            || self.aliases.contains(&spelling)
+            || spelling
+                .strip_suffix(')')
+                .and_then(|text| text.rsplit_once(" ("))
+                .is_some_and(|(name, prefix)| {
+                    !prefix.is_empty()
+                        && self.name == Some(name)
+                        && self.id.to_string().starts_with(prefix)
+                })
+    }
+}

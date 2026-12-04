@@ -4,6 +4,7 @@ mod diagnostics;
 mod errors;
 mod gc;
 mod history;
+mod identities;
 mod init;
 mod opindex;
 mod projects;

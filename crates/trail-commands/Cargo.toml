@@ -22,6 +22,7 @@ trail-conflict-view = { path = "../trail-conflict-view" }
 trail-hand-edits = { path = "../trail-hand-edits" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
+trail-identity-labels = { path = "../trail-identity-labels" }
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-log = { path = "../trail-log" }

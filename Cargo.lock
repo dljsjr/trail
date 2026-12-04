@@ -1825,6 +1825,7 @@ dependencies = [
  "trail-hand-edits",
  "trail-id",
  "trail-identity",
+ "trail-identity-labels",
  "trail-jcs",
  "trail-keys",
  "trail-layout",
@@ -2023,6 +2024,7 @@ dependencies = [
  "thiserror",
  "trail-file-format",
  "trail-id",
+ "trail-identity-labels",
  "trail-jcs",
  "trail-keys",
  "trail-payload",
@@ -2049,6 +2051,15 @@ dependencies = [
  "trail-jcs",
  "trail-one-line",
  "trail-payload",
+]
+
+[[package]]
+name = "trail-identity-labels"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "trail-config",
+ "trail-id",
 ]
 
 [[package]]

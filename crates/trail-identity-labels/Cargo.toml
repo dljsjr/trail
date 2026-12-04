@@ -1,0 +1,18 @@
+[package]
+name = "trail-identity-labels"
+description = "How task files and commands spell a reference to an identity (storage spec 13.4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "domain"
+
+[dependencies]
+trail-config = { path = "../trail-config" }
+trail-id = { path = "../trail-id" }
+
+[dev-dependencies]
+proptest.workspace = true

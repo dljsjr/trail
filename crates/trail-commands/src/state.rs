@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
+use trail_identity_labels::{Identities, IdentityNames};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, unique_prefixes};
+use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_layout::Tips;
 use trail_log::Log;
 use trail_op::EntityType;
@@ -162,26 +163,27 @@ impl State {
         }
     }
 
-    /// The name of each identity that has one, with the shortest unique id
-    /// prefix added when other identities share the name (storage spec 13.4).
+    /// What each identity can be called, for reading and writing references.
+    pub fn identity_names(&self) -> Identities<'_> {
+        let known = self
+            .identities
+            .iter()
+            .map(|(&id, identity)| IdentityNames {
+                id,
+                name: text(&identity.projection, "name"),
+                aliases: strings(&identity.projection, "aliases"),
+            })
+            .collect();
+        Identities::new(known, self.minimum)
+    }
+
+    /// The label of each identity that doesn't need its full id.
     pub fn identity_labels(&self) -> BTreeMap<EntityId, String> {
-        let mut by_name: BTreeMap<&str, Vec<EntityId>> = BTreeMap::new();
-        for (&id, identity) in &self.identities {
-            if let Some(name) = text(&identity.projection, "name") {
-                by_name.entry(name).or_default().push(id);
-            }
-        }
-        let mut labels = BTreeMap::new();
-        for (name, ids) in by_name {
-            if let [id] = ids[..] {
-                labels.insert(id, name.to_owned());
-                continue;
-            }
-            for (id, prefix) in unique_prefixes(&ids, self.minimum) {
-                labels.insert(id, format!("{name} ({prefix})"));
-            }
-        }
-        labels
+        let names = self.identity_names();
+        self.identities
+            .keys()
+            .filter_map(|&id| Some((id, names.label(id)?)))
+            .collect()
     }
 
     fn task_view(
@@ -283,5 +285,23 @@ pub(crate) fn text<'a>(projection: &'a Projection, field: &str) -> Option<&'a st
     {
         Some(Value::String(value)) => Some(value),
         _ => None,
+    }
+}
+
+/// The strings of a field that holds a list of them.
+fn strings<'a>(projection: &'a Projection, field: &str) -> Vec<&'a str> {
+    let value = projection
+        .fields
+        .iter()
+        .find_map(|(name, value)| (name.as_str() == field).then_some(value));
+    match value {
+        Some(Value::Array(values)) => values
+            .iter()
+            .filter_map(|value| match value {
+                Value::String(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
     }
 }

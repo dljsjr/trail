@@ -1,10 +1,11 @@
-use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind, IdentityKey};
+use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind};
+use trail_identity_labels::IdentityNames;
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
 use trail_payload::Assignment;
 use trail_schema::Schema;
 
-use crate::{id, plan, task};
+use crate::{id, known, plan, task};
 
 const PRIORITY: &str = "\
 title: First
@@ -79,23 +80,23 @@ assignee: Bob
 >>>>>>> conflict field assignee: side 2 of 2",
         "",
     );
-    let identities = [
-        IdentityKey {
+    let identities = known(vec![
+        IdentityNames {
             id: id("aaaa"),
             name: Some("Alice"),
-            aliases: &["Al"],
+            aliases: vec!["Al"],
         },
-        IdentityKey {
+        IdentityNames {
             id: id("bbbb"),
             name: Some("Bob"),
-            aliases: &[],
+            aliases: vec![],
         },
-        IdentityKey {
+        IdentityNames {
             id: id("cccc"),
             name: Some("Bob"),
-            aliases: &[],
+            aliases: vec![],
         },
-    ];
+    ]);
     let tasks = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &tasks,
@@ -108,9 +109,9 @@ assignee: Bob
         schema: &Schema::format_1(),
     };
     for (text, expected) in [
-        ("Alice", identities[0].id),
-        ("Al", identities[0].id),
-        ("Bob (bbbb)", identities[1].id),
+        ("Alice", id("aaaa")),
+        ("Al", id("aaaa")),
+        ("Bob (bbbb)", id("bbbb")),
     ] {
         let edited = task(&format!("title: First\nassignee: {text}"), "");
         let edits = trail_hand_edits::compare(&edited, &base, &base, &context).unwrap();

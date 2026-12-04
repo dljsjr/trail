@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use trail_file_format::{BlockPart, Entry, ParsedFile};
 use trail_id::EntityId;
+use trail_identity_labels::{Identities, Unresolved};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, InvalidTaskRef, ResolveError};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
@@ -56,13 +57,7 @@ pub enum EditRefusal {
 #[derive(Clone, Copy)]
 pub struct FileKeys<'a> {
     pub tasks: &'a DisplayKeys<'a>,
-    pub identities: &'a [IdentityKey<'a>],
-}
-
-pub struct IdentityKey<'a> {
-    pub id: EntityId,
-    pub name: Option<&'a str>,
-    pub aliases: &'a [&'a str],
+    pub identities: &'a Identities<'a>,
 }
 
 #[derive(Clone, Copy)]
@@ -301,30 +296,20 @@ fn resolve_task<'a>(
     Err(ResolveError::NotFound(input.to_owned()).into())
 }
 
-fn identity_id(value: &Value, keys: &[IdentityKey<'_>]) -> Result<Option<EntityId>, EditRefusal> {
+fn identity_id(
+    value: &Value,
+    identities: &Identities<'_>,
+) -> Result<Option<EntityId>, EditRefusal> {
     let Value::String(label) = value else {
         return Ok(None);
     };
-    if let Ok(id) = label.parse() {
-        return Ok(Some(id));
-    }
-    let mut matches = keys.iter().filter(|key| {
-        key.name == Some(label.as_str())
-            || key.aliases.contains(&label.as_str())
-            || label
-                .strip_suffix(')')
-                .and_then(|text| text.rsplit_once(" ("))
-                .is_some_and(|(name, prefix)| {
-                    !prefix.is_empty()
-                        && key.name == Some(name)
-                        && key.id.to_string().starts_with(prefix)
-                })
-    });
-    match (matches.next(), matches.next()) {
-        (Some(key), None) => Ok(Some(key.id)),
-        (None, _) => Err(EditRefusal::UnknownIdentity(label.clone())),
-        _ => Err(EditRefusal::AmbiguousIdentity(label.clone())),
-    }
+    identities
+        .resolve(label)
+        .map(Some)
+        .map_err(|unresolved| match unresolved {
+            Unresolved::Unknown => EditRefusal::UnknownIdentity(label.clone()),
+            Unresolved::Ambiguous => EditRefusal::AmbiguousIdentity(label.clone()),
+        })
 }
 
 fn changed<T: PartialEq>(edited: T, base: T, tip: T) -> bool {

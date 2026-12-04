@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 
 use trail_file_format::ParsedFile;
-use trail_hand_edits::{FileContext, FileKeys, FileKind, IdentityKey};
+use trail_hand_edits::{FileContext, FileKeys, FileKind};
 use trail_id::EntityId;
-use trail_jcs::Value;
 use trail_keys::DisplayKeys;
 use trail_op::EntityType;
 use trail_payload::{Assignment, RelationType};
@@ -12,7 +11,7 @@ use trail_schema::Schema;
 use crate::{
     CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
     TaskFiles,
-    state::{State, text},
+    state::State,
     write::{LockedSession, open_conflicts_for},
 };
 
@@ -206,10 +205,8 @@ fn compare_file(
     let tip_entries = tip.key_entries();
     let base_tasks = DisplayKeys::new(&base_entries, base.min_key_length());
     let tip_tasks = DisplayKeys::new(&tip_entries, tip.min_key_length());
-    let base_aliases = identity_aliases(base);
-    let tip_aliases = identity_aliases(tip);
-    let base_identities = identity_keys(base, &base_aliases);
-    let tip_identities = identity_keys(tip, &tip_aliases);
+    let base_identities = base.identity_names();
+    let tip_identities = tip.identity_names();
     let context = FileContext {
         kind,
         base: FileKeys {
@@ -263,40 +260,4 @@ fn parse_written(
         relations,
         file.body_in_conflict,
     )?)
-}
-
-fn identity_aliases(state: &State) -> BTreeMap<EntityId, Vec<&str>> {
-    let field = "aliases".parse().expect("known field name");
-    state
-        .identities
-        .iter()
-        .filter_map(|(&id, entity)| {
-            let Value::Array(values) = entity.projection.fields.get(&field)? else {
-                return None;
-            };
-            let strings = values
-                .iter()
-                .filter_map(|value| match value {
-                    Value::String(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect();
-            Some((id, strings))
-        })
-        .collect()
-}
-
-fn identity_keys<'a>(
-    state: &'a State,
-    aliases: &'a BTreeMap<EntityId, Vec<&'a str>>,
-) -> Vec<IdentityKey<'a>> {
-    state
-        .identities
-        .iter()
-        .map(|(&id, entity)| IdentityKey {
-            id,
-            name: text(&entity.projection, "name"),
-            aliases: aliases.get(&id).map_or(&[], Vec::as_slice),
-        })
-        .collect()
 }

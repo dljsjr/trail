@@ -1,12 +1,17 @@
 mod blocks;
 
 use trail_file_format::{ParsedFile, parse};
-use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind, IdentityKey, ImportPlan};
+use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind, ImportPlan};
 use trail_id::EntityId;
+use trail_identity_labels::{Identities, IdentityNames};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_payload::{Assignment, Relation};
 use trail_schema::Schema;
+
+pub fn known(identities: Vec<IdentityNames<'_>>) -> Identities<'_> {
+    Identities::new(identities, Default::default())
+}
 
 fn compare(
     edited: &ParsedFile,
@@ -24,7 +29,7 @@ fn plan(
     let no_keys = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &no_keys,
-        identities: &[],
+        identities: &known(vec![]),
     };
     trail_hand_edits::compare(
         edited,
@@ -164,11 +169,11 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         kind: FileKind::Task,
         base: FileKeys {
             tasks: &base_keys,
-            identities: &[],
+            identities: &known(vec![]),
         },
         tip: FileKeys {
             tasks: &tip_keys,
-            identities: &[],
+            identities: &known(vec![]),
         },
         schema: &Schema::format_1(),
     };
@@ -225,38 +230,40 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
     let alice = id("abcd");
     let bob = id("bb00");
     let carol = id("ca00");
-    let identities = [
-        IdentityKey {
-            id: alice,
-            name: Some("Alice"),
-            aliases: &["Ali"],
-        },
-        IdentityKey {
-            id: bob,
-            name: Some("Bob"),
-            aliases: &[],
-        },
-        IdentityKey {
-            id: carol,
-            name: Some("Carol"),
-            aliases: &[],
-        },
-        IdentityKey {
-            id: id("abce"),
-            name: Some("Alice"),
-            aliases: &[],
-        },
-    ];
+    let everyone = || {
+        vec![
+            IdentityNames {
+                id: alice,
+                name: Some("Alice"),
+                aliases: vec!["Ali"],
+            },
+            IdentityNames {
+                id: bob,
+                name: Some("Bob"),
+                aliases: vec![],
+            },
+            IdentityNames {
+                id: carol,
+                name: Some("Carol"),
+                aliases: vec![],
+            },
+            IdentityNames {
+                id: id("abce"),
+                name: Some("Alice"),
+                aliases: vec![],
+            },
+        ]
+    };
     let no_tasks = DisplayKeys::new(&[], Default::default());
     let context = FileContext {
         kind: FileKind::Task,
         base: FileKeys {
             tasks: &no_tasks,
-            identities: &identities[..3],
+            identities: &known(everyone().into_iter().take(3).collect()),
         },
         tip: FileKeys {
             tasks: &no_tasks,
-            identities: &identities,
+            identities: &known(everyone()),
         },
         schema: &Schema::format_1(),
     };
@@ -284,7 +291,7 @@ fn project_details_can_be_edited_but_the_key_is_refused() {
     let no_tasks = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &no_tasks,
-        identities: &[],
+        identities: &known(vec![]),
     };
     let context = FileContext {
         kind: FileKind::Project,
@@ -338,11 +345,15 @@ fn changed_values_must_match_the_schema_and_are_stored_in_their_standard_form() 
 
 #[test]
 fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
-    let identities = ["abcd", "abce"].map(|prefix| IdentityKey {
-        id: id(prefix),
-        name: Some("Alice"),
-        aliases: &[],
-    });
+    let identities = known(
+        ["abcd", "abce"]
+            .map(|prefix| IdentityNames {
+                id: id(prefix),
+                name: Some("Alice"),
+                aliases: vec![],
+            })
+            .into(),
+    );
     let no_tasks = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &no_tasks,
@@ -366,7 +377,7 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
     ] {
         assert_eq!(compare(input).unwrap_err(), expected);
     }
-    let full = identities[0].id.to_string();
+    let full = id("abcd").to_string();
     for (input, value) in [
         ("null", Value::Null),
         (full.as_str(), Value::String(full.clone())),
@@ -446,7 +457,7 @@ fn replacing_a_project_key_block_is_refused_as_a_rename() {
     let no_keys = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &no_keys,
-        identities: &[],
+        identities: &known(vec![]),
     };
     let context = FileContext {
         kind: FileKind::Project,
