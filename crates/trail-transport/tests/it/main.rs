@@ -5,7 +5,7 @@ use std::{fs, path::Path};
 
 use trail_config::{ConfigMatch, PushPermit, compare};
 use trail_fsync::Durability;
-use trail_git_config::remote;
+use trail_git_config::{ConfiguredRemote, GitConfig};
 use trail_layout::RemoteName;
 use trail_recovery::{Recover, Recovery};
 use trail_repository::Checked;
@@ -157,6 +157,10 @@ fn permit(name: &RemoteName) -> PushPermit {
         panic!("an empty remote should permit a push");
     };
     permit
+}
+
+fn remote(repo: &Checked, name: &RemoteName) -> Result<ConfiguredRemote, trail_git_config::Error> {
+    GitConfig::open(repo)?.remote(name)
 }
 
 fn checked(path: &Path) -> Checked {

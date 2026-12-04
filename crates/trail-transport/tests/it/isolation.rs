@@ -1,11 +1,10 @@
 use std::{fs, path::Path};
 
 use trail_fsync::Durability;
-use trail_git_config::remote;
 use trail_testkit::Fixture;
 use trail_transport::{PushRef, fetch, push};
 
-use crate::{checked, git_stdout, permit};
+use crate::{checked, git_stdout, permit, remote};
 
 /// `git` would read the relative `GIT_DIR` that it inherits from another
 /// directory than Trail did.

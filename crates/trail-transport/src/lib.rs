@@ -88,7 +88,7 @@ impl From<Output> for GitExit {
     }
 }
 
-pub fn fetch(remote: &ConfiguredRemote<'_>, durability: Durability) -> Result<(), Error> {
+pub fn fetch(remote: &ConfiguredRemote, durability: Durability) -> Result<(), Error> {
     let output = fetch_command(remote.git_dir(), remote.name(), durability)
         .current_dir(remote.working_dir())
         .output()

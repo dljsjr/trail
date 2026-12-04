@@ -32,7 +32,7 @@ pub enum Rejection {
 /// Push the local Trail refs without force after comparing the config with
 /// the remote (storage spec §10.3). Ref refusals are reported in `PushReport`,
 /// along with any refs Git accepted.
-pub fn push(remote: &ConfiguredRemote<'_>, permit: PushPermit) -> Result<PushReport, Error> {
+pub fn push(remote: &ConfiguredRemote, permit: PushPermit) -> Result<PushReport, Error> {
     let name = remote.name();
     if permit.remote() != name {
         return Err(Error::PushPermitMismatch {

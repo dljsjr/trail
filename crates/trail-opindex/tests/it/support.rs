@@ -97,7 +97,11 @@ impl History {
 
 pub fn open(repository: &std::path::Path) -> Git {
     let checked = trail_repository::open(repository).unwrap();
-    let durability = trail_git_config::read(&checked).unwrap().durability;
+    let durability = trail_git_config::GitConfig::open(&checked)
+        .unwrap()
+        .settings()
+        .unwrap()
+        .durability;
     Git::open(&checked, durability).unwrap()
 }
 

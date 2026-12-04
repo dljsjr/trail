@@ -101,7 +101,11 @@ fn leaves_the_finished_store_configured_with_durability_on() {
 
     let checked = trail_repository::open(&repo).unwrap();
     assert_eq!(
-        trail_git_config::read(&checked).unwrap().durability,
+        trail_git_config::GitConfig::open(&checked)
+            .unwrap()
+            .settings()
+            .unwrap()
+            .durability,
         Durability::On
     );
 }

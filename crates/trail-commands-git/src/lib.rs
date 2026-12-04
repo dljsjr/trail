@@ -1,4 +1,4 @@
-use std::{error::Error as StdError, path::PathBuf, rc::Rc, sync::Arc};
+use std::{error::Error as StdError, path::PathBuf, rc::Rc};
 
 mod sync;
 pub use sync::sync;
@@ -8,7 +8,7 @@ use trail_commands::{Diagnostics, IdentityConfig, Session, TaskFiles};
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_fsync::Durability;
-use trail_git_config::Settings;
+use trail_git_config::{GitConfig, Settings};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_opindex::Recorder;
@@ -52,7 +52,8 @@ impl Recover for Error {
 pub type GitSession<R> = Session<GitClone, R>;
 
 pub struct GitClone {
-    checked: Arc<Checked>,
+    checked: Checked,
+    config: Rc<GitConfig>,
     durability: Durability,
 }
 
@@ -62,7 +63,7 @@ impl IdentityConfig for GitClone {
     }
 
     fn user(&self) -> Result<Identity, BoxError> {
-        let user = trail_git_config::user(&self.checked)?;
+        let user = self.config.user()?;
         Ok(Identity::from_git_user(user.name, user.email)?)
     }
 
@@ -113,19 +114,21 @@ fn git_components(
     checked: Checked,
     diagnostics: &dyn Diagnostics,
 ) -> Result<(Git, GitClone), Error> {
-    let settings = read_settings(&checked, diagnostics)?;
+    let config = GitConfig::open(&checked)?;
+    let settings = read_settings(&config, diagnostics)?;
     let backend = Git::open(&checked, settings.durability)?;
     Ok((
         backend,
         GitClone {
-            checked: Arc::new(checked),
+            checked,
+            config: Rc::new(config),
             durability: settings.durability,
         },
     ))
 }
 
-fn read_settings(checked: &Checked, diagnostics: &dyn Diagnostics) -> Result<Settings, Error> {
-    let settings = trail_git_config::read(checked)?;
+fn read_settings(config: &GitConfig, diagnostics: &dyn Diagnostics) -> Result<Settings, Error> {
+    let settings = config.settings()?;
     if let Some(warning) = &settings.prune_expire_warning {
         diagnostics.warn(warning);
     }

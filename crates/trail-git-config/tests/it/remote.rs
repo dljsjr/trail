@@ -1,7 +1,13 @@
-use trail_git_config::{Error, remote};
+use trail_git_config::{ConfiguredRemote, Error, GitConfig};
 use trail_testkit::Fixture;
 
 use crate::checked;
+use trail_layout::RemoteName;
+use trail_repository::Checked;
+
+fn remote(repo: &Checked, name: &RemoteName) -> Result<ConfiguredRemote, Error> {
+    GitConfig::open(repo)?.remote(name)
+}
 
 #[test]
 fn a_mirror_fetch_refspec_must_not_write_a_local_store_ref_during_push() {

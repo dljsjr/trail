@@ -21,17 +21,13 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
         let path = Path::new(".");
         let mut session = init(checked(path), Default::default(), (), Rc::new(())).unwrap();
         assert!(
-            trail_git_config::read(&checked(path))
+            trail_git_config::identity(&checked(path))
                 .unwrap()
-                .identity
                 .is_none()
         );
 
         session.project_create(project("APP")).unwrap();
-        let identity = trail_git_config::read(&checked(path))
-            .unwrap()
-            .identity
-            .unwrap();
+        let identity = trail_git_config::identity(&checked(path)).unwrap().unwrap();
         let mut reopened = open(checked(path), (), Rc::new(())).unwrap();
         let task = reopened
             .task_create(
@@ -47,7 +43,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
             .unwrap();
         assert_eq!(task.reporter.unwrap().id, identity);
         assert_eq!(
-            trail_git_config::read(&checked(path)).unwrap().identity,
+            trail_git_config::identity(&checked(path)).unwrap(),
             Some(identity)
         );
         return;

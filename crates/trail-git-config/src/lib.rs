@@ -2,7 +2,7 @@
 
 mod configured_remote;
 
-pub use configured_remote::{ConfiguredRemote, remote};
+pub use configured_remote::ConfiguredRemote;
 
 use std::path::{Path, PathBuf};
 
@@ -87,17 +87,54 @@ pub struct User {
     pub email: Option<String>,
 }
 
-pub fn user(repo: &Checked) -> Result<User, Error> {
-    let repo = open(repo)?;
-    let config = repo.config_snapshot();
-    Ok(User {
-        name: setting(&config, "user.name")?,
-        email: setting(&config, "user.email")?,
-    })
+/// A repository's Git configuration, read once when this is opened.
+pub struct GitConfig {
+    repository: gix::Repository,
+    working_dir: PathBuf,
 }
 
-fn open(repo: &Checked) -> Result<gix::Repository, Error> {
-    let git_dir = repo.git_dir();
+impl GitConfig {
+    pub fn open(repo: &Checked) -> Result<Self, Error> {
+        Ok(Self {
+            repository: open_at(repo.git_dir())?,
+            working_dir: repo.work_tree().unwrap_or(repo.git_dir()).to_owned(),
+        })
+    }
+
+    pub fn user(&self) -> Result<User, Error> {
+        let config = self.repository.config_snapshot();
+        Ok(User {
+            name: setting(&config, "user.name")?,
+            email: setting(&config, "user.email")?,
+        })
+    }
+
+    pub fn settings(&self) -> Result<Settings, Error> {
+        let config = self.repository.config_snapshot();
+        Ok(Settings {
+            identity: configured_identity(&config)?,
+            durability: setting(&config, "trail.durability")?
+                .as_deref()
+                .map(str::parse)
+                .transpose()?
+                .unwrap_or_default(),
+            prune_expire_warning: config
+                .string("gc.pruneExpire")
+                .and_then(prune_expire_warning),
+        })
+    }
+
+    /// Only a sync reads these, so that a bad value stops nothing else.
+    pub fn sync_remotes(&self) -> Result<SyncRemotes, Error> {
+        sync_remotes(&self.repository.config_snapshot())
+    }
+
+    pub fn remote(&self, name: &RemoteName) -> Result<ConfiguredRemote, Error> {
+        configured_remote::remote(&self.repository, &self.working_dir, name)
+    }
+}
+
+fn open_at(git_dir: &Path) -> Result<gix::Repository, Error> {
     gix::open::Options::default()
         .open_path_as_is(true)
         .open(git_dir)
@@ -115,8 +152,10 @@ fn text(key: &'static str, value: gix::bstr::BString) -> Result<String, Error> {
     String::from_utf8(value.into()).map_err(|source| Error::ConfigEncoding { key, source })
 }
 
+/// The identity setting as it is now. A writer reads it under the lock,
+/// because another command may have just set it.
 pub fn identity(repo: &Checked) -> Result<Option<EntityId>, Error> {
-    let repo = open(repo)?;
+    let repo = open_at(repo.git_dir())?;
     configured_identity(&repo.config_snapshot())
 }
 
@@ -138,11 +177,8 @@ pub struct SyncRemotes {
     pub push: RemoteName,
 }
 
-/// Only a sync reads these, so that a bad value stops nothing else.
-pub fn sync_remotes(repo: &Checked) -> Result<SyncRemotes, Error> {
-    let repo = open(repo)?;
-    let config = repo.config_snapshot();
-    if let Some(value) = setting(&config, "trail.remote")? {
+fn sync_remotes(config: &gix::config::Snapshot<'_>) -> Result<SyncRemotes, Error> {
+    if let Some(value) = setting(config, "trail.remote")? {
         return Err(Error::ReplacedRemote(value));
     }
     let remote = |key: &'static str, value: &str| {
@@ -164,7 +200,7 @@ pub fn sync_remotes(repo: &Checked) -> Result<SyncRemotes, Error> {
         None => remote("trail.fetch", ORIGIN)?,
     };
     let also_fetch = fetched.collect::<Result<_, _>>()?;
-    let push = setting(&config, "trail.push")?;
+    let push = setting(config, "trail.push")?;
     let push = remote("trail.push", push.as_deref().unwrap_or(ORIGIN))?;
     Ok(SyncRemotes {
         fetch,
@@ -174,22 +210,6 @@ pub fn sync_remotes(repo: &Checked) -> Result<SyncRemotes, Error> {
 }
 
 const ORIGIN: &str = "origin";
-
-pub fn read(repo: &Checked) -> Result<Settings, Error> {
-    let repo = open(repo)?;
-    let config = repo.config_snapshot();
-    Ok(Settings {
-        identity: configured_identity(&config)?,
-        durability: setting(&config, "trail.durability")?
-            .as_deref()
-            .map(str::parse)
-            .transpose()?
-            .unwrap_or_default(),
-        prune_expire_warning: config
-            .string("gc.pruneExpire")
-            .and_then(prune_expire_warning),
-    })
-}
 
 fn prune_expire_warning(value: gix::bstr::BString) -> Option<PruneExpireWarning> {
     let Ok(text) = std::str::from_utf8(&value) else {

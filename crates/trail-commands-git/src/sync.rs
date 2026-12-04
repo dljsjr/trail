@@ -1,7 +1,7 @@
-use std::{fmt::Display, rc::Rc, sync::Arc};
+use std::{fmt::Display, rc::Rc};
 
 use trail_commands::{Diagnostics, Session, SyncReport, SyncSource, TaskFiles};
-use trail_git_config::SyncRemotes;
+use trail_git_config::{GitConfig, SyncRemotes};
 use trail_layout::{RemoteName, StoreRef};
 use trail_repository::Checked;
 use trail_store::Store;
@@ -18,13 +18,13 @@ pub fn sync<R: TaskFiles>(
     publish: bool,
     diagnostics: Rc<dyn Diagnostics>,
 ) -> Result<SyncReport, Error> {
-    let checked = Arc::new(checked);
-    let settings = read_settings(&checked, diagnostics.as_ref())?;
+    let config = Rc::new(GitConfig::open(&checked)?);
+    let settings = read_settings(&config, diagnostics.as_ref())?;
     let SyncRemotes {
         fetch,
         also_fetch,
         push,
-    } = trail_git_config::sync_remotes(&checked)?;
+    } = config.sync_remotes()?;
     let (first, others) = match from {
         Some(remote) => (remote, Vec::new()),
         None => (fetch, also_fetch),
@@ -37,7 +37,7 @@ pub fn sync<R: TaskFiles>(
     let remotes = fetch
         .iter()
         .chain(compared)
-        .map(|name| trail_git_config::remote(&checked, name))
+        .map(|name| config.remote(name))
         .collect::<Result<Vec<_>, _>>()?;
     for remote in &remotes {
         trail_transport::fetch(remote, settings.durability)?;
@@ -63,15 +63,17 @@ pub fn sync<R: TaskFiles>(
     let progress = |message: &dyn Display| diagnostics.progress(message);
     let (store, joined) = Store::open_or_join(backend, &joining, &tracking, progress, &mut ())?;
     let observer = recorder(&checked, &diagnostics);
+    let index = index_path(&checked);
     let clone = GitClone {
-        checked: Arc::clone(&checked),
+        checked,
+        config: Rc::clone(&config),
         durability: settings.durability,
     };
     let mut session = Session::open(store, clone, task_files, diagnostics).observing(observer);
-    let integrated = session.integrate(&sources, destination.as_ref(), index_path(&checked))?;
+    let integrated = session.integrate(&sources, destination.as_ref(), index)?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {
-        let remote = trail_git_config::remote(&checked, permit.remote())?;
+        let remote = config.remote(permit.remote())?;
         let report = trail_transport::push(&remote, permit)?;
         if report
             .refs

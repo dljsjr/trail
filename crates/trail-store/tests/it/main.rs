@@ -51,7 +51,11 @@ fn open_git(path: &Path) -> Git {
     let checked = trail_repository::open(path).unwrap();
     Git::open(
         &checked,
-        trail_git_config::read(&checked).unwrap().durability,
+        trail_git_config::GitConfig::open(&checked)
+            .unwrap()
+            .settings()
+            .unwrap()
+            .durability,
     )
     .unwrap()
 }

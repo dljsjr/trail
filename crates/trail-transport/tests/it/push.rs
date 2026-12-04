@@ -1,8 +1,7 @@
-use trail_git_config::remote;
 use trail_testkit::Fixture;
 use trail_transport::{Error, PushRef, Rejection, push};
 
-use crate::{checked, git_stdout, install_hook, permit};
+use crate::{checked, git_stdout, install_hook, permit, remote};
 
 #[test]
 fn a_permit_for_another_remote_cannot_send_trail_data() {

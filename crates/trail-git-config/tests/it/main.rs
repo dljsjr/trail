@@ -6,11 +6,15 @@ use std::path::Path;
 use std::process::Command;
 
 use trail_fsync::Durability;
-use trail_git_config::{PruneExpireWarning, Settings, read, set_identity, sync_remotes};
+use trail_git_config::{GitConfig, PruneExpireWarning, Settings, set_identity};
 use trail_repository::{Checked, open};
 use trail_testkit::Fixture;
 
 const ID: &str = "abcd000000000000000000000000000000000000000000000000";
+
+fn config(cwd: &Path) -> GitConfig {
+    GitConfig::open(&checked(cwd)).unwrap()
+}
 
 fn checked(cwd: &Path) -> Checked {
     open(cwd).unwrap()
@@ -33,7 +37,7 @@ fn run_child(fixture: &Fixture, dir: &Path, test: &str, configure: impl FnOnce(&
 fn reads_git_user_from_effective_config() {
     const CHILD: &str = "TRAIL_TEST_GIT_USER";
     if std::env::var_os(CHILD).is_some() {
-        let user = trail_git_config::user(&checked(Path::new("."))).unwrap();
+        let user = config(Path::new(".")).user().unwrap();
         assert_eq!(user.name.as_deref(), Some("Local Name"));
         assert_eq!(user.email.as_deref(), Some("global@example.com"));
         return;
@@ -60,7 +64,7 @@ fn reads_git_user_from_effective_config() {
 fn rejects_noncanonical_trail_identity() {
     const CHILD: &str = "TRAIL_TEST_BAD_IDENTITY";
     if std::env::var_os(CHILD).is_some() {
-        let error = read(&checked(Path::new("."))).unwrap_err();
+        let error = config(Path::new(".")).settings().unwrap_err();
         assert!(
             error
                 .to_string()
@@ -91,7 +95,7 @@ fn reads_per_clone_settings() {
     const CHILD: &str = "TRAIL_TEST_READ_CLONE_SETTINGS";
     if std::env::var_os(CHILD).is_some() {
         assert_eq!(
-            read(&checked(Path::new("."))).unwrap(),
+            config(Path::new(".")).settings().unwrap(),
             Settings {
                 identity: Some(ID.parse().unwrap()),
                 durability: Durability::On,
@@ -113,7 +117,7 @@ fn reads_per_clone_settings() {
 fn reads_durability_from_git_and_rejects_invalid_values() {
     const CHILD: &str = "TRAIL_TEST_DURABILITY";
     if let Ok(value) = std::env::var(CHILD) {
-        let result = read(&checked(Path::new(".")));
+        let result = config(Path::new(".")).settings();
         match value.as_str() {
             "on" => assert_eq!(result.unwrap().durability, Durability::On),
             "off" => assert_eq!(result.unwrap().durability, Durability::Off),
@@ -161,7 +165,7 @@ fn sync_remotes_default_to_origin() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
 
-    let remotes = sync_remotes(&checked(&repo)).unwrap();
+    let remotes = config(&repo).sync_remotes().unwrap();
 
     assert_eq!(remotes.fetch.as_str(), "origin");
     assert!(remotes.also_fetch.is_empty());
@@ -177,7 +181,7 @@ fn every_value_of_trail_fetch_is_read_in_order() {
     }
     fixture.git(&repo, &["config", "trail.push", "fork"]);
 
-    let remotes = sync_remotes(&checked(&repo)).unwrap();
+    let remotes = config(&repo).sync_remotes().unwrap();
 
     assert_eq!(remotes.fetch.as_str(), "upstream");
     let also: Vec<_> = remotes
@@ -194,10 +198,7 @@ fn reads_git_scopes_in_precedence_order() {
     const EXPECTED_REMOTE: &str = "TRAIL_TEST_EXPECTED_REMOTE";
     if let Ok(expected) = std::env::var(EXPECTED_REMOTE) {
         assert_eq!(
-            sync_remotes(&checked(Path::new(".")))
-                .unwrap()
-                .push
-                .as_str(),
+            config(Path::new(".")).sync_remotes().unwrap().push.as_str(),
             expected
         );
         return;
@@ -321,7 +322,10 @@ fn warns_about_short_and_uninterpretable_prune_expiration() {
     if let Ok(index) = std::env::var(CASE) {
         let (value, warning) = &cases[index.parse::<usize>().unwrap()];
         assert_eq!(
-            &read(&checked(Path::new("."))).unwrap().prune_expire_warning,
+            &config(Path::new("."))
+                .settings()
+                .unwrap()
+                .prune_expire_warning,
             warning,
             "{value:?}"
         );
@@ -427,4 +431,24 @@ fn a_prune_expire_value_with_a_control_character_is_shown_escaped() {
         PruneExpireWarning::Unreadable("a\nb".to_owned()).to_string(),
         "Git setting `gc.pruneExpire` has a value Trail doesn't understand: `a\\nb`."
     );
+}
+
+#[test]
+fn the_configuration_is_read_once_when_it_is_opened() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    fixture.git(&repo, &["config", "trail.fetch", "fork"]);
+    fixture.git(&repo, &["config", "remote.fork.url", "../fork"]);
+    fixture.git(&repo, &["config", "trail.durability", "off"]);
+    fixture.git(&repo, &["config", "user.name", "Before"]);
+    let opened = config(&repo);
+    fixture.git(&repo, &["config", "trail.fetch", "other"]);
+    fixture.git(&repo, &["config", "--unset", "remote.fork.url"]);
+    fixture.git(&repo, &["config", "trail.durability", "on"]);
+    fixture.git(&repo, &["config", "user.name", "After"]);
+
+    assert_eq!(opened.user().unwrap().name.as_deref(), Some("Before"));
+    assert_eq!(opened.settings().unwrap().durability, Durability::Off);
+    assert_eq!(opened.sync_remotes().unwrap().fetch.to_string(), "fork");
+    opened.remote(&"fork".parse().unwrap()).unwrap();
 }

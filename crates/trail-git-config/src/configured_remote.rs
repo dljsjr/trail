@@ -1,25 +1,25 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gix::{bstr::ByteSlice, refspec::RefSpec};
 use trail_layout::{RemoteName, STORE_REF_PREFIX};
-use trail_repository::Checked;
 
-use crate::{Error, open};
+use crate::Error;
 
 #[derive(Debug)]
-pub struct ConfiguredRemote<'r> {
-    repo: &'r Checked,
+pub struct ConfiguredRemote {
+    git_dir: PathBuf,
+    working_dir: PathBuf,
     name: RemoteName,
     fetch_refspecs: Vec<RefSpec>,
 }
 
-impl ConfiguredRemote<'_> {
+impl ConfiguredRemote {
     pub fn git_dir(&self) -> &Path {
-        self.repo.git_dir()
+        &self.git_dir
     }
 
     pub fn working_dir(&self) -> &Path {
-        self.repo.work_tree().unwrap_or(self.git_dir())
+        &self.working_dir
     }
 
     pub fn name(&self) -> &RemoteName {
@@ -47,8 +47,11 @@ impl ConfiguredRemote<'_> {
 
 /// Read the named remote and its fetch refspecs from this repository's Git configuration.
 /// A refspec the parser cannot read is an error, not a mapping to skip.
-pub fn remote<'r>(repo: &'r Checked, name: &RemoteName) -> Result<ConfiguredRemote<'r>, Error> {
-    let git = open(repo)?;
+pub(crate) fn remote(
+    git: &gix::Repository,
+    working_dir: &Path,
+    name: &RemoteName,
+) -> Result<ConfiguredRemote, Error> {
     let config = git.config_snapshot();
     if config
         .string(format!("remote.{name}.url").as_str())
@@ -72,7 +75,8 @@ pub fn remote<'r>(repo: &'r Checked, name: &RemoteName) -> Result<ConfiguredRemo
         })
         .collect::<Result<_, _>>()?;
     Ok(ConfiguredRemote {
-        repo,
+        git_dir: git.git_dir().to_owned(),
+        working_dir: working_dir.to_owned(),
         name: name.clone(),
         fetch_refspecs,
     })
