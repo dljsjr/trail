@@ -22,6 +22,8 @@ pub struct TaskFile {
     pub fields: Vec<(FieldName, Value)>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// The peers of each relation type are written in the order given, which
+    /// `TaskView` keeps the same for the same state (storage spec 13.1).
     pub relations: Vec<(RelationType, Vec<String>)>,
     pub body: String,
     pub conflicts: Vec<ConflictBlock>,
