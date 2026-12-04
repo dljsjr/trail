@@ -21,7 +21,7 @@ use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
 use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_recovery::{Recover, Recovery};
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 
 pub struct Git {
     repo: gix::Repository,
@@ -140,7 +140,7 @@ impl Recover for Error {
 
 impl Git {
     pub fn open(checked: &Checked, durability: Durability) -> Result<Self, Error> {
-        let path = checked.location().git_dir();
+        let path = checked.git_dir();
         let mut repo = gix::open::Options::default()
             .open_path_as_is(true)
             .open(path)
@@ -151,7 +151,7 @@ impl Git {
         repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
         Ok(Self {
             repo,
-            state_dir: checked.location().common_dir().join("trail"),
+            state_dir: checked.common_dir().join("trail"),
             durability,
             #[cfg(test)]
             observe: None,

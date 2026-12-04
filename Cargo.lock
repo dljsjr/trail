@@ -1712,14 +1712,13 @@ dependencies = [
  "gix",
  "gix-revision",
  "thiserror",
- "trail-discover",
  "trail-fsync",
  "trail-layout",
  "trail-lock",
  "trail-object-id",
  "trail-op",
  "trail-recovery",
- "trail-repo-check",
+ "trail-repository",
  "trail-testkit",
 ]
 
@@ -1739,7 +1738,6 @@ version = "0.0.0"
 dependencies = [
  "trail-backend-gix",
  "trail-config",
- "trail-discover",
  "trail-fsync",
  "trail-id",
  "trail-jcs",
@@ -1748,7 +1746,7 @@ dependencies = [
  "trail-op",
  "trail-opindex",
  "trail-payload",
- "trail-repo-check",
+ "trail-repository",
  "trail-store",
  "trail-testkit",
 ]
@@ -1759,7 +1757,6 @@ version = "0.0.0"
 dependencies = [
  "trail-backend-gix",
  "trail-commands-git",
- "trail-discover",
  "trail-files",
  "trail-fsync",
  "trail-git-config",
@@ -1769,7 +1766,7 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-project",
- "trail-repo-check",
+ "trail-repository",
  "trail-schema",
  "trail-store",
  "trail-task",
@@ -1787,7 +1784,6 @@ dependencies = [
  "trail-commands",
  "trail-commands-git",
  "trail-config",
- "trail-discover",
  "trail-file-manifest",
  "trail-files",
  "trail-fsync",
@@ -1804,7 +1800,7 @@ dependencies = [
  "trail-output",
  "trail-project",
  "trail-recovery",
- "trail-repo-check",
+ "trail-repository",
  "trail-schema",
  "trail-store",
  "trail-task",
@@ -1852,7 +1848,6 @@ dependencies = [
  "trail-backend-gix",
  "trail-commands",
  "trail-config",
- "trail-discover",
  "trail-fsync",
  "trail-git-config",
  "trail-id",
@@ -1861,7 +1856,7 @@ dependencies = [
  "trail-opindex",
  "trail-project",
  "trail-recovery",
- "trail-repo-check",
+ "trail-repository",
  "trail-store",
  "trail-task",
  "trail-testkit",
@@ -1889,7 +1884,6 @@ dependencies = [
  "thiserror",
  "trail-backend-gix",
  "trail-config",
- "trail-discover",
  "trail-fsync",
  "trail-id",
  "trail-jcs",
@@ -1902,7 +1896,7 @@ dependencies = [
  "trail-payload",
  "trail-projection",
  "trail-recovery",
- "trail-repo-check",
+ "trail-repository",
  "trail-store",
  "trail-testkit",
 ]
@@ -1917,15 +1911,6 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-projection",
-]
-
-[[package]]
-name = "trail-discover"
-version = "0.0.0"
-dependencies = [
- "gix-discover",
- "thiserror",
- "trail-testkit",
 ]
 
 [[package]]
@@ -1966,7 +1951,6 @@ dependencies = [
  "trail-commands",
  "trail-commands-git",
  "trail-config",
- "trail-discover",
  "trail-file-format",
  "trail-file-manifest",
  "trail-id",
@@ -1976,7 +1960,7 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-recovery",
- "trail-repo-check",
+ "trail-repository",
  "trail-task",
  "trail-testkit",
 ]
@@ -2009,11 +1993,10 @@ version = "0.0.0"
 dependencies = [
  "gix",
  "thiserror",
- "trail-discover",
  "trail-fsync",
  "trail-id",
  "trail-layout",
- "trail-repo-check",
+ "trail-repository",
  "trail-testkit",
 ]
 
@@ -2169,13 +2152,12 @@ dependencies = [
  "trail-atomic-write",
  "trail-backend-gix",
  "trail-config",
- "trail-discover",
  "trail-git-config",
  "trail-id",
  "trail-layout",
  "trail-object-id",
  "trail-op",
- "trail-repo-check",
+ "trail-repository",
  "trail-store",
  "trail-testkit",
 ]
@@ -2251,12 +2233,12 @@ name = "trail-recovery"
 version = "0.0.0"
 
 [[package]]
-name = "trail-repo-check"
+name = "trail-repository"
 version = "0.0.0"
 dependencies = [
  "gix",
+ "gix-discover",
  "thiserror",
- "trail-discover",
  "trail-testkit",
 ]
 
@@ -2274,7 +2256,6 @@ dependencies = [
  "thiserror",
  "trail-backend-gix",
  "trail-config",
- "trail-discover",
  "trail-gc-guard",
  "trail-git-config",
  "trail-id",
@@ -2284,7 +2265,7 @@ dependencies = [
  "trail-op",
  "trail-prolly",
  "trail-recovery",
- "trail-repo-check",
+ "trail-repository",
  "trail-testkit",
 ]
 
@@ -2307,14 +2288,13 @@ dependencies = [
  "gix",
  "tempfile",
  "trail-backend-gix",
- "trail-discover",
  "trail-fsync",
  "trail-id",
  "trail-layout",
  "trail-object-id",
  "trail-op",
  "trail-prolly",
- "trail-repo-check",
+ "trail-repository",
  "trail-store",
 ]
 
@@ -2328,12 +2308,11 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-config",
- "trail-discover",
  "trail-fsync",
  "trail-git-config",
  "trail-layout",
  "trail-recovery",
- "trail-repo-check",
+ "trail-repository",
  "trail-testkit",
 ]
 

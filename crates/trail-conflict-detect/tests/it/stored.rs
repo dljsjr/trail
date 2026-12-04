@@ -45,7 +45,7 @@ impl MergeObserver for Detect {
 }
 
 fn backend(repository: &std::path::Path) -> Git {
-    let checked = trail_repo_check::check(trail_discover::discover(repository).unwrap()).unwrap();
+    let checked = trail_repository::open(repository).unwrap();
     Git::open(&checked, Durability::Off).unwrap()
 }
 

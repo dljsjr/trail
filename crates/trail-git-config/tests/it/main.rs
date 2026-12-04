@@ -5,16 +5,15 @@ mod remote;
 use std::path::Path;
 use std::process::Command;
 
-use trail_discover::discover;
 use trail_fsync::Durability;
 use trail_git_config::{PruneExpireWarning, Settings, read, set_identity, sync_remotes};
-use trail_repo_check::{Checked, check};
+use trail_repository::{Checked, open};
 use trail_testkit::Fixture;
 
 const ID: &str = "abcd000000000000000000000000000000000000000000000000";
 
 fn checked(cwd: &Path) -> Checked {
-    check(discover(cwd).unwrap()).unwrap()
+    open(cwd).unwrap()
 }
 
 fn run_child(fixture: &Fixture, dir: &Path, test: &str, configure: impl FnOnce(&mut Command)) {

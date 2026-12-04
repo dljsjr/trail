@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use trail_fsync::{Durability, Syncer};
 use trail_id::{EntityId, ParseIdError};
 use trail_layout::RemoteName;
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -97,7 +97,7 @@ pub fn user(repo: &Checked) -> Result<User, Error> {
 }
 
 fn open(repo: &Checked) -> Result<gix::Repository, Error> {
-    let git_dir = repo.location().git_dir();
+    let git_dir = repo.git_dir();
     gix::open::Options::default()
         .open_path_as_is(true)
         .open(git_dir)
@@ -215,7 +215,7 @@ pub fn set_identity(
     identity: EntityId,
     durability: Durability,
 ) -> Result<(), Error> {
-    let dir = repo.location().common_dir();
+    let dir = repo.common_dir();
     update_identity(dir, &identity.to_string(), &Syncer::new(durability)).map_err(|source| {
         Error::WriteIdentity {
             path: dir.join("config"),

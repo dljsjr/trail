@@ -352,7 +352,7 @@ fn a_failed_object_sync_does_not_move_the_ref() {
 type Events = Rc<RefCell<Vec<(PathBuf, Option<Method>)>>>;
 
 fn observe(path: &Path, mode: Durability) -> (Git, Events) {
-    let checked = trail_repo_check::check(trail_discover::discover(path).unwrap()).unwrap();
+    let checked = trail_repository::open(path).unwrap();
     let mut backend = Git::open(&checked, mode).unwrap();
     let observed = Events::default();
     let record = Rc::clone(&observed);

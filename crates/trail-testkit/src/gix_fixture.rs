@@ -2,7 +2,7 @@ use std::path::Path;
 
 use trail_backend_gix::Git;
 use trail_fsync::Durability;
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 
 pub struct GixFixture {
     _directory: tempfile::TempDir,
@@ -19,8 +19,7 @@ impl GixFixture {
     pub fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         gix::init_bare(directory.path()).unwrap();
-        let checked =
-            trail_repo_check::check(trail_discover::discover(directory.path()).unwrap()).unwrap();
+        let checked = trail_repository::open(directory.path()).unwrap();
         Self {
             _directory: directory,
             checked,
@@ -32,7 +31,7 @@ impl GixFixture {
     }
 
     pub fn path(&self) -> &Path {
-        self.checked.location().common_dir()
+        self.checked.common_dir()
     }
 }
 

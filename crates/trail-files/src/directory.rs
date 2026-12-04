@@ -7,10 +7,10 @@ use trail_commands::{
     CheckedFile, EditedFile, FileContents, FileRefusal, FilesByPath, HandEdits, ReadCheck,
     RejectedEdit, StoreView, TaskFiles, TaskFilesError,
 };
-use trail_discover::Location;
 use trail_file_manifest::{FileEntry, Hash, Intended, Manifest, ManifestFile, TaskPath};
 use trail_id::EntityId;
 use trail_layout::Tips;
+use trail_repository::Checked;
 
 use crate::Error;
 use crate::format::format_contents;
@@ -33,11 +33,11 @@ struct Target {
 }
 
 impl TaskDirectory {
-    pub fn for_working_tree(location: &Location) -> Self {
+    pub fn for_working_tree(repository: &Checked) -> Self {
         TaskDirectory {
-            target: location.work_tree().map(|work_tree| Target {
+            target: repository.work_tree().map(|work_tree| Target {
                 tasks_dir: work_tree.join(".trail/tasks"),
-                manifest: ManifestFile::for_working_tree(location.common_dir(), work_tree),
+                manifest: ManifestFile::for_working_tree(repository.common_dir(), work_tree),
             }),
         }
     }

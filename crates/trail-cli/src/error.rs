@@ -11,9 +11,7 @@ const BUG: &str = "This is a bug in Trail. Please report it.";
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Discover(#[from] trail_discover::Error),
-    #[error(transparent)]
-    Refusal(#[from] trail_repo_check::Refusal),
+    Repository(#[from] trail_repository::Error),
     #[error(transparent)]
     Git(#[from] trail_commands_git::Error),
     #[error(transparent)]
@@ -27,7 +25,7 @@ impl Recover for Error {
         match self {
             Self::Git(error) => error.recovery(),
             Self::Session(error) => error.recovery(),
-            Self::Discover(_) | Self::Refusal(_) | Self::Output(_) => None,
+            Self::Repository(_) | Self::Output(_) => None,
         }
     }
 }

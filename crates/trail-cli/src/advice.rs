@@ -9,7 +9,6 @@ use trail_git_config::PruneExpireWarning;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
 use trail_recovery::{Recover, Recovery};
-use trail_repo_check::Refusal;
 
 use crate::Error;
 
@@ -44,16 +43,22 @@ pub fn warning_advice(warning: &(dyn StdError + 'static)) -> Option<Advice> {
 
 fn suggestion(error: &Error) -> Option<Advice> {
     match error {
-        Error::Discover(_) | Error::Output(_) => None,
-        Error::Refusal(refusal) => match refusal {
-            Refusal::Reftable(_) => hint("Convert it with `git refs migrate --ref-format=files`."),
-            Refusal::ObjectFormat { .. } => {
-                hint("Create the repository with `git init --object-format=sha1`.")
-            }
-            Refusal::Config { .. } => None,
-        },
+        Error::Output(_) => None,
+        Error::Repository(error) => repository(error),
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),
+    }
+}
+
+fn repository(error: &trail_repository::Error) -> Option<Advice> {
+    match error {
+        trail_repository::Error::Reftable(_) => {
+            hint("Convert it with `git refs migrate --ref-format=files`.")
+        }
+        trail_repository::Error::ObjectFormat { .. } => {
+            hint("Create the repository with `git init --object-format=sha1`.")
+        }
+        _ => None,
     }
 }
 

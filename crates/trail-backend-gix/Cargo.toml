@@ -20,8 +20,8 @@ trail-lock = { path = "../trail-lock" }
 trail-object-id = { path = "../trail-object-id" }
 trail-op = { path = "../trail-op" }
 trail-recovery = { path = "../trail-recovery" }
-trail-repo-check = { path = "../trail-repo-check" }
+trail-repository = { path = "../trail-repository" }
 
 [dev-dependencies]
-trail-discover = { path = "../trail-discover" }
+trail-repository = { path = "../trail-repository" }
 trail-testkit = { path = "../trail-testkit" }

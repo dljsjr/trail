@@ -2,7 +2,7 @@ use std::{path::Path, rc::Rc};
 
 use trail_commands_git::{Error, init, open};
 use trail_recovery::{Recover, Recovery};
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 use trail_task::Draft;
 use trail_testkit::Fixture;
 
@@ -11,7 +11,7 @@ fn project(key: &str) -> trail_project::Draft {
 }
 
 fn checked(path: &Path) -> Checked {
-    trail_repo_check::check(trail_discover::discover(path).unwrap()).unwrap()
+    trail_repository::open(path).unwrap()
 }
 
 #[test]

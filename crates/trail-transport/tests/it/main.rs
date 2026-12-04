@@ -8,7 +8,7 @@ use trail_fsync::Durability;
 use trail_git_config::remote;
 use trail_layout::RemoteName;
 use trail_recovery::{Recover, Recovery};
-use trail_repo_check::{Checked, check};
+use trail_repository::Checked;
 use trail_testkit::Fixture;
 use trail_transport::{Error, fetch};
 
@@ -160,7 +160,7 @@ fn permit(name: &RemoteName) -> PushPermit {
 }
 
 fn checked(path: &Path) -> Checked {
-    check(trail_discover::discover(path).unwrap()).unwrap()
+    trail_repository::open(path).unwrap()
 }
 
 fn outside_tracking(f: &Fixture, repo: &Path) -> (Vec<String>, String) {

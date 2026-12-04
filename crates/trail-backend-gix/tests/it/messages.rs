@@ -106,7 +106,7 @@ fn a_lock_or_durability_failure_shows_its_own_message() {
 fn a_repository_that_cannot_be_opened_is_named() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
-    let checked = trail_repo_check::check(trail_discover::discover(&repo).unwrap()).unwrap();
+    let checked = trail_repository::open(&repo).unwrap();
     std::fs::remove_file(repo.join(".git/HEAD")).unwrap();
 
     let error = Git::open(&checked, Durability::Off).err().unwrap();

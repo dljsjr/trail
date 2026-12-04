@@ -116,7 +116,7 @@ impl Checkout {
     }
 
     pub fn of(fixture: Fixture, root: PathBuf) -> Self {
-        let task_files = TaskDirectory::for_working_tree(&trail_discover::discover(&root).unwrap());
+        let task_files = TaskDirectory::for_working_tree(&trail_repository::open(&root).unwrap());
         Checkout {
             fixture,
             root,
@@ -137,7 +137,7 @@ impl Checkout {
     }
 
     pub fn manifest_file(&self) -> ManifestFile {
-        let location = trail_discover::discover(&self.root).unwrap();
+        let location = trail_repository::open(&self.root).unwrap();
         ManifestFile::for_working_tree(location.common_dir(), location.work_tree().unwrap())
     }
 
@@ -148,7 +148,7 @@ impl Checkout {
     /// Open the task directory again as the next command would.
     pub fn restart(&mut self) {
         self.task_files =
-            TaskDirectory::for_working_tree(&trail_discover::discover(&self.root).unwrap());
+            TaskDirectory::for_working_tree(&trail_repository::open(&self.root).unwrap());
     }
 
     /// Writes as a command does that found no hand edit, and returns the files

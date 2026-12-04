@@ -127,7 +127,7 @@ fn init(repository: &Path) -> Result<Store> {
     if !status.success() {
         return Err(format!("git init failed with {status}").into());
     }
-    let checked = trail_repo_check::check(trail_discover::discover(repository)?)?;
+    let checked = trail_repository::open(repository)?;
     let backend = Git::open(&checked, Durability::Off)?;
     Ok(Store::init(
         backend,

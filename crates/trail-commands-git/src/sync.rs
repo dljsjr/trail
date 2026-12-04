@@ -3,7 +3,7 @@ use std::{fmt::Display, rc::Rc, sync::Arc};
 use trail_commands::{Diagnostics, Session, SyncReport, SyncSource, TaskFiles};
 use trail_git_config::SyncRemotes;
 use trail_layout::{RemoteName, StoreRef};
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 use trail_store::Store;
 use trail_transport::PushRef;
 

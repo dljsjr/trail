@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gix::{bstr::ByteSlice, refspec::RefSpec};
 use trail_layout::{RemoteName, STORE_REF_PREFIX};
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 
 use crate::{Error, open};
 
@@ -15,11 +15,11 @@ pub struct ConfiguredRemote<'r> {
 
 impl ConfiguredRemote<'_> {
     pub fn git_dir(&self) -> &Path {
-        self.repo.location().git_dir()
+        self.repo.git_dir()
     }
 
     pub fn working_dir(&self) -> &Path {
-        self.repo.location().work_tree().unwrap_or(self.git_dir())
+        self.repo.work_tree().unwrap_or(self.git_dir())
     }
 
     pub fn name(&self) -> &RemoteName {

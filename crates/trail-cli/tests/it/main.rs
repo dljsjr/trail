@@ -48,8 +48,7 @@ impl Trail {
     }
 
     fn backend(&self) -> trail_backend_gix::Git {
-        let checked =
-            trail_repo_check::check(trail_discover::discover(&self.dir).unwrap()).unwrap();
+        let checked = trail_repository::open(&self.dir).unwrap();
         trail_backend_gix::Git::open(&checked, trail_fsync::Durability::Off).unwrap()
     }
 

@@ -1,6 +1,6 @@
 [package]
-name = "trail-discover"
-description = "Find the Git directory and working tree of a Trail repository"
+name = "trail-repository"
+description = "Find the Git repository of a directory, and refuse one that Trail can't use (SDD 4.1)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ publish.workspace = true
 layer = "storage"
 
 [dependencies]
+gix.workspace = true
 gix-discover.workspace = true
 thiserror.workspace = true
 

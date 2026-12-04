@@ -37,7 +37,7 @@ fn hash_commit(fixture: &Fixture, repo: &Path, bytes: &str) -> ObjectId {
 }
 
 fn open(repo: &Path) -> Git {
-    let checked = trail_repo_check::check(trail_discover::discover(repo).unwrap()).unwrap();
+    let checked = trail_repository::open(repo).unwrap();
     Git::open(&checked, Durability::Off).unwrap()
 }
 

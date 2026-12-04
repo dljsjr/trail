@@ -15,7 +15,7 @@ trail-object-id = { path = "../trail-object-id" }
 
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-config = { path = "../trail-config" }
-trail-discover = { path = "../trail-discover" }
+trail-repository = { path = "../trail-repository" }
 trail-fsync = { path = "../trail-fsync" }
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
@@ -23,7 +23,6 @@ trail-layout = { path = "../trail-layout" }
 trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
 trail-payload = { path = "../trail-payload" }
-trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 
 [dev-dependencies]

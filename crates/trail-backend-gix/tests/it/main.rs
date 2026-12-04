@@ -288,7 +288,7 @@ fn an_object_the_repository_lacks_is_told_apart_from_one_it_holds() {
 }
 
 fn open(repo: &Path) -> Git {
-    let checked = trail_repo_check::check(trail_discover::discover(repo).unwrap()).unwrap();
+    let checked = trail_repository::open(repo).unwrap();
     Git::open(&checked, trail_fsync::Durability::On).unwrap()
 }
 

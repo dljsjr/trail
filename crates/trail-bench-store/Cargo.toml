@@ -14,7 +14,7 @@ layer = "none"
 
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands-git = { path = "../trail-commands-git" }
-trail-discover = { path = "../trail-discover" }
+trail-repository = { path = "../trail-repository" }
 trail-fsync = { path = "../trail-fsync" }
 trail-git-config = { path = "../trail-git-config" }
 trail-id = { path = "../trail-id" }
@@ -24,7 +24,6 @@ trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-files = { path = "../trail-files" }
-trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-schema = { path = "../trail-schema" }

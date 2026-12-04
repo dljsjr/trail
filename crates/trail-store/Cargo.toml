@@ -26,7 +26,6 @@ trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 
-trail-discover = { path = "../trail-discover" }
+trail-repository = { path = "../trail-repository" }
 trail-git-config = { path = "../trail-git-config" }
-trail-repo-check = { path = "../trail-repo-check" }
 trail-testkit = { path = "../trail-testkit" }

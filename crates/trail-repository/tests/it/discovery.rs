@@ -1,8 +1,6 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-
 use std::path::Path;
 
-use trail_discover::discover;
+use trail_repository::open;
 use trail_testkit::Fixture;
 
 fn subdir(repo: &Path) -> std::path::PathBuf {
@@ -12,7 +10,7 @@ fn subdir(repo: &Path) -> std::path::PathBuf {
 }
 
 fn assert_location(start: &Path, git_dir: &Path, common_dir: &Path, work_tree: Option<&Path>) {
-    let location = discover(&subdir(start)).unwrap();
+    let location = open(&subdir(start)).unwrap();
     assert_eq!(location.git_dir(), git_dir);
     assert_eq!(location.common_dir(), common_dir);
     assert_eq!(location.work_tree(), work_tree);
@@ -50,7 +48,7 @@ fn a_path_inside_the_git_directory_of_a_plain_repository_finds_its_working_tree(
     let fixture = Fixture::new();
     let repo = fixture.git_repo("plain");
     for start in [repo.join(".git"), repo.join(".git/refs/heads")] {
-        let location = discover(&start).unwrap();
+        let location = open(&start).unwrap();
         assert_eq!(location.git_dir(), repo.join(".git"));
         assert_eq!(location.common_dir(), repo.join(".git"));
         assert_eq!(location.work_tree(), Some(repo.as_path()));
@@ -99,14 +97,14 @@ fn no_repository_is_an_error() {
     let fixture = Fixture::new();
     let start = subdir(fixture.root());
     assert!(
-        matches!(discover(&start), Err(trail_discover::Error::NotRepository(path)) if path == start)
+        matches!(open(&start), Err(trail_repository::Error::NotRepository(path)) if path == start)
     );
 }
 
 #[test]
 fn each_error_names_the_path_and_what_failed() {
     use std::io;
-    use trail_discover::Error;
+    use trail_repository::Error;
 
     let path = std::path::PathBuf::from("/work/repo");
     let cases = [

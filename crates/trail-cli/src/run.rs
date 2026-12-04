@@ -5,7 +5,7 @@ use trail_commands_git::GitSession;
 use trail_config::MinKeyLength;
 use trail_files::TaskDirectory;
 use trail_output::Format;
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 
 use trail_commands::TaskFilter;
 use trail_task::{Changes, Draft};
@@ -25,7 +25,7 @@ pub fn run(cli: Cli, diagnostics: Rc<dyn Diagnostics>) -> Result<String, Error> 
     match command {
         Command::Init => {
             let (checked, task_files) = prepare(&directory)?;
-            let repository = checked.location().common_dir().to_owned();
+            let repository = checked.common_dir().to_owned();
             trail_commands_git::init(checked, MinKeyLength::default(), task_files, diagnostics)?;
             Ok(format.initialized(&repository))
         }
@@ -118,8 +118,8 @@ fn task(
 }
 
 fn prepare(directory: &Path) -> Result<(Checked, TaskDirectory), Error> {
-    let checked = trail_repo_check::check(trail_discover::discover(directory)?)?;
-    let task_files = TaskDirectory::for_working_tree(checked.location());
+    let checked = trail_repository::open(directory)?;
+    let task_files = TaskDirectory::for_working_tree(&checked);
     Ok((checked, task_files))
 }
 

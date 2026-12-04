@@ -16,7 +16,7 @@ thiserror.workspace = true
 trail-atomic-write = { path = "../trail-atomic-write" }
 trail-commands = { path = "../trail-commands" }
 trail-config = { path = "../trail-config" }
-trail-discover = { path = "../trail-discover" }
+trail-repository = { path = "../trail-repository" }
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
@@ -29,6 +29,6 @@ trail-recovery = { path = "../trail-recovery" }
 tempfile.workspace = true
 trail-commands-git = { path = "../trail-commands-git" }
 trail-project = { path = "../trail-project" }
-trail-repo-check = { path = "../trail-repo-check" }
+trail-repository = { path = "../trail-repository" }
 trail-task = { path = "../trail-task" }
 trail-testkit = { path = "../trail-testkit" }

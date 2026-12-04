@@ -19,6 +19,5 @@ trail-layout = { path = "../trail-layout" }
 trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
-trail-discover = { path = "../trail-discover" }
-trail-repo-check = { path = "../trail-repo-check" }
+trail-repository = { path = "../trail-repository" }
 trail-testkit = { path = "../trail-testkit" }

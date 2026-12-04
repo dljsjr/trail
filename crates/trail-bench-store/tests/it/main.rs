@@ -85,8 +85,8 @@ fn writes_task_files_and_prints_a_task_id_for_the_timing_commands() {
             .count(),
         3
     );
-    let checked = trail_repo_check::check(trail_discover::discover(&repo).unwrap()).unwrap();
-    let task_files = trail_files::TaskDirectory::for_working_tree(checked.location());
+    let checked = trail_repository::open(&repo).unwrap();
+    let task_files = trail_files::TaskDirectory::for_working_tree(&checked);
     let mut session = trail_commands_git::open(checked, task_files, std::rc::Rc::new(())).unwrap();
     let task = session.task_show(&probe.parse().unwrap()).unwrap();
     assert_eq!(task.id.to_string(), probe);
@@ -99,7 +99,7 @@ fn leaves_the_finished_store_configured_with_durability_on() {
     let repo = fixture.root().join("repo");
     build(&fixture, &repo, "1", "1", "3,1,797\n");
 
-    let checked = trail_repo_check::check(trail_discover::discover(&repo).unwrap()).unwrap();
+    let checked = trail_repository::open(&repo).unwrap();
     assert_eq!(
         trail_git_config::read(&checked).unwrap().durability,
         Durability::On
@@ -107,7 +107,7 @@ fn leaves_the_finished_store_configured_with_durability_on() {
 }
 
 fn task_logs(repo: &Path) -> Vec<StoredLog> {
-    let checked = trail_repo_check::check(trail_discover::discover(repo).unwrap()).unwrap();
+    let checked = trail_repository::open(repo).unwrap();
     let store = Store::open(Git::open(&checked, Durability::Off).unwrap()).unwrap();
     store.snapshot(EntityType::Task).unwrap().logs().unwrap()
 }

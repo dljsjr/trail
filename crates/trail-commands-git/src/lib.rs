@@ -13,7 +13,7 @@ use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_opindex::Recorder;
 use trail_recovery::{Recover, Recovery};
-use trail_repo_check::Checked;
+use trail_repository::Checked;
 use trail_store::Store;
 
 type BoxError = Box<dyn StdError + Send + Sync>;
@@ -106,7 +106,7 @@ fn recorder(checked: &Checked, diagnostics: &Rc<dyn Diagnostics>) -> Box<Recorde
 }
 
 fn index_path(checked: &Checked) -> PathBuf {
-    checked.location().common_dir().join("trail/opindex")
+    checked.common_dir().join("trail/opindex")
 }
 
 fn git_components(

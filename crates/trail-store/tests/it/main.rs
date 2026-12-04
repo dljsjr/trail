@@ -48,7 +48,7 @@ impl RefObserver for Observer {
 }
 
 fn open_git(path: &Path) -> Git {
-    let checked = trail_repo_check::check(trail_discover::discover(path).unwrap()).unwrap();
+    let checked = trail_repository::open(path).unwrap();
     Git::open(
         &checked,
         trail_git_config::read(&checked).unwrap().durability,

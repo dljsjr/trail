@@ -89,7 +89,7 @@ impl SplitMix64 {
 fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()> {
     init_git(path)?;
     let key = "BENCH".parse()?;
-    let checked = trail_repo_check::check(trail_discover::discover(path)?)?;
+    let checked = trail_repository::open(path)?;
     let mut session = trail_commands_git::init(checked, Default::default(), (), Rc::new(()))?;
     let project = session.project_create(trail_project::Draft::new(
         key,
@@ -98,7 +98,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
         None,
         None,
     ))?;
-    let checked = trail_repo_check::check(trail_discover::discover(path)?)?;
+    let checked = trail_repository::open(path)?;
     let author = trail_git_config::identity(&checked)?.expect("project creation saved an identity");
     let store = Store::open(Git::open(&checked, Durability::Off)?)?;
     // The seed controls history shapes, not IDs: Store uses random nonces.
@@ -129,7 +129,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
         )?;
     }
     let (id, body) = probe.expect("the first task reserved a body update");
-    let task_files = TaskDirectory::for_working_tree(checked.location());
+    let task_files = TaskDirectory::for_working_tree(&checked);
     let mut session = trail_commands_git::open(checked, task_files, Rc::new(()))?;
     session.task_update(
         &id.to_string().parse()?,
