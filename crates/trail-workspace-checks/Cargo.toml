@@ -1,6 +1,6 @@
 [package]
 name = "trail-workspace-checks"
-description = "Check crate layers and which crates can start processes (SDD 3.4)."
+description = "Check the layers of the workspace's crates (SDD 3.4)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,4 @@ layer = "none"
 
 [dev-dependencies]
 cargo_metadata.workspace = true
-proc-macro2.workspace = true
 tempfile.workspace = true
-walkdir.workspace = true

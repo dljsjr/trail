@@ -1,0 +1,5 @@
+# SDD invariant 2: only trail-transport starts processes. It and the crates that
+# never ship (test fixtures and benchmarks) have their own, empty clippy.toml.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "only trail-transport starts processes (SDD invariant 2)" },
+]

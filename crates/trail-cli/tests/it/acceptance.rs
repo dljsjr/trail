@@ -1,10 +1,10 @@
 use std::path::Path;
-use std::process::Command;
 
 use trail_testkit::Fixture;
 
-fn require_tool(tool: &str) {
-    let found = Command::new(tool)
+fn require_tool(fixture: &Fixture, tool: &str) {
+    let found = fixture
+        .command(tool, fixture.root())
         .arg("--version")
         .output()
         .is_ok_and(|output| output.status.success());
@@ -31,10 +31,10 @@ fn sprint_03_script_passes() {
 }
 
 fn assert_script_passes(sprint: u8) {
-    for tool in ["git", "jj", "jq"] {
-        require_tool(tool);
-    }
     let fixture = Fixture::new();
+    for tool in ["git", "jj", "jq"] {
+        require_tool(&fixture, tool);
+    }
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tests/acceptance/sprint-{sprint:02}.sh"));
 

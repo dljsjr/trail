@@ -1,0 +1,1 @@
+# This crate starts processes, so it does not take the workspace clippy.toml (SDD invariant 2).

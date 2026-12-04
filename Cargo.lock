@@ -2324,9 +2324,7 @@ name = "trail-workspace-checks"
 version = "0.0.0"
 dependencies = [
  "cargo_metadata",
- "proc-macro2",
  "tempfile",
- "walkdir",
 ]
 
 [[package]]
