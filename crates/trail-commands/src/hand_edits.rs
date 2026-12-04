@@ -45,8 +45,14 @@ impl Edits {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FileType {
+    Task,
+    Project,
+}
+
 struct FileEdit {
-    entity_type: EntityType,
+    file_type: FileType,
     assignments: Vec<Assignment>,
 }
 
@@ -109,14 +115,13 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         for (file, result) in plans {
             let refusal = match result {
                 Ok(FileEdit {
-                    entity_type,
+                    file_type,
                     assignments,
                 }) => {
                     if !assignments.is_empty() {
-                        let group = if entity_type == EntityType::Task {
-                            &mut edits.tasks
-                        } else {
-                            &mut edits.projects
+                        let group = match file_type {
+                            FileType::Task => &mut edits.tasks,
+                            FileType::Project => &mut edits.projects,
                         };
                         group.insert(file.entity, assignments);
                     }
@@ -164,20 +169,19 @@ fn compare_file(
     let base_contents = base.contents;
     let tip = tip.state;
     let base = base.state;
-    let ty = if tip.tasks.contains_key(&entity) {
-        EntityType::Task
+    let (ty, file_type) = if tip.tasks.contains_key(&entity) {
+        (EntityType::Task, FileType::Task)
     } else {
-        EntityType::Project
+        (EntityType::Project, FileType::Project)
     };
     let latest = tip.entity(ty, entity).ok_or(FileRefusal::MissingTarget)?;
     let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
     let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;
     let parse = |bytes: &[u8], body_in_conflict| -> Result<ParsedFile, FileRefusal> {
         let text = std::str::from_utf8(bytes)?;
-        Ok(if ty == EntityType::Task {
-            trail_file_format::parse_task(text, schema, body_in_conflict)?
-        } else {
-            trail_file_format::parse_project(text, body_in_conflict)?
+        Ok(match file_type {
+            FileType::Task => trail_file_format::parse_task(text, schema, body_in_conflict)?,
+            FileType::Project => trail_file_format::parse_project(text, body_in_conflict)?,
         })
     };
     let edited = parse(bytes, base_file.body_in_conflict)?;
@@ -207,7 +211,7 @@ fn compare_file(
             || latest.projection.value_for(&part) != Some(assignment.clone().into())
     });
     let mut assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
-    if ty == EntityType::Task
+    if matches!(file_type, FileType::Task)
         && let Some((field, value)) = trail_task::plan_resolution_change(
             schema,
             |key| latest.projection.fields.get(key),
@@ -221,7 +225,7 @@ fn compare_file(
         assignments.insert(0, Assignment::Field { field, value });
     }
     Ok(FileEdit {
-        entity_type: ty,
+        file_type,
         assignments,
     })
 }
