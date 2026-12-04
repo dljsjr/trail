@@ -2,9 +2,10 @@ mod messages;
 
 use std::path::Path;
 
-use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap};
+use trail_backend::{BLOB_MODE, Commit, CommitMeta, Entry, Swap};
 use trail_backend_gix::Git;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_testkit::Fixture;
 
@@ -16,7 +17,7 @@ const META: CommitMeta<'static> = CommitMeta {
 };
 const TASKS: StoreRef = StoreRef::Entity(EntityType::Task);
 
-fn exercise_cas<B: Backend>(backend: &B) -> B::Id {
+fn exercise_cas(backend: &Git) -> ObjectId {
     let guard = backend.lock(|_| {}).unwrap();
     let bytes = b"first blob\n";
     let blob = backend.write_blob(&guard, bytes).unwrap();
@@ -113,7 +114,7 @@ fn git_reads_objects_and_moves_only_the_expected_ref() {
     );
 }
 
-fn refuses_to_confirm_a_commit_whose_parent_cannot_be_read<B: Backend>(backend: &B, gone: B::Id) {
+fn refuses_to_confirm_a_commit_whose_parent_cannot_be_read(backend: &Git, gone: ObjectId) {
     let guard = backend.lock(|_| {}).unwrap();
     let tree = backend.write_tree(&guard, vec![]).unwrap();
     let commit = Commit {

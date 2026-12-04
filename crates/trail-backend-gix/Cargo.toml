@@ -18,9 +18,10 @@ trail-fsync = { path = "../trail-fsync" }
 trail-layout = { path = "../trail-layout" }
 trail-lock = { path = "../trail-lock" }
 trail-object-id = { path = "../trail-object-id" }
+trail-op = { path = "../trail-op" }
 trail-repo-check = { path = "../trail-repo-check" }
 
 [dev-dependencies]
 trail-discover = { path = "../trail-discover" }
-trail-op = { path = "../trail-op" }
+
 trail-testkit = { path = "../trail-testkit" }

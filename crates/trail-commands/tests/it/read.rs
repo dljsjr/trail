@@ -1,7 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use trail_backend::Backend;
 use trail_commands::{
     FilesByPath, HandEdits, ReadCheck, Session, StoreView, TaskFiles, TaskFilesError, TaskFilter,
 };

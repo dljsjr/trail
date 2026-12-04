@@ -38,7 +38,7 @@ pub enum Error {
     Session(#[from] trail_commands::Error),
 }
 
-pub type GitSession<R> = Session<Git, GitClone, R>;
+pub type GitSession<R> = Session<GitClone, R>;
 
 pub struct GitClone {
     checked: Arc<Checked>,

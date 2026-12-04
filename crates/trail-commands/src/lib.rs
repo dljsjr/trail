@@ -8,10 +8,12 @@ use std::{
 };
 
 use state::State;
-use trail_backend::{Backend, CommitMeta};
+use trail_backend::CommitMeta;
+use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
+use trail_object_id::ObjectId;
 use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
 
@@ -181,9 +183,9 @@ impl TaskFiles for () {
     }
 }
 
-pub struct Session<B: Backend, C, R> {
-    store: Store<B>,
-    observer: Box<dyn RefObserver<B::Id>>,
+pub struct Session<C, R> {
+    store: Store,
+    observer: Box<dyn RefObserver<ObjectId>>,
     clone_config: C,
     task_files: R,
     schema: Schema,
@@ -191,9 +193,9 @@ pub struct Session<B: Backend, C, R> {
     notices: Vec<Notice>,
 }
 
-impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
+impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn init(
-        backend: B,
+        backend: Git,
         clone_config: C,
         task_files: R,
         minimum: MinKeyLength,
@@ -207,7 +209,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
     }
 
     pub fn open(
-        store: Store<B>,
+        store: Store,
         clone_config: C,
         task_files: R,
         waiting: impl Fn(&dyn Display) + 'static,
@@ -224,7 +226,7 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
     }
 
     /// Has `observer` hear of every ref movement of this session's writes.
-    pub fn observing(mut self, observer: Box<dyn RefObserver<B::Id>>) -> Self {
+    pub fn observing(mut self, observer: Box<dyn RefObserver<ObjectId>>) -> Self {
         self.observer = observer;
         self
     }

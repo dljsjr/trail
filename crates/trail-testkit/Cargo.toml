@@ -11,6 +11,7 @@ publish.workspace = true
 layer = "none"
 
 [dependencies]
+trail-object-id = { path = "../trail-object-id" }
 gix.workspace = true
 tempfile.workspace = true
 trail-backend = { path = "../trail-backend" }

@@ -3,13 +3,14 @@
 
 use std::{convert::Infallible, path::PathBuf};
 
-use trail_backend::{Backend, CommitMeta, Swap};
+use trail_backend::{CommitMeta, Swap};
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_conflict_detect::detect;
 use trail_fsync::Durability;
 use trail_layout::StoreRef;
 use trail_log::Log;
+use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_opindex::OpIndex;
 use trail_payload::{ConflictKind, Part};
@@ -26,18 +27,18 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Write",
 };
 
-type Id = <Git as Backend>::Id;
+type Id = ObjectId;
 
 struct Detect {
     index: PathBuf,
 }
 
-impl MergeObserver<Git> for Detect {
+impl MergeObserver for Detect {
     type Error = Infallible;
 
     fn augment(
         &mut self,
-        store: &Store<Git>,
+        store: &Store,
         log: MergeLog<'_, Id>,
     ) -> Result<Vec<Record>, Self::Error> {
         let merged = Log::new(log.entity_type, log.records.to_vec()).unwrap();
@@ -56,7 +57,7 @@ fn backend(repository: &std::path::Path) -> Git {
 /// Commits `changes` to the task `entity`, or to a new one, and gives the
 /// tasks ref's new tip and the entity.
 fn write(
-    store: &Store<Git>,
+    store: &Store,
     entity: Option<trail_id::EntityId>,
     kind: OpKind,
     payload: &str,

@@ -1,15 +1,17 @@
 use std::collections::BTreeSet;
 
-use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry};
+use trail_backend::{BLOB_MODE, Commit, CommitMeta, Entry};
+use trail_backend_gix::Git;
 use trail_config::{Config, FILE_NAME, MinKeyLength};
 use trail_layout::{RemoteName, StoreRef};
 use trail_nonce::Nonce;
+use trail_object_id::ObjectId;
 
 use crate::{Error, HeldLock, Movement, RefObserver, move_ref};
 
 const REF: StoreRef = StoreRef::Config;
 
-pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
+pub(crate) fn read(backend: &Git) -> Result<Config, Error> {
     let Some(id) = backend.tip(REF).map_err(Error::backend)? else {
         refuse_unjoined_data(backend)?;
         return Err(Error::MissingConfig);
@@ -17,7 +19,7 @@ pub(crate) fn read<B: Backend>(backend: &B) -> Result<Config, Error> {
     read_at(backend, id)
 }
 
-pub(crate) fn read_at<B: Backend>(backend: &B, id: B::Id) -> Result<Config, Error> {
+pub(crate) fn read_at(backend: &Git, id: ObjectId) -> Result<Config, Error> {
     let commit = backend.commit(id).map_err(Error::backend)?;
     if !commit.parents.is_empty() {
         return Err(Error::ConfigParents(id.to_string()));
@@ -46,7 +48,7 @@ pub(crate) fn read_at<B: Backend>(backend: &B, id: B::Id) -> Result<Config, Erro
 /// Refuses a repository without a config that has fetched a remote's Trail
 /// data, which only a sync can join (SDD D26). Names the remotes that a sync
 /// can name, and a ref itself only if no ref names such a remote.
-fn refuse_unjoined_data<B: Backend>(backend: &B) -> Result<(), Error> {
+fn refuse_unjoined_data(backend: &Git) -> Result<(), Error> {
     let mut remotes = BTreeSet::new();
     let mut unnamed = None;
     for name in backend.tracking_refs().map_err(Error::backend)? {
@@ -68,7 +70,7 @@ fn refuse_unjoined_data<B: Backend>(backend: &B) -> Result<(), Error> {
     }
 }
 
-pub(crate) fn refuse_orphaned_refs<B: Backend>(backend: &B) -> Result<(), Error> {
+pub(crate) fn refuse_orphaned_refs(backend: &Git) -> Result<(), Error> {
     let mut orphaned = backend
         .entity_tips()
         .map_err(Error::backend)?
@@ -83,12 +85,12 @@ pub(crate) fn refuse_orphaned_refs<B: Backend>(backend: &B) -> Result<(), Error>
     Ok(())
 }
 
-pub(crate) fn create<'a, B: Backend + 'a>(
-    backend: &B,
-    lock: &HeldLock<'a, B>,
+pub(crate) fn create<'a>(
+    backend: &Git,
+    lock: &HeldLock<'a>,
     min_key_length: MinKeyLength,
     meta: &CommitMeta<'_>,
-    observer: &mut dyn RefObserver<B::Id>,
+    observer: &mut dyn RefObserver<ObjectId>,
 ) -> Result<Config, Error> {
     if backend.tip(REF).map_err(Error::backend)?.is_some() {
         return Err(Error::AlreadyInitialized);

@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use trail_backend::Backend;
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -30,22 +29,22 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub fn read<B: Backend>(store: &Store<B>) -> Result<Self, Error> {
+    pub fn read(store: &Store) -> Result<Self, Error> {
         let identities = store.snapshot(EntityType::Identity)?;
         let projects = store.snapshot(EntityType::Project)?;
         let tasks = store.snapshot(EntityType::Task)?;
         Self::from_snapshots(store, identities, projects, tasks)
     }
 
-    pub fn read_at<B: Backend>(store: &Store<B>, tips: &StoreTips) -> Result<Self, Error> {
+    pub fn read_at(store: &Store, tips: &StoreTips) -> Result<Self, Error> {
         let identities = store.snapshot_at(EntityType::Identity, parse_tip(&tips.identities)?)?;
         let projects = store.snapshot_at(EntityType::Project, parse_tip(&tips.projects)?)?;
         let tasks = store.snapshot_at(EntityType::Task, parse_tip(&tips.tasks)?)?;
         Self::from_snapshots(store, identities, projects, tasks)
     }
 
-    pub fn check_recorded_tips<B: Backend>(
-        store: &Store<B>,
+    pub fn check_recorded_tips(
+        store: &Store,
         recorded: &StoreTips,
         current: &StoreTips,
     ) -> Result<(), Error> {
@@ -63,11 +62,11 @@ impl State {
         Ok(())
     }
 
-    fn from_snapshots<B: Backend>(
-        store: &Store<B>,
-        identities: Snapshot<'_, B>,
-        projects: Snapshot<'_, B>,
-        tasks: Snapshot<'_, B>,
+    fn from_snapshots(
+        store: &Store,
+        identities: Snapshot<'_>,
+        projects: Snapshot<'_>,
+        tasks: Snapshot<'_>,
     ) -> Result<Self, Error> {
         let tips = StoreTips {
             identities: identities.tip().map(|tip| tip.to_string()),
@@ -302,10 +301,7 @@ fn parse_tip<I: std::str::FromStr>(tip: &Option<String>) -> Result<Option<I>, Er
         .transpose()
 }
 
-fn load<B: Backend>(
-    ty: EntityType,
-    snapshot: &Snapshot<'_, B>,
-) -> Result<BTreeMap<EntityId, Entity>, Error> {
+fn load(ty: EntityType, snapshot: &Snapshot<'_>) -> Result<BTreeMap<EntityId, Entity>, Error> {
     snapshot
         .logs()?
         .into_iter()

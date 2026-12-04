@@ -10,13 +10,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use trail_backend::{Backend, CommitMeta};
+use trail_backend::CommitMeta;
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_opindex::{Causality, OpIndex, Recorder};
 use trail_store::{Movement, NewOperation, RefObserver, Store};
@@ -119,7 +120,7 @@ fn milliseconds(time: Duration) -> String {
     format!("{:.3} ms", time.as_secs_f64() * 1000.0)
 }
 
-fn init(repository: &Path) -> Result<Store<Git>> {
+fn init(repository: &Path) -> Result<Store> {
     let status = Command::new("git")
         .args(["init", "--quiet"])
         .arg(repository)
@@ -138,7 +139,7 @@ fn init(repository: &Path) -> Result<Store<Git>> {
     )?)
 }
 
-fn tip<B: Backend>(store: &Store<B>) -> Result<B::Id> {
+fn tip(store: &Store) -> Result<ObjectId> {
     store
         .tip(StoreRef::Entity(TASKS))?
         .ok_or_else(|| "the history has no task".into())
@@ -157,7 +158,7 @@ fn operation(kind: OpKind, payload: CanonicalObject) -> Result<NewOperation> {
     })
 }
 
-fn create_tasks(store: &Store<Git>, tasks: usize) -> Result<Vec<EntityId>> {
+fn create_tasks(store: &Store, tasks: usize) -> Result<Vec<EntityId>> {
     let lock = store.lock(|_| {})?;
     let mut txn = lock.txn(TASKS)?;
     let ids = (0..tasks)
@@ -192,10 +193,10 @@ fn change(number: usize) -> Result<NewOperation> {
 }
 
 fn write(
-    store: &Store<Git>,
+    store: &Store,
     task: EntityId,
     change: NewOperation,
-    observer: &mut dyn RefObserver<<Git as Backend>::Id>,
+    observer: &mut dyn RefObserver<ObjectId>,
 ) -> Result<()> {
     let lock = store.lock(|_| {})?;
     let mut txn = lock.txn(TASKS)?;
@@ -204,7 +205,7 @@ fn write(
     Ok(())
 }
 
-fn busy_records(store: &Store<Git>, task: EntityId) -> Result<Vec<Record>> {
+fn busy_records(store: &Store, task: EntityId) -> Result<Vec<Record>> {
     let log = store
         .snapshot(TASKS)?
         .log(&TASKS.as_str().parse()?, task)?

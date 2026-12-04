@@ -1,9 +1,12 @@
 use std::{error::Error as StdError, fmt::Display};
 
-use trail_backend::{Backend, CommitMeta, Swap, TrackingTips};
+use trail_backend::{CommitMeta, Swap, TrackingTips};
+use trail_backend_gix::Git;
+use trail_backend_gix::Guard;
 use trail_config::{Config, ConfigMatch, MinKeyLength, compare};
 use trail_id::{EntityId, OpId};
 use trail_layout::{RemoteName, StoreRef};
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, OpKind, Record};
 
 mod added;
@@ -18,8 +21,8 @@ pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver};
 pub use snapshot::{Snapshot, StoredLog};
 pub use transaction::{Locked, NewOperation, Receipt, Txn};
 
-pub struct Store<B> {
-    backend: B,
+pub struct Store {
+    backend: Git,
     config: Config,
 }
 
@@ -225,18 +228,18 @@ impl Error {
     }
 }
 
-impl<B: Backend> Store<B> {
-    pub fn open(backend: B) -> Result<Self, Error> {
+impl Store {
+    pub fn open(backend: Git) -> Result<Self, Error> {
         let config = shared::read(&backend)?;
         Ok(Self { backend, config })
     }
 
     pub fn init(
-        backend: B,
+        backend: Git,
         min_key_length: MinKeyLength,
         meta: &CommitMeta<'_>,
         waiting: impl Fn(&dyn Display),
-        observer: &mut dyn RefObserver<B::Id>,
+        observer: &mut dyn RefObserver<ObjectId>,
     ) -> Result<Self, Error> {
         let config = {
             let lock = HeldLock::acquire(&backend, waiting)?;
@@ -246,11 +249,11 @@ impl<B: Backend> Store<B> {
     }
 
     pub fn open_or_join(
-        backend: B,
+        backend: Git,
         remote: &RemoteName,
-        tracking: &TrackingTips<B::Id>,
+        tracking: &TrackingTips<ObjectId>,
         waiting: impl Fn(&dyn Display),
-        observer: &mut dyn RefObserver<B::Id>,
+        observer: &mut dyn RefObserver<ObjectId>,
     ) -> Result<(Self, bool), Error> {
         let name = StoreRef::Config;
         if let Some(id) = backend.tip(name).map_err(Error::backend)? {
@@ -282,8 +285,8 @@ impl<B: Backend> Store<B> {
     pub fn compare_config(
         &self,
         remote: &RemoteName,
-        tracking: &TrackingTips<B::Id>,
-    ) -> Result<ConfigMatch<B::Id>, Error> {
+        tracking: &TrackingTips<ObjectId>,
+    ) -> Result<ConfigMatch<ObjectId>, Error> {
         compare_config(remote, self.tip(StoreRef::Config)?, tracking)
     }
 
@@ -291,7 +294,7 @@ impl<B: Backend> Store<B> {
         self.config
     }
 
-    pub fn tip(&self, name: StoreRef) -> Result<Option<B::Id>, Error> {
+    pub fn tip(&self, name: StoreRef) -> Result<Option<ObjectId>, Error> {
         self.backend.tip(name).map_err(Error::backend)
     }
 }
@@ -317,13 +320,13 @@ fn compare_config<I: Copy + Eq>(
 type Report<'a> = Box<dyn Fn(&dyn Display) + 'a>;
 
 /// The writer lock, with where to report what a write under it waits for.
-struct HeldLock<'a, B: Backend + 'a> {
-    guard: B::Guard<'a>,
+struct HeldLock<'a> {
+    guard: Guard,
     waiting: Report<'a>,
 }
 
-impl<'a, B: Backend> HeldLock<'a, B> {
-    fn acquire(backend: &'a B, waiting: impl Fn(&dyn Display) + 'a) -> Result<Self, Error> {
+impl<'a> HeldLock<'a> {
+    fn acquire(backend: &'a Git, waiting: impl Fn(&dyn Display) + 'a) -> Result<Self, Error> {
         let guard = backend
             .lock(|message| waiting(message))
             .map_err(Error::backend)?;
@@ -337,14 +340,14 @@ impl<'a, B: Backend> HeldLock<'a, B> {
 /// The commit routine's last steps: every store ref moves here (invariant 8).
 /// When the gc guard fails, the ref may have moved although the observer did
 /// not hear of it, so no observer may count on hearing of every movement.
-fn move_ref<'a, B: Backend + 'a>(
-    backend: &B,
-    lock: &HeldLock<'a, B>,
+fn move_ref<'a>(
+    backend: &Git,
+    lock: &HeldLock<'a>,
     name: StoreRef,
-    old: Option<B::Id>,
-    new: B::Id,
+    old: Option<ObjectId>,
+    new: ObjectId,
     movement: Movement<'_>,
-    observer: &mut dyn RefObserver<B::Id>,
+    observer: &mut dyn RefObserver<ObjectId>,
 ) -> Result<(), Error> {
     match backend
         .compare_and_swap(&lock.guard, name, old, new)

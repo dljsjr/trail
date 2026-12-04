@@ -8,10 +8,9 @@ use std::{
     time::Duration,
 };
 
-use trail_backend::Backend;
-use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, OpKind};
 use trail_store::{Error, NewOperation, Receipt, Store};
 use trail_testkit::Fixture;
@@ -93,13 +92,13 @@ fn survives_git_gc_prune_now(durability: &'static str) {
 
 /// Appends a task while `gc.pid` names a running process, this one, and runs
 /// `meanwhile` once the write waits for it. Then the gc is gone.
-fn write_beside_a_gc<B: Backend>(
-    store: &Store<B>,
+fn write_beside_a_gc(
+    store: &Store,
     fixture: &Fixture,
     repo: &Path,
-    observer: &mut Observer<B::Id>,
+    observer: &mut Observer<ObjectId>,
     meanwhile: impl Fn(),
-) -> Result<Receipt<B::Id>, Error> {
+) -> Result<Receipt<ObjectId>, Error> {
     let gc_pid = repo.join(".git/gc.pid");
     fs::write(&gc_pid, format!("{} {}", std::process::id(), host(fixture))).unwrap();
     let locked = store.lock(|_: &dyn Display| {
@@ -125,7 +124,7 @@ fn rev_parse(fixture: &Fixture, repo: &Path, revision: &str) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-fn initialized(fixture: &Fixture) -> (PathBuf, Store<Git>) {
+fn initialized(fixture: &Fixture) -> (PathBuf, Store) {
     let repo = fixture.git_repo("repo");
     let store = Store::init(
         open_git(&repo),

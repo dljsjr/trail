@@ -1,9 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
-use trail_backend::Backend;
-use trail_backend_gix::Git;
 use trail_commands::Session;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_store::{Movement, RefObserver};
 use trail_testkit::GixFixture;
@@ -13,14 +12,8 @@ use crate::{CloneConfig, project};
 #[derive(Clone, Default)]
 struct Writes(Rc<RefCell<Vec<(StoreRef, usize)>>>);
 
-impl RefObserver<<Git as Backend>::Id> for Writes {
-    fn moved(
-        &mut self,
-        name: StoreRef,
-        _: Option<<Git as Backend>::Id>,
-        _: <Git as Backend>::Id,
-        movement: Movement<'_>,
-    ) {
+impl RefObserver<ObjectId> for Writes {
+    fn moved(&mut self, name: StoreRef, _: Option<ObjectId>, _: ObjectId, movement: Movement<'_>) {
         let Movement::Write { appended } = movement else {
             panic!("a command only writes: {movement:?}");
         };

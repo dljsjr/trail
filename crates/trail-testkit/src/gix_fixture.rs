@@ -38,7 +38,6 @@ impl GixFixture {
 
 #[cfg(test)]
 mod tests {
-    use trail_backend::Backend;
 
     use super::GixFixture;
 

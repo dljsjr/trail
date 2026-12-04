@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 mod tests;
 
-use trail_backend::Backend;
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
+use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_payload::{Assignment, Create, Part, Resolution, Resolve, Target};
 use trail_schema::Schema;
@@ -44,9 +44,9 @@ struct EditAccess<'a> {
 }
 
 impl Change<'_> {
-    fn stage<B: Backend>(
+    fn stage(
         self,
-        txn: &mut Txn<'_, '_, B>,
+        txn: &mut Txn<'_, '_>,
         ty: EntityType,
         author: Option<EntityId>,
         ts: u64,
@@ -162,18 +162,18 @@ fn validate(ty: EntityType, previous: Option<&Log>, staged: &[Record]) -> Result
     Ok(entity)
 }
 
-struct Author<'a, 'store, B: Backend> {
+struct Author<'a, 'store> {
     id: EntityId,
     name: String,
     email: String,
-    pending: Option<Txn<'a, 'store, B>>,
+    pending: Option<Txn<'a, 'store>>,
 }
 
-impl<'a, 'store, B: Backend> Author<'a, 'store, B> {
+impl<'a, 'store> Author<'a, 'store> {
     fn load(
         config: &impl IdentityConfig,
         access: EditAccess<'_>,
-        lock: &'a Locked<'store, B>,
+        lock: &'a Locked<'store>,
         ts: u64,
     ) -> Result<Self, Error> {
         if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
@@ -221,7 +221,7 @@ impl<'a, 'store, B: Backend> Author<'a, 'store, B> {
     fn commit_identity(
         &mut self,
         config: &impl IdentityConfig,
-        observer: &mut dyn RefObserver<B::Id>,
+        observer: &mut dyn RefObserver<ObjectId>,
         ts: u64,
     ) -> Result<(), Error> {
         if let Some(pending) = self.pending.take() {
@@ -232,8 +232,8 @@ impl<'a, 'store, B: Backend> Author<'a, 'store, B> {
     }
     fn commit(
         &self,
-        txn: Txn<'_, '_, B>,
-        observer: &mut dyn RefObserver<B::Id>,
+        txn: Txn<'_, '_>,
+        observer: &mut dyn RefObserver<ObjectId>,
         ts: u64,
         message: &str,
     ) -> Result<(), Error> {
@@ -242,10 +242,10 @@ impl<'a, 'store, B: Backend> Author<'a, 'store, B> {
     }
 }
 
-pub(crate) struct LockedSession<'a, B: Backend, C, R> {
-    pub store: &'a trail_store::Store<B>,
-    pub lock: Locked<'a, B>,
-    pub observer: &'a mut dyn RefObserver<B::Id>,
+pub(crate) struct LockedSession<'a, C, R> {
+    pub store: &'a trail_store::Store,
+    pub lock: Locked<'a>,
+    pub observer: &'a mut dyn RefObserver<ObjectId>,
     pub config: &'a C,
     pub task_files: &'a mut R,
     pub schema: &'a Schema,
@@ -254,7 +254,7 @@ pub(crate) struct LockedSession<'a, B: Backend, C, R> {
     pub held: HeldFiles,
 }
 
-impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
+impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     fn edit_access(&self) -> EditAccess<'_> {
         EditAccess {
             state: &self.state,
@@ -325,28 +325,28 @@ impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
     }
 }
 
-impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
-    pub(crate) fn lock(&mut self) -> Result<LockedSession<'_, B, C, R>, Error> {
+impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
+    pub(crate) fn lock(&mut self) -> Result<LockedSession<'_, C, R>, Error> {
         self.lock_with(|_, _| Ok(())).map(|(session, ())| session)
     }
 
     pub(crate) fn lock_with<T>(
         &mut self,
-        check: impl FnOnce(&trail_store::Store<B>, &Locked<'_, B>) -> Result<T, Error>,
-    ) -> Result<(LockedSession<'_, B, C, R>, T), Error> {
+        check: impl FnOnce(&trail_store::Store, &Locked<'_>) -> Result<T, Error>,
+    ) -> Result<(LockedSession<'_, C, R>, T), Error> {
         self.lock_before(check, true)
     }
 
-    pub(crate) fn lock_for_read(&mut self) -> Result<LockedSession<'_, B, C, R>, Error> {
+    pub(crate) fn lock_for_read(&mut self) -> Result<LockedSession<'_, C, R>, Error> {
         self.lock_before(|_, _| Ok(()), false)
             .map(|(session, ())| session)
     }
 
     fn lock_before<T>(
         &mut self,
-        check: impl FnOnce(&trail_store::Store<B>, &Locked<'_, B>) -> Result<T, Error>,
+        check: impl FnOnce(&trail_store::Store, &Locked<'_>) -> Result<T, Error>,
         warn: bool,
-    ) -> Result<(LockedSession<'_, B, C, R>, T), Error> {
+    ) -> Result<(LockedSession<'_, C, R>, T), Error> {
         let lock = self.store.lock(&self.waiting)?;
         let checked = check(&self.store, &lock)?;
         let state = State::read(&self.store)?;

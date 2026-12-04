@@ -4,7 +4,6 @@ use std::{
     sync::Arc,
 };
 
-use trail_backend::Backend;
 use trail_file_format::ParsedFile;
 use trail_hand_edits::{FileContext, FileKeys, FileKind, IdentityKey};
 use trail_held_reason::{Diagnostic, RefusalKind};
@@ -238,7 +237,7 @@ fn open_note(state: &State, id: OpId) -> Result<Option<NoteResolution>, FileRefu
     Ok(None)
 }
 
-impl<B: Backend, C: IdentityConfig, R: TaskFiles> LockedSession<'_, B, C, R> {
+impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn import_hand_edits(&mut self) -> Result<(), Error> {
         let tip_contents = self
             .task_files

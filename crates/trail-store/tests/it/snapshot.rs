@@ -1,4 +1,5 @@
-use trail_backend::{BLOB_MODE, Backend, Commit, Entry, Swap, TREE_MODE};
+use trail_backend::{BLOB_MODE, Commit, Entry, Swap, TREE_MODE};
+use trail_backend_gix::Git;
 
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
@@ -11,7 +12,7 @@ use crate::{GOOD_CONFIG, META, open_git, raw_ref};
 
 const TASKS: StoreRef = StoreRef::Entity(EntityType::Task);
 
-fn stored<B: Backend>(backend: B, path: &[&str], mode: u16, chunk: Option<&Record>) -> Store<B> {
+fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Store {
     raw_ref(
         &backend,
         StoreRef::Config,
@@ -71,7 +72,7 @@ fn future() -> Record {
     Record::parse(br#"{"lamport":1,"op":"create","payload":{},"type":"future","v":2}"#).unwrap()
 }
 
-fn reads_unknown_type<B: Backend>(backend: B) {
+fn reads_unknown_type(backend: Git) {
     let record = future();
     let ty = record.entity_type().parse().unwrap();
     let id = record.entity();
@@ -90,7 +91,7 @@ fn reads_unknown_type<B: Backend>(backend: B) {
     assert_eq!(logs[0].records, [record]);
 }
 
-fn refuses_invalid_tree<B: Backend>(fresh: impl Fn() -> B) {
+fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
     let record = future();
     let id: EntityId = "0000000000000000000000000000000000000000000000000000"
         .parse()

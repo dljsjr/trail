@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use trail_backend::{BLOB_MODE, Backend, Entry, TREE_MODE};
+use trail_backend::{BLOB_MODE, Entry, TREE_MODE};
+use trail_backend_gix::Git;
+use trail_backend_gix::Guard;
+use trail_object_id::ObjectId;
 
 use crate::Error;
 
@@ -21,7 +24,7 @@ enum Edit<I> {
     BlobRef(I),
 }
 
-impl<I: Copy> TreeEdits<I> {
+impl TreeEdits<ObjectId> {
     pub fn new() -> Self {
         Self {
             base: Base::Inherit,
@@ -48,12 +51,12 @@ impl<I: Copy> TreeEdits<I> {
         self.base = Base::Empty;
     }
 
-    pub fn graft<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>, tree: I) {
+    pub fn graft<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>, tree: ObjectId) {
         self.replace();
         self.descend(path).base = Base::Grafted(tree);
     }
 
-    pub fn blob_ref(&mut self, name: &[u8], id: I) {
+    pub fn blob_ref(&mut self, name: &[u8], id: ObjectId) {
         self.children.insert(name.to_vec(), Edit::BlobRef(id));
     }
 
@@ -65,12 +68,12 @@ impl<I: Copy> TreeEdits<I> {
             .insert(name.to_vec(), Edit::Blob(bytes));
     }
 
-    pub fn write<B: Backend<Id = I>>(
+    pub fn write(
         self,
-        backend: &B,
-        guard: &B::Guard<'_>,
-        inherited: Option<I>,
-    ) -> Result<I, Error> {
+        backend: &Git,
+        guard: &Guard,
+        inherited: Option<ObjectId>,
+    ) -> Result<ObjectId, Error> {
         let base = match self.base {
             Base::Empty => None,
             Base::Inherit => inherited,

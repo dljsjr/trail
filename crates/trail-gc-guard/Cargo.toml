@@ -11,9 +11,11 @@ publish.workspace = true
 layer = "storage"
 
 [dependencies]
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-object-id = { path = "../trail-object-id" }
 rustix = { workspace = true, features = ["process", "system"] }
 thiserror.workspace = true
-trail-backend = { path = "../trail-backend" }
+
 trail-layout = { path = "../trail-layout" }
 
 [dev-dependencies]

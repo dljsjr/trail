@@ -1,4 +1,3 @@
-use trail_backend::Backend;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
@@ -21,7 +20,7 @@ pub struct TaskFilter<'a> {
     pub parent: Option<&'a TaskRef>,
 }
 
-impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
+impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn task_create(
         &mut self,
         project: &ProjectKey,

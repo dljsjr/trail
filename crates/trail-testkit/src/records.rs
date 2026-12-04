@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
-use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap, TREE_MODE};
+use trail_backend::{BLOB_MODE, Commit, CommitMeta, Entry, Swap, TREE_MODE};
+use trail_backend_gix::{Git, Guard};
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
 use trail_name_grammar::TypeName;
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 use trail_store::{Snapshot, Store};
 
@@ -17,12 +19,12 @@ const META: CommitMeta<'static> = CommitMeta {
 /// Adds `records`, which all belong to one entity, to its log with none of the
 /// checks that a writer makes, as a merge or a newer version of Trail would.
 /// `open` gives a backend of the repository that holds the store.
-pub fn append_records<B: Backend>(open: impl Fn() -> B, records: &[Record]) {
+pub fn append_records(open: impl Fn() -> Git, records: &[Record]) {
     append_records_on(open, entity_type(&records[0]), records);
 }
 
 /// Uses a specified ref, so tests can put records of an unknown type on it.
-pub fn append_records_on<B: Backend>(open: impl Fn() -> B, ty: EntityType, records: &[Record]) {
+pub fn append_records_on(open: impl Fn() -> Git, ty: EntityType, records: &[Record]) {
     let store = Store::open(open()).unwrap();
     let backend = open();
     let guard = backend.lock(|_| {}).unwrap();
@@ -36,12 +38,12 @@ pub fn append_records_on<B: Backend>(open: impl Fn() -> B, ty: EntityType, recor
 /// Merges the commit `other` into the entity ref of `ty` as a merge does: a
 /// commit with the parents tip and `other`, whose logs are the union of both
 /// and of `appended` (storage spec 11.1, 12.6). Returns it.
-pub fn merge_commit<B: Backend>(
-    open: impl Fn() -> B,
+pub fn merge_commit(
+    open: impl Fn() -> Git,
     ty: EntityType,
-    other: B::Id,
+    other: ObjectId,
     appended: &[Record],
-) -> B::Id {
+) -> ObjectId {
     let store = Store::open(open()).unwrap();
     let backend = open();
     let guard = backend.lock(|_| {}).unwrap();
@@ -65,7 +67,7 @@ fn entity_type(record: &Record) -> EntityType {
 
 /// Adds `records` to the logs that `logs` holds, each starting from what `ours`
 /// holds of it.
-fn extend<B: Backend>(logs: &mut Logs, ours: &Snapshot<'_, B>, records: Vec<Record>) {
+fn extend(logs: &mut Logs, ours: &Snapshot<'_>, records: Vec<Record>) {
     for record in records {
         let ty: TypeName = record.entity_type().parse().unwrap();
         let entity = record.entity();
@@ -80,14 +82,14 @@ fn extend<B: Backend>(logs: &mut Logs, ours: &Snapshot<'_, B>, records: Vec<Reco
 }
 
 /// Commits `logs` over the tree of `old` and moves the entity ref there.
-fn move_to_commit<B: Backend>(
-    backend: &B,
-    guard: &B::Guard<'_>,
+fn move_to_commit(
+    backend: &Git,
+    guard: &Guard,
     ty: EntityType,
-    old: Option<B::Id>,
+    old: Option<ObjectId>,
     logs: &Logs,
-    parents: Vec<B::Id>,
-) -> B::Id {
+    parents: Vec<ObjectId>,
+) -> ObjectId {
     let mut root = old.map(|tip| backend.commit(tip).unwrap().tree);
     for ((type_name, entity), records) in logs {
         let log = trail_prolly::Log::build(records.clone()).unwrap();
@@ -108,11 +110,7 @@ fn move_to_commit<B: Backend>(
     new
 }
 
-fn write_log<B: Backend>(
-    backend: &B,
-    guard: &B::Guard<'_>,
-    entries: &[trail_prolly::Entry],
-) -> B::Id {
+fn write_log(backend: &Git, guard: &Guard, entries: &[trail_prolly::Entry]) -> ObjectId {
     let entries = entries
         .iter()
         .map(|entry| {
@@ -135,13 +133,13 @@ fn write_log<B: Backend>(
 }
 
 /// The tree `root` with the tree `leaf` at `path`.
-fn graft<B: Backend>(
-    backend: &B,
-    guard: &B::Guard<'_>,
-    root: Option<B::Id>,
+fn graft(
+    backend: &Git,
+    guard: &Guard,
+    root: Option<ObjectId>,
     path: &[&[u8]],
-    leaf: B::Id,
-) -> B::Id {
+    leaf: ObjectId,
+) -> ObjectId {
     let Some((name, rest)) = path.split_first() else {
         return leaf;
     };

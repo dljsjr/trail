@@ -15,7 +15,9 @@ use rustix::{
     io::Errno,
     process::{Pid, test_kill_process},
 };
-use trail_backend::Backend;
+use trail_backend_gix::{Git, Guard};
+use trail_object_id::ObjectId;
+
 use trail_layout::StoreRef;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -98,11 +100,11 @@ impl Display for Gc {
 /// deleted, and checks that `name` still holds `new`.
 ///
 /// After an error the ref may have moved all the same.
-pub fn confirm<B: Backend>(
-    backend: &B,
-    guard: &B::Guard<'_>,
+pub fn confirm(
+    backend: &Git,
+    guard: &Guard,
     name: StoreRef,
-    new: B::Id,
+    new: ObjectId,
     waiting: &dyn Fn(&dyn Display),
 ) -> Result<(), Error> {
     if let Some(path) = backend.gc_pid() {

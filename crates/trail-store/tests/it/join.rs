@@ -1,8 +1,10 @@
 use std::cell::RefCell;
 
-use trail_backend::{BLOB_MODE, Backend, Commit, Entry, Swap, TrackingTips};
+use trail_backend::{BLOB_MODE, Commit, Entry, Swap, TrackingTips};
+use trail_backend_gix::Git;
 use trail_config::{Config, ConfigMismatch};
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_store::{Error, Store};
 
 use trail_testkit::{Fixture, GixFixture};
@@ -157,7 +159,7 @@ fn tracking_config<I>(id: I) -> TrackingTips<I> {
     [(b"config".to_vec(), id)].into_iter().collect()
 }
 
-fn candidate<B: Backend>(backend: &B, bytes: &[u8]) -> B::Id {
+fn candidate(backend: &Git, bytes: &[u8]) -> ObjectId {
     let guard = backend.lock(|_| {}).unwrap();
     let id = backend.write_blob(&guard, bytes).unwrap();
     let tree = backend

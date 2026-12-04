@@ -1,10 +1,9 @@
-use trail_backend::Backend;
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 
 use crate::{Error, IdentityConfig, ProjectView, Session, TaskFiles, state::State, write};
 
-impl<B: Backend, C: IdentityConfig, R: TaskFiles> Session<B, C, R> {
+impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
         let (id, view) = self.write(|state, _, _| {
             if state.project_keys.values().any(|key| key == draft.key()) {

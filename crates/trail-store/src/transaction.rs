@@ -1,10 +1,11 @@
 use std::{collections::BTreeMap, fmt::Display};
 
-use trail_backend::{Backend, Commit, CommitMeta};
+use trail_backend::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
 use trail_name_grammar::TypeName;
 use trail_nonce::Nonce;
+use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_prolly::Tail;
 
@@ -13,17 +14,17 @@ use crate::{
     tree_edits::TreeEdits,
 };
 
-pub struct Locked<'a, B: Backend> {
-    pub(crate) store: &'a Store<B>,
-    pub(crate) lock: HeldLock<'a, B>,
+pub struct Locked<'a> {
+    pub(crate) store: &'a Store,
+    pub(crate) lock: HeldLock<'a>,
 }
 
-pub struct Txn<'a, 'store, B: Backend> {
-    locked: &'a Locked<'store, B>,
-    snapshot: Snapshot<'store, B>,
+pub struct Txn<'a, 'store> {
+    locked: &'a Locked<'store>,
+    snapshot: Snapshot<'store>,
     entity_type: EntityType,
     type_name: TypeName,
-    pending: BTreeMap<EntityId, Pending<B::Id>>,
+    pending: BTreeMap<EntityId, Pending<ObjectId>>,
 }
 
 struct Pending<I> {
@@ -51,16 +52,16 @@ pub struct Receipt<I> {
     pub new: I,
 }
 
-impl<B: Backend> Store<B> {
+impl Store {
     /// `waiting` reports what the lock, or a write under it, waits for.
-    pub fn lock<'a>(&'a self, waiting: impl Fn(&dyn Display) + 'a) -> Result<Locked<'a, B>, Error> {
+    pub fn lock<'a>(&'a self, waiting: impl Fn(&dyn Display) + 'a) -> Result<Locked<'a>, Error> {
         let lock = HeldLock::acquire(&self.backend, waiting)?;
         Ok(Locked { store: self, lock })
     }
 }
 
-impl<'store, B: Backend> Locked<'store, B> {
-    pub fn txn(&self, ty: EntityType) -> Result<Txn<'_, 'store, B>, Error> {
+impl<'store> Locked<'store> {
+    pub fn txn(&self, ty: EntityType) -> Result<Txn<'_, 'store>, Error> {
         let snapshot = self.store.snapshot(ty)?;
         Ok(Txn {
             locked: self,
@@ -72,7 +73,7 @@ impl<'store, B: Backend> Locked<'store, B> {
     }
 }
 
-impl<B: Backend> Txn<'_, '_, B> {
+impl Txn<'_, '_> {
     /// Stage operations for one entity. `None` starts a new log with a create.
     /// Validate the returned records against payload and domain rules before commit.
     pub fn append(
@@ -161,8 +162,8 @@ impl<B: Backend> Txn<'_, '_, B> {
     pub fn commit(
         self,
         meta: &CommitMeta<'_>,
-        observer: &mut dyn RefObserver<B::Id>,
-    ) -> Result<Receipt<B::Id>, Error> {
+        observer: &mut dyn RefObserver<ObjectId>,
+    ) -> Result<Receipt<ObjectId>, Error> {
         if self.pending.is_empty() {
             return Err(Error::EmptyTransaction);
         }

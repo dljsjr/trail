@@ -1,13 +1,13 @@
 //! What a commit holds that another one doesn't, for walks over history
 //! (storage spec 12.1).
 
-use trail_backend::Backend;
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 
 use crate::{Error, Store, snapshot::changed_logs, stored_log};
 
-impl<B: Backend> Store<B> {
-    pub fn parents(&self, commit: B::Id) -> Result<Vec<B::Id>, Error> {
+impl Store {
+    pub fn parents(&self, commit: ObjectId) -> Result<Vec<ObjectId>, Error> {
         Ok(self.backend.commit(commit).map_err(Error::backend)?.parents)
     }
 
@@ -17,8 +17,8 @@ impl<B: Backend> Store<B> {
     pub fn added(
         &self,
         ty: EntityType,
-        old: Option<B::Id>,
-        new: B::Id,
+        old: Option<ObjectId>,
+        new: ObjectId,
     ) -> Result<Vec<Record>, Error> {
         let tree = |id| {
             self.backend

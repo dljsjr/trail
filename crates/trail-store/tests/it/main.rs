@@ -9,10 +9,11 @@ mod transaction;
 
 use std::path::Path;
 
-use trail_backend::{BLOB_MODE, Backend, Commit, CommitMeta, Entry, Swap};
+use trail_backend::{BLOB_MODE, Commit, CommitMeta, Entry, Swap};
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_store::{Error, Movement, RefObserver, Store};
 use trail_testkit::{Fixture, GixFixture};
@@ -50,7 +51,7 @@ fn open_git(path: &Path) -> Git {
     .unwrap()
 }
 
-fn creates_only_the_immutable_config_ref<B: Backend>(fresh: impl Fn() -> B) {
+fn creates_only_the_immutable_config_ref(fresh: impl Fn() -> Git) {
     assert!(matches!(Store::open(fresh()), Err(Error::MissingConfig)));
     let mut observed = Observer(Vec::new());
     let store = Store::init(
@@ -70,14 +71,14 @@ fn creates_only_the_immutable_config_ref<B: Backend>(fresh: impl Fn() -> B) {
     }
 }
 
-fn raw_ref<B: Backend>(
-    backend: &B,
+fn raw_ref(
+    backend: &Git,
     name: StoreRef,
     bytes: &[u8],
     mode: u16,
     extra: bool,
-    parents: Vec<B::Id>,
-) -> B::Id {
+    parents: Vec<ObjectId>,
+) -> ObjectId {
     let guard = backend.lock(|_| {}).unwrap();
     let id = backend.write_blob(&guard, bytes).unwrap();
     let mut entries = vec![Entry {
@@ -105,7 +106,7 @@ fn raw_ref<B: Backend>(
     commit
 }
 
-fn refuses_to_claim_orphaned_entity_refs<B: Backend>(backend: B) {
+fn refuses_to_claim_orphaned_entity_refs(backend: Git) {
     let name = StoreRef::Entity(EntityType::Task);
     raw_ref(&backend, name, b"content", BLOB_MODE, false, vec![]);
     let err = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ())
@@ -125,7 +126,7 @@ fn git_refuses_to_claim_orphaned_entity_refs() {
     assert_eq!(open_git(&repo).tip(StoreRef::Config).unwrap(), None);
 }
 
-fn refuses_invalid_config_commits<B: Backend>(fresh: impl Fn() -> B) {
+fn refuses_invalid_config_commits(fresh: impl Fn() -> Git) {
     let good = GOOD_CONFIG;
     for (bytes, mode, extra) in [
         (good, 0o100755, false),
@@ -193,7 +194,7 @@ fn git_refuses_invalid_config_commits() {
     });
 }
 
-fn refuses_reinitialization<B: Backend>(backend: B) -> B::Id {
+fn refuses_reinitialization(backend: Git) -> ObjectId {
     let tip = raw_ref(
         &backend,
         StoreRef::Config,

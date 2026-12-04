@@ -1,20 +1,21 @@
-use trail_backend::{BLOB_MODE, Backend, Swap, TREE_MODE};
+use trail_backend::{BLOB_MODE, Swap, TREE_MODE};
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
+use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_store::{NewOperation, Store};
 use trail_testkit::{GixFixture, merge_commit};
 
 use crate::META;
 
-type GitId = <Git as Backend>::Id;
+type GitId = ObjectId;
 
 const TASKS: EntityType = EntityType::Task;
 const ZERO: &str = "0000000000000000000000000000000000000000000000000000";
 
-fn store(repo: &GixFixture) -> Store<Git> {
+fn store(repo: &GixFixture) -> Store {
     Store::init(repo.open(), MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap()
 }
 
@@ -46,10 +47,10 @@ fn body(text: &str) -> NewOperation {
 
 /// Commits one command on the tasks ref and returns the new tip and what it
 /// appended.
-fn commit<B: Backend>(
-    store: &Store<B>,
+fn commit(
+    store: &Store,
     commands: Vec<(Option<EntityId>, Vec<NewOperation>)>,
-) -> (B::Id, Vec<Record>) {
+) -> (ObjectId, Vec<Record>) {
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn(TASKS).unwrap();
     let mut appended = Vec::new();

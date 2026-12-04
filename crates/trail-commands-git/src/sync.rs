@@ -1,6 +1,5 @@
 use std::{cell::Cell, fmt::Display, rc::Rc, sync::Arc};
 
-use trail_backend::Backend;
 use trail_commands::{Notice, Session, SyncReport, TaskFiles};
 use trail_git_config::PruneExpireWarning;
 use trail_layout::RemoteName;

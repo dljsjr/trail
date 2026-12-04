@@ -5,7 +5,7 @@ mod refs;
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     fmt::Display,
     fs, io,
     path::PathBuf,
@@ -13,10 +13,11 @@ use std::{
 
 use gix::error::ResultExt;
 use gix::objs::{Kind, Write, WriteTo};
-use trail_backend::{Backend, Commit, CommitMeta, Entry, Swap, TrackingTips};
+use trail_backend::{Commit, CommitMeta, Entry, Swap, TrackingTips};
 use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
 use trail_object_id::ObjectId;
+use trail_op::EntityType;
 use trail_repo_check::Checked;
 
 pub struct Git {
@@ -198,12 +199,8 @@ impl Git {
     }
 }
 
-impl Backend for Git {
-    type Id = ObjectId;
-    type Guard<'a> = Guard;
-    type Error = Error;
-
-    fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Self::Guard<'_>, Error> {
+impl Git {
+    pub fn lock(&self, waiting: impl FnOnce(&dyn Display)) -> Result<Guard, Error> {
         fs::create_dir_all(&self.state_dir).map_err(|source| Error::LockDirectory {
             path: self.state_dir.clone(),
             source,
@@ -216,7 +213,7 @@ impl Backend for Git {
         })
     }
 
-    fn tracking_refs(&self) -> Result<Vec<String>, Error> {
+    pub fn tracking_refs(&self) -> Result<Vec<String>, Error> {
         let refs = self.repo.references().map_err(Error::TrackingRefs)?;
         refs.prefixed(TRACKING_ROOT.as_bytes())
             .map_err(Error::TrackingRefs)?
@@ -228,7 +225,7 @@ impl Backend for Git {
             .collect()
     }
 
-    fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<Self::Id>, Error> {
+    pub fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<ObjectId>, Error> {
         let prefix = remote.tracking_prefix();
         let packed = self
             .repo
@@ -256,11 +253,11 @@ impl Backend for Git {
         Ok(tips.into_iter().collect())
     }
 
-    fn tip(&self, name: StoreRef) -> Result<Option<Self::Id>, Error> {
+    pub fn tip(&self, name: StoreRef) -> Result<Option<ObjectId>, Error> {
         refs::tip(&self.repo, name.as_str().try_into().unwrap())
     }
 
-    fn commit(&self, id: Self::Id) -> Result<Commit<Self::Id>, Error> {
+    pub fn commit(&self, id: ObjectId) -> Result<Commit<ObjectId>, Error> {
         let commit = self
             .repo
             .find_commit(raw(id))
@@ -272,7 +269,7 @@ impl Backend for Git {
         })
     }
 
-    fn tree(&self, id: Self::Id) -> Result<Vec<Entry<Self::Id>>, Error> {
+    pub fn tree(&self, id: ObjectId) -> Result<Vec<Entry<ObjectId>>, Error> {
         let tree = self
             .repo
             .find_tree(raw(id))
@@ -290,7 +287,7 @@ impl Backend for Git {
             .collect()
     }
 
-    fn blob(&self, id: Self::Id) -> Result<Vec<u8>, Error> {
+    pub fn blob(&self, id: ObjectId) -> Result<Vec<u8>, Error> {
         let mut blob = self
             .repo
             .find_blob(raw(id))
@@ -298,15 +295,15 @@ impl Backend for Git {
         Ok(std::mem::take(&mut blob.data))
     }
 
-    fn write_blob(&self, guard: &Self::Guard<'_>, bytes: &[u8]) -> Result<Self::Id, Error> {
+    pub fn write_blob(&self, guard: &Guard, bytes: &[u8]) -> Result<ObjectId, Error> {
         self.write(guard, Kind::Blob, bytes)
     }
 
-    fn write_tree(
+    pub fn write_tree(
         &self,
-        guard: &Self::Guard<'_>,
-        entries: Vec<Entry<Self::Id>>,
-    ) -> Result<Self::Id, Error> {
+        guard: &Guard,
+        entries: Vec<Entry<ObjectId>>,
+    ) -> Result<ObjectId, Error> {
         let mut entries = entries
             .into_iter()
             .map(|entry| {
@@ -322,12 +319,12 @@ impl Backend for Git {
         self.encode_and_write(guard, gix::objs::Tree { entries })
     }
 
-    fn write_commit(
+    pub fn write_commit(
         &self,
-        guard: &Self::Guard<'_>,
-        value: Commit<Self::Id>,
+        guard: &Guard,
+        value: Commit<ObjectId>,
         meta: &CommitMeta<'_>,
-    ) -> Result<Self::Id, Error> {
+    ) -> Result<ObjectId, Error> {
         let signature = gix::actor::Signature {
             name: meta.name.into(),
             email: meta.email.into(),
@@ -350,24 +347,50 @@ impl Backend for Git {
         )
     }
 
-    fn compare_and_swap(
+    pub fn compare_and_swap(
         &self,
-        guard: &Self::Guard<'_>,
+        guard: &Guard,
         name: StoreRef,
-        expected: Option<Self::Id>,
-        new: Self::Id,
-    ) -> Result<Swap<Self::Id>, Error> {
+        expected: Option<ObjectId>,
+        new: ObjectId,
+    ) -> Result<Swap<ObjectId>, Error> {
         let syncer = self.syncer();
         self.sync_objects(guard, &syncer)?;
         refs::swap(&self.repo, name, expected, new, &syncer)
     }
 
-    fn gc_pid(&self) -> Option<PathBuf> {
+    pub fn gc_pid(&self) -> Option<PathBuf> {
         Some(self.repo.common_dir().join("gc.pid"))
     }
 
-    fn read_back(&self, guard: &Self::Guard<'_>, commit: Self::Id) -> Result<(), Error> {
+    pub fn read_back(&self, guard: &Guard, commit: ObjectId) -> Result<(), Error> {
         read_back::read_back(self, guard, commit)
+    }
+
+    /// Whether `descendant` is `ancestor`, or reaches it through parents.
+    pub fn is_ancestor(&self, ancestor: ObjectId, descendant: ObjectId) -> Result<bool, Error> {
+        let mut seen = HashSet::from([descendant]);
+        // Nearest first: the ancestor that is asked about is usually close.
+        let mut pending = VecDeque::from([descendant]);
+        while let Some(id) = pending.pop_front() {
+            if id == ancestor {
+                return Ok(true);
+            }
+            let parents = self.commit(id)?.parents;
+            pending.extend(parents.into_iter().filter(|&parent| seen.insert(parent)));
+        }
+        Ok(false)
+    }
+
+    pub fn entity_tips(&self) -> Result<Vec<(StoreRef, ObjectId)>, Error> {
+        let mut tips = Vec::new();
+        for ty in EntityType::ALL {
+            let name = StoreRef::Entity(ty);
+            if let Some(id) = self.tip(name)? {
+                tips.push((name, id));
+            }
+        }
+        Ok(tips)
     }
 }
 

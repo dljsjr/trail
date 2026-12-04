@@ -11,6 +11,8 @@ publish.workspace = true
 layer = "storage"
 
 [dependencies]
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-object-id = { path = "../trail-object-id" }
 thiserror.workspace = true
 trail-backend = { path = "../trail-backend" }
 trail-config = { path = "../trail-config" }
@@ -23,7 +25,7 @@ trail-op = { path = "../trail-op" }
 trail-prolly = { path = "../trail-prolly" }
 
 [dev-dependencies]
-trail-backend-gix = { path = "../trail-backend-gix" }
+
 trail-discover = { path = "../trail-discover" }
 trail-git-config = { path = "../trail-git-config" }
 trail-repo-check = { path = "../trail-repo-check" }

@@ -11,6 +11,7 @@ publish.workspace = true
 layer = "none"
 
 [dependencies]
+trail-object-id = { path = "../trail-object-id" }
 trail-backend = { path = "../trail-backend" }
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-config = { path = "../trail-config" }

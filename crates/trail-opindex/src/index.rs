@@ -1,8 +1,8 @@
-use std::{collections::HashSet, fmt::Display, hash::Hash, path::PathBuf, str::FromStr};
+use std::{collections::HashSet, hash::Hash, path::PathBuf};
 
-use trail_backend::Backend;
 use trail_id::OpId;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 use trail_store::{Error, Store};
 
@@ -28,15 +28,15 @@ pub struct History<'a, I> {
     within: Vec<bool>,
 }
 
-impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
+impl OpIndex<ObjectId> {
     /// Reads the index file at `path` and adds what the local refs hold that
     /// it lacks. A file that isn't a consistent history of those refs is
     /// built again from them (SDD 7.3). `report` hears of a file that can't
     /// be saved.
-    pub fn load<B: Backend<Id = I>>(
+    pub fn load(
         path: PathBuf,
         report: impl Fn(&SaveError) + 'static,
-        store: &Store<B>,
+        store: &Store,
     ) -> Result<Self, Error> {
         let mut index = Self {
             graph: Graph::new(),
@@ -58,12 +58,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
 
     /// Takes in what moved the ref of `ty` to `tip`: a fast-forward, an
     /// adoption, or a merge.
-    pub fn moved<B: Backend<Id = I>>(
-        &mut self,
-        store: &Store<B>,
-        ty: EntityType,
-        tip: I,
-    ) -> Result<(), Error> {
+    pub fn moved(&mut self, store: &Store, ty: EntityType, tip: ObjectId) -> Result<(), Error> {
         if self.advance(store, ty, tip)? {
             self.save();
         } else {
@@ -72,12 +67,12 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
         Ok(())
     }
 
-    pub fn causality<B: Backend<Id = I>>(
+    pub fn causality(
         &mut self,
-        store: &Store<B>,
+        store: &Store,
         ty: EntityType,
-        tips: [I; 2],
-    ) -> Result<History<'_, I>, Error> {
+        tips: [ObjectId; 2],
+    ) -> Result<History<'_, ObjectId>, Error> {
         let tips = [
             self.walk(store, ty, tips[0])?,
             self.walk(store, ty, tips[1])?,
@@ -92,7 +87,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
     /// Takes in the records of a file. Whether they are a consistent history,
     /// which records each commit once and after its parents. A write that
     /// appended to a file that lacked its parent breaks that.
-    fn replay(&mut self, entries: impl IntoIterator<Item = Entry<I>>) -> bool {
+    fn replay(&mut self, entries: impl IntoIterator<Item = Entry<ObjectId>>) -> bool {
         entries.into_iter().all(|entry| match entry {
             Entry::Commit { id, parents } => {
                 let added = self.graph.position(id).is_none()
@@ -115,7 +110,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
 
     /// Records that the ref of `ty` was at `commit`. Whether that is a commit
     /// the index holds that descends from where the ref was before.
-    fn follows(&mut self, ty: EntityType, commit: I) -> bool {
+    fn follows(&mut self, ty: EntityType, commit: ObjectId) -> bool {
         let Some(position) = self.graph.position(commit) else {
             return false;
         };
@@ -135,12 +130,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
     }
 
     /// Walks the ref of `ty` to `tip`. Whether the ref only moved forward.
-    fn advance<B: Backend<Id = I>>(
-        &mut self,
-        store: &Store<B>,
-        ty: EntityType,
-        tip: I,
-    ) -> Result<bool, Error> {
+    fn advance(&mut self, store: &Store, ty: EntityType, tip: ObjectId) -> Result<bool, Error> {
         self.walk(store, ty, tip)?;
         if self.tips.contains(&(ty, tip)) {
             return Ok(true);
@@ -149,7 +139,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
         Ok(self.follows(ty, tip))
     }
 
-    fn advance_to_refs<B: Backend<Id = I>>(&mut self, store: &Store<B>) -> Result<bool, Error> {
+    fn advance_to_refs(&mut self, store: &Store) -> Result<bool, Error> {
         for ty in EntityType::ALL {
             if let Some(tip) = store.tip(StoreRef::Entity(ty))?
                 && !self.advance(store, ty, tip)?
@@ -161,7 +151,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
     }
 
     /// Builds the index again from the local refs and replaces the file.
-    fn rebuild<B: Backend<Id = I>>(&mut self, store: &Store<B>) -> Result<(), Error> {
+    fn rebuild(&mut self, store: &Store) -> Result<(), Error> {
         self.graph = Graph::new();
         self.tips.clear();
         self.unsaved.clear();
@@ -179,12 +169,7 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
 
     /// Adds `tip` and every commit before it that the index lacks, and returns
     /// where `tip` is.
-    fn walk<B: Backend<Id = I>>(
-        &mut self,
-        store: &Store<B>,
-        ty: EntityType,
-        tip: I,
-    ) -> Result<usize, Error> {
+    fn walk(&mut self, store: &Store, ty: EntityType, tip: ObjectId) -> Result<usize, Error> {
         let mut pending = vec![tip];
         while let Some(&commit) = pending.last() {
             if self.graph.position(commit).is_some() {
@@ -221,11 +206,11 @@ impl<I: Copy + Eq + Hash + Display + FromStr> OpIndex<I> {
 
 /// The operations that `commit` holds and none of its parents does (storage
 /// spec 12.1).
-fn introduced<B: Backend>(
-    store: &Store<B>,
+fn introduced(
+    store: &Store,
     ty: EntityType,
-    commit: B::Id,
-    parents: &[B::Id],
+    commit: ObjectId,
+    parents: &[ObjectId],
 ) -> Result<Vec<OpId>, Error> {
     let added = |parent| -> Result<Vec<OpId>, Error> {
         let records = store.added(ty, parent, commit)?;

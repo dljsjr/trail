@@ -1,10 +1,9 @@
-use trail_backend_gix::Git;
 use trail_commands::{Error, Session};
 use trail_testkit::GixFixture;
 
 use crate::{CloneConfig, project};
 
-fn session(repo: &GixFixture) -> Session<Git, CloneConfig, ()> {
+fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
     Session::init(
         repo.open(),
         CloneConfig::default(),

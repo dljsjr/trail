@@ -1,20 +1,22 @@
 use std::collections::BTreeMap;
 
-use trail_backend::{Backend, Entry, TREE_MODE};
+use trail_backend::{Entry, TREE_MODE};
+use trail_backend_gix::Git;
 use trail_id::EntityId;
 use trail_layout::{StoreRef, parse_entity_directory, type_directory};
 use trail_name_grammar::TypeName;
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 
 use crate::{Error, Store, stored_log};
 
 type Locations<I> = BTreeMap<(TypeName, EntityId), I>;
 
-pub struct Snapshot<'a, B: Backend> {
-    pub(crate) backend: &'a B,
-    pub(crate) tip: Option<B::Id>,
-    pub(crate) root: Option<B::Id>,
-    pub(crate) locations: Locations<B::Id>,
+pub struct Snapshot<'a> {
+    pub(crate) backend: &'a Git,
+    pub(crate) tip: Option<ObjectId>,
+    pub(crate) root: Option<ObjectId>,
+    pub(crate) locations: Locations<ObjectId>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -24,8 +26,8 @@ pub struct StoredLog {
     pub records: Vec<Record>,
 }
 
-impl<B: Backend> Store<B> {
-    pub fn snapshot(&self, ty: EntityType) -> Result<Snapshot<'_, B>, Error> {
+impl Store {
+    pub fn snapshot(&self, ty: EntityType) -> Result<Snapshot<'_>, Error> {
         let tip = self.tip(StoreRef::Entity(ty))?;
         self.snapshot_at(ty, tip)
     }
@@ -33,8 +35,8 @@ impl<B: Backend> Store<B> {
     pub fn snapshot_at(
         &self,
         ty: EntityType,
-        tip: Option<B::Id>,
-    ) -> Result<Snapshot<'_, B>, Error> {
+        tip: Option<ObjectId>,
+    ) -> Result<Snapshot<'_>, Error> {
         let root = tip
             .map(|id| self.backend.commit(id).map(|value| value.tree))
             .transpose()
@@ -52,13 +54,13 @@ impl<B: Backend> Store<B> {
     }
 }
 
-impl<B: Backend> Snapshot<'_, B> {
-    pub fn tip(&self) -> Option<B::Id> {
+impl Snapshot<'_> {
+    pub fn tip(&self) -> Option<ObjectId> {
         self.tip
     }
 
     /// The log tree ids can be compared without reading the records.
-    pub fn locations(&self) -> impl Iterator<Item = (&TypeName, EntityId, B::Id)> {
+    pub fn locations(&self) -> impl Iterator<Item = (&TypeName, EntityId, ObjectId)> {
         self.locations
             .iter()
             .map(|((ty, id), &tree)| (ty, *id, tree))
@@ -78,11 +80,11 @@ impl<B: Backend> Snapshot<'_, B> {
     }
 }
 
-fn locations<B: Backend>(
-    backend: &B,
+fn locations(
+    backend: &Git,
     expected: EntityType,
-    root: B::Id,
-) -> Result<Locations<B::Id>, Error> {
+    root: ObjectId,
+) -> Result<Locations<ObjectId>, Error> {
     Ok(changed_logs(backend, expected, None, root)?
         .into_iter()
         .map(|log| ((log.entity_type, log.entity), log.new))
@@ -99,12 +101,12 @@ pub(crate) struct ChangedLog<I> {
 
 /// The logs of the ref tree `new` that differ from those of `old`, or all of
 /// them without `old`. Subtrees that both hold are not read.
-pub(crate) fn changed_logs<B: Backend>(
-    backend: &B,
+pub(crate) fn changed_logs(
+    backend: &Git,
     expected: EntityType,
-    old: Option<B::Id>,
-    new: B::Id,
-) -> Result<Vec<ChangedLog<B::Id>>, Error> {
+    old: Option<ObjectId>,
+    new: ObjectId,
+) -> Result<Vec<ChangedLog<ObjectId>>, Error> {
     let mut logs = Vec::new();
     if old == Some(new) {
         return Ok(logs);
@@ -144,11 +146,11 @@ struct ChangedDirectory<I> {
     new: I,
 }
 
-fn changed_directories<B: Backend>(
-    backend: &B,
-    old: Option<B::Id>,
-    new: B::Id,
-) -> Result<Vec<ChangedDirectory<B::Id>>, Error> {
+fn changed_directories(
+    backend: &Git,
+    old: Option<ObjectId>,
+    new: ObjectId,
+) -> Result<Vec<ChangedDirectory<ObjectId>>, Error> {
     let before = old
         .map(|tree| directories(backend, tree))
         .transpose()?
@@ -169,10 +171,7 @@ fn changed_directories<B: Backend>(
         .collect())
 }
 
-pub(crate) fn directories<B: Backend>(
-    backend: &B,
-    tree: B::Id,
-) -> Result<Vec<Entry<B::Id>>, Error> {
+pub(crate) fn directories(backend: &Git, tree: ObjectId) -> Result<Vec<Entry<ObjectId>>, Error> {
     let entries = backend.tree(tree).map_err(Error::backend)?;
     if entries.is_empty() {
         return Err(Error::EmptyTree(tree.to_string()));

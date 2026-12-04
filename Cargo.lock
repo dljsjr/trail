@@ -1708,7 +1708,6 @@ name = "trail-backend"
 version = "0.0.0"
 dependencies = [
  "trail-layout",
- "trail-op",
 ]
 
 [[package]]
@@ -1750,6 +1749,7 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-layout",
+ "trail-object-id",
  "trail-op",
  "trail-opindex",
  "trail-payload",
@@ -1841,6 +1841,7 @@ dependencies = [
  "trail-layout",
  "trail-log",
  "trail-nonce",
+ "trail-object-id",
  "trail-op",
  "trail-opindex",
  "trail-payload",
@@ -1857,7 +1858,6 @@ name = "trail-commands-git"
 version = "0.0.0"
 dependencies = [
  "thiserror",
- "trail-backend",
  "trail-backend-gix",
  "trail-commands",
  "trail-config",
@@ -1903,6 +1903,7 @@ dependencies = [
  "trail-log",
  "trail-name-grammar",
  "trail-nonce",
+ "trail-object-id",
  "trail-op",
  "trail-opindex",
  "trail-payload",
@@ -1998,8 +1999,9 @@ dependencies = [
  "rustix",
  "tempfile",
  "thiserror",
- "trail-backend",
+ "trail-backend-gix",
  "trail-layout",
+ "trail-object-id",
 ]
 
 [[package]]
@@ -2166,6 +2168,7 @@ dependencies = [
  "trail-git-config",
  "trail-id",
  "trail-layout",
+ "trail-object-id",
  "trail-op",
  "trail-repo-check",
  "trail-store",
@@ -2267,6 +2270,7 @@ dependencies = [
  "trail-layout",
  "trail-name-grammar",
  "trail-nonce",
+ "trail-object-id",
  "trail-op",
  "trail-prolly",
  "trail-repo-check",
@@ -2298,6 +2302,7 @@ dependencies = [
  "trail-id",
  "trail-layout",
  "trail-name-grammar",
+ "trail-object-id",
  "trail-op",
  "trail-prolly",
  "trail-repo-check",

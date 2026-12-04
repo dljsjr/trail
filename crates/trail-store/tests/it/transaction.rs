@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use trail_backend::Backend;
+use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
@@ -72,7 +72,7 @@ fn ordinary_appends_refuse_merge_operations() {
     ));
 }
 
-fn append<B: Backend>(backend: B) {
+fn append(backend: Git) {
     let store = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
     let before = store.snapshot(EntityType::Task).unwrap();
@@ -135,7 +135,7 @@ fn append<B: Backend>(backend: B) {
     );
 }
 
-fn grows_an_index<B: Backend>(backend: B) {
+fn grows_an_index(backend: Git) {
     let store = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
     let payload = format!(r#"{{"body":"{}"}}"#, "a".repeat(65_536));
@@ -162,7 +162,7 @@ fn git_grafts_the_old_root_when_the_log_grows_an_index() {
     grows_an_index(open_git(&path));
 }
 
-fn refuses_invalid_appends<B: Backend>(backend: B) {
+fn refuses_invalid_appends(backend: Git) {
     let store = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
     let body = operation(OpKind::SetBody, br#"{"body":"change"}"#);

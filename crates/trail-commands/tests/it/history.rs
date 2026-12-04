@@ -1,5 +1,5 @@
 use trail_backend::CommitMeta;
-use trail_backend_gix::Git;
+
 use trail_commands::{
     Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, Session, Set, TargetPart,
     TaskView,
@@ -24,7 +24,7 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Append test changes",
 };
 
-fn session(repo: &GixFixture) -> Session<Git, CloneConfig, ()> {
+fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
     let mut session = Session::init(
         repo.open(),
         CloneConfig::default(),

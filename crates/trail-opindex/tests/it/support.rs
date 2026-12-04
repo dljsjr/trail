@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 
-use trail_backend::{Backend, CommitMeta, Swap};
+use trail_backend::{CommitMeta, Swap};
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_opindex::OpIndex;
 use trail_store::{NewOperation, RefObserver, Store};
@@ -21,12 +22,12 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Write",
 };
 
-pub type Id = <Git as Backend>::Id;
+pub type Id = ObjectId;
 
 pub struct History {
     pub fixture: Fixture,
     pub repository: PathBuf,
-    pub store: Store<Git>,
+    pub store: Store,
 }
 
 impl History {

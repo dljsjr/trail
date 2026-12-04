@@ -1,8 +1,9 @@
-use trail_backend::{Backend, Swap};
+use trail_backend::Swap;
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Store};
 use trail_testkit::{Fixture, GixFixture};
@@ -227,7 +228,7 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     assert_eq!(snapshot.log(&ty, id).unwrap().unwrap().records, records);
     for (tip, only) in [(remote, remote_only), (local, local_only)] {
         let entity = only.entity();
-        let location = |snap: &trail_store::Snapshot<'_, Git>| {
+        let location = |snap: &trail_store::Snapshot<'_>| {
             snap.locations().find(|&(_, id, _)| id == entity).unwrap().2
         };
         assert_eq!(
@@ -261,7 +262,7 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
     let merged = store.snapshot(TY).unwrap();
     for (commit, id) in [(remote, first.entity()), (local, second.entity())] {
         let side = store.snapshot_at(TY, Some(commit)).unwrap();
-        let tree = |snap: &trail_store::Snapshot<'_, Git>| {
+        let tree = |snap: &trail_store::Snapshot<'_>| {
             snap.locations()
                 .find(|&(_, entity, _)| entity == id)
                 .unwrap()
@@ -273,13 +274,13 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
 
 struct NoTwoSidedLogs;
 
-impl MergeObserver<Git> for NoTwoSidedLogs {
+impl MergeObserver for NoTwoSidedLogs {
     type Error = std::convert::Infallible;
 
     fn augment(
         &mut self,
-        _: &Store<Git>,
-        _: MergeLog<'_, <Git as Backend>::Id>,
+        _: &Store,
+        _: MergeLog<'_, ObjectId>,
     ) -> Result<Vec<Record>, Self::Error> {
         panic!("neither log was changed on both sides");
     }
@@ -391,13 +392,13 @@ fn an_observer_refusal_leaves_the_ref_and_object_store_unchanged() {
 
 struct RefuseSecond(usize);
 
-impl<B: Backend> MergeObserver<B> for RefuseSecond {
+impl MergeObserver for RefuseSecond {
     type Error = std::io::Error;
 
     fn augment(
         &mut self,
-        _: &Store<B>,
-        _: MergeLog<'_, B::Id>,
+        _: &Store,
+        _: MergeLog<'_, ObjectId>,
     ) -> Result<Vec<Record>, Self::Error> {
         self.0 += 1;
         if self.0 == 2 {
@@ -408,18 +409,18 @@ impl<B: Backend> MergeObserver<B> for RefuseSecond {
 }
 
 struct ObserveOne {
-    tips: [<Git as Backend>::Id; 2],
+    tips: [ObjectId; 2],
     added: [trail_id::OpId; 2],
     conflict: Record,
 }
 
-impl MergeObserver<Git> for ObserveOne {
+impl MergeObserver for ObserveOne {
     type Error = std::convert::Infallible;
 
     fn augment(
         &mut self,
-        _: &Store<Git>,
-        log: MergeLog<'_, <Git as Backend>::Id>,
+        _: &Store,
+        log: MergeLog<'_, ObjectId>,
     ) -> Result<Vec<Record>, Self::Error> {
         assert_eq!(log.ref_type, TY);
         assert_eq!(log.tips, self.tips);
@@ -467,7 +468,7 @@ fn author() -> MergeAuthor {
     }
 }
 
-fn reset<B: Backend>(backend: &B, old: B::Id, tip: B::Id) {
+fn reset(backend: &Git, old: ObjectId, tip: ObjectId) {
     let lock = backend.lock(|_| {}).unwrap();
     assert_eq!(
         backend
@@ -484,15 +485,11 @@ fn body(text: &str) -> NewOperation {
     )
 }
 
-fn initialized<B: Backend>(backend: B) -> Store<B> {
+fn initialized(backend: Git) -> Store {
     Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap()
 }
 
-fn write<B: Backend>(
-    store: &Store<B>,
-    entity: Option<EntityId>,
-    op: NewOperation,
-) -> (B::Id, Record) {
+fn write(store: &Store, entity: Option<EntityId>, op: NewOperation) -> (ObjectId, Record) {
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn(TY).unwrap();
     let record = txn.append(entity, vec![op]).unwrap()[0].clone();
