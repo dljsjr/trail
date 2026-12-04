@@ -1,4 +1,7 @@
+use std::fs;
+
 use serde_json::{Value, json};
+use trail_testkit::Fixture;
 
 use crate::Trail;
 
@@ -10,6 +13,14 @@ fn session() -> Trail {
 
 fn create(trail: &Trail, title: &str, body: &str) -> Value {
     trail.json(&["task", "create", "-p", "APP", "-t", title, "--desc", body])
+}
+
+fn key(task: &Value) -> &str {
+    task["key"].as_str().unwrap()
+}
+
+fn sort_by_key(tasks: &mut [Value]) {
+    tasks.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
 }
 
 #[test]
@@ -27,4 +38,113 @@ fn text_search_returns_only_matches_in_relevance_order() {
     let rows = trail.json(&["task", "list", "-q", "PIPELINE"]);
 
     assert_eq!(rows, json!([repeated, short, long]));
+}
+
+#[test]
+fn text_search_keeps_task_keys_and_paths_whole() {
+    let trail = session();
+    let key = create(&trail, "Item", "See APP-4zcg.");
+    let path = create(&trail, "Item", "See `src/import.rs`.");
+    create(&trail, "Item", "See APP-89xv and src/export.rs.");
+    let mut matches = [key, path];
+    sort_by_key(&mut matches);
+
+    let rows = trail.json(&["task", "list", "--search", "APP-4zcg src/import.rs"]);
+
+    assert_eq!(rows, json!(matches));
+}
+
+#[test]
+fn text_search_matches_unicode_words_across_case_and_normalization() {
+    let trail = session();
+    let accented = create(&trail, "Item", "CAFÉ");
+    let combining = create(&trail, "Item", "किताब");
+    create(&trail, "Item", "Caféine कित");
+    let mut matches = [accented, combining];
+    sort_by_key(&mut matches);
+
+    let rows = trail.json(&["task", "list", "-q", "Cafe\u{301} किताब"]);
+
+    assert_eq!(rows, json!(matches));
+}
+
+#[test]
+fn search_measures_term_rarity_within_the_filtered_tasks() {
+    let trail = session();
+    let parent = create(&trail, "Parent", "");
+    let child = |body| {
+        trail.json(&[
+            "task",
+            "create",
+            "-p",
+            "APP",
+            "-t",
+            "Child",
+            "--parent",
+            key(&parent),
+            "--desc",
+            body,
+        ])
+    };
+    let pickup = |task: Value| trail.json(&["task", "pickup", key(&task)]);
+    let mut matches: Vec<_> = (0..3).map(|_| pickup(child("pulsar pulsar"))).collect();
+    sort_by_key(&mut matches);
+    matches.insert(0, pickup(child("quasar inquiry")));
+    for _ in 0..4 {
+        child("quasar quasar");
+    }
+    pickup(create(&trail, "Other parent", "quasar quasar"));
+
+    let rows = trail.json(&[
+        "task",
+        "list",
+        "-p",
+        "APP",
+        "-s",
+        "in_progress",
+        "--parent",
+        key(&parent),
+        "-q",
+        "pulsar quasar",
+    ]);
+
+    assert_eq!(rows, json!(matches));
+}
+
+#[test]
+fn text_search_in_a_bare_repository_includes_current_metadata() {
+    let fixture = Fixture::new();
+    let dir = fixture.bare_repo("bare");
+    let trail = Trail { fixture, dir };
+    trail.ok(&["init"]);
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = create(&trail, "Dropped", "");
+    let dropped = trail.json(&["task", "complete", key(&task), "--resolution", "WONTFIX"]);
+    create(&trail, "Retained", "");
+    assert!(!trail.dir.join(".trail").exists());
+
+    let rows = trail.json(&["task", "list", "-q", "wontfix"]);
+
+    assert_eq!(rows, json!([dropped]));
+}
+
+#[test]
+fn search_imports_a_hand_edit_before_matching() {
+    let trail = session();
+    let task = create(&trail, "Item", "Original magnesium text");
+    let path = trail
+        .dir
+        .join(format!(".trail/tasks/APP/{}.md", key(&task)));
+    let file = fs::read_to_string(&path).unwrap();
+    fs::write(
+        path,
+        file.replace("Original magnesium text", "Revised titanium text"),
+    )
+    .unwrap();
+
+    let rows = trail.json(&["task", "list", "-q", "titanium"]);
+
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(key(&rows[0]), key(&task));
+    assert_eq!(rows[0]["body"], "Revised titanium text");
 }

@@ -17,6 +17,7 @@ workspace = true
 trail-backend-gix = { path = "../trail-backend-gix" }
 
 thiserror.workspace = true
+unicode-normalization.workspace = true
 
 trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }

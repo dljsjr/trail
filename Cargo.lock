@@ -1945,6 +1945,7 @@ dependencies = [
  "trail-task",
  "trail-testkit",
  "trail-views",
+ "unicode-normalization",
 ]
 
 [[package]]

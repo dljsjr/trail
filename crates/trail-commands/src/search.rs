@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_views::{TaskView, task_file};
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::Error;
 
@@ -10,9 +11,15 @@ const B: f64 = 0.75;
 #[derive(Debug, Clone)]
 pub struct Query(Vec<String>);
 
+struct Term<'a> {
+    word: &'a str,
+    query_count: usize,
+    document_count: usize,
+}
+
 impl Query {
     pub fn text(input: &str) -> Self {
-        Self(words(&input.to_lowercase()).map(str::to_owned).collect())
+        Self(words(&normalize(input)).map(str::to_owned).collect())
     }
 
     pub(crate) fn rank(&self, tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
@@ -22,8 +29,17 @@ impl Query {
         let count = tasks.len();
         let mut total_length = 0;
         let mut matches = Vec::new();
-        let mut document_frequency: BTreeMap<&str, usize> =
-            self.0.iter().map(|word| (word.as_str(), 0)).collect();
+        let mut terms = BTreeMap::new();
+        for word in &self.0 {
+            terms
+                .entry(word.as_str())
+                .or_insert(Term {
+                    word,
+                    query_count: 0,
+                    document_count: 0,
+                })
+                .query_count += 1;
+        }
         for task in tasks {
             let text = task_file(&task)
                 .write()
@@ -31,31 +47,31 @@ impl Query {
                     key: task.key.clone(),
                     source,
                 })?;
-            let text = text.to_lowercase();
+            let text = normalize(&text);
             let mut term_frequency = BTreeMap::new();
             let mut length = 0;
             for word in words(&text) {
                 length += 1;
-                if let Some((&query_word, _)) = document_frequency.get_key_value(word) {
-                    *term_frequency.entry(query_word).or_insert(0) += 1;
+                if let Some(term) = terms.get_mut(word) {
+                    let count = term_frequency.entry(term.word).or_insert(0);
+                    if *count == 0 {
+                        term.document_count += 1;
+                    }
+                    *count += 1;
                 }
             }
             total_length += length;
-            for word in term_frequency.keys() {
-                *document_frequency.entry(word).or_insert(0) += 1;
-            }
             if !term_frequency.is_empty() {
                 matches.push((task, length, term_frequency));
             }
         }
         let average_length = total_length as f64 / count as f64;
-        let weights: Vec<_> = self
-            .0
-            .iter()
-            .filter_map(|word| {
-                let frequency = *document_frequency.get(word.as_str())? as f64;
-                let weight = ((count as f64 - frequency + 0.5) / (frequency + 0.5)).ln_1p();
-                Some((word.as_str(), weight))
+        let weights: Vec<_> = terms
+            .into_values()
+            .map(|term| {
+                let frequency = term.document_count as f64;
+                let idf = ((count as f64 - frequency + 0.5) / (frequency + 0.5)).ln_1p();
+                (term.word, idf * term.query_count as f64)
             })
             .collect();
         let mut scored: Vec<_> = matches
@@ -78,6 +94,12 @@ impl Query {
     }
 }
 
+fn normalize(text: &str) -> String {
+    text.to_lowercase().nfc().collect()
+}
+
 fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split_whitespace()
+    text.split(|c: char| !c.is_alphanumeric() && !is_combining_mark(c) && !"_@./~-".contains(c))
+        .map(|word| word.trim_end_matches('.'))
+        .filter(|word| word.chars().any(char::is_alphanumeric))
 }
