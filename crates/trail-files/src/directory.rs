@@ -302,8 +302,6 @@ impl Target {
         })
     }
 
-    /// The file at `path` below the task directory, which is not reached
-    /// through a symbolic link: one could lead outside the directory.
     /// The file that `contents` has for `entity`, if it has one.
     fn file_of(&self, contents: &FilesByPath, entity: EntityId) -> Result<Option<PathBuf>, Error> {
         contents
@@ -313,6 +311,8 @@ impl Target {
             .transpose()
     }
 
+    /// The file at `path` below the task directory, which is not reached
+    /// through a symbolic link: one could lead outside the directory.
     fn locate(&self, path: &str) -> Result<PathBuf, Error> {
         let mut file = self.tasks_dir.clone();
         for component in path.split('/') {
