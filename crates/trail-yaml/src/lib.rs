@@ -20,13 +20,13 @@ pub struct Entry {
 pub enum Error {
     #[error("The text isn't a YAML mapping that Trail can read")]
     Invalid(#[source] Box<serde_saphyr::Error>),
-    #[error("Field `{}` appears twice", .key.escape_debug())]
+    #[error("Key `{}` appears twice", .key.escape_debug())]
     DuplicateKey { line: usize, key: String },
-    #[error("The value on line {line} has a YAML anchor, which Trail can't import")]
+    #[error("The value on line {line} has a YAML anchor, which Trail can't read")]
     Anchor { line: usize },
-    #[error("The value on line {line} has a YAML tag, which Trail can't import")]
+    #[error("The value on line {line} has a YAML tag, which Trail can't read")]
     Tag { line: usize },
-    #[error("Line {line} has a YAML merge key, which Trail can't import")]
+    #[error("Line {line} has a YAML merge key, which Trail can't read")]
     MergeKey { line: usize },
 }
 

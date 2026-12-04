@@ -68,6 +68,23 @@ fn scalars_follow_the_core_schema() {
     ] {
         assert_eq!(read(word), Value::Bool(value), "{word}");
     }
+    for (word, number) in [
+        ("12", 12.0),
+        ("012", 12.0),
+        ("0o17", 15.0),
+        ("0x1F", 31.0),
+        ("+1", 1.0),
+        (".5", 0.5),
+        ("1e3", 1000.0),
+        // YAML 1.1's binary numbers: the core schema reads text (SDD 4.6).
+        ("0b101", 5.0),
+    ] {
+        assert_eq!(
+            read(word),
+            Value::Number(Number::new(number).unwrap()),
+            "{word}"
+        );
+    }
     for word in ["null", "Null", "NULL", "~", ""] {
         assert_eq!(read(word), Value::Null, "{word:?}");
     }
@@ -159,6 +176,9 @@ fn text_that_isn_t_one_mapping_of_values_that_trail_can_hold_is_refused() {
     for yaml in [
         "- a\n",
         "just text\n",
+        "~\n",
+        "null\n",
+        "--- ~\n",
         "a: 1\n...\nb: 2\n",
         "a: b: c\n",
         "a: *x\n",
@@ -185,4 +205,31 @@ fn an_error_in_the_text_names_its_line() {
 
     let cause = std::error::Error::source(&error).unwrap().to_string();
     assert!(cause.contains("line 3"), "{cause}");
+}
+
+#[test]
+fn every_refusal_names_the_problem_in_plain_words() {
+    let cases = [
+        ("a: {b: 1, b: 2}\n", "Key `b` appears twice"),
+        (
+            "a: &x 1\n",
+            "The value on line 1 has a YAML anchor, which Trail can't read",
+        ),
+        (
+            "a: !x 1\n",
+            "The value on line 1 has a YAML tag, which Trail can't read",
+        ),
+        (
+            "<<: {a: 1}\n",
+            "Line 1 has a YAML merge key, which Trail can't read",
+        ),
+        ("- a\n", "The text isn't a YAML mapping that Trail can read"),
+    ];
+    for (yaml, message) in cases {
+        assert_eq!(
+            read_mapping(yaml).unwrap_err().to_string(),
+            message,
+            "{yaml:?}"
+        );
+    }
 }
