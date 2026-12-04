@@ -27,17 +27,12 @@ impl Tail {
     /// parent. The rest of the log must already be known to be canonical.
     pub fn read(spine: Vec<Vec<ChunkName>>, bytes: Vec<u8>) -> Result<Self, Error> {
         let (levels, root_first) = read_spine(spine)?;
-        let name = levels
-            .last()
-            .expect("the spine includes the root")
-            .last
-            .clone();
-        let input = [Entry::Chunk { name, bytes }];
-        let log = Log::read(&input)?;
-        let [Entry::Chunk { bytes, .. }] = input else {
-            unreachable!("only the last chunk is read")
-        };
-        let tip = log.records().last().expect("the last chunk holds records");
+        let name = levels.last().ok_or(Error::InvalidSpine)?.last.clone();
+        let log = Log::read(&[Entry::Chunk {
+            name,
+            bytes: bytes.clone(),
+        }])?;
+        let tip = log.records().last().ok_or(Error::EmptyLog)?;
         let complete = ends_after(tip.id(), bytes.len());
         Ok(Self {
             levels,

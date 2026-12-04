@@ -6,38 +6,36 @@ pub(crate) fn arrange(mut entries: Vec<Entry>) -> Result<Vec<Entry>, Error> {
     }
     let mut height = 1;
     loop {
-        let sizes = group_sizes(height, &entries);
-        if sizes.len() == 1 {
-            return Ok(entries);
+        let groups = group(height, entries);
+        if groups.len() <= 1 {
+            return Ok(groups
+                .into_iter()
+                .flat_map(|(_, children)| children)
+                .collect());
         }
-        let mut previous = entries.into_iter();
-        entries = sizes
+        entries = groups
             .into_iter()
-            .map(|size| {
-                let children: Vec<_> = previous.by_ref().take(size).collect();
-                Entry::Index {
-                    name: children[0].name().clone(),
-                    entries: children,
-                }
-            })
+            .map(|(name, entries)| Entry::Index { name, entries })
             .collect();
         height += 1;
     }
 }
 
-fn group_sizes(height: u32, entries: &[Entry]) -> Vec<usize> {
-    let mut sizes = Vec::new();
-    let mut size = 0;
+/// The runs of `entries` that each become one node, with the name that the node
+/// takes from its first entry.
+fn group(height: u32, entries: Vec<Entry>) -> Vec<(ChunkName, Vec<Entry>)> {
+    let mut groups = Vec::new();
+    let mut open: Option<(ChunkName, Vec<Entry>)> = None;
     for entry in entries {
-        size += 1;
-        if ends_after(height, entry.name(), size) {
-            sizes.push(std::mem::take(&mut size));
+        let (_, children) = open.get_or_insert_with(|| (entry.name().clone(), Vec::new()));
+        let last = ends_after(height, entry.name(), children.len() + 1);
+        children.push(entry);
+        if last {
+            groups.extend(open.take());
         }
     }
-    if size > 0 {
-        sizes.push(size);
-    }
-    sizes
+    groups.extend(open);
+    groups
 }
 
 const MIN_CHILDREN: usize = 32;
@@ -55,7 +53,8 @@ pub(crate) fn ends_after(height: u32, name: &ChunkName, count: usize) -> bool {
     hasher.update(&height.to_be_bytes());
     hasher.update(name.as_str().as_bytes());
     let hash = hasher.finalize();
-    let draw = u32::from_be_bytes(hash.as_bytes()[..4].try_into().expect("four bytes"));
+    let [a, b, c, d, ..] = *hash.as_bytes();
+    let draw = u32::from_be_bytes([a, b, c, d]);
     let threshold =
         ((count - MIN_CHILDREN) as u64 * (1 << 32)) / (MAX_CHILDREN - MIN_CHILDREN) as u64;
     u64::from(draw) < threshold
