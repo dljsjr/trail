@@ -57,13 +57,17 @@ board() {
   page="$d/.trail/tasks/APP/$b.md"
   grep -q 'IN PROGRESS' "$page" || fail "rendered page $page"
 
-  # A malformed page keeps its bytes and doesn't stop a write to another task.
+  # A malformed task file is saved aside and restored, and the command fails.
+  # The next one succeeds.
   cp "$page" "$work/page.bak"
   printf '%s\n' 'hand edit' >"$page"
-  t task update "$a" --priority HIGH 2>"$work/err"
-  grep -q "$b" "$work/err" || fail "the warning does not name the edited file"
-  grep -q 'hand edit' "$page" || fail "the hand edit was overwritten"
-  cp "$work/page.bak" "$page"
+  if t task update "$a" --priority HIGH 2>"$work/err"; then
+    fail "a malformed task file didn't fail the command"
+  fi
+  grep -q "$b" "$work/err" || fail "the error does not name the edited file"
+  cmp -s "$page" "$work/page.bak" || fail "the task file wasn't restored"
+  grep -q 'hand edit' "$d/.trail/tasks/.rejected/$b".*.md || fail "the hand edit wasn't saved"
+  t task update "$a" --priority HIGH
 }
 
 # Plain Git.

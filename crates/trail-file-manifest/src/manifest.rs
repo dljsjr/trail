@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
 
-use trail_held_reason::Diagnostic;
-use trail_id::EntityId;
 use trail_layout::Tips;
 
 use crate::{FileEntry, Hash};
@@ -21,32 +19,4 @@ pub struct Manifest {
     pub tips: Tips,
     pub intent: Option<WriteIntent>,
     pub files: BTreeMap<String, FileEntry>,
-    pub pinned: BTreeMap<String, Pinned>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pinned {
-    pub entity: EntityId,
-    /// The tips this file still shows. `None` means Trail never recorded the file.
-    pub base: Option<FileBase>,
-    pub state: PinState,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileBase {
-    pub written: Tips,
-    pub interrupted: Option<Tips>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PinState {
-    /// The file changed after it was checked. The next hand-edit import checks it again.
-    PendingCheck,
-    Held(Held),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Held {
-    pub hash: Hash,
-    pub reason: Diagnostic,
 }

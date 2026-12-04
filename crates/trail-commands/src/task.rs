@@ -94,9 +94,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub(crate) fn read_task(&mut self, task: &TaskRef) -> Result<(State, EntityId), Error> {
         let state = State::read(&self.store)?;
         let id = resolve_task(&state, task)?;
-        let (state, held) = self.read_files(Some(id), Some(state))?;
-        held.refuse(id, "read task", || task.as_str().to_owned())?;
-        Ok((state, id))
+        Ok((self.read(Some(id), Some(state))?, id))
     }
 
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
@@ -105,7 +103,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
-        let (state, held) = self.read()?;
+        let state = self.read(None, None)?;
         let parent = filter
             .parent
             .map(|reference| resolve_task(&state, reference))
@@ -117,7 +115,6 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
                 && filter.status.is_none_or(|wanted| matches!(task.fields.get(&status), Some(Value::String(value)) if value == wanted.as_str()))
                 && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         });
-        tasks.retain(|task| !held.skip(task.id, &task.key, &mut self.notices));
         tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
         Ok(tasks)
     }

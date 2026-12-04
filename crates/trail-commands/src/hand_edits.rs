@@ -1,12 +1,7 @@
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::collections::BTreeMap;
 
 use trail_file_format::ParsedFile;
 use trail_hand_edits::{FileContext, FileKeys, FileKind, IdentityKey};
-use trail_held_reason::{Diagnostic, RefusalKind};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
@@ -16,9 +11,9 @@ use trail_payload::{Assignment, RelationType, Target};
 use trail_schema::Schema;
 
 use crate::{
-    CheckedFile, EditedFile, Error, FileContents, FilesByPath, IdentityConfig, Notice, ReadHeld,
+    CheckedFile, Error, FileContents, FilesByPath, IdentityConfig, RejectedEdit, SetAside,
     TaskFiles,
-    state::{State, task_label, text},
+    state::{State, text},
     write::{EntityEdits, LockedSession, open_conflicts_for},
 };
 
@@ -38,136 +33,8 @@ pub enum FileRefusal {
     NewerTarget,
     #[error("Conflict {0} has changes from a newer version of Trail")]
     NewerConflict(OpId),
-    #[error("The conflict lives on `{0}`, whose file has an edit Trail can't import")]
-    HeldConflictHome(String),
-    #[error(transparent)]
-    PreviouslyHeld(Diagnostic),
-}
-
-impl FileRefusal {
-    pub fn kind(&self) -> RefusalKind {
-        match self {
-            Self::Encoding(_) => RefusalKind::Encoding,
-            Self::Page(_) => RefusalKind::Page,
-            Self::Edit(_) | Self::HeldConflictHome(_) => RefusalKind::Edit,
-            Self::MissingBase => RefusalKind::MissingBase,
-            Self::MissingTarget => RefusalKind::MissingTarget,
-            Self::NewerTarget | Self::NewerConflict(_) => RefusalKind::NewerTarget,
-            Self::PreviouslyHeld(reason) => reason.kind,
-        }
-    }
-
-    pub fn diagnostic(&self) -> Diagnostic {
-        Diagnostic::capture(self.kind(), self)
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct HeldFiles(BTreeMap<EntityId, HeldFile>);
-
-struct HeldFile {
-    path: PathBuf,
-    reason: Arc<FileRefusal>,
-}
-
-impl HeldFiles {
-    fn hold(
-        &mut self,
-        directory: &Path,
-        file: &EditedFile,
-        reason: FileRefusal,
-    ) -> Arc<FileRefusal> {
-        let reason = Arc::new(reason);
-        self.0.insert(
-            file.entity,
-            HeldFile {
-                path: directory.join(&file.relative),
-                reason: reason.clone(),
-            },
-        );
-        reason
-    }
-
-    fn hold_dependent_files(&mut self, directory: &Path, state: &State, plans: &mut [FilePlan]) {
-        let mut keys = None;
-        // A file can become held after an earlier file has already named it.
-        loop {
-            let mut changed = false;
-            for (file, plan) in &mut *plans {
-                let Ok(edit) = plan else { continue };
-                let held_home = edit
-                    .notes
-                    .iter()
-                    .find(|note| note.ty == EntityType::Task && self.0.contains_key(&note.home));
-                if let Some(note) = held_home {
-                    let task = task_label(note.home, keys.get_or_insert_with(|| state.task_keys()));
-                    *plan =
-                        Err(self.hold(directory, file, FileRefusal::HeldConflictHome(task.full())));
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
-    }
-
-    pub fn from_saved(held: Vec<ReadHeld>) -> Self {
-        Self(
-            held.into_iter()
-                .map(|held| {
-                    (
-                        held.entity,
-                        HeldFile {
-                            path: held.path,
-                            reason: Arc::new(FileRefusal::PreviouslyHeld(held.reason)),
-                        },
-                    )
-                })
-                .collect(),
-        )
-    }
-
-    pub fn note_all(&self, notices: &mut Vec<Notice>, except: Option<EntityId>) {
-        for (&id, file) in &self.0 {
-            if except != Some(id) {
-                notices.push(Notice::Held {
-                    path: file.path.clone(),
-                    reason: file.reason.clone(),
-                });
-            }
-        }
-    }
-
-    pub fn skip(&self, entity: EntityId, key: &str, notices: &mut Vec<Notice>) -> bool {
-        if let Some(file) = self.0.get(&entity) {
-            notices.push(Notice::Skipped {
-                key: key.to_owned(),
-                path: file.path.clone(),
-                reason: file.reason.clone(),
-            });
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn refuse(
-        &self,
-        entity: EntityId,
-        action: &'static str,
-        key: impl FnOnce() -> String,
-    ) -> Result<(), Error> {
-        match self.0.get(&entity) {
-            Some(held) => Err(Error::HeldEdit {
-                action,
-                key: key(),
-                path: held.path.clone(),
-                source: held.reason.clone(),
-            }),
-            None => Ok(()),
-        }
-    }
+    #[error("The file changed while Trail was writing it")]
+    LateEdit,
 }
 
 type EditsByEntity = BTreeMap<EntityId, EntityEdits>;
@@ -194,8 +61,6 @@ impl Edits {
         .or_default()
     }
 }
-
-type FilePlan = (EditedFile, Result<FileEdit, Arc<FileRefusal>>);
 
 struct FileEdit {
     ty: EntityType,
@@ -294,15 +159,13 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             } else {
                 Err(FileRefusal::MissingBase)
             };
-            let result = result.map_err(|reason| self.held.hold(&found.directory, &file, reason));
             plans.push((file, result));
         }
-        self.held
-            .hold_dependent_files(&found.directory, &self.state, &mut plans);
         let mut edits = Edits::default();
         let mut checked = Vec::new();
+        let mut reasons = BTreeMap::new();
         for (file, result) in plans {
-            let result = match result {
+            let rejected = match result {
                 Ok(FileEdit {
                     ty,
                     assignments,
@@ -317,16 +180,48 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                             .notes
                             .insert(note.id, note.targets);
                     }
-                    Ok(())
+                    false
                 }
-                Err(reason) => Err(reason),
+                Err(reason) => {
+                    reasons.insert(file.relative.clone(), reason);
+                    true
+                }
             };
-            checked.push(CheckedFile { file, result });
+            checked.push(CheckedFile { file, rejected });
         }
         self.import(edits)?;
-        self.task_files
-            .after_import(&self.state.view(), checked)
-            .map_err(Error::CheckTaskFiles)
+        let aside = self
+            .task_files
+            .write(&self.state.view(), &checked)
+            .map_err(Error::CheckTaskFiles)?;
+        reject(aside, reasons, false)
+    }
+}
+
+/// Fails if a write saved a file aside. A file without a reason here changed
+/// after it was checked.
+pub(crate) fn reject(
+    aside: Vec<SetAside>,
+    mut reasons: BTreeMap<String, FileRefusal>,
+    change_saved: bool,
+) -> Result<(), Error> {
+    let edits: Vec<_> = aside
+        .into_iter()
+        .map(|file| RejectedEdit {
+            reason: reasons
+                .remove(&file.relative)
+                .unwrap_or(FileRefusal::LateEdit),
+            path: file.path,
+            saved: file.saved,
+        })
+        .collect();
+    if edits.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Rejected {
+            edits,
+            change_saved,
+        })
     }
 }
 

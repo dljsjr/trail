@@ -1,38 +1,23 @@
 use std::collections::BTreeMap;
 
-use trail_held_reason::Diagnostic;
 use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
 use trail_layout::Tips;
 use trail_object_id::ObjectId;
 
-use crate::{DecodeError, FileBase, FileEntry, Held, Manifest, PinState, Pinned, WriteIntent};
+use crate::{DecodeError, FileEntry, Manifest, WriteIntent};
 
 const MAGIC: &str = "trail-render-record";
-const FORMAT: u64 = 3;
+const FORMAT: u64 = 1;
+/// Formats 2 and 3 also held files that Trail couldn't import.
+const NEWEST_KNOWN: u64 = 3;
 
 impl Manifest {
     pub fn encode(&self) -> Vec<u8> {
         let files = Value::Array(self.files.iter().map(file).collect());
         let intent = self.intent.as_ref().map_or(Value::Null, intent);
         let tips = tips(&self.tips);
-        let (format, object) = if self.pinned.is_empty() {
-            (
-                1,
-                object([("files", files), ("intent", intent), ("tips", tips)]),
-            )
-        } else {
-            let pinned = Value::Array(self.pinned.iter().map(pinned).collect());
-            (
-                FORMAT,
-                object([
-                    ("files", files),
-                    ("intent", intent),
-                    ("pinned", pinned),
-                    ("tips", tips),
-                ]),
-            )
-        };
-        let mut bytes = format!("{MAGIC} {format}\n").into_bytes();
+        let object = object([("files", files), ("intent", intent), ("tips", tips)]);
+        let mut bytes = format!("{MAGIC} {FORMAT}\n").into_bytes();
         bytes.extend(canonicalize(&object).expect("a record is not nested deeply"));
         bytes.push(b'\n');
         bytes
@@ -45,34 +30,22 @@ impl Manifest {
             .and_then(|rest| rest.strip_prefix(' '))
             .and_then(|version| version.parse::<u64>().ok())
             .ok_or(DecodeError::NoHeader)?;
-        if version > FORMAT {
+        if version > NEWEST_KNOWN {
             return Err(DecodeError::NewerVersion(version));
         }
+        if version != FORMAT {
+            return Err(DecodeError::NoHeader);
+        }
         let body = body.strip_suffix(b"\n").unwrap_or(body);
-        let Value::Object(record) = parse_canonical(body).map_err(DecodeError::NotCanonical)?
-        else {
-            return Err(DecodeError::Member("record"));
-        };
-        let record = Value::Object(record);
-        let (record_members, pinned) = match version {
-            1 => (
-                members(&record, "record", ["files", "intent", "tips"])?,
-                BTreeMap::new(),
-            ),
-            2 | FORMAT => {
-                let root = members(&record, "record", ["files", "intent", "pinned", "tips"])?;
-                (root, read_pinned(root, version)?)
-            }
-            _ => return Err(DecodeError::NoHeader),
-        };
+        let record = parse_canonical(body).map_err(DecodeError::NotCanonical)?;
+        let record = members(&record, "record", ["files", "intent", "tips"])?;
         Ok(Manifest {
-            tips: read_tips(member(record_members, "tips")?)?,
-            intent: match member(record_members, "intent")? {
+            tips: read_tips(member(record, "tips")?)?,
+            intent: match member(record, "intent")? {
                 Value::Null => None,
                 value => Some(read_intent(value)?),
             },
-            files: read_files(member(record_members, "files")?)?,
-            pinned,
+            files: read_files(member(record, "files")?)?,
         })
     }
 }
@@ -130,110 +103,6 @@ fn file((path, entry): (&String, &FileEntry)) -> Value {
             ),
         ),
     ])
-}
-
-fn pinned((path, file): (&String, &Pinned)) -> Value {
-    let held = match &file.state {
-        PinState::Held(held) => object([
-            ("hash", text(held.hash)),
-            ("reason", diagnostic(&held.reason)),
-        ]),
-        PinState::PendingCheck => Value::Null,
-    };
-    object([
-        (
-            "base",
-            file.base.as_ref().map_or(Value::Null, |base| {
-                object([
-                    ("rendered", tips(&base.written)),
-                    (
-                        "intended",
-                        base.interrupted.as_ref().map_or(Value::Null, tips),
-                    ),
-                ])
-            }),
-        ),
-        ("entity", text(file.entity)),
-        ("held", held),
-        ("path", text(path)),
-    ])
-}
-
-fn diagnostic(reason: &Diagnostic) -> Value {
-    object([
-        ("kind", text(reason.kind.as_str())),
-        (
-            "messages",
-            Value::Array(reason.messages().map(text).collect()),
-        ),
-    ])
-}
-
-fn read_diagnostic(value: &Value) -> Result<Diagnostic, DecodeError> {
-    let reason = members(value, "reason", ["kind", "messages"])?;
-    let kind = parsed(reason, "kind")?;
-    let [head, causes @ ..] = array(reason, "messages")? else {
-        return Err(DecodeError::Member("messages"));
-    };
-    let message = |value: &Value| match value {
-        Value::String(text) => Ok(text.clone()),
-        _ => Err(DecodeError::Member("messages")),
-    };
-    Ok(Diagnostic::new(
-        kind,
-        message(head)?,
-        causes.iter().map(message).collect::<Result<_, _>>()?,
-    ))
-}
-
-fn read_pinned(root: &Object, version: u64) -> Result<BTreeMap<String, Pinned>, DecodeError> {
-    let mut pinned = BTreeMap::new();
-    for value in array(root, "pinned")? {
-        let item = members(value, "pinned", ["base", "entity", "held", "path"])?;
-        let base = match member(item, "base")? {
-            Value::Null => None,
-            value => {
-                let bases = members(value, "base", ["rendered", "intended"])?;
-                Some(FileBase {
-                    written: read_tips(member(bases, "rendered")?)?,
-                    interrupted: match member(bases, "intended")? {
-                        Value::Null => None,
-                        interrupted => Some(read_tips(interrupted)?),
-                    },
-                })
-            }
-        };
-        let state = match member(item, "held")? {
-            Value::Null => PinState::PendingCheck,
-            value => {
-                let held = members(value, "held", ["hash", "reason"])?;
-                let hash = parsed(held, "hash")?;
-                if version == 2 {
-                    string(held, "reason")?;
-                    PinState::PendingCheck
-                } else {
-                    PinState::Held(Held {
-                        hash,
-                        reason: read_diagnostic(member(held, "reason")?)?,
-                    })
-                }
-            }
-        };
-        if pinned
-            .insert(
-                string(item, "path")?.to_owned(),
-                Pinned {
-                    entity: parsed(item, "entity")?,
-                    base,
-                    state,
-                },
-            )
-            .is_some()
-        {
-            return Err(DecodeError::Member("pinned"));
-        }
-    }
-    Ok(pinned)
 }
 
 /// The object that `value` is, if it has exactly the members `names`.

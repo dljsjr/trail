@@ -49,6 +49,40 @@ fn sync_selects_an_explicit_remote_then_the_git_setting_then_origin() {
 }
 
 #[test]
+fn a_rejected_edit_fails_a_sync_before_it_integrates_or_pushes() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "First");
+    local.ok(&["sync"]);
+    let peer = Trail::default();
+    peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    peer.ok(&["sync"]);
+    peer.ok(&["task", "update", &task, "--priority", "HIGH"]);
+    peer.ok(&["sync"]);
+    fs::write(
+        local.dir.join(format!(".trail/tasks/APP/{task}.md")),
+        "invalid page",
+    )
+    .unwrap();
+    let before = store_refs(&local, &local.dir);
+
+    let result = local.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result
+            .stderr
+            .contains("Couldn't import an edit to a task file"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(store_refs(&local, &local.dir), before);
+    local.ok(&["sync"]);
+    assert_eq!(local.json(&["task", "show", &task])["priority"], "HIGH");
+}
+
+#[test]
 fn a_foreign_store_refusal_precedes_even_the_hand_edit_import() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "fork");

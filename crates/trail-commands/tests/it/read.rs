@@ -2,7 +2,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use trail_commands::{
-    FilesByPath, HandEdits, ReadCheck, Session, StoreView, TaskFiles, TaskFilesError, TaskFilter,
+    CheckedFile, FilesByPath, HandEdits, ReadCheck, Session, SetAside, StoreView, TaskFiles,
+    TaskFilesError, TaskFilter,
 };
 use trail_id::EntityId;
 use trail_store::Store;
@@ -11,7 +12,7 @@ use trail_testkit::GixFixture;
 use crate::{CloneConfig, project};
 
 #[test]
-fn a_hand_edit_to_a_body_conflict_block_is_held() {
+fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
     let repo = GixFixture::new();
     let editing = Arc::new(AtomicBool::new(false));
     let task_files = BodyBlock {
@@ -43,9 +44,13 @@ fn a_hand_edit_to_a_body_conflict_block_is_held() {
 
     let error = session.task_show(&task.key.parse().unwrap()).unwrap_err();
 
-    assert!(
-        matches!(error, trail_commands::Error::HeldEdit { source, .. } if matches!(source.as_ref(), trail_commands::FileRefusal::Edit(trail_hand_edits::HeldReason::ConflictBlock)))
-    );
+    let trail_commands::Error::Rejected { edits, .. } = error else {
+        panic!("expected a rejected edit, not {error}");
+    };
+    assert!(matches!(
+        edits[0].reason,
+        trail_commands::FileRefusal::Edit(trail_hand_edits::HeldReason::ConflictBlock)
+    ));
 }
 
 struct BodyBlock {
@@ -111,9 +116,21 @@ impl TaskFiles for BodyBlock {
         }))
     }
 
-    fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError> {
+    fn write(
+        &mut self,
+        view: &StoreView,
+        checked: &[CheckedFile],
+    ) -> Result<Vec<SetAside>, TaskFilesError> {
         self.tips = Some(view.tips);
-        Ok(())
+        Ok(checked
+            .iter()
+            .filter(|checked| checked.rejected)
+            .map(|checked| SetAside {
+                relative: checked.file.relative.clone(),
+                path: checked.file.relative.clone().into(),
+                saved: "saved".into(),
+            })
+            .collect())
     }
 }
 
@@ -138,8 +155,8 @@ impl TaskFiles for DuringWrite {
         Ok(None)
     }
 
-    fn write(&mut self, _: &StoreView) -> Result<(), TaskFilesError> {
-        Ok(())
+    fn write(&mut self, _: &StoreView, _: &[CheckedFile]) -> Result<Vec<SetAside>, TaskFilesError> {
+        Ok(Vec::new())
     }
 }
 

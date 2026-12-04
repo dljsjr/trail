@@ -20,7 +20,6 @@ trail-layout = { path = "../trail-layout" }
 trail-conflict-detect = { path = "../trail-conflict-detect" }
 trail-conflict-view = { path = "../trail-conflict-view" }
 trail-hand-edits = { path = "../trail-hand-edits" }
-trail-held-reason = { path = "../trail-held-reason" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-jcs = { path = "../trail-jcs" }

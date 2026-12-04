@@ -8,11 +8,11 @@ use trail_opindex::SaveError;
 use trail_output::Format;
 use trail_repo_check::Checked;
 
-use trail_commands::{Notice, TaskFilter};
+use trail_commands::TaskFilter;
 use trail_task::{Changes, Draft};
 
 use crate::{
-    advice::{Advice, advice, held_hint},
+    advice::{Advice, advice},
     args::{Cli, Command, ProjectCommand, TaskCommand},
     error::Error,
 };
@@ -40,23 +40,12 @@ pub fn run(cli: Cli) -> Result<String, Error> {
         }
         Command::Sync { remote } => {
             let (checked, task_files) = prepare(&directory)?;
-            let report = trail_commands_git::sync(
-                checked,
-                task_files,
-                remote,
-                notify,
-                warn_unsaved,
-                warn,
-                report_notices,
-            )?;
+            let report =
+                trail_commands_git::sync(checked, task_files, remote, notify, warn_unsaved, warn)?;
             Ok(format.synced(&report))
         }
-        Command::Project(command) => {
-            with_session(&directory, |session| project(session, format, command))
-        }
-        Command::Task(command) => {
-            with_session(&directory, |session| task(session, format, command))
-        }
+        Command::Project(command) => project(&mut open(&directory)?, format, command),
+        Command::Task(command) => task(&mut open(&directory)?, format, command),
     }
 }
 
@@ -136,36 +125,6 @@ fn task(
         }
         TaskCommand::Reopen { task } => format.task(&session.task_reopen(&task)?),
     })
-}
-
-fn with_session(
-    directory: &Path,
-    command: impl FnOnce(&mut GitSession<TaskDirectory>) -> Result<String, Error>,
-) -> Result<String, Error> {
-    let mut session = open(directory)?;
-    let result = command(&mut session);
-    report_notices(session.take_notices());
-    result
-}
-
-fn report_notices(notices: Vec<Notice>) {
-    for notice in notices {
-        match notice {
-            Notice::Held { path, reason } => {
-                eprintln!(
-                    "Warning: Couldn't import an edit to a task file: {}.",
-                    path.display()
-                );
-                let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(reason.as_ref());
-                while let Some(error) = cause {
-                    eprintln!("Caused by: {error}");
-                    cause = error.source();
-                }
-                eprintln!("Hint: {}", held_hint(&reason));
-            }
-            Notice::Skipped { key, reason, .. } => eprintln!("Warning: `{key}` skipped: {reason}."),
-        }
-    }
 }
 
 fn prepare(directory: &Path) -> Result<(Checked, TaskDirectory), Error> {

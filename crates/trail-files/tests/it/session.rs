@@ -30,7 +30,7 @@ fn session(fixture: &Fixture, root: &std::path::Path) -> GitSession<TaskDirector
 }
 
 #[test]
-fn a_session_keeps_a_bad_edit_but_still_writes_other_tasks() {
+fn a_session_rejects_a_bad_edit_and_then_works_again() {
     let fixture = Fixture::new();
     let root = fixture.git_repo("repo");
     let mut session = session(&fixture, &root);
@@ -50,10 +50,13 @@ fn a_session_keeps_a_bad_edit_but_still_writes_other_tasks() {
 
     fs::write(&path, "hand edit\n").unwrap();
 
+    let rejected = session
+        .task_create(&app, None, draft("Second"))
+        .unwrap_err();
+    let Error::Rejected { edits, .. } = rejected else {
+        panic!("expected a rejected edit, not {rejected}");
+    };
+    assert_eq!(fs::read_to_string(&edits[0].saved).unwrap(), "hand edit\n");
+    assert!(fs::read_to_string(&path).unwrap().contains("title: First"));
     session.task_create(&app, None, draft("Second")).unwrap();
-    let refused = session.task_reopen(&task.key.parse().unwrap()).unwrap_err();
-    assert!(matches!(refused, Error::HeldEdit { .. }));
-    let read = session.task_show(&task.key.parse().unwrap()).unwrap_err();
-    assert!(matches!(read, Error::HeldEdit { .. }));
-    assert_eq!(fs::read_to_string(&path).unwrap(), "hand edit\n");
 }

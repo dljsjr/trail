@@ -1,8 +1,5 @@
 use std::collections::BTreeMap;
 
-#[cfg(test)]
-mod tests;
-
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
@@ -11,10 +8,8 @@ use trail_schema::Schema;
 use trail_store::{Locked, NewOperation, RefObserver, Txn};
 
 use crate::{
-    Error, IdentityConfig, Notice, Session, StoreView, TaskFiles, commit_meta,
-    hand_edits::HeldFiles,
-    now,
-    state::{Entity, State, task_label, text},
+    Error, IdentityConfig, Session, StoreView, TaskFiles, commit_meta, hand_edits, now,
+    state::{Entity, State, text},
 };
 
 const CREATE_IDENTITY: &str = "Create identity";
@@ -36,12 +31,6 @@ pub(crate) struct EntityEdits {
     pub notes: BTreeMap<OpId, Vec<Target>>,
 }
 
-#[derive(Clone, Copy)]
-struct EditAccess<'a> {
-    state: &'a State,
-    held: &'a HeldFiles,
-}
-
 impl Change<'_> {
     fn stage(
         self,
@@ -50,7 +39,6 @@ impl Change<'_> {
         author: Option<EntityId>,
         ts: u64,
         source: Source,
-        access: EditAccess<'_>,
     ) -> Result<EntityId, Error> {
         let (previous, ops) = match self {
             Self::Create(create) => (
@@ -62,12 +50,6 @@ impl Change<'_> {
                 )],
             ),
             Self::Edit(entity, edits) => {
-                if ty == EntityType::Task {
-                    let id = entity.log.entity();
-                    access.held.refuse(id, "change task", || {
-                        task_label(id, &access.state.task_keys()).full()
-                    })?;
-                }
                 let assignments = edits.assignments.into_iter().map(|assignment| {
                     let mut resolves: Vec<_> =
                         open_conflicts_for(entity, &assignment.part()).collect();
@@ -171,13 +153,12 @@ struct Author<'a, 'store> {
 impl<'a, 'store> Author<'a, 'store> {
     fn load(
         config: &impl IdentityConfig,
-        access: EditAccess<'_>,
+        state: &State,
         lock: &'a Locked<'store>,
         ts: u64,
     ) -> Result<Self, Error> {
         if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
-            let projection = &access
-                .state
+            let projection = &state
                 .identities
                 .get(&id)
                 .ok_or(Error::MissingIdentity(id))?
@@ -207,7 +188,6 @@ impl<'a, 'store> Author<'a, 'store> {
             None,
             ts,
             Source::Command,
-            access,
         )?;
         Ok(Self {
             id,
@@ -248,25 +228,18 @@ pub(crate) struct LockedSession<'a, C, R> {
     pub config: &'a C,
     pub task_files: &'a mut R,
     pub schema: &'a Schema,
-    pub notices: &'a mut Vec<Notice>,
     pub state: State,
-    pub held: HeldFiles,
 }
 
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
-    fn edit_access(&self) -> EditAccess<'_> {
-        EditAccess {
-            state: &self.state,
-            held: &self.held,
-        }
-    }
-
     pub fn finish(&mut self) -> Result<StoreView, Error> {
         self.state = State::read(self.store)?;
         let view = self.state.view();
-        self.task_files
-            .write(&view)
+        let aside = self
+            .task_files
+            .write(&view, &[])
             .map_err(Error::WriteTaskFiles)?;
+        hand_edits::reject(aside, BTreeMap::new(), true)?;
         Ok(view)
     }
 
@@ -275,7 +248,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             return Ok(());
         }
         let ts = now()?;
-        let mut author = Author::load(self.config, self.edit_access(), &self.lock, ts)?;
+        let mut author = Author::load(self.config, &self.state, &self.lock, ts)?;
         let mut txns = Vec::new();
         for (ty, group) in [
             (EntityType::Identity, edits.identities),
@@ -306,7 +279,6 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     Some(author.id),
                     ts,
                     Source::ManualEdit,
-                    self.edit_access(),
                 )?;
             }
             if uses_pending {
@@ -329,22 +301,10 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         self.lock_with(|_, _| Ok(())).map(|(session, ())| session)
     }
 
+    /// Takes the lock, runs `check`, and imports hand edits.
     pub(crate) fn lock_with<T>(
         &mut self,
         check: impl FnOnce(&trail_store::Store, &Locked<'_>) -> Result<T, Error>,
-    ) -> Result<(LockedSession<'_, C, R>, T), Error> {
-        self.lock_before(check, true)
-    }
-
-    pub(crate) fn lock_for_read(&mut self) -> Result<LockedSession<'_, C, R>, Error> {
-        self.lock_before(|_, _| Ok(()), false)
-            .map(|(session, ())| session)
-    }
-
-    fn lock_before<T>(
-        &mut self,
-        check: impl FnOnce(&trail_store::Store, &Locked<'_>) -> Result<T, Error>,
-        warn: bool,
     ) -> Result<(LockedSession<'_, C, R>, T), Error> {
         let lock = self.store.lock(&self.waiting)?;
         let checked = check(&self.store, &lock)?;
@@ -356,14 +316,9 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             config: &self.clone_config,
             task_files: &mut self.task_files,
             schema: &self.schema,
-            notices: &mut self.notices,
             state,
-            held: Default::default(),
         };
         session.import_hand_edits()?;
-        if warn {
-            session.held.note_all(session.notices, None);
-        }
         Ok((session, checked))
     }
 
@@ -373,23 +328,13 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     ) -> Result<(EntityId, StoreView), Error> {
         let mut session = self.lock()?;
         let ts = now()?;
-        let mut author = Author::load(session.config, session.edit_access(), &session.lock, ts)?;
+        let mut author = Author::load(session.config, &session.state, &session.lock, ts)?;
         let command = prepare(&session.state, session.schema, author.id)?;
         let mut txn = session.lock.txn(command.ty)?;
-        let staged = command.change.stage(
-            &mut txn,
-            command.ty,
-            Some(author.id),
-            ts,
-            Source::Command,
-            session.edit_access(),
-        );
-        if let Err(Error::HeldEdit { path, .. }) = &staged {
-            session.notices.retain(
-                |notice| !matches!(notice, Notice::Held { path: warned, .. } if warned == path),
-            );
-        }
-        let id = staged?;
+        let id =
+            command
+                .change
+                .stage(&mut txn, command.ty, Some(author.id), ts, Source::Command)?;
 
         author.commit_identity(session.config, session.observer, ts)?;
         author.commit(txn, session.observer, ts, command.message)?;

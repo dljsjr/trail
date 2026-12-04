@@ -23,15 +23,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     pub fn project_list(&mut self) -> Result<Vec<ProjectView>, Error> {
-        let (state, held) = self.read()?;
-        let mut projects = state.view().projects;
-        projects.retain(|project| {
-            let key = project
-                .key
-                .as_ref()
-                .map_or_else(|| project.id.to_string(), ToString::to_string);
-            !held.skip(project.id, &key, &mut self.notices)
-        });
+        let mut projects = self.read(None, None)?.view().projects;
         projects.sort_by(|a, b| {
             a.key
                 .as_ref()
@@ -44,8 +36,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn project_show(&mut self, key: &ProjectKey) -> Result<ProjectView, Error> {
         let state = State::read(&self.store)?;
         let id = resolve_project(&state, key)?;
-        let (state, held) = self.read_files(Some(id), Some(state))?;
-        held.refuse(id, "read project", || key.as_str().to_owned())?;
+        let state = self.read(Some(id), Some(state))?;
         Ok(state
             .view()
             .projects

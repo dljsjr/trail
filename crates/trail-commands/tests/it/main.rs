@@ -9,7 +9,9 @@ mod tasks;
 use std::cell::RefCell;
 use std::error::Error;
 
-use trail_commands::{IdentityConfig, Session, StoreView, TaskFiles, TaskFilesError};
+use trail_commands::{
+    CheckedFile, IdentityConfig, Session, SetAside, StoreView, TaskFiles, TaskFilesError,
+};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
@@ -44,9 +46,13 @@ fn project(key: &str) -> trail_project::Draft {
 struct FileWrites(Vec<StoreView>);
 
 impl TaskFiles for &mut FileWrites {
-    fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError> {
+    fn write(
+        &mut self,
+        view: &StoreView,
+        _: &[CheckedFile],
+    ) -> Result<Vec<SetAside>, TaskFilesError> {
         self.0.push(view.clone());
-        Ok(())
+        Ok(Vec::new())
     }
 }
 
@@ -68,6 +74,55 @@ fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
         matches!(session.project_create(project("APP")), Err(trail_commands::Error::DuplicateProject(key)) if key.as_str() == "APP")
     );
     assert_eq!(task_files.0.len(), 1);
+}
+
+/// Finds that a file changed while the command wrote it.
+struct ChangedDuringWrite;
+
+impl TaskFiles for ChangedDuringWrite {
+    fn write(&mut self, _: &StoreView, _: &[CheckedFile]) -> Result<Vec<SetAside>, TaskFilesError> {
+        Ok(vec![SetAside {
+            relative: "APP/PROJECT.md".into(),
+            path: "tasks/APP/PROJECT.md".into(),
+            saved: "tasks/.rejected/PROJECT.1.md".into(),
+        }])
+    }
+}
+
+#[test]
+fn a_file_that_changed_during_a_write_fails_the_command_whose_change_is_saved() {
+    let repo = GixFixture::new();
+    let mut session = Session::init(
+        repo.open(),
+        CloneConfig::default(),
+        ChangedDuringWrite,
+        Default::default(),
+        |_| {},
+    )
+    .unwrap();
+
+    let error = session.project_create(project("APP")).unwrap_err();
+
+    let trail_commands::Error::Rejected {
+        edits,
+        change_saved,
+    } = error
+    else {
+        panic!("expected a rejected edit, not {error}");
+    };
+    assert!(change_saved);
+    assert!(matches!(
+        edits[0].reason,
+        trail_commands::FileRefusal::LateEdit
+    ));
+    assert!(
+        repo.open()
+            .tip(trail_layout::StoreRef::Entity(
+                trail_op::EntityType::Project
+            ))
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[test]

@@ -1,16 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
-    CheckedFile, EditedFile, FileBase as EditBase, FilesByPath, HandEdits, ReadCheck, ReadHeld,
-    StoreView, TaskFiles, TaskFilesError,
+    CheckedFile, EditedFile, FileBase, FilesByPath, HandEdits, ReadCheck, SetAside, StoreView,
+    TaskFiles, TaskFilesError,
 };
 use trail_discover::Location;
-use trail_file_manifest::{
-    FileBase, FileEntry, Hash, Held, Manifest, ManifestFile, PinState, Pinned, WriteIntent,
-};
+use trail_file_manifest::{FileEntry, Hash, Manifest, ManifestFile, WriteIntent};
 use trail_id::EntityId;
 use trail_layout::Tips;
 
@@ -19,6 +17,9 @@ use crate::format::format_contents;
 
 /// Git and jj ignore every file in the directory, this file included.
 const IGNORE_FILE: &[u8] = b"*\n";
+
+/// Where copies of files that Trail couldn't import go.
+const REJECTED: &str = ".rejected";
 
 /// Writes task files to the working tree that a command runs in. A bare
 /// repository has no working tree, so there are no task files to write.
@@ -47,16 +48,20 @@ impl TaskFiles for TaskDirectory {
         self.target
             .as_ref()
             .map_or_else(
-                || Ok(ReadCheck::Unchanged(Vec::new())),
+                || Ok(ReadCheck::Unchanged),
                 |target| target.check_read(entity),
             )
             .map_err(Into::into)
     }
 
-    fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError> {
+    fn write(
+        &mut self,
+        view: &StoreView,
+        checked: &[CheckedFile],
+    ) -> Result<Vec<SetAside>, TaskFilesError> {
         self.target
             .as_ref()
-            .map_or(Ok(()), |target| target.write(view, None))
+            .map_or(Ok(Vec::new()), |target| target.write(view, checked))
             .map_err(Into::into)
     }
 
@@ -74,48 +79,6 @@ impl TaskFiles for TaskDirectory {
             .transpose()
             .map_err(Into::into)
     }
-
-    fn after_import(
-        &mut self,
-        view: &StoreView,
-        checked: Vec<CheckedFile>,
-    ) -> Result<(), TaskFilesError> {
-        if let Some(target) = &self.target {
-            let mut update = WriteUpdate::default();
-            for checked in checked {
-                let EditedFile {
-                    relative,
-                    entity,
-                    bytes,
-                    base,
-                } = checked.file;
-                let hash = Hash::of(&bytes);
-                match checked.result {
-                    Ok(()) => {
-                        update.accepted.insert(relative, hash);
-                    }
-                    Err(reason) => {
-                        update.pinned.insert(
-                            relative,
-                            Pinned {
-                                entity,
-                                base: base.map(|base| FileBase {
-                                    written: base.written,
-                                    interrupted: base.interrupted,
-                                }),
-                                state: PinState::Held(Held {
-                                    hash,
-                                    reason: reason.diagnostic(),
-                                }),
-                            },
-                        );
-                    }
-                }
-            }
-            target.write(view, Some(update))?;
-        }
-        Ok(())
-    }
 }
 
 impl Target {
@@ -124,42 +87,20 @@ impl Target {
             return Ok(if self.tasks_dir.exists() {
                 ReadCheck::Changed
             } else {
-                ReadCheck::Unchanged(Vec::new())
+                ReadCheck::Unchanged
             });
         };
-        let mut held = Vec::new();
         for path in recorded_paths(&manifest) {
             let entry = manifest.files.get(path);
-            let pin = manifest.pinned.get(path);
-            let entity = pin
-                .map(|pin| pin.entity)
-                .or_else(|| entry.map(|entry| entry.entity));
-            if matches!((scope, entity), (Some(wanted), Some(actual)) if wanted != actual) {
+            if matches!((scope, entry), (Some(wanted), Some(entry)) if wanted != entry.entity) {
                 continue;
             }
-            let file = self.tasks_dir.join(path);
-            let current = current_hash(&file, entry, pin)?;
-            match current {
-                Some(hash) if known_hash(&manifest, path, hash) => {}
-                Some(hash) => {
-                    if let Some(pin) = pin
-                        && let PinState::Held(saved) = &pin.state
-                        && saved.hash == hash
-                    {
-                        held.push(ReadHeld {
-                            entity: pin.entity,
-                            path: file,
-                            reason: saved.reason.clone(),
-                        });
-                    } else {
-                        return Ok(ReadCheck::Changed);
-                    }
-                }
-                None if pin.is_some() => return Ok(ReadCheck::Changed),
-                None => {}
+            let current = current_hash(&self.tasks_dir.join(path), entry)?;
+            if current.is_some_and(|hash| !known_hash(&manifest, path, hash)) {
+                return Ok(ReadCheck::Changed);
             }
         }
-        Ok(ReadCheck::Unchanged(held))
+        Ok(ReadCheck::Unchanged)
     }
 
     fn find_edits(&self, tip: &FilesByPath) -> Result<HandEdits, Error> {
@@ -173,12 +114,10 @@ impl Target {
             let entry = manifest
                 .as_ref()
                 .and_then(|manifest| manifest.files.get(path));
-            let pin = manifest
-                .as_ref()
-                .and_then(|manifest| manifest.pinned.get(path));
             let file = self.tasks_dir.join(path);
-            let current = current_hash(&file, entry, pin)?;
-            let Some(current) = current else { continue };
+            let Some(current) = current_hash(&file, entry)? else {
+                continue;
+            };
             if manifest
                 .as_ref()
                 .is_some_and(|manifest| known_hash(manifest, path, current))
@@ -192,31 +131,22 @@ impl Target {
             {
                 continue;
             }
-            let Some(entity) = pin
-                .map(|pin| pin.entity)
-                .or_else(|| entry.map(|entry| entry.entity))
+            let Some(entity) = entry
+                .map(|entry| entry.entity)
                 .or_else(|| tip.get(path).map(|content| content.entity))
             else {
                 continue;
             };
             let base = manifest
                 .as_ref()
-                .and_then(|manifest| file_base(manifest, path))
-                .map(|base| EditBase {
-                    written: base.written,
-                    interrupted: base.interrupted,
-                });
-            match std::fs::read(&file) {
-                Ok(bytes) => changed.push(EditedFile {
+                .and_then(|manifest| file_base(manifest, path));
+            if let Some(bytes) = read(&file)? {
+                changed.push(EditedFile {
                     relative: path.clone(),
                     entity,
                     bytes,
                     base,
-                }),
-                Err(source) if source.kind() == ErrorKind::NotFound => {}
-                Err(source) => {
-                    return Err(trail_file_manifest::Error::Io { path: file, source }.into());
-                }
+                });
             }
         }
         let recorded_tips = manifest
@@ -225,13 +155,6 @@ impl Target {
                 [&manifest.tips]
                     .into_iter()
                     .chain(manifest.intent.iter().map(|intent| &intent.tips))
-                    .chain(
-                        manifest
-                            .pinned
-                            .values()
-                            .filter_map(|pin| pin.base.as_ref())
-                            .flat_map(|base| [&base.written].into_iter().chain(&base.interrupted)),
-                    )
             })
             .copied()
             .collect();
@@ -242,58 +165,39 @@ impl Target {
         })
     }
 
-    fn can_replace(
-        &self,
-        old: &Manifest,
-        path: &str,
-        accepted: &BTreeMap<String, Hash>,
-        expected: Option<Hash>,
-    ) -> Result<bool, Error> {
-        let file = self.tasks_dir.join(path);
-        let current = current_hash(&file, old.files.get(path), old.pinned.get(path))?;
-        Ok(current.is_none_or(|hash| {
-            known_hash(old, path, hash)
-                || accepted.get(path) == Some(&hash)
-                || expected == Some(hash)
-        }))
-    }
-
     /// Writes the contents that differ from the recorded files and removes the
     /// recorded files that are no longer needed. The intent goes into the manifest
     /// first and the final manifest last, so that a crash in between leaves a
     /// manifest that explains every file on disk.
-    fn write(&self, view: &StoreView, update: Option<WriteUpdate>) -> Result<(), Error> {
+    fn write(&self, view: &StoreView, checked: &[CheckedFile]) -> Result<Vec<SetAside>, Error> {
         let contents = format_contents(view)?;
         let tips = view.tips;
         let previous = self.manifest.load()?;
         let first_write = previous.is_none();
         let old = previous.unwrap_or_else(empty_manifest);
-        let WriteUpdate {
-            accepted,
-            mut pinned,
-        } = update.unwrap_or_else(|| WriteUpdate {
-            pinned: old.pinned.clone(),
-            ..Default::default()
-        });
-        let protected: BTreeSet<_> = pinned.values().map(|pin| pin.entity).collect();
-        let mut plan = self.plan(&contents, &old.files)?;
-        plan.to_write.retain(|path, _| {
-            !pinned.contains_key(path) && !protected.contains(&contents[path].entity)
-        });
-        plan.removed.retain(|path| !pinned.contains_key(*path));
-        for path in pinned.keys() {
-            keep_previous(&mut plan.kept, &old, path);
+        let mut aside = Vec::new();
+        for file in checked.iter().filter(|checked| checked.rejected) {
+            aside.push(self.set_aside(&file.file.relative, &file.file.bytes)?);
         }
+        let checked: BTreeMap<_, _> = checked
+            .iter()
+            .map(|checked| {
+                (
+                    checked.file.relative.as_str(),
+                    Hash::of(&checked.file.bytes),
+                )
+            })
+            .collect();
+        let plan = self.plan(&contents, &old.files, &checked)?;
 
         self.write_ignore_file()?;
         if !first_write
             && plan.to_write.is_empty()
             && plan.removed.is_empty()
             && tips == old.tips
-            && old.pinned == pinned
             && old.intent.is_none()
         {
-            return Ok(());
+            return Ok(aside);
         }
 
         self.manifest.save(&Manifest {
@@ -301,21 +205,12 @@ impl Target {
                 tips,
                 files: plan.to_write.clone(),
             }),
-            pinned: old
-                .pinned
-                .iter()
-                .chain(&pinned)
-                .map(|(path, pin)| (path.clone(), pin.clone()))
-                .collect(),
             ..old.clone()
         })?;
         for path in plan.removed {
-            if self.can_replace(&old, path, &accepted, None)? {
-                self.remove(path)?;
-            } else {
-                keep_previous(&mut plan.kept, &old, path);
-                pin_late(&mut pinned, &old, path, old.files[path].entity);
-            }
+            let examined = checked.get(path).copied();
+            aside.extend(self.save_unexplained(&old, path, [examined, None])?);
+            self.remove(path)?;
         }
         let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let mut files: BTreeMap<_, _> = plan
@@ -325,25 +220,62 @@ impl Target {
             .collect();
         for (path, hash) in plan.to_write {
             let content = &contents[&path];
-            if self.can_replace(&old, &path, &accepted, Some(hash))? {
-                let file = self.tasks_dir.join(&path);
-                trail_atomic_write::write(&file, &content.bytes)?;
-                files.insert(
-                    path,
-                    FileEntry::of_file(content.entity, hash, &file, now_ns)?,
-                );
-            } else {
-                keep_previous(&mut files, &old, &path);
-                pin_late(&mut pinned, &old, &path, content.entity);
-            }
+            let examined = checked.get(path.as_str()).copied();
+            aside.extend(self.save_unexplained(&old, &path, [examined, Some(hash)])?);
+            let file = self.tasks_dir.join(&path);
+            trail_atomic_write::write(&file, &content.bytes)?;
+            files.insert(
+                path,
+                FileEntry::of_file(content.entity, hash, &file, now_ns)?,
+            );
         }
         self.manifest.save(&Manifest {
             tips,
             intent: None,
             files,
-            pinned,
         })?;
-        Ok(())
+        Ok(aside)
+    }
+
+    /// Saves the file at `path` aside if the write would destroy bytes that
+    /// Trail didn't write and nothing else accounts for: they changed after
+    /// the scan.
+    fn save_unexplained(
+        &self,
+        old: &Manifest,
+        path: &str,
+        accounted: [Option<Hash>; 2],
+    ) -> Result<Option<SetAside>, Error> {
+        let Some(bytes) = read(&self.tasks_dir.join(path))? else {
+            return Ok(None);
+        };
+        let current = Hash::of(&bytes);
+        if known_hash(old, path, current) || accounted.contains(&Some(current)) {
+            return Ok(None);
+        }
+        self.set_aside(path, &bytes).map(Some)
+    }
+
+    /// Saves `bytes` of the file at `path` under a new name in the directory of
+    /// rejected files.
+    fn set_aside(&self, path: &str, bytes: &[u8]) -> Result<SetAside, Error> {
+        let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+        let stem = name.strip_suffix(".md").unwrap_or(name);
+        let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let directory = self.tasks_dir.join(REJECTED);
+        let saved = directory.join(format!("{stem}.{now_ns}.md"));
+        std::fs::create_dir_all(&directory)
+            .and_then(|()| std::fs::File::create_new(&saved))
+            .and_then(|mut file| file.write_all(bytes))
+            .map_err(|source| Error::SetAside {
+                path: saved.clone(),
+                source,
+            })?;
+        Ok(SetAside {
+            relative: path.to_owned(),
+            path: self.tasks_dir.join(path),
+            saved,
+        })
     }
 
     fn write_ignore_file(&self) -> Result<(), Error> {
@@ -358,23 +290,37 @@ impl Target {
         &self,
         contents: &FilesByPath,
         recorded: &'a BTreeMap<String, FileEntry>,
+        checked: &BTreeMap<&'a str, Hash>,
     ) -> Result<Plan<'a>, Error> {
         let mut kept = BTreeMap::new();
         let mut to_write = BTreeMap::new();
         for (path, content) in contents {
             let hash = Hash::of(&content.bytes);
             let file = self.tasks_dir.join(path);
-            match recorded.get(path) {
-                Some(entry) if entry.hash == hash && entry.current_hash(&file)? == Some(hash) => {
+            // A file whose content stays and that was edited after the scan
+            // keeps its entry, so the next scan imports the edit.
+            let keeps = match recorded.get(path) {
+                Some(entry) if entry.hash == hash => entry
+                    .current_hash(&file)?
+                    .filter(|&current| {
+                        current == hash || checked.get(path.as_str()) != Some(&current)
+                    })
+                    .map(|_| entry),
+                _ => None,
+            };
+            match keeps {
+                Some(entry) => {
                     kept.insert(path.clone(), entry.clone());
                 }
-                _ => {
+                None => {
                     to_write.insert(path.clone(), hash);
                 }
             }
         }
         let removed = recorded
             .keys()
+            .map(String::as_str)
+            .chain(checked.keys().copied())
             .filter(|path| !contents.contains_key(*path))
             .collect();
         Ok(Plan {
@@ -395,39 +341,7 @@ impl Target {
     }
 }
 
-fn keep_previous(kept: &mut BTreeMap<String, FileEntry>, old: &Manifest, path: &str) {
-    if let Some(entry) = old.files.get(path) {
-        kept.insert(path.to_owned(), entry.clone());
-    }
-}
-
-fn pin_late(
-    pinned: &mut BTreeMap<String, Pinned>,
-    old: &Manifest,
-    path: &str,
-    written_entity: EntityId,
-) {
-    let entity = old
-        .pinned
-        .get(path)
-        .map(|pin| pin.entity)
-        .or_else(|| old.files.get(path).map(|entry| entry.entity))
-        .unwrap_or(written_entity);
-    let base = file_base(old, path);
-    pinned.insert(
-        path.to_owned(),
-        Pinned {
-            entity,
-            base,
-            state: PinState::PendingCheck,
-        },
-    );
-}
-
 fn file_base(manifest: &Manifest, path: &str) -> Option<FileBase> {
-    if let Some(pin) = manifest.pinned.get(path) {
-        return pin.base.clone();
-    }
     let intent = manifest
         .intent
         .as_ref()
@@ -452,7 +366,6 @@ fn recorded_paths(manifest: &Manifest) -> BTreeSet<&String> {
     manifest
         .files
         .keys()
-        .chain(manifest.pinned.keys())
         .chain(
             manifest
                 .intent
@@ -477,26 +390,31 @@ fn known_hash(manifest: &Manifest, path: &str, hash: Hash) -> bool {
 fn current_hash(
     path: &std::path::Path,
     entry: Option<&FileEntry>,
-    pin: Option<&Pinned>,
 ) -> Result<Option<Hash>, trail_file_manifest::Error> {
-    match (entry, pin) {
-        (Some(entry), None) => entry.current_hash(path),
-        _ => Hash::of_file(path),
+    match entry {
+        Some(entry) => entry.current_hash(path),
+        None => Hash::of_file(path),
     }
 }
 
-#[derive(Default)]
-struct WriteUpdate {
-    accepted: BTreeMap<String, Hash>,
-    pinned: BTreeMap<String, Pinned>,
+/// The bytes of the file at `path`, or `None` if there is no file.
+fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>, trail_file_manifest::Error> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(source) if source.kind() == ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(trail_file_manifest::Error::Io {
+            path: path.to_owned(),
+            source,
+        }),
+    }
 }
 
 /// Changes to apply: the recorded files that are still right, the contents
-/// to write with the hash of their bytes, and the recorded paths to remove.
+/// to write with the hash of their bytes, and the paths to remove.
 struct Plan<'a> {
     kept: BTreeMap<String, FileEntry>,
     to_write: BTreeMap<String, Hash>,
-    removed: Vec<&'a String>,
+    removed: BTreeSet<&'a str>,
 }
 
 fn empty_manifest() -> Manifest {
@@ -504,6 +422,5 @@ fn empty_manifest() -> Manifest {
         tips: Tips::default(),
         intent: None,
         files: BTreeMap::new(),
-        pinned: BTreeMap::new(),
     }
 }

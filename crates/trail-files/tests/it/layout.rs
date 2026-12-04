@@ -122,7 +122,10 @@ fn a_bare_repository_writes_no_task_files() {
     checkout.task_files.check_unchanged(None).unwrap();
     checkout
         .task_files
-        .write(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]))
+        .write(
+            &store_view(vec![task("APP-abcd", "abcd", "First")], vec![]),
+            &[],
+        )
         .unwrap();
 
     assert_eq!(listing(&root), before);

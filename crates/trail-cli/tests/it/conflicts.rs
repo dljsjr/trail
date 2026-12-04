@@ -434,100 +434,6 @@ fn removing_a_note_from_target_files_resolves_once_in_its_home_log() {
 }
 
 #[test]
-fn a_removed_note_waits_for_its_held_home_without_blocking_other_work() {
-    let trail = repo();
-    let home = Item::new(&trail, "Conflict home");
-    let target = Item::new(&trail, "Conflict target");
-    let other = Item::new(&trail, "Other task");
-    let note = rule_note(EntityType::Task, home.id, &[target.id]);
-    let id = note.id();
-    append_records(|| trail.backend(), &[note]);
-    refresh_task_files(&trail);
-    let home_path = task_file(&trail, &home);
-    let original_home = read_task_file(&trail, &home);
-    std::fs::write(&home_path, "invalid page").unwrap();
-    let edited =
-        remove_note(&trail, &target, id).replace("title: Conflict target", "title: Waited title");
-    std::fs::write(task_file(&trail, &target), &edited).unwrap();
-
-    let run = trail.run(&["task", "update", &other.key, "--priority", "HIGH"]);
-
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(
-        run.stderr.contains(&format!(
-            "The conflict lives on `{}`, whose file has an edit Trail can't import",
-            home.key
-        )),
-        "{}",
-        run.stderr
-    );
-    assert_eq!(records(&trail, EntityType::Task, target.id).len(), 1);
-    assert_eq!(records(&trail, EntityType::Task, home.id).len(), 2);
-    assert_eq!(read_task_file(&trail, &target), edited);
-    assert_eq!(read_task_file(&trail, &home), "invalid page");
-    let held = trail.run(&["task", "show", &target.key]);
-    assert_eq!(held.code, 1);
-    assert!(
-        held.stderr
-            .contains(&format!("The conflict lives on `{}`", home.key)),
-        "{}",
-        held.stderr
-    );
-
-    std::fs::write(&home_path, original_home).unwrap();
-    trail.ok(&["task", "update", &other.key, "--priority", "LOW"]);
-
-    let shown = trail.json(&["task", "show", &target.key]);
-    assert_eq!(shown["title"], "Waited title");
-    assert_eq!(shown["conflicts"], json!([]));
-    let home_records = records(&trail, EntityType::Task, home.id);
-    assert_eq!(home_records.len(), 3);
-    assert_eq!(operation(&home_records[2]).resolves, [id]);
-}
-
-#[test]
-fn held_note_homes_propagate_before_any_edit_is_staged() {
-    let trail = repo();
-    let mut chain = [
-        Item::new(&trail, "A"),
-        Item::new(&trail, "B"),
-        Item::new(&trail, "C"),
-    ];
-    chain.sort_by(|a, b| a.key.cmp(&b.key));
-    let [first, second, broken] = chain;
-    let outer = rule_note(EntityType::Task, second.id, &[first.id]);
-    let inner = rule_note(EntityType::Task, broken.id, &[second.id]);
-    let removed = [outer.id(), inner.id()];
-    append_records(|| trail.backend(), &[outer]);
-    append_records(|| trail.backend(), &[inner]);
-    refresh_task_files(&trail);
-    std::fs::write(
-        task_file(&trail, &first),
-        remove_note(&trail, &first, removed[0]),
-    )
-    .unwrap();
-    std::fs::write(
-        task_file(&trail, &second),
-        remove_note(&trail, &second, removed[1]),
-    )
-    .unwrap();
-    std::fs::write(task_file(&trail, &broken), "invalid page").unwrap();
-
-    let run = trail.run(&["project", "create", "FREE", "--name", "Unrelated work"]);
-
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    for home in [second, broken] {
-        assert!(
-            run.stderr
-                .contains(&format!("The conflict lives on `{}`", home.key)),
-            "{}",
-            run.stderr
-        );
-        assert_eq!(records(&trail, EntityType::Task, home.id).len(), 2);
-    }
-}
-
-#[test]
 fn removing_a_note_already_closed_at_the_tip_does_not_write_another_resolve() {
     let trail = repo();
     let home = Item::new(&trail, "Conflict home");
@@ -552,7 +458,7 @@ fn removing_a_note_already_closed_at_the_tip_does_not_write_another_resolve() {
 }
 
 #[test]
-fn a_note_whose_home_has_newer_data_holds_the_whole_file() {
+fn a_note_whose_home_has_newer_data_rejects_the_whole_file() {
     let trail = repo();
     let home = Item::new(&trail, "Conflict home");
     let peer = Item::new(&trail, "Conflict target");
@@ -568,6 +474,7 @@ fn a_note_whose_home_has_newer_data_holds_the_whole_file() {
         || trail.backend(),
         &[Record::parse(bytes.as_bytes()).unwrap()],
     );
+    let written = read_task_file(&trail, &peer);
     let edited =
         remove_note(&trail, &peer, id).replace("title: Conflict target", "title: Held title");
     std::fs::write(task_file(&trail, &peer), &edited).unwrap();
@@ -582,9 +489,9 @@ fn a_note_whose_home_has_newer_data_holds_the_whole_file() {
         run.stderr
     );
     assert!(run.stderr.contains("Hint: Update Trail."), "{}", run.stderr);
-    let reopened = trail.run(&["task", "show", &peer.key]);
-    assert_eq!(reopened.stderr, run.stderr);
-    assert_eq!(read_task_file(&trail, &peer), edited);
+    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
+    assert_eq!(std::fs::read_to_string(saved).unwrap(), edited);
+    assert_eq!(read_task_file(&trail, &peer), written);
     assert_eq!(records(&trail, EntityType::Task, peer.id).len(), 1);
     assert_eq!(records(&trail, EntityType::Task, home.id).len(), 3);
 }
@@ -1006,7 +913,7 @@ fn body_conflicts_are_written_after_frontmatter_and_listed_in_show() {
 }
 
 #[test]
-fn a_hand_edit_inside_a_body_conflict_is_held_without_writing_a_change() {
+fn a_hand_edit_inside_a_body_conflict_is_rejected_without_writing_a_change() {
     let trail = repo();
     let task = Item::new(&trail, "Body conflict");
     let [first, second] = [r#"{"body":"Body side one"}"#, r#"{"body":"Body side two"}"#]
@@ -1028,13 +935,11 @@ fn a_hand_edit_inside_a_body_conflict_is_held_without_writing_a_change() {
     assert_eq!(run.stdout, "");
     assert!(
         run.stderr
-            .contains(&format!("Can't read task `{}`", task.key))
-    );
-    assert!(
-        run.stderr
             .contains("A conflict block was added or edited without removing its markers")
     );
-    assert_eq!(std::fs::read_to_string(path).unwrap(), edited);
+    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
+    assert_eq!(std::fs::read_to_string(saved).unwrap(), edited);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), written);
     assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), before);
 }
 

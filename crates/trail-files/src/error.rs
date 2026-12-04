@@ -18,6 +18,12 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error("Couldn't save a copy of a rejected task file: {path}")]
+    SetAside {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("Couldn't read the system clock")]
     Clock(#[from] std::time::SystemTimeError),
 }

@@ -1,6 +1,6 @@
 use std::{cell::Cell, fmt::Display, rc::Rc, sync::Arc};
 
-use trail_commands::{Notice, Session, SyncReport, TaskFiles};
+use trail_commands::{Session, SyncReport, TaskFiles};
 use trail_git_config::PruneExpireWarning;
 use trail_layout::RemoteName;
 use trail_opindex::SaveError;
@@ -17,7 +17,6 @@ pub fn sync<R: TaskFiles>(
     waiting: impl Fn(&dyn Display) + 'static,
     unsaved: impl Fn(&SaveError) + 'static,
     warn: impl FnOnce(Option<PruneExpireWarning>),
-    notices: impl FnOnce(Vec<Notice>),
 ) -> Result<SyncReport, Error> {
     let checked = Arc::new(checked);
     let settings = trail_git_config::read(&checked)?;
@@ -53,9 +52,7 @@ pub fn sync<R: TaskFiles>(
     let mut session = Session::open(store, clone, task_files, waiting).observing(observer);
     let integrated = session.integrate(&name, &tracking, index_path(&checked), move |error| {
         unsaved(error)
-    });
-    notices(session.take_notices());
-    let integrated = integrated?;
+    })?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {
         let report = trail_transport::push(&remote, permit)?;

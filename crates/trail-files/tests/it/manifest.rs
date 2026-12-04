@@ -106,7 +106,7 @@ fn a_task_file_that_cites_a_renamed_task_is_written_again() {
 }
 
 #[test]
-fn a_missing_record_never_overwrites_bytes_it_cannot_explain() {
+fn bytes_that_no_manifest_explains_are_saved_aside_before_a_write() {
     let mut checkout = Checkout::plain_git();
     let view = store_view(vec![task("APP-abcd", "abcd", "First")], vec![]);
     checkout.write(&view);
@@ -115,13 +115,13 @@ fn a_missing_record_never_overwrites_bytes_it_cannot_explain() {
     fs::write(&path, "left behind").unwrap();
     checkout.restart();
 
-    checkout.write(&view);
+    let aside = checkout.write(&view);
 
-    assert_eq!(checkout.read_file("APP/APP-abcd.md"), "left behind");
+    assert_eq!(fs::read_to_string(&aside[0].saved).unwrap(), "left behind");
     assert!(
-        checkout.manifest().unwrap().pinned["APP/APP-abcd.md"]
-            .base
-            .is_none()
+        checkout
+            .read_file("APP/APP-abcd.md")
+            .contains("title: First")
     );
 }
 

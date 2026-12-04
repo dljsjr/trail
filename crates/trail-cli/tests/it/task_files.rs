@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
 
-use trail_file_manifest::{FileBase, Manifest, ManifestFile, PinState, Pinned, WriteIntent};
+use trail_file_manifest::{Manifest, ManifestFile, WriteIntent};
 
 use crate::{Run, Trail};
 
@@ -90,46 +90,6 @@ fn the_first_import_without_a_local_identity_records_both_writes_in_the_index() 
 }
 
 #[test]
-fn a_pending_check_uses_the_old_base_and_does_not_repeat_an_import() {
-    let (trail, key, path) = task_file("First");
-    let manifest = manifest_file(&trail);
-    let old = manifest.load().unwrap().unwrap();
-    let text = fs::read_to_string(&path)
-        .unwrap()
-        .replace("title: First", "title: Imported");
-    fs::write(&path, &text).unwrap();
-    assert_eq!(trail.json(&["task", "show", &key])["title"], "Imported");
-
-    let mut current = manifest.load().unwrap().unwrap();
-    let relative = format!("APP/{key}.md");
-    current
-        .files
-        .insert(relative.clone(), old.files[&relative].clone());
-    current.pinned.insert(
-        relative.clone(),
-        Pinned {
-            entity: old.files[&relative].entity,
-            base: Some(FileBase {
-                written: old.tips,
-                interrupted: None,
-            }),
-            state: PinState::PendingCheck,
-        },
-    );
-    manifest.save(&current).unwrap();
-    fs::write(&path, format!("{text}\nLate body edit\n")).unwrap();
-
-    let shown = trail.json(&["task", "show", &key]);
-
-    assert_eq!(shown["title"], "Imported");
-    assert_eq!(shown["body"], "Late body edit");
-    let history = trail.json(&["task", "history", &key]);
-    assert_eq!(history.as_array().unwrap().len(), 3);
-    assert_eq!(history[2]["source"], "manual_edit");
-    assert_eq!(history[2]["set"]["body"], "Late body edit");
-}
-
-#[test]
 fn a_read_after_import_does_not_wait_for_the_write_lock() {
     let (trail, key, path) = task_file("First");
     let text = fs::read_to_string(&path)
@@ -142,50 +102,6 @@ fn a_read_after_import_does_not_wait_for_the_write_lock() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     assert!(run.stdout.contains("Edited"));
-}
-
-#[test]
-fn a_read_of_an_unchanged_held_file_does_not_wait_for_the_write_lock() {
-    let (trail, key, path) = task_file("First");
-    fs::write(&path, "invalid page").unwrap();
-    assert_eq!(trail.run(&["task", "show", &key]).code, 1);
-
-    let run = run_while_write_locked(&trail, &["task", "show", &key]);
-
-    assert_eq!(run.code, 1);
-    assert_eq!(run.stdout, "");
-    assert!(
-        run.stderr
-            .contains("The file doesn't start with a `---` line"),
-        "{}",
-        run.stderr
-    );
-    assert!(!run.stderr.contains("Waiting"));
-}
-
-#[test]
-fn a_saved_held_reason_prints_every_cause_without_the_write_lock() {
-    let (trail, key, path) = task_file("First");
-    let text = fs::read_to_string(&path)
-        .unwrap()
-        .replace("priority: MEDIUM", "priority: URGENT");
-    fs::write(&path, text).unwrap();
-    let args = ["task", "show", &key];
-    let first = trail.run(&args);
-    assert_eq!(first.code, 1);
-    assert!(
-        first
-            .stderr
-            .contains("The value isn't in Trail's vocabulary"),
-        "{}",
-        first.stderr
-    );
-    assert!(first.stderr.contains("must be"), "{}", first.stderr);
-
-    let saved = run_while_write_locked(&trail, &args);
-
-    assert_eq!(saved.code, first.code);
-    assert_eq!(saved.stderr, first.stderr);
 }
 
 fn run_while_write_locked(trail: &Trail, args: &[&str]) -> Run {
@@ -261,7 +177,7 @@ fn a_hand_edit_cannot_unset_the_required_task_fields() {
             "{}",
             refused.stderr
         );
-        assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
         assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
     }
 }
@@ -290,7 +206,7 @@ fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description
         "{}",
         refused.stderr
     );
-    assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
 
     let cleared = original.replace("description: Description", "description: null");
     fs::write(&path, cleared).unwrap();
@@ -298,110 +214,6 @@ fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description
     assert_eq!(shown["name"], "App");
     assert!(shown["description"].is_null());
     assert!(!fs::read_to_string(path).unwrap().contains("description:"));
-}
-
-#[test]
-fn every_existing_task_edit_refuses_the_held_file_without_writing() {
-    let (trail, key, path) = task_file("First");
-    let held = "invalid page";
-    fs::write(&path, held).unwrap();
-    let before = trail.git(&[
-        "for-each-ref",
-        "--format=%(refname) %(objectname)",
-        "refs/trail/",
-    ]);
-    let edit_commands: &[&[&str]] = &[
-        &["task", "update", &key, "--priority", "HIGH"],
-        &["task", "pickup", &key],
-        &["task", "complete", &key, "--resolution", "DONE"],
-        &["task", "reopen", &key],
-    ];
-    let expected_error = format!(
-        "Error: Can't change task `{key}` while its file has an edit Trail can't import: {}\n\
-         Caused by: The file doesn't start with a `---` line\n\
-         Hint: Fix the task file, or delete it and Trail will write it again.\n",
-        path.display()
-    );
-
-    for command in edit_commands {
-        let run = trail.run(command);
-        assert_eq!(run.code, 1, "{command:?}: {}", run.stderr);
-        assert_eq!(run.stdout, "", "{command:?}");
-        assert_eq!(run.stderr, expected_error, "{command:?}");
-        assert_eq!(
-            trail.git(&[
-                "for-each-ref",
-                "--format=%(refname) %(objectname)",
-                "refs/trail/"
-            ]),
-            before
-        );
-        assert_eq!(fs::read_to_string(&path).unwrap(), held);
-    }
-}
-
-#[test]
-fn fixing_a_held_file_imports_its_edit_before_the_next_task_write() {
-    let (trail, key, path) = task_file("First");
-    let original = fs::read_to_string(&path).unwrap();
-    fs::write(&path, "invalid page").unwrap();
-    let held = trail.run(&["task", "show", &key]);
-    assert_eq!(held.code, 1, "{}", held.stderr);
-    assert!(
-        held.stderr
-            .contains("while its file has an edit Trail can't import")
-    );
-    fs::write(
-        &path,
-        original.replace("title: First", "title: Fixed by hand"),
-    )
-    .unwrap();
-
-    let updated = trail.json(&["task", "update", &key, "--priority", "HIGH"]);
-
-    assert_eq!(updated["title"], "Fixed by hand");
-    assert_eq!(updated["priority"], "HIGH");
-    let history = trail.json(&["task", "history", &key]);
-    assert_eq!(history.as_array().unwrap().len(), 3);
-    assert_eq!(history[1]["source"], "manual_edit");
-    assert_eq!(history[1]["set"]["title"], "Fixed by hand");
-    assert_eq!(history[2]["source"], "command");
-    assert_eq!(history[2]["set"]["priority"], "HIGH");
-}
-
-#[test]
-fn a_failed_locked_write_still_reports_held_files() {
-    let (trail, key, path) = task_file("First");
-    let second = trail.json(&["task", "create", "-p", "APP", "-t", "Second"]);
-    let other = trail.dir.join(format!(
-        ".trail/tasks/APP/{}.md",
-        second["key"].as_str().unwrap()
-    ));
-    fs::write(&path, "bad first file").unwrap();
-    fs::write(&other, "bad second file").unwrap();
-
-    let run = trail.run(&["task", "update", &key, "--priority", "HIGH"]);
-
-    assert_eq!(run.code, 1);
-    assert_eq!(run.stdout, "");
-    assert!(
-        run.stderr.contains(&format!(
-            "Warning: Couldn't import an edit to a task file: {}.",
-            other.display()
-        )),
-        "{}",
-        run.stderr
-    );
-    assert!(
-        run.stderr
-            .contains("Caused by: The file doesn't start with a `---` line")
-    );
-    assert!(
-        run.stderr
-            .contains("Hint: Fix the task file, or delete it and Trail will write it again.")
-    );
-    assert_eq!(fs::read_to_string(path).unwrap(), "bad first file");
-    assert_eq!(fs::read_to_string(other).unwrap(), "bad second file");
 }
 
 #[test]
@@ -457,26 +269,7 @@ fn list_imports_a_file_before_filtering_the_task() {
 }
 
 #[test]
-fn deleting_a_held_file_unblocks_its_task_without_importing_anything() {
-    let (trail, key, path) = task_file("First");
-    fs::write(&path, "invalid page").unwrap();
-    assert_eq!(trail.run(&["task", "show", &key]).code, 1);
-    fs::remove_file(&path).unwrap();
-
-    assert_eq!(trail.json(&["task", "show", &key])["title"], "First");
-    assert!(path.exists());
-    assert_eq!(
-        trail
-            .json(&["task", "history", &key])
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-}
-
-#[test]
-fn a_task_with_newer_data_holds_an_edit_and_keeps_the_file() {
+fn an_edit_to_a_task_with_newer_data_is_rejected_with_a_hint_to_update() {
     use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Source};
 
     let (trail, key, path) = task_file("First");
@@ -523,10 +316,8 @@ fn a_task_with_newer_data_holds_an_edit_and_keeps_the_file() {
         run.stderr
     );
     assert!(run.stderr.contains("Hint: Update Trail."), "{}", run.stderr);
-    let saved = run_while_write_locked(&trail, &["task", "show", &key]);
-    assert_eq!(saved.code, 1);
-    assert_eq!(saved.stderr, run.stderr);
-    assert_eq!(fs::read_to_string(path).unwrap(), edit);
+    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
+    assert_eq!(fs::read_to_string(saved).unwrap(), edit);
     assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
 }
 

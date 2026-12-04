@@ -5,7 +5,6 @@
 use std::error::Error as StdError;
 
 use trail_git_config::PruneExpireWarning;
-use trail_held_reason::RefusalKind;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
 use trail_opindex::NotIntroduced;
@@ -14,15 +13,6 @@ use trail_repo_check::Refusal;
 use crate::Error;
 
 const UPDATE_TRAIL: &str = "Update Trail.";
-const FIX_TASK_FILE: &str = "Fix the task file, or delete it and Trail will write it again.";
-
-pub(crate) fn held_hint(reason: &trail_commands::FileRefusal) -> &'static str {
-    if reason.kind() == RefusalKind::NewerTarget {
-        UPDATE_TRAIL
-    } else {
-        FIX_TASK_FILE
-    }
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Advice {
@@ -40,6 +30,9 @@ fn hint(text: impl Into<String>) -> Option<Advice> {
 pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     if let Some(error) = error.downcast_ref::<Error>() {
         return cli(error);
+    }
+    if let Some(reason) = error.downcast_ref::<trail_commands::FileRefusal>() {
+        return refusal(reason);
     }
     if let Some(error) = error.downcast_ref::<trail_files::Error>() {
         return task_files(error);
@@ -133,7 +126,6 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
             hint("Give at least one field to change, such as `--status` or `--title`.")
         }
         trail_commands::Error::NewerData(_) => hint("Update Trail to change this task."),
-        trail_commands::Error::HeldEdit { source, .. } => hint(held_hint(source)),
         trail_commands::Error::Resolve(ResolveError::NotFound(_)) => {
             hint("Run `trail task list` to see the tasks.")
         }
@@ -152,6 +144,15 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
             hint("Your change wasn't made. Run the command again once this is fixed.")
         }
         trail_commands::Error::Task(error) => task(error),
+        _ => None,
+    }
+}
+
+fn refusal(reason: &trail_commands::FileRefusal) -> Option<Advice> {
+    use trail_commands::FileRefusal;
+
+    match reason {
+        FileRefusal::NewerTarget | FileRefusal::NewerConflict(_) => hint(UPDATE_TRAIL),
         _ => None,
     }
 }

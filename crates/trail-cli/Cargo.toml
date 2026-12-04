@@ -25,7 +25,6 @@ trail-conflict-detect = { path = "../trail-conflict-detect" }
 trail-discover = { path = "../trail-discover" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }
-trail-held-reason = { path = "../trail-held-reason" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-keys = { path = "../trail-keys" }

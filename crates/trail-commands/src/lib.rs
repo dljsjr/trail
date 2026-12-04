@@ -3,7 +3,6 @@ use std::{
     error::Error as StdError,
     fmt::Display,
     path::PathBuf,
-    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -77,13 +76,11 @@ pub enum Error {
     #[error(transparent)]
     CheckTaskFiles(TaskFilesError),
 
-    #[error("Can't {action} `{key}` while its file has an edit Trail can't import: {}", path.display())]
-    HeldEdit {
-        action: &'static str,
-        key: String,
-        path: PathBuf,
-        #[source]
-        source: std::sync::Arc<hand_edits::FileRefusal>,
+    #[error("Couldn't import edits to task files")]
+    Rejected {
+        edits: Vec<RejectedEdit>,
+        /// Whether the command's own change was saved before Trail found the edits.
+        change_saved: bool,
     },
     #[error("Saved your change, but couldn't update the task files")]
     WriteTaskFiles(#[source] TaskFilesError),
@@ -108,15 +105,8 @@ pub type FilesByPath = BTreeMap<String, FileContents>;
 
 #[derive(Debug)]
 pub enum ReadCheck {
-    Unchanged(Vec<ReadHeld>),
+    Unchanged,
     Changed,
-}
-
-#[derive(Debug)]
-pub struct ReadHeld {
-    pub entity: EntityId,
-    pub path: PathBuf,
-    pub reason: trail_held_reason::Diagnostic,
 }
 
 pub struct EditedFile {
@@ -137,30 +127,45 @@ pub struct HandEdits {
     pub changed: Vec<EditedFile>,
 }
 
+/// A changed file that Trail has compared with what it wrote.
 pub struct CheckedFile {
     pub file: EditedFile,
-    pub result: Result<(), Arc<FileRefusal>>,
+    pub rejected: bool,
 }
 
-pub enum Notice {
-    Held {
-        path: PathBuf,
-        reason: Arc<FileRefusal>,
-    },
-    Skipped {
-        key: String,
-        path: PathBuf,
-        reason: Arc<FileRefusal>,
-    },
+/// A file that Trail saved a copy of before it wrote the file again.
+pub struct SetAside {
+    /// The path relative to the task directory.
+    pub relative: String,
+    pub path: PathBuf,
+    pub saved: PathBuf,
+}
+
+/// A hand edit that Trail didn't import.
+#[derive(Debug)]
+pub struct RejectedEdit {
+    pub path: PathBuf,
+    /// Where the edited file is saved.
+    pub saved: PathBuf,
+    pub reason: FileRefusal,
 }
 
 /// The session scans and updates files under the lock. Reads check for a
 /// mismatch before taking the lock.
 pub trait TaskFiles {
     fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
-        Ok(ReadCheck::Unchanged(Vec::new()))
+        Ok(ReadCheck::Unchanged)
     }
-    fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError>;
+
+    /// Writes the files of `view`. A file may be replaced or removed if it
+    /// holds what Trail wrote, or the bytes of a checked file. A rejected file,
+    /// and any other bytes that the write would destroy, are saved aside first
+    /// and returned.
+    fn write(
+        &mut self,
+        view: &StoreView,
+        checked: &[CheckedFile],
+    ) -> Result<Vec<SetAside>, TaskFilesError>;
 
     fn contents(&self, _: &StoreView) -> Result<FilesByPath, TaskFilesError> {
         Ok(BTreeMap::new())
@@ -169,15 +174,11 @@ pub trait TaskFiles {
     fn find_edits(&self, _: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
         Ok(None)
     }
-
-    fn after_import(&mut self, _: &StoreView, _: Vec<CheckedFile>) -> Result<(), TaskFilesError> {
-        Ok(())
-    }
 }
 
 impl TaskFiles for () {
-    fn write(&mut self, _: &StoreView) -> Result<(), TaskFilesError> {
-        Ok(())
+    fn write(&mut self, _: &StoreView, _: &[CheckedFile]) -> Result<Vec<SetAside>, TaskFilesError> {
+        Ok(Vec::new())
     }
 }
 
@@ -188,7 +189,6 @@ pub struct Session<C, R> {
     task_files: R,
     schema: Schema,
     waiting: Wait,
-    notices: Vec<Notice>,
 }
 
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
@@ -219,7 +219,6 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             task_files,
             schema: Schema::format_1(),
             waiting: Box::new(waiting),
-            notices: Vec::new(),
         }
     }
 
@@ -229,42 +228,27 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         self
     }
 
-    pub fn take_notices(&mut self) -> Vec<Notice> {
-        std::mem::take(&mut self.notices)
-    }
-
     pub fn schema(&self) -> &Schema {
         &self.schema
     }
 
-    pub(crate) fn read(&mut self) -> Result<(State, hand_edits::HeldFiles), Error> {
-        self.read_files(None, None)
-    }
-
-    fn read_files(
+    /// The state that a read shows, after any changed task file of `entity`,
+    /// or of every entity without one, has been imported.
+    pub(crate) fn read(
         &mut self,
         entity: Option<EntityId>,
         state: Option<State>,
-    ) -> Result<(State, hand_edits::HeldFiles), Error> {
+    ) -> Result<State, Error> {
         match self
             .task_files
             .check_unchanged(entity)
             .map_err(Error::CheckTaskFiles)?
         {
-            ReadCheck::Unchanged(held) => {
-                let state = match state {
-                    Some(state) => state,
-                    None => State::read(&self.store)?,
-                };
-                Ok((state, hand_edits::HeldFiles::from_saved(held)))
-            }
-            ReadCheck::Changed => {
-                let locked = self.lock_for_read()?;
-                if entity.is_some() {
-                    locked.held.note_all(locked.notices, entity);
-                }
-                Ok((locked.state, locked.held))
-            }
+            ReadCheck::Unchanged => match state {
+                Some(state) => Ok(state),
+                None => State::read(&self.store),
+            },
+            ReadCheck::Changed => Ok(self.lock()?.state),
         }
     }
 }

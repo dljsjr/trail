@@ -326,7 +326,11 @@ impl TaskFiles for UnreadableFiles {
     ) -> Result<Option<trail_commands::HandEdits>, TaskFilesError> {
         Err(io::Error::other("Couldn't read APP/a.md").into())
     }
-    fn write(&mut self, _: &StoreView) -> Result<(), TaskFilesError> {
+    fn write(
+        &mut self,
+        _: &StoreView,
+        _: &[trail_commands::CheckedFile],
+    ) -> Result<Vec<trail_commands::SetAside>, TaskFilesError> {
         panic!("cannot write over unreadable task files")
     }
 }

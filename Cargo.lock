@@ -1790,7 +1790,6 @@ dependencies = [
  "trail-fsync",
  "trail-gc-guard",
  "trail-git-config",
- "trail-held-reason",
  "trail-id",
  "trail-identity",
  "trail-keys",
@@ -1822,7 +1821,6 @@ dependencies = [
  "trail-conflict-view",
  "trail-file-format",
  "trail-hand-edits",
- "trail-held-reason",
  "trail-id",
  "trail-identity",
  "trail-jcs",
@@ -1945,7 +1943,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "trail-atomic-write",
- "trail-held-reason",
  "trail-id",
  "trail-jcs",
  "trail-layout",
@@ -2023,13 +2020,6 @@ dependencies = [
  "trail-project",
  "trail-schema",
  "trail-task",
-]
-
-[[package]]
-name = "trail-held-reason"
-version = "0.0.0"
-dependencies = [
- "thiserror",
 ]
 
 [[package]]

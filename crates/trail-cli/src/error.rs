@@ -1,5 +1,6 @@
-use std::{error::Error as StdError, fmt::Write, io, iter};
+use std::{error::Error as StdError, io, iter};
 
+use trail_commands::RejectedEdit;
 use trail_transport::{GitExit, PushRef};
 
 use crate::advice::{Advice, advice};
@@ -23,45 +24,38 @@ pub enum Error {
 impl Error {
     /// The message, then its causes in jj's form: one cause after `Caused by: `, several as a numbered list.
     /// Then the hint of each line that has one. A bug is an internal error, as in jj.
+    /// Rejected task files get one such block each.
     pub fn report(&self) -> String {
-        let errors: Vec<_> = iter::successors(self.source(), |&error| error.source()).collect();
-        let advice: Vec<_> = iter::once(self as &(dyn StdError + 'static))
-            .chain(errors.iter().copied())
-            .filter_map(advice)
-            .collect();
-        let label = if advice.contains(&Advice::Bug) {
-            "Internal error"
-        } else {
-            "Error"
-        };
-        let mut report = format!("{label}: {self}\n");
-        let (git_causes, accepted) = self.git_details(&errors);
-        let causes = errors
+        if let Some((edits, change_saved)) = self.rejected() {
+            let mut report: String = edits.iter().map(rejected_edit).collect();
+            if change_saved {
+                report.push_str("Hint: Your change was saved.\n");
+            }
+            return report;
+        }
+        let errors = chain(self);
+        let (git_causes, accepted) = self.git_details(&errors[1..]);
+        let causes = errors[1..]
             .iter()
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        match causes.as_slice() {
-            [] => {}
-            [cause] => report.push_str(&format!("Caused by: {cause}\n")),
-            causes => {
-                report.push_str("Caused by:\n");
-                for (number, cause) in causes.iter().enumerate() {
-                    report.push_str(&format!("{}: {cause}\n", number + 1));
+        block(&self.to_string(), &causes, &accepted, advice_of(&errors))
+    }
+
+    fn rejected(&self) -> Option<(&[RejectedEdit], bool)> {
+        match self {
+            Error::Session(session) | Error::Git(trail_commands_git::Error::Session(session)) => {
+                match session {
+                    trail_commands::Error::Rejected {
+                        edits,
+                        change_saved,
+                    } => Some((edits, *change_saved)),
+                    _ => None,
                 }
             }
+            _ => None,
         }
-        for line in accepted {
-            writeln!(report, "{line}").expect("writing to a string");
-        }
-        for advice in advice {
-            let hint = match advice {
-                Advice::Hint(hint) => hint,
-                Advice::Bug => BUG.to_owned(),
-            };
-            report.push_str(&format!("Hint: {hint}\n"));
-        }
-        report
     }
 
     fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> (Vec<String>, Vec<String>) {
@@ -91,6 +85,61 @@ impl Error {
     }
 }
 
+/// The error and then each of its causes.
+fn chain<'a>(error: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'static)> {
+    iter::successors(Some(error), |&error| error.source()).collect()
+}
+
+fn advice_of(errors: &[&(dyn StdError + 'static)]) -> Vec<Advice> {
+    errors.iter().copied().filter_map(advice).collect()
+}
+
+fn rejected_edit(edit: &RejectedEdit) -> String {
+    let errors = chain(&edit.reason);
+    let causes: Vec<_> = errors.iter().map(ToString::to_string).collect();
+    let mut advice = advice_of(&errors);
+    advice.push(Advice::Hint(format!(
+        "Your edited file is saved in {}, and the task file shows the stored values again.",
+        edit.saved.display()
+    )));
+    let headline = format!(
+        "Couldn't import an edit to a task file: {}",
+        edit.path.display()
+    );
+    block(&headline, &causes, &[], advice)
+}
+
+fn block(headline: &str, causes: &[String], notes: &[String], advice: Vec<Advice>) -> String {
+    let label = if advice.contains(&Advice::Bug) {
+        "Internal error"
+    } else {
+        "Error"
+    };
+    let mut report = format!("{label}: {headline}\n");
+    match causes {
+        [] => {}
+        [cause] => report.push_str(&format!("Caused by: {cause}\n")),
+        causes => {
+            report.push_str("Caused by:\n");
+            for (number, cause) in causes.iter().enumerate() {
+                report.push_str(&format!("{}: {cause}\n", number + 1));
+            }
+        }
+    }
+    for note in notes {
+        report.push_str(note);
+        report.push('\n');
+    }
+    for advice in advice {
+        let hint = match advice {
+            Advice::Hint(hint) => hint,
+            Advice::Bug => BUG.to_owned(),
+        };
+        report.push_str(&format!("Hint: {hint}\n"));
+    }
+    report
+}
+
 fn git_lines(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     bytes.split(|&byte| byte == b'\n').filter_map(|line| {
         let text = String::from_utf8_lossy(line);
@@ -118,6 +167,24 @@ mod tests {
         assert_eq!(
             error.report(),
             "Internal error: A write needs at least one change\nHint: This is a bug in Trail. Please report it.\n"
+        );
+    }
+
+    #[test]
+    fn an_edit_found_after_the_change_was_saved_says_that_it_was() {
+        let rejected = trail_commands::RejectedEdit {
+            path: "/tasks/APP/APP-9dv4.md".into(),
+            saved: "/tasks/.rejected/APP-9dv4.1.md".into(),
+            reason: trail_commands::FileRefusal::LateEdit,
+        };
+        let error = Error::Session(trail_commands::Error::Rejected {
+            edits: vec![rejected],
+            change_saved: true,
+        });
+
+        assert_eq!(
+            error.report(),
+            "Error: Couldn't import an edit to a task file: /tasks/APP/APP-9dv4.md\nCaused by: The file changed while Trail was writing it\nHint: Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md, and the task file shows the stored values again.\nHint: Your change was saved.\n"
         );
     }
 

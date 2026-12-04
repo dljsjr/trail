@@ -6,6 +6,7 @@ mod history;
 mod init;
 mod opindex;
 mod projects;
+mod rejection;
 mod sharing;
 mod sync;
 mod task_files;
