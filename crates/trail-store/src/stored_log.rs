@@ -21,41 +21,32 @@ pub(crate) struct Child {
     pub kind: Kind,
 }
 
-pub(crate) struct Reusable(BTreeMap<ChunkName, Vec<Child>>);
+/// The objects that the logs read through it hold, so that a log written from
+/// the same records can name them instead of writing them again.
+#[derive(Default)]
+pub(crate) struct Reusable(BTreeMap<ChunkName, Vec<(ObjectId, Entry)>>);
 
 impl Reusable {
-    pub(crate) fn from_logs(backend: &Git, roots: [ObjectId; 2]) -> Result<Self, Error> {
-        let mut objects = BTreeMap::<_, Vec<_>>::new();
-        let mut pending = Vec::from(roots);
-        let mut seen = BTreeSet::new();
-        while let Some(tree) = pending.pop() {
-            if !seen.insert(tree) {
-                continue;
-            }
-            for child in read_node(backend, tree)? {
-                if child.kind == Kind::Index {
-                    pending.push(child.id);
-                }
-                objects.entry(child.name.clone()).or_default().push(child);
-            }
-        }
-        Ok(Self(objects))
+    pub(crate) fn read(
+        &mut self,
+        backend: &Git,
+        ty: &TypeName,
+        entity: EntityId,
+        tree: ObjectId,
+    ) -> Result<StoredLog, Error> {
+        read_seeing(backend, ty, entity, tree, &mut |id, entry| {
+            self.0
+                .entry(entry.name().clone())
+                .or_default()
+                .push((id, entry.clone()));
+        })
     }
 
-    pub(crate) fn find(&self, backend: &Git, entry: &Entry) -> Result<Option<ObjectId>, Error> {
-        for child in self.0.get(entry.name()).into_iter().flatten() {
-            let matches = match (entry, child.kind) {
-                (Entry::Chunk { bytes, .. }, Kind::Chunk) => backend.blob(child.id)? == *bytes,
-                (Entry::Index { entries, .. }, Kind::Index) => {
-                    read_entries(backend, child.id)? == *entries
-                }
-                _ => false,
-            };
-            if matches {
-                return Ok(Some(child.id));
-            }
-        }
-        Ok(None)
+    pub(crate) fn find(&self, entry: &Entry) -> Option<ObjectId> {
+        self.0
+            .get(entry.name())?
+            .iter()
+            .find_map(|(id, read)| (read == entry).then_some(*id))
     }
 }
 
@@ -65,8 +56,19 @@ pub(crate) fn read(
     entity: EntityId,
     tree: ObjectId,
 ) -> Result<StoredLog, Error> {
-    let read = || -> Result<_, Error> {
-        let entries = read_entries(backend, tree)?;
+    read_seeing(backend, ty, entity, tree, &mut |_, _| {})
+}
+
+/// Reads a log, and shows `seen` each object that holds a part of it.
+fn read_seeing(
+    backend: &Git,
+    ty: &TypeName,
+    entity: EntityId,
+    tree: ObjectId,
+    seen: &mut dyn FnMut(ObjectId, &Entry),
+) -> Result<StoredLog, Error> {
+    let mut read = || -> Result<_, Error> {
+        let entries = read_entries(backend, tree, seen)?;
         let log = Log::read(&entries)?;
         for record in log.records() {
             if record.entity() != entity || record.entity_type() != ty.as_str() {
@@ -180,18 +182,26 @@ fn records(backend: &Git, chunks: &[Child]) -> Result<Vec<Record>, Error> {
     Ok(records)
 }
 
-fn read_entries(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
+fn read_entries(
+    backend: &Git,
+    tree: ObjectId,
+    seen: &mut dyn FnMut(ObjectId, &Entry),
+) -> Result<Vec<Entry>, Error> {
     read_node(backend, tree)?
         .into_iter()
-        .map(|child| match child.kind {
-            Kind::Chunk => Ok(Entry::Chunk {
-                name: child.name,
-                bytes: backend.blob(child.id)?,
-            }),
-            Kind::Index => Ok(Entry::Index {
-                name: child.name,
-                entries: read_entries(backend, child.id)?,
-            }),
+        .map(|child| {
+            let entry = match child.kind {
+                Kind::Chunk => Entry::Chunk {
+                    name: child.name,
+                    bytes: backend.blob(child.id)?,
+                },
+                Kind::Index => Entry::Index {
+                    name: child.name,
+                    entries: read_entries(backend, child.id, seen)?,
+                },
+            };
+            seen(child.id, &entry);
+            Ok(entry)
         })
         .collect()
 }
@@ -251,4 +261,47 @@ fn read_node(backend: &Git, tree: ObjectId) -> Result<Vec<Child>, Error> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_testkit::GixFixture;
+
+    use super::*;
+
+    #[test]
+    fn a_part_that_was_read_is_found_again_without_reading_it() {
+        let repo = GixFixture::new();
+        let backend = repo.open();
+        let guard = backend.lock(|_| {}).unwrap();
+        let entity: EntityId = "0".repeat(52).parse().unwrap();
+        let record = Record::parse(
+            format!(r#"{{"entity":"{entity}","lamport":2,"op":"future_op","payload":{{}},"type":"task","v":2}}"#)
+                .as_bytes(),
+        )
+        .unwrap();
+        let log = Log::build(vec![record]).unwrap();
+        let [part @ Entry::Chunk { name, bytes }] = log.entries() else {
+            panic!("a short log is one part");
+        };
+        let blob = backend.write_blob(&guard, bytes).unwrap();
+        let tree = backend
+            .write_tree(
+                &guard,
+                vec![trail_backend_gix::Entry {
+                    name: name.as_str().as_bytes().to_vec(),
+                    mode: BLOB_MODE,
+                    id: blob,
+                }],
+            )
+            .unwrap();
+        let mut reusable = Reusable::default();
+        reusable
+            .read(&backend, &"task".parse().unwrap(), entity, tree)
+            .unwrap();
+        let hex = blob.to_string();
+        std::fs::remove_file(repo.path().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();
+
+        assert_eq!(reusable.find(part), Some(blob));
+    }
 }

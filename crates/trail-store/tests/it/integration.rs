@@ -75,6 +75,46 @@ fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
 }
 
 #[test]
+fn a_fast_forward_reads_no_history_below_where_the_refs_part() {
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
+    let (first, task) = write(&store, None, create());
+    let id = task.entity();
+    for number in 0..8 {
+        write(&store, Some(id), body(&number.to_string()));
+    }
+    let (old, _) = write(&store, Some(id), body("local"));
+    let (remote, _) = write(&store, Some(id), body("remote"));
+    reset(&backend, remote, old);
+    let first = first.to_string();
+    std::fs::remove_file(
+        repo.path()
+            .join("objects")
+            .join(&first[..2])
+            .join(&first[2..]),
+    )
+    .unwrap();
+    let store = Store::open(repo.open()).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = lock
+        .integrate(
+            TY,
+            Some(remote),
+            || panic!("not a merge"),
+            &mut (),
+            &mut Observer(Vec::new()),
+        )
+        .unwrap();
+
+    assert!(
+        matches!(result, Integration::FastForwarded(_)),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn absent_equal_or_older_tracking_tips_leave_the_local_ref_alone() {
     let repo = GixFixture::new();
     let store = initialized(repo.open());

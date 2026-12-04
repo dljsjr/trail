@@ -12,6 +12,7 @@ layer = "storage"
 
 [dependencies]
 gix.workspace = true
+gix-revision.workspace = true
 thiserror.workspace = true
 trail-fsync = { path = "../trail-fsync" }
 trail-layout = { path = "../trail-layout" }

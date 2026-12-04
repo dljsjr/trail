@@ -19,6 +19,7 @@ faster-hex = { version = "2.1.0", default-features = false }
 getrandom = "0.4.3"
 gix = { version = "0.91", default-features = false, features = ["sha1"] }
 gix-discover = { version = "0.58", default-features = false, features = ["sha1"] }
+gix-revision = { version = "0.53", default-features = false, features = ["merge_base", "sha1"] }
 libc = "0.2.191"
 proptest = "1.12.0"
 rustix = "1.1.6"

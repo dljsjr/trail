@@ -107,6 +107,13 @@ pub enum Error {
     },
     #[error("Can't write a Git tree entry with mode {0:o}")]
     Mode(u16),
+    #[error("Couldn't compare the histories of Git commits {one} and {two}")]
+    MergeBase {
+        one: ObjectId,
+        two: ObjectId,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 impl Git {
@@ -370,6 +377,17 @@ impl Git {
     }
 
     /// Whether `descendant` is `ancestor`, or reaches it through parents.
+    /// The best common ancestor of two commits, or `None` if their histories
+    /// share none. The walk stops where it finds it.
+    pub fn merge_base(&self, one: ObjectId, two: ObjectId) -> Result<Option<ObjectId>, Error> {
+        let failed = |source| Error::MergeBase { one, two, source };
+        let mut graph = gix::revwalk::Graph::new(&self.repo.objects, None);
+        gix_revision::merge_base(raw(one), &[raw(two)], &mut graph)
+            .map_err(|source| failed(source.into()))?
+            .map(|bases| object_id(*bases.first()).map_err(|source| failed(Box::new(source))))
+            .transpose()
+    }
+
     pub fn is_ancestor(&self, ancestor: ObjectId, descendant: ObjectId) -> Result<bool, Error> {
         let mut seen = HashSet::from([descendant]);
         // Nearest first: the ancestor that is asked about is usually close.

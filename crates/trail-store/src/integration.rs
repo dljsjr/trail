@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, error::Error as StdError};
 
-use trail_backend_gix::{Commit, CommitMeta, Git};
+use trail_backend_gix::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
 use trail_name_grammar::TypeName;
@@ -85,10 +85,11 @@ impl Locked<'_> {
             backend.commit(tracking)?;
             return finish(tracking).map(Integration::Adopted);
         };
-        if backend.is_ancestor(tracking, local)? {
+        let base = backend.merge_base(local, tracking)?;
+        if base == Some(tracking) {
             return Ok(Integration::Unchanged);
         }
-        if backend.is_ancestor(local, tracking)? {
+        if base == Some(local) {
             return finish(tracking).map(Integration::FastForwarded);
         }
         let roots = |commit| {
@@ -141,9 +142,13 @@ fn union(
             edits.descend(path()).graft([], change.new);
             continue;
         };
-        let mut ours = stored_log::read(backend, &change.entity_type, change.entity, old)?.records;
-        let theirs =
-            stored_log::read(backend, &change.entity_type, change.entity, change.new)?.records;
+        let mut reusable = stored_log::Reusable::default();
+        let mut ours = reusable
+            .read(backend, &change.entity_type, change.entity, old)?
+            .records;
+        let theirs = reusable
+            .read(backend, &change.entity_type, change.entity, change.new)?
+            .records;
         let our_ids: BTreeSet<_> = ours.iter().map(Record::id).collect();
         let their_ids: BTreeSet<_> = theirs.iter().map(Record::id).collect();
         let their_additions: BTreeSet<_> = their_ids.difference(&our_ids).copied().collect();
@@ -181,29 +186,21 @@ fn union(
         let united = Log::build(ours)?;
         let target = edits.descend(path());
         target.replace();
-        let reusable = stored_log::Reusable::from_logs(backend, [old, change.new])?;
-        stage(backend, &reusable, target, united.entries())?;
+        stage(&reusable, target, united.entries());
     }
     Ok(edits)
 }
 
-fn stage(
-    backend: &Git,
-    reusable: &stored_log::Reusable,
-    target: &mut TreeEdits,
-    entries: &[Entry],
-) -> Result<(), Error> {
+fn stage(reusable: &stored_log::Reusable, target: &mut TreeEdits, entries: &[Entry]) {
     for entry in entries {
         let name = entry.name().as_str().as_bytes();
-        let existing = reusable.find(backend, entry)?;
-        match (entry, existing) {
+        match (entry, reusable.find(entry)) {
             (Entry::Index { .. }, Some(id)) => target.graft([name], id),
             (Entry::Chunk { .. }, Some(id)) => target.blob_ref(name, id),
             (Entry::Index { entries, .. }, None) => {
-                stage(backend, reusable, target.descend([name]), entries)?
+                stage(reusable, target.descend([name]), entries)
             }
             (Entry::Chunk { bytes, .. }, None) => target.blob([name], bytes.clone()),
         }
     }
-    Ok(())
 }
