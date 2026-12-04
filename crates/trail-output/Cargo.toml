@@ -1,6 +1,6 @@
 [package]
 name = "trail-output"
-description = "Text and JSON formatters for Trail command results (SDD 9)."
+description = "Text and JSON formatters for Trail command results."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

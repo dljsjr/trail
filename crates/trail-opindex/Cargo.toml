@@ -1,6 +1,6 @@
 [package]
 name = "trail-opindex"
-description = "The operation index: which commits introduced each operation, and causality (SDD 7.3)."
+description = "The operation index: which commits introduced each operation, and causality."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

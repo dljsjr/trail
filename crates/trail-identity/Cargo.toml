@@ -1,6 +1,6 @@
 [package]
 name = "trail-identity"
-description = "Identity entities and clone identity selection (storage spec 5.4)."
+description = "Identity entities and clone identity selection."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "trail-cli"
-description = "The trail binary: argument parsing and exit status (SDD 9)."
+description = "The trail binary: argument parsing and exit status."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

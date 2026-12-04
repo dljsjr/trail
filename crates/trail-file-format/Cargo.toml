@@ -1,6 +1,6 @@
 [package]
 name = "trail-file-format"
-description = "Write and parse task and project files (storage spec 13.2 to 13.5, 13.7)."
+description = "Write and parse task and project files."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

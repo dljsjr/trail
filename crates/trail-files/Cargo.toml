@@ -1,6 +1,6 @@
 [package]
 name = "trail-files"
-description = "Find hand edits and update task files in a working tree (storage spec 13.1, SDD 4.6)."
+description = "Find hand edits and update task files in a working tree."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

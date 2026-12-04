@@ -1,6 +1,6 @@
 [package]
 name = "trail-conflict-view"
-description = "The sides and base of open conflicts (storage spec 4.8, 12.5, 13.5)."
+description = "The sides and base of open conflicts."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

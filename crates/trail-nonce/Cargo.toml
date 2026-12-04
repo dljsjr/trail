@@ -1,6 +1,6 @@
 [package]
 name = "trail-nonce"
-description = "Nonces from a secure random source (storage spec 2.4)."
+description = "Nonces from a secure random source."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

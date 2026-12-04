@@ -1,4 +1,4 @@
-# This crate starts processes, so it does not take the workspace clippy.toml (SDD invariant 2).
+# This crate starts processes, so it does not take the workspace clippy.toml.
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-unwrap-in-tests = true

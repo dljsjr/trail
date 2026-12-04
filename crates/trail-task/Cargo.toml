@@ -1,6 +1,6 @@
 [package]
 name = "trail-task"
-description = "Task fields, placement, and resolution rules (storage spec 5.2)."
+description = "Task fields, placement, and resolution rules."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

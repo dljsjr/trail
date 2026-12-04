@@ -1,6 +1,6 @@
 [package]
 name = "trail-jcs"
-description = "I-JSON parsing and the JSON Canonicalization Scheme, RFC 8785 (storage spec 3.2)."
+description = "I-JSON parsing and the JSON Canonicalization Scheme, RFC 8785."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

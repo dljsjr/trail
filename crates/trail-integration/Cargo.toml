@@ -1,6 +1,6 @@
 [package]
 name = "trail-integration"
-description = "Bringing fetched refs in: the merge observer and the loop over sources and refs (SDD 6.2)."
+description = "Bring fetched Trail data into the repository, checking it and finding the conflicts of a merge."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

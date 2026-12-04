@@ -1,6 +1,6 @@
 [package]
 name = "trail-base32"
-description = "The lowercase Crockford base32 text form of ids and nonces (storage spec 2.1)."
+description = "The lowercase Crockford base32 text form of ids and nonces."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

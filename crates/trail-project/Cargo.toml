@@ -1,6 +1,6 @@
 [package]
 name = "trail-project"
-description = "Project entities (storage spec 5.3)."
+description = "Project entities."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

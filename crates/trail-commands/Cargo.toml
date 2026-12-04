@@ -1,6 +1,6 @@
 [package]
 name = "trail-commands"
-description = "The commands of Trail, each in the order of SDD 6.5."
+description = "Trail's commands, each in one fixed order of lock, hand-edit import, commit, and task files."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

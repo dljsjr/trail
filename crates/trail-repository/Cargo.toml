@@ -1,6 +1,6 @@
 [package]
 name = "trail-repository"
-description = "Find the Git repository of a directory, and refuse one that Trail can't use (SDD 4.1)."
+description = "Find the Git repository of a directory, and refuse one that Trail can't use."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

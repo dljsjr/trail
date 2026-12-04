@@ -1,6 +1,6 @@
 [package]
 name = "trail-payload"
-description = "The generic payloads of operations (storage spec 4, 15.2)."
+description = "The generic payloads of operations."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

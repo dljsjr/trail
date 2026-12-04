@@ -1,6 +1,6 @@
 [package]
 name = "trail-identity-labels"
-description = "How task files and commands spell a reference to an identity (storage spec 13.4)."
+description = "How task files and commands spell a reference to an identity."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

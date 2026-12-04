@@ -1,6 +1,6 @@
 [package]
 name = "trail-keys"
-description = "Project keys, task display keys, and key resolution (storage spec 2.5–2.7)."
+description = "Project keys, task display keys, and key resolution."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

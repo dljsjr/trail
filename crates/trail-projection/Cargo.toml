@@ -1,6 +1,6 @@
 [package]
 name = "trail-projection"
-description = "The projection of an entity's log (storage spec 7.5, SDD 6.1)."
+description = "The projection of an entity's log."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

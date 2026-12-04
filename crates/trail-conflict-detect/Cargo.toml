@@ -1,6 +1,6 @@
 [package]
 name = "trail-conflict-detect"
-description = "Concurrent conflict detection in a merged log (storage spec 12.3 to 12.6, SDD 6.2)."
+description = "Concurrent conflict detection in a merged log."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "trail-file-manifest"
-description = "Track the ref tips and file hashes for one working tree (SDD 7.4)."
+description = "Track the tip and file hashes behind the task files of one working tree."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "trail-recovery"
-description = "What gets a user past a failure, as the crate that raised it knows (SDD 10)."
+description = "What gets a user past a failure, as the crate that raised it knows."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

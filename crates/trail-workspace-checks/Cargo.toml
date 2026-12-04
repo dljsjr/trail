@@ -1,6 +1,6 @@
 [package]
 name = "trail-workspace-checks"
-description = "Check the layers of the workspace's crates (SDD 3.4)."
+description = "Check the layers and lints of the workspace's crates."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

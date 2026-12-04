@@ -1,6 +1,6 @@
 [package]
 name = "trail-yaml"
-description = "Read YAML 1.2 text into a mapping of JSON values with their lines (storage spec 13.4)."
+description = "Read YAML 1.2 text into a mapping of JSON values with their lines."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

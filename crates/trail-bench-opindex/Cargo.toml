@@ -1,6 +1,6 @@
 [package]
 name = "trail-bench-opindex"
-description = "Measures the operation index on a seeded history with a busy task (SDD 12)."
+description = "Measures the operation index on a seeded history with a busy task."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

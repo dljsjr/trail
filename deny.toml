@@ -28,9 +28,9 @@ skip = [
     { crate = "redox_syscall@0.5.18", reason = "gix 0.91: prodash uses parking_lot 0.12; re-check on every gix upgrade" },
 ]
 deny = [
-    { crate = "jj-lib", reason = "SDD invariant 1: jj-lib writes show in `jj log` and record jj operations (E1)" },
-    { crate = "git2", reason = "SDD invariant 1: a second Git implementation goes around the lock and the Git-order ref reads (E2)" },
-    { crate = "libgit2-sys", reason = "SDD invariant 1: libgit2 is a second Git implementation that goes around the lock and the Git-order ref reads (E2)" },
+    { crate = "jj-lib", reason = "jj-lib writes show in `jj log` and record jj operations" },
+    { crate = "git2", reason = "a second Git implementation goes around Trail's lock and its reading of refs in Git's order" },
+    { crate = "libgit2-sys", reason = "libgit2 is a second Git implementation, which goes around Trail's lock and its reading of refs in Git's order" },
 ]
 
 [sources]

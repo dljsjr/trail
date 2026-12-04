@@ -1,6 +1,6 @@
 [package]
 name = "trail-id"
-description = "Operation ids and entity ids (storage spec 2.2, 2.3)."
+description = "Operation ids and entity ids."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
