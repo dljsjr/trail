@@ -141,6 +141,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
         trail_store::Error::RefMoved { .. } => hint("Run the command again."),
         trail_store::Error::Backend(error) => backend(error),
         trail_store::Error::Guard(error) => gc_guard(error),
+        trail_store::Error::MergeAuthor(source) => identity_config(source.as_ref()),
         _ => None,
     }
 }
