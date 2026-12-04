@@ -8,7 +8,7 @@ use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_op::{CanonicalObject, EntityType, OpKind};
-use trail_payload::encode_set_field;
+use trail_payload::{Relation, encode_relation, encode_set_field};
 use trail_schema::fields::{self, Form};
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::Draft;
@@ -124,6 +124,64 @@ fn every_field_of_a_task_and_of_a_project_shows_in_its_file() {
             );
         }
     }
+}
+
+#[test]
+fn a_task_file_lists_the_peers_of_each_relation_in_the_order_of_their_labels() {
+    let fixture = Fixture::new();
+    let root = fixture.git_repo("repo");
+    let mut session = session(&fixture, &root);
+    let (app, zed) = ("APP".parse().unwrap(), "ZED".parse().unwrap());
+    session.project_create(app_project()).unwrap();
+    let zed_project = trail_project::Draft::new(
+        "ZED".parse().unwrap(),
+        "Zed".parse().unwrap(),
+        None,
+        None,
+    );
+    session.project_create(zed_project).unwrap();
+    let task = session.task_create(&app, None, draft("First")).unwrap();
+    // Peers whose labels sort another way than their ids do.
+    let (first, last) = loop {
+        let last = session.task_create(&zed, None, draft("Peer")).unwrap();
+        let first = session.task_create(&app, None, draft("Peer")).unwrap();
+        if last.id < first.id {
+            break (first, last);
+        }
+    };
+    let [missing_first, missing_last] =
+        ["0", "z"].map(|symbol| format!("{symbol:0<52}").parse::<EntityId>().unwrap());
+    let relation = |relation: &str, peer| {
+        let relation = Relation {
+            relation: relation.parse().unwrap(),
+            peer,
+        };
+        (OpKind::AddRelation, encode_relation(relation).unwrap())
+    };
+    append(
+        &root,
+        EntityType::Task,
+        task.id,
+        vec![
+            relation("related", first.id),
+            relation("blocked_by", missing_last),
+            relation("blocked_by", last.id),
+            relation("blocked_by", first.id),
+            relation("blocked_by", missing_first),
+        ],
+        task.reporter.id,
+    );
+
+    session.task_create(&app, None, draft("Second")).unwrap();
+
+    let text = fs::read_to_string(root.join(format!(".trail/tasks/APP/{}.md", task.key))).unwrap();
+    let (first, last) = (first.key, last.key);
+    assert!(
+        text.ends_with(&format!(
+            "blocked_by:\n  - \"{missing_first}\"\n  - {first}\n  - {last}\n  - {missing_last}\nrelated:\n  - {first}\n---\n"
+        )),
+        "{text}"
+    );
 }
 
 /// Appends changes to the history of `entity` with the store's own writer.
