@@ -76,17 +76,14 @@ pub fn sync<R: TaskFiles>(
     let integrated = session.integrate(&sources, destination.as_ref(), index)?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {
-        let remote = config.remote(permit.remote())?;
-        let report = trail_transport::push(&remote, permit)?;
+        let remote = permit.remote().clone();
+        let report = trail_transport::push(&config, permit)?;
         if report
             .refs
             .iter()
             .any(|status| matches!(status, PushRef::Refused { .. }))
         {
-            return Err(Error::PushRejected {
-                remote: remote.name().clone(),
-                report,
-            });
+            return Err(Error::PushRejected { remote, report });
         }
         pushed = report
             .refs

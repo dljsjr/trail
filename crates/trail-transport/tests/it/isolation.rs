@@ -2,9 +2,9 @@ use std::{fs, path::Path};
 
 use trail_fsync::Durability;
 use trail_testkit::Fixture;
-use trail_transport::{PushRef, fetch, push};
+use trail_transport::{PushRef, fetch};
 
-use crate::{checked, git_stdout, permit, remote};
+use crate::{checked, git_stdout, push_to, remote};
 
 /// `git` would read the relative `GIT_DIR` that it inherits from another
 /// directory than Trail did.
@@ -114,7 +114,7 @@ fn round_trip(jj_mode: Option<&str>) {
         f.git(&local, &["--git-dir", git_dir, "update-ref", name, oid]);
     }
 
-    let report = push(&origin, permit(origin.name())).unwrap();
+    let report = push_to(&repo, "origin").unwrap();
 
     assert_eq!(
         report.refs,

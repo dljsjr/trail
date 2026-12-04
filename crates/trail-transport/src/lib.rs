@@ -29,11 +29,8 @@ pub enum Error {
     },
     #[error(transparent)]
     UnsafePushTracking(trail_git_config::Error),
-    #[error("Can't push to Git remote `{remote}` after comparing Trail data with `{compared}`")]
-    PushPermitMismatch {
-        remote: RemoteName,
-        compared: RemoteName,
-    },
+    #[error(transparent)]
+    Remote(trail_git_config::Error),
     #[error("Couldn't start `git push` for remote `{remote}`")]
     PushSpawn {
         remote: RemoteName,
@@ -53,10 +50,10 @@ pub enum Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::PushPermitMismatch { .. } => Some(Recovery::Bug),
             Self::FetchSpawn { .. }
             | Self::FetchFailed { .. }
             | Self::UnsafePushTracking(_)
+            | Self::Remote(_)
             | Self::PushSpawn { .. }
             | Self::PushFailed { .. }
             | Self::UnexpectedPushStatus(_) => None,

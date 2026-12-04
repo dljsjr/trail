@@ -7,10 +7,9 @@ use trail_config::{ConfigMatch, PushPermit, compare};
 use trail_fsync::Durability;
 use trail_git_config::{ConfiguredRemote, GitConfig};
 use trail_layout::RemoteName;
-use trail_recovery::{Recover, Recovery};
 use trail_repository::Checked;
 use trail_testkit::Fixture;
-use trail_transport::{Error, fetch};
+use trail_transport::{Error, PushReport, fetch, push};
 
 #[test]
 fn a_failed_fetch_names_the_remote_and_retains_gits_diagnostic() {
@@ -188,13 +187,8 @@ fn git_stdout(f: &Fixture, repo: &Path, args: &[&str]) -> String {
         .to_owned()
 }
 
-#[test]
-fn only_a_bug_pushes_to_a_remote_that_was_not_compared() {
-    let [origin, fork] = ["origin", "fork"].map(|name| name.parse::<RemoteName>().unwrap());
-    let mismatch = Error::PushPermitMismatch {
-        remote: origin,
-        compared: fork,
-    };
-
-    assert_eq!(mismatch.recovery(), Some(Recovery::Bug));
+/// Pushes to the remote `name`, with the permit that a comparison with it gives.
+fn push_to(repo: &Checked, name: &str) -> Result<PushReport, Error> {
+    let config = GitConfig::open(repo).unwrap();
+    push(&config, permit(&name.parse().unwrap()))
 }

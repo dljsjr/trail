@@ -109,15 +109,10 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
 #[test]
 fn a_failure_has_the_class_of_the_layer_that_raised_it() {
     let bug = || trail_backend_gix::Error::Mode(0o100755);
-    let [origin, fork] = ["origin", "fork"].map(|name| name.parse().unwrap());
     let wrappers = [
         Error::Backend(bug()),
         Error::Store(trail_store::Error::Backend(bug())),
         Error::Session(trail_commands::Error::Store(bug().into())),
-        Error::Transport(trail_transport::Error::PushPermitMismatch {
-            remote: origin,
-            compared: fork,
-        }),
     ];
     for error in wrappers {
         assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
