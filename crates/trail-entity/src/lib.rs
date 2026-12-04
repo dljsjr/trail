@@ -32,8 +32,8 @@ pub fn task(
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
 ) -> Result<Read<Task>, Error> {
-    read(schema, EntityType::Task, entity, records, |values| {
-        task::build(schema, values)
+    read(schema, EntityType::Task, entity, records, |log| {
+        Task::from_log(schema, log)
     })
 }
 
@@ -42,8 +42,8 @@ pub fn project(
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
 ) -> Result<Read<Project>, Error> {
-    read(schema, EntityType::Project, entity, records, |values| {
-        project::build(schema, values)
+    read(schema, EntityType::Project, entity, records, |log| {
+        project::build(schema, Values::from_log(log))
     })
 }
 
@@ -52,13 +52,9 @@ pub fn identity(
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
 ) -> Result<Read<Identity>, Error> {
-    read(
-        schema,
-        EntityType::Identity,
-        entity,
-        records,
-        identity::build,
-    )
+    read(schema, EntityType::Identity, entity, records, |log| {
+        identity::build(Values::from_log(log))
+    })
 }
 
 fn read<T>(
@@ -66,14 +62,12 @@ fn read<T>(
     ty: EntityType,
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
-    build: impl FnOnce(Values) -> Result<T, Error>,
+    build: impl FnOnce(&Log) -> Result<T, Error>,
 ) -> Result<Read<T>, Error> {
     let log = schema
         .read_log(ty, entity, records)
         .map_err(|source| Error::Log { entity, source })?;
-    let entity = build(Values {
-        projection: trail_projection::project(&log),
-    })?;
+    let entity = build(&log)?;
     Ok(Read { log, entity })
 }
 

@@ -1,4 +1,4 @@
-use std::fmt::Display;
+use std::{collections::BTreeMap, fmt::Display};
 
 use trail_entity::{Project, Read, Task};
 use trail_id::{EntityId, OpId};
@@ -9,7 +9,7 @@ use trail_schema::{Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
 use trail_views::{State, StoreView};
 
-use crate::{Error, IdentityConfig, Session, TaskFiles, commit_meta, hand_edits, now};
+use crate::{Error, IdentityConfig, Session, TaskFiles, commit_meta, hand_edits, now, rules};
 
 /// What a change to a task or a project builds on.
 pub(crate) struct Previous<'a> {
@@ -54,7 +54,7 @@ impl Change<'_> {
         ty: EntityType,
         origin: NewOrigin,
         ts: Timestamp,
-    ) -> Result<EntityId, Error> {
+    ) -> Result<Log, Error> {
         let mut ops = Vec::new();
         let (previous, assignments) = match self {
             Self::Create(create, initial) => {
@@ -91,7 +91,7 @@ impl Change<'_> {
         schema
             .check_references(&log, |kind, id| txn.contains(kind, id))
             .map_err(|source| Error::StagedLog { entity, source })?;
-        Ok(entity)
+        Ok(log)
     }
 }
 
@@ -156,13 +156,15 @@ impl Author {
             });
         }
         let user = config.user().map_err(Error::IdentityConfig)?;
-        let id = Change::Create(user.create(), Vec::new()).stage(
-            txn,
-            schema,
-            EntityType::Identity,
-            NewOrigin::CreateIdentity,
-            ts,
-        )?;
+        let id = Change::Create(user.create(), Vec::new())
+            .stage(
+                txn,
+                schema,
+                EntityType::Identity,
+                NewOrigin::CreateIdentity,
+                ts,
+            )?
+            .entity();
         Ok(Self {
             id,
             name: user.name().into(),
@@ -285,13 +287,24 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let mut txn = session.lock.txn()?;
         let author = Author::load(session.config, session.schema, &session.state, &mut txn, ts)?;
         let command = prepare(&session.state, session.schema, author.id)?;
-        let id = command.change.stage(
+        let log = command.change.stage(
             &mut txn,
             session.schema,
             command.ty,
             NewOrigin::Command(author.id),
             ts,
         )?;
+
+        let id = log.entity();
+        if command.ty == EntityType::Task {
+            let after = BTreeMap::from([(id, Task::from_log(session.schema, &log)?)]);
+            if let Some((_, refusal)) = rules::introduced(session.schema, &session.state, &after)?
+                .into_iter()
+                .next()
+            {
+                return Err(refusal.into());
+            }
+        }
 
         author.commit(txn, session.config, session.observer, ts, command.message)?;
         Ok((id, session.finish()?))

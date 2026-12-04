@@ -1,5 +1,6 @@
 use trail_id::EntityId;
 use trail_jcs::Value;
+use trail_log::Log;
 use trail_op::Timestamp;
 use trail_payload::FieldName;
 use trail_projection::Projection;
@@ -13,6 +14,12 @@ pub(crate) struct Values {
 }
 
 impl Values {
+    pub fn from_log(log: &Log) -> Self {
+        Self {
+            projection: trail_projection::project(log),
+        }
+    }
+
     pub fn optional<T>(
         &self,
         field: &FieldName,

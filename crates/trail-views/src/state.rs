@@ -59,6 +59,10 @@ impl State {
         self.tasks.get(&id)
     }
 
+    pub fn tasks(&self) -> impl Iterator<Item = &Task> {
+        self.tasks.values().map(|read| &read.entity)
+    }
+
     pub fn tip(&self) -> ObjectId {
         self.tip
     }

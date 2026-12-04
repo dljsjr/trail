@@ -1,5 +1,7 @@
 //! Hand edits that Trail can't import.
 
+mod rules;
+
 use std::{
     fs,
     path::{Path, PathBuf},

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
-use trail_log::ObservedConflict;
+use trail_log::{Log, ObservedConflict};
 use trail_one_line::Title;
 use trail_op::Timestamp;
 use trail_payload::{Relation, RelationType};
@@ -37,7 +37,14 @@ pub struct Placement {
     pub parent: Option<EntityId>,
 }
 
-pub(crate) fn build(schema: &Schema, values: Values) -> Result<Task, Error> {
+impl Task {
+    /// Projects a task log that has passed the schema checks.
+    pub fn from_log(schema: &Schema, log: &Log) -> Result<Self, Error> {
+        build(schema, Values::from_log(log))
+    }
+}
+
+fn build(schema: &Schema, values: Values) -> Result<Task, Error> {
     let placement = values
         .projection
         .placement

@@ -147,6 +147,7 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
             hint("Your change wasn't made. Run the command again once this is fixed.")
         }
         trail_commands::Error::Task(error) => task(error),
+        trail_commands::Error::Rule(error) => hint(error.repair()),
         _ => None,
     }
 }

@@ -22,6 +22,7 @@ mod diagnostics;
 mod hand_edits;
 mod project;
 mod relations;
+mod rules;
 mod sync;
 mod task;
 mod write;
@@ -29,6 +30,7 @@ mod write;
 pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
 pub use relations::TaskRelations;
+pub use rules::RuleRefusal;
 pub use sync::{Integrated, SyncReport};
 pub use task::{Assignee, TaskFilter};
 
@@ -93,6 +95,8 @@ pub enum Error {
     #[error(transparent)]
     Task(#[from] trail_task::Error),
     #[error(transparent)]
+    Rule(#[from] RuleRefusal),
+    #[error(transparent)]
     CheckTaskFiles(TaskFilesError),
 
     #[error("Couldn't import edits to task files")]
@@ -153,6 +157,7 @@ impl Recover for Error {
             | Self::EmptyUpdate
             | Self::RepeatedRelationPeer { .. }
             | Self::Resolve(_)
+            | Self::Rule(_)
             | Self::Rejected { .. } => None,
         }
     }
