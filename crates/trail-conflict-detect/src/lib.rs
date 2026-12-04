@@ -72,32 +72,23 @@ pub fn detect(
 }
 
 /// The parts that the operations `ids` of `merged` touch (spec 4.8): those
-/// they set, and those of this entity that their conflicts and resolves name.
+/// they set, and those that their conflicts and resolves name.
 fn touched(merged: &Log, ids: &BTreeSet<OpId>) -> BTreeSet<Part> {
     let mut parts = BTreeSet::new();
     for entry in merged.entries() {
         if !ids.contains(&entry.record().id()) {
             continue;
         }
-        let payload = entry.payload();
-        let targets = match payload {
+        match entry.payload() {
             Payload::Conflict(conflict) => {
                 parts.insert(Part::from(&conflict.part));
-                continue;
             }
             Payload::Resolve(Resolve {
                 resolution: Resolution::Closes(targets),
                 ..
-            }) => targets,
-            _ => {
-                parts.extend(payload.assignment().map(|assignment| assignment.part()));
-                continue;
-            }
-        };
-        let own = targets
-            .iter()
-            .filter(|target| target.entity == merged.entity());
-        parts.extend(own.map(|target| target.part.clone()));
+            }) => parts.extend(targets.iter().map(|target| target.part.clone())),
+            payload => parts.extend(payload.assignment().map(|assignment| assignment.part())),
+        }
     }
     parts
 }
