@@ -11,13 +11,45 @@ use crate::Error;
 pub enum RuleRefusal {
     #[error("Task `{parent}` can't be complete while subtask `{subtask}` is open")]
     OpenSubtask { parent: String, subtask: String },
+    #[error("Subtask `{subtask}` can't be open while parent `{parent}` is complete")]
+    ClosedParent { parent: String, subtask: String },
+    #[error("Can't create a subtask under complete parent `{parent}`")]
+    NewSubtask { parent: String },
 }
 
 impl RuleRefusal {
     pub fn repair(&self) -> String {
         match self {
             Self::OpenSubtask { subtask, .. } => format!("Complete `{subtask}` first."),
+            Self::ClosedParent { parent, .. } | Self::NewSubtask { parent } => {
+                format!("Reopen `{parent}` first.")
+            }
         }
+    }
+}
+
+enum Violation {
+    OpenSubtask { parent: EntityId, subtask: EntityId },
+    ClosedParent { parent: EntityId, subtask: EntityId },
+    NewSubtask { parent: EntityId },
+}
+
+impl Violation {
+    fn refusal(self, keys: &BTreeMap<EntityId, String>) -> Result<RuleRefusal, Error> {
+        let key = |id| keys.get(&id).cloned().ok_or(Error::Unlisted(id));
+        Ok(match self {
+            Self::OpenSubtask { parent, subtask } => RuleRefusal::OpenSubtask {
+                parent: key(parent)?,
+                subtask: key(subtask)?,
+            },
+            Self::ClosedParent { parent, subtask } => RuleRefusal::ClosedParent {
+                parent: key(parent)?,
+                subtask: key(subtask)?,
+            },
+            Self::NewSubtask { parent } => RuleRefusal::NewSubtask {
+                parent: key(parent)?,
+            },
+        })
     }
 }
 
@@ -28,31 +60,45 @@ pub(crate) fn introduced(
     staged: &BTreeMap<EntityId, Task>,
 ) -> Result<BTreeMap<EntityId, RuleRefusal>, Error> {
     let closed = |task: &Task| schema.is_closed(&task.status);
-    let mut open_subtasks = BTreeMap::new();
-    for subtask in before.tasks() {
-        let subtask = staged.get(&subtask.id).unwrap_or(subtask);
-        if let Some(parent) = subtask.placement.parent
-            && !closed(subtask)
-            && staged.get(&parent).is_some_and(closed)
-            && !before.task(parent).is_some_and(|read| closed(&read.entity))
+    let previous = |id| before.task(id).map(|read| &read.entity);
+    let proposed = |id| staged.get(&id).or_else(|| previous(id));
+    let mut violations = BTreeMap::new();
+    let tasks = before
+        .tasks()
+        .filter(|task| !staged.contains_key(&task.id))
+        .chain(staged.values());
+    for child in tasks {
+        let subtask = child.id;
+        if let Some(parent) = child.placement.parent
+            && !closed(child)
+            && proposed(parent).is_some_and(closed)
         {
-            open_subtasks.entry(parent).or_insert(subtask.id);
+            if !previous(parent).is_some_and(closed) {
+                violations
+                    .entry(parent)
+                    .or_insert(Violation::OpenSubtask { parent, subtask });
+            }
+            match previous(subtask) {
+                None => {
+                    violations
+                        .entry(subtask)
+                        .or_insert(Violation::NewSubtask { parent });
+                }
+                Some(previous_child) if closed(previous_child) => {
+                    violations
+                        .entry(subtask)
+                        .or_insert(Violation::ClosedParent { parent, subtask });
+                }
+                Some(_) => {}
+            }
         }
     }
-    if open_subtasks.is_empty() {
+    if violations.is_empty() {
         return Ok(BTreeMap::new());
     }
     let keys = before.task_keys()?;
-    open_subtasks
+    violations
         .into_iter()
-        .map(|(parent, subtask)| {
-            Ok((
-                parent,
-                RuleRefusal::OpenSubtask {
-                    parent: keys.get(&parent).ok_or(Error::Unlisted(parent))?.clone(),
-                    subtask: keys.get(&subtask).ok_or(Error::Unlisted(subtask))?.clone(),
-                },
-            ))
-        })
+        .map(|(id, violation)| Ok((id, violation.refusal(&keys)?)))
         .collect()
 }
