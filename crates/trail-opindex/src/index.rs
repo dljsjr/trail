@@ -5,10 +5,10 @@ use trail_id::OpId;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
-use trail_store::{Error, Store};
+use trail_store::Store;
 
 use crate::{
-    SaveError,
+    Error, SaveError,
     file::{Entry, File},
     graph::Graph,
 };
@@ -214,8 +214,20 @@ fn introduced(
     parents: &[ObjectId],
 ) -> Result<Vec<OpId>, Error> {
     let added = |parent| -> Result<Vec<OpId>, Error> {
-        let records = store.added(ty, parent, commit)?;
-        Ok(records.iter().map(Record::id).collect())
+        let mut ids = Vec::new();
+        for (entity, records) in store.added(ty, parent, commit)? {
+            for record in records {
+                trail_log::check_record_location(ty, entity, &record).map_err(|source| {
+                    Error::Location {
+                        entity,
+                        commit,
+                        source: Box::new(source),
+                    }
+                })?;
+                ids.push(record.id());
+            }
+        }
+        Ok(ids)
     };
     let Some((&first, others)) = parents.split_first() else {
         return added(None);

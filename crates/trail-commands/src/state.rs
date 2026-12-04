@@ -268,7 +268,7 @@ fn load(ty: EntityType, snapshot: &Snapshot<'_>) -> Result<BTreeMap<EntityId, En
         .logs()?
         .into_iter()
         .map(|stored| {
-            let log = Log::new(ty, stored.records).map_err(|source| Error::Log {
+            let log = Log::at(ty, stored.entity, stored.records).map_err(|source| Error::Log {
                 entity: stored.entity,
                 source,
             })?;

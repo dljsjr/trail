@@ -17,6 +17,7 @@ use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_layout::StoreRef;
+use trail_log::Log;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record};
 use trail_opindex::{OpIndex, Recorder};
@@ -207,5 +208,9 @@ fn busy_records(store: &Store, task: EntityId) -> Result<Vec<Record>> {
         .snapshot(TASKS)?
         .log(task)?
         .ok_or("the busy task has no history")?;
-    Ok(log.records)
+    Ok(Log::at(TASKS, log.entity, log.records)?
+        .entries()
+        .iter()
+        .map(|entry| entry.record().clone())
+        .collect())
 }

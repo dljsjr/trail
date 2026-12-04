@@ -62,6 +62,20 @@ pub fn append_unchecked_record(
     commit_tree(&backend, &guard, ty, Some(tip), tree, vec![tip]);
 }
 
+/// Writes `records` at a chosen location, even if they belong elsewhere.
+pub fn replace_log(backend: &Git, ty: EntityType, entity: EntityId, records: Vec<Record>) {
+    let guard = backend.lock(|_| {}).unwrap();
+    let tip = backend.tip(StoreRef::Entity(ty)).unwrap();
+    move_to_commit(
+        backend,
+        &guard,
+        ty,
+        tip,
+        &Logs::from([(entity, records)]),
+        tip.into_iter().collect(),
+    );
+}
+
 /// Merges the commit `other` into the entity ref of `ty` as a merge does: a
 /// commit with the parents tip and `other`, whose logs are the union of both
 /// and of `appended` (storage spec 11.1, 12.6). Returns it.

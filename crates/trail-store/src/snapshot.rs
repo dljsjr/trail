@@ -15,7 +15,6 @@ pub struct Snapshot<'a> {
     pub(crate) tip: Option<ObjectId>,
     pub(crate) root: Option<ObjectId>,
     pub(crate) locations: Locations,
-    entity_type: EntityType,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,7 +46,6 @@ impl Store {
             tip,
             root,
             locations,
-            entity_type: ty,
         })
     }
 }
@@ -65,13 +63,13 @@ impl Snapshot<'_> {
     pub fn log(&self, entity: EntityId) -> Result<Option<StoredLog>, Error> {
         self.locations
             .get(&entity)
-            .map(|&tree| stored_log::read(self.backend, self.entity_type, entity, tree))
+            .map(|&tree| stored_log::read(self.backend, entity, tree))
             .transpose()
     }
 
     pub fn logs(&self) -> Result<Vec<StoredLog>, Error> {
         self.locations()
-            .map(|(id, tree)| stored_log::read(self.backend, self.entity_type, id, tree))
+            .map(|(id, tree)| stored_log::read(self.backend, id, tree))
             .collect()
     }
 }

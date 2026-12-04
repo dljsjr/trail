@@ -616,6 +616,90 @@ fn a_remote_hook_refusal_keeps_the_servers_reason_instead_of_a_retry_hint() {
 }
 
 #[test]
+fn a_fast_forward_cant_bring_a_history_of_the_wrong_type() {
+    let ours = Trail::initialized();
+    let upstream = bare_remote(&ours, "origin");
+    new_task(&ours, "First");
+    ours.ok(&["sync", "--push"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    let store = trail_store::Store::open(theirs.backend()).unwrap();
+    let mut logs = store.snapshot(EntityType::Project).unwrap().logs().unwrap();
+    let log = logs.pop().unwrap();
+    let create = log.records[0].id();
+    trail_testkit::replace_log(&theirs.backend(), EntityType::Task, log.entity, log.records);
+    theirs.git(&[
+        "push",
+        "--quiet",
+        "origin",
+        "refs/trail/tasks:refs/trail/tasks",
+    ]);
+    let before = store_refs(&ours, &ours.dir);
+
+    let result = ours.run(&["sync"]);
+
+    assert_eq!(result.code, 1);
+    assert!(result.stdout.is_empty());
+    assert_eq!(store_refs(&ours, &ours.dir), before);
+    assert_eq!(
+        result.stderr,
+        format!(
+            "Error: Trail data is damaged: the history of item {} from the Git remote isn't valid\nCaused by: Change {create} is for another kind of item\n",
+            log.entity
+        )
+    );
+}
+
+#[test]
+fn a_merge_cant_bring_a_change_written_for_another_item() {
+    let ours = Trail::initialized();
+    let upstream = bare_remote(&ours, "origin");
+    let key = new_task(&ours, "First");
+    let task = ours.json(&["task", "show", &key]);
+    let entity = task["id"].as_str().unwrap().parse().unwrap();
+    let other = ours.json(&["task", "create", "-p", "APP", "-t", "Second"]);
+    let other_id = other["id"].as_str().unwrap();
+    let author = task["reporter"]["id"].as_str().unwrap();
+    ours.ok(&["sync", "--push"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    ours.ok(&["task", "update", &key, "--priority", "HIGH"]);
+    let nonce = trail_nonce::Nonce::generate();
+    let stray = format!(
+        r#"{{"author":"{author}","entity":"{other_id}","lamport":2,"nonce":"{nonce}","op":"set_body","payload":{{"body":"For the second task"}},"source":"command","ts":0,"type":"task","v":1}}"#
+    );
+    let record = trail_op::Record::parse(stray.as_bytes()).unwrap();
+    append_unchecked_record(
+        || theirs.backend(),
+        EntityType::Task,
+        entity,
+        stray.as_bytes(),
+    );
+    theirs.git(&[
+        "push",
+        "--quiet",
+        "origin",
+        "refs/trail/tasks:refs/trail/tasks",
+    ]);
+    let before = store_refs(&ours, &ours.dir);
+
+    let result = ours.run(&["sync"]);
+
+    assert_eq!(result.code, 1);
+    assert!(result.stdout.is_empty());
+    assert_eq!(store_refs(&ours, &ours.dir), before);
+    assert!(
+        result
+            .stderr
+            .contains(&format!("Change {} belongs to another item", record.id())),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
 fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
     let ours = Trail::initialized();
     let upstream = bare_remote(&ours, "origin");

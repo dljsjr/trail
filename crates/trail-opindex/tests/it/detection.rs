@@ -38,7 +38,7 @@ impl MergeObserver for Detect {
     type Error = Infallible;
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
-        let merged = Log::new(log.entity_type, log.records.to_vec()).unwrap();
+        let merged = Log::at(log.entity_type, log.entity, log.records.to_vec()).unwrap();
         let mut index =
             OpIndex::load(self.index.clone(), |error| panic!("{error}"), store).unwrap();
         let history = index.causality(store, log.entity_type, log.tips).unwrap();
@@ -119,8 +119,8 @@ fn a_merge_of_two_git_histories_records_their_conflict() {
         seconds: 100,
     };
     merge.commit(&author, &mut ()).unwrap();
-    let stored = store.snapshot(TASKS).unwrap().log(task).unwrap();
-    let merged = Log::new(EntityType::Task, stored.unwrap().records).unwrap();
+    let stored = store.snapshot(TASKS).unwrap().log(task).unwrap().unwrap();
+    let merged = Log::at(TASKS, stored.entity, stored.records).unwrap();
     let projection = project(&merged);
     let [open] = projection.open_conflicts.as_slice() else {
         panic!("{:?}", projection.open_conflicts);

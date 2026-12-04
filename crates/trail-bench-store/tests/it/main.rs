@@ -126,7 +126,7 @@ fn seeds_reproduce_different_sequences_of_e4_rows() {
         build(&fixture, &repo, "5", seed, "2,0,1213\n3,1,797\n");
         let mut counts = Vec::new();
         for stored in task_logs(&repo) {
-            let log = Log::new(EntityType::Task, stored.records).unwrap();
+            let log = Log::at(EntityType::Task, stored.entity, stored.records).unwrap();
             let Payload::Create(create) = log.entries()[0].payload() else {
                 panic!("expected a create operation");
             };

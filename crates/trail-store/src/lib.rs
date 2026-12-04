@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use trail_backend_gix::{CommitMeta, Git, Guard, Swap, TrackingTips};
 use trail_config::{Config, ConfigMatch, MinKeyLength, compare};
-use trail_id::{EntityId, OpId};
+use trail_id::EntityId;
 use trail_layout::{RemoteName, StoreRef};
 use trail_object_id::ObjectId;
 use trail_op::{OpKind, Record};
@@ -140,8 +140,6 @@ pub enum Error {
     Prolly(trail_prolly::Error),
     #[error(transparent)]
     Guard(#[from] trail_gc_guard::Error),
-    #[error("Trail data is damaged: change {0} is stored in the wrong history")]
-    WrongRecord(OpId),
     #[error("Trail data is damaged: the history of item {entity} in Git tree {tree} isn't valid")]
     InvalidLog {
         entity: EntityId,
@@ -225,7 +223,6 @@ impl Recover for Error {
             | Self::TreeOrder(_)
             | Self::TreeMode { .. }
             | Self::ChunkName { .. }
-            | Self::WrongRecord(_)
             | Self::Encode(_)
             | Self::MixedNode(_)
             | Self::Lamport(_)

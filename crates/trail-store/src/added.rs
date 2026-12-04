@@ -1,6 +1,7 @@
 //! What a commit holds that another one doesn't, for walks over history
 //! (storage spec 12.1).
 
+use trail_id::EntityId;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 
@@ -18,14 +19,14 @@ impl Store {
     }
 
     /// The records that the logs of `new` hold and those of `old` don't, or
-    /// every record of `new` without `old`. Only the trees and history parts
-    /// that differ are read.
+    /// every record of `new` without `old`, grouped by the new log's location.
+    /// Only the trees and history parts that differ are read.
     pub fn added(
         &self,
         ty: EntityType,
         old: Option<ObjectId>,
         new: ObjectId,
-    ) -> Result<Vec<Record>, Error> {
+    ) -> Result<Vec<(EntityId, Vec<Record>)>, Error> {
         let tree = |id| {
             self.backend
                 .commit(id)
@@ -35,7 +36,10 @@ impl Store {
         let old = old.map(tree).transpose()?;
         let mut records = Vec::new();
         for log in changed_logs(&self.backend, ty, old, tree(new)?)? {
-            records.extend(stored_log::added(&self.backend, ty, &log)?);
+            let added = stored_log::added(&self.backend, &log)?;
+            if !added.is_empty() {
+                records.push((log.entity, added));
+            }
         }
         Ok(records)
     }

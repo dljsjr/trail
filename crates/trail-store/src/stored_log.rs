@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_backend_gix::{BLOB_MODE, Git, TREE_MODE};
 use trail_id::{EntityId, OpId};
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, Record};
+use trail_op::Record;
 use trail_prolly::{ChunkName, Entry, Log, Tail};
 
 use crate::{Error, StoredLog, snapshot::ChangedLog};
@@ -29,11 +29,10 @@ impl Reusable {
     pub(crate) fn read(
         &mut self,
         backend: &Git,
-        ty: EntityType,
         entity: EntityId,
         tree: ObjectId,
     ) -> Result<StoredLog, Error> {
-        read_seeing(backend, ty, entity, tree, &mut |id, entry| {
+        read_seeing(backend, entity, tree, &mut |id, entry| {
             self.0
                 .entry(entry.name().clone())
                 .or_default()
@@ -49,19 +48,13 @@ impl Reusable {
     }
 }
 
-pub(crate) fn read(
-    backend: &Git,
-    ty: EntityType,
-    entity: EntityId,
-    tree: ObjectId,
-) -> Result<StoredLog, Error> {
-    read_seeing(backend, ty, entity, tree, &mut |_, _| {})
+pub(crate) fn read(backend: &Git, entity: EntityId, tree: ObjectId) -> Result<StoredLog, Error> {
+    read_seeing(backend, entity, tree, &mut |_, _| {})
 }
 
 /// Reads a log, and shows `seen` each object that holds a part of it.
 fn read_seeing(
     backend: &Git,
-    ty: EntityType,
     entity: EntityId,
     tree: ObjectId,
     seen: &mut dyn FnMut(ObjectId, &Entry),
@@ -69,11 +62,6 @@ fn read_seeing(
     let mut read = || -> Result<_, Error> {
         let entries = read_entries(backend, tree, seen)?;
         let log = Log::read(&entries)?;
-        for record in log.records() {
-            if record.entity() != entity || record.entity_type() != ty {
-                return Err(Error::WrongRecord(record.id()));
-            }
-        }
         Ok(StoredLog {
             entity,
             records: log.records().to_vec(),
@@ -83,17 +71,12 @@ fn read_seeing(
 }
 
 /// The records of a changed log that its old tree doesn't hold.
-pub(crate) fn added(backend: &Git, ty: EntityType, log: &ChangedLog) -> Result<Vec<Record>, Error> {
+pub(crate) fn added(backend: &Git, log: &ChangedLog) -> Result<Vec<Record>, Error> {
     let read = || -> Result<_, Error> {
         let Differing { fresh, stale } = differing_chunks(backend, log.old, log.new)?;
         let held: BTreeSet<OpId> = records(backend, &stale)?.iter().map(Record::id).collect();
         let mut added = records(backend, &fresh)?;
         added.retain(|record| !held.contains(&record.id()));
-        for record in &added {
-            if record.entity() != log.entity || record.entity_type() != ty {
-                return Err(Error::WrongRecord(record.id()));
-            }
-        }
         Ok(added)
     };
     read().map_err(|source| log_error(log.entity, log.new, source))
@@ -293,9 +276,7 @@ mod tests {
             )
             .unwrap();
         let mut reusable = Reusable::default();
-        reusable
-            .read(&backend, EntityType::Task, entity, tree)
-            .unwrap();
+        reusable.read(&backend, entity, tree).unwrap();
         let hex = blob.to_string();
         std::fs::remove_file(repo.path().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();
 

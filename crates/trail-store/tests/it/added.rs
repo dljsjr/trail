@@ -56,9 +56,9 @@ fn commit(
     (txn.commit(&META, &mut ()).unwrap().new, appended)
 }
 
-fn sorted(mut records: Vec<Record>) -> Vec<Record> {
-    records.sort_by_key(Record::id);
-    records
+fn sorted(mut logs: Vec<(EntityId, Vec<Record>)>) -> Vec<(EntityId, Vec<Record>)> {
+    logs.sort_by_key(|(entity, _)| *entity);
+    logs
 }
 
 #[test]
@@ -73,11 +73,16 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
     assert_eq!(store.parents(second).unwrap(), [first]);
     assert_eq!(
         sorted(store.added(TASKS, None, first).unwrap()),
-        sorted(created)
+        sorted(
+            created
+                .into_iter()
+                .map(|record| (record.entity(), vec![record]))
+                .collect()
+        )
     );
     assert_eq!(
-        sorted(store.added(TASKS, Some(first), second).unwrap()),
-        sorted(appended)
+        store.added(TASKS, Some(first), second).unwrap(),
+        [(entity, appended)]
     );
     assert_eq!(store.added(TASKS, Some(second), second).unwrap(), []);
 }
@@ -125,11 +130,11 @@ fn a_merge_adds_to_each_parent_what_the_other_one_brought() {
     assert_eq!(store.parents(merge).unwrap(), [right, left]);
     assert_eq!(
         store.added(TASKS, Some(right), merge).unwrap(),
-        left_appended
+        [(task, left_appended)]
     );
     assert_eq!(
         store.added(TASKS, Some(left), merge).unwrap(),
-        right_appended
+        [(task, right_appended)]
     );
 }
 
@@ -170,7 +175,7 @@ fn a_commit_to_a_long_log_reads_only_the_history_parts_that_changed() {
 
     let added = store.added(TASKS, Some(old), new).unwrap();
 
-    assert_eq!(added, appended);
+    assert_eq!(added, [(entity, appended)]);
 }
 
 fn first_chunk(backend: &Git, commit: GitId, entity: EntityId) -> GitId {

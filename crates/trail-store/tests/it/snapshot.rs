@@ -1,5 +1,4 @@
 use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap, TREE_MODE};
-use trail_id::EntityId;
 use trail_layout::StoreRef;
 use trail_op::{EntityType, Record};
 use trail_prolly::ChunkName;
@@ -72,12 +71,8 @@ fn project() -> Record {
 
 fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
     let record = project();
-    let id: EntityId = "0000000000000000000000000000000000000000000000000000"
-        .parse()
-        .unwrap();
     let id_text = record.entity().to_string();
     let (first, second) = (&id_text[..1], &id_text[1..2]);
-    let other = id.to_string();
     let cases: &[(&[&str], &str)] = &[
         (&[], "tree mode"),
         (&["task"], "tree mode"),
@@ -85,9 +80,7 @@ fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
         (&["task", first, second], "tree mode"),
         (&["task", "bad", second, &id_text], "layout"),
         (&["not-a-type", first, second, &id_text], "layout"),
-        (&["task", "0", "0", &other], "record placement"),
         (&["project", first, second, &id_text], "layout"),
-        (&["task", first, second, &id_text], "record placement"),
         (&["task", first, second, &id_text], "chunk mode"),
         (&["task", first, second], "empty"),
         (&["task", first, second, &id_text], "prolly"),
@@ -109,7 +102,6 @@ fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
             Error::Layout { .. } => "layout",
             Error::EmptyTree(_) => "empty",
             Error::InvalidLog { source, .. } => match source.as_ref() {
-                Error::WrongRecord(_) => "record placement",
                 Error::TreeMode { .. } => "chunk mode",
                 Error::Prolly(_) => "prolly",
                 _ => panic!("unexpected log error for {path:?}: {err:?}"),

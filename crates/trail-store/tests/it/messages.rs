@@ -80,7 +80,6 @@ fn each_error_says_what_is_wrong_with_the_setup() {
 
 #[test]
 fn each_error_about_damaged_data_starts_with_that_fact() {
-    let operation = id('0');
     let cases = [
         (
             Error::ConfigParents(git_id()),
@@ -109,10 +108,6 @@ fn each_error_about_damaged_data_starts_with_that_fact() {
             format!(
                 "Trail data is damaged: entry `x` in Git tree {GIT_ID} has unexpected mode 100755"
             ),
-        ),
-        (
-            Error::WrongRecord(operation),
-            format!("Trail data is damaged: change {operation} is stored in the wrong history"),
         ),
         (
             Error::MixedNode(git_id()),
@@ -278,7 +273,6 @@ fn a_write_that_breaks_the_stores_rules_is_a_bug() {
     for error in bugs {
         assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
     }
-    assert_eq!(Error::WrongRecord(id('0')).recovery(), None);
 }
 
 #[test]

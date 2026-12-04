@@ -191,7 +191,7 @@ fn check_brought(
     let tree = |id| backend.commit(id).map(|commit| commit.tree);
     let old = old.map(tree).transpose()?;
     for change in changed_logs(backend, ty, old, tree(new)?)? {
-        let log = stored_log::read(backend, ty, change.entity, change.new)?;
+        let log = stored_log::read(backend, change.entity, change.new)?;
         judge(observer, ty, &log)?;
     }
     Ok(())
@@ -217,14 +217,14 @@ fn union(
         let path = entity_path(ty, change.entity);
         let path = || path.each_ref().map(String::as_bytes);
         let Some(old) = change.old else {
-            let theirs = stored_log::read(backend, ty, change.entity, change.new)?;
+            let theirs = stored_log::read(backend, change.entity, change.new)?;
             judge(merge, ty, &theirs)?;
             edits.descend(path()).graft([], change.new);
             continue;
         };
         let mut reusable = stored_log::Reusable::default();
-        let mut ours = reusable.read(backend, ty, change.entity, old)?.records;
-        let brought = reusable.read(backend, ty, change.entity, change.new)?;
+        let mut ours = reusable.read(backend, change.entity, old)?.records;
+        let brought = reusable.read(backend, change.entity, change.new)?;
         let our_ids: BTreeSet<_> = ours.iter().map(Record::id).collect();
         let their_ids: BTreeSet<_> = brought.records.iter().map(Record::id).collect();
         let their_additions: BTreeSet<_> = their_ids.difference(&our_ids).copied().collect();

@@ -470,6 +470,39 @@ fn several_causes_print_as_a_numbered_list_under_caused_by() {
 }
 
 #[test]
+fn a_complete_history_in_the_wrong_directory_is_damaged() {
+    use trail_op::EntityType;
+    use trail_store::Store;
+
+    let trail = Trail::initialized();
+    let key = crate::sync::new_task(&trail, "First");
+    let task = trail.json(&["task", "show", &key]);
+    let entity = task["id"].as_str().unwrap().parse().unwrap();
+    let wrong = "0".repeat(52).parse().unwrap();
+    let store = Store::open(trail.backend()).unwrap();
+    let records = store
+        .snapshot(EntityType::Task)
+        .unwrap()
+        .log(entity)
+        .unwrap()
+        .unwrap()
+        .records;
+    let create = records[0].id();
+    trail_testkit::replace_log(&trail.backend(), EntityType::Task, wrong, records);
+
+    let run = trail.run(&["task", "show", &key]);
+
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Trail data is damaged: the history of item {wrong} isn't valid\nCaused by: Change {create} belongs to another item\n"
+        )
+    );
+}
+
+#[test]
 fn a_log_from_a_newer_trail_stops_reads_and_writes() {
     let trail = Trail::initialized();
     let key = crate::sync::new_task(&trail, "First");

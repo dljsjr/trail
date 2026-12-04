@@ -56,9 +56,14 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         })?;
         let store = session.store;
         let mut detector = Detector {
-            load: Some(move || {
-                OpIndex::load(index_path, move |error| diagnostics.warn(error), store)
-            }),
+            load: || {
+                let diagnostics = Rc::clone(&diagnostics);
+                OpIndex::load(
+                    index_path.clone(),
+                    move |error| diagnostics.warn(error),
+                    store,
+                )
+            },
             index: None,
         };
         let mut author = None;
@@ -129,7 +134,7 @@ enum DetectorError {
     #[error(transparent)]
     Log(#[from] trail_log::Error),
     #[error(transparent)]
-    Store(#[from] trail_store::Error),
+    Index(#[from] trail_opindex::Error),
     #[error(transparent)]
     Detection(#[from] trail_conflict_detect::Error),
 }
@@ -137,7 +142,7 @@ enum DetectorError {
 impl Recover for DetectorError {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::Store(error) => error.recovery(),
+            Self::Index(error) => error.recovery(),
             Self::Detection(error) => error.recovery(),
             Self::Log(_) => None,
         }
@@ -145,33 +150,32 @@ impl Recover for DetectorError {
 }
 
 struct Detector<F> {
-    load: Option<F>,
+    load: F,
     index: Option<OpIndex>,
 }
 
-impl<F: FnOnce() -> Result<OpIndex, trail_store::Error>> Detector<F> {
-    fn index(&mut self) -> Result<&mut OpIndex, trail_store::Error> {
-        if let Some(load) = self.load.take() {
-            self.index = Some(load()?);
-        }
-        // A load error ends the sync, so the detector is never reused after one.
-        Ok(self.index.as_mut().expect("the first use loaded the index"))
+impl<F: FnMut() -> Result<OpIndex, trail_opindex::Error>> Detector<F> {
+    fn index(&mut self) -> Result<&mut OpIndex, trail_opindex::Error> {
+        Ok(match &mut self.index {
+            Some(index) => index,
+            empty => empty.insert((self.load)()?),
+        })
     }
 }
 
 impl<F> MergeObserver for Detector<F>
 where
-    F: FnOnce() -> Result<OpIndex, trail_store::Error>,
+    F: FnMut() -> Result<OpIndex, trail_opindex::Error>,
 {
     type Error = DetectorError;
 
     fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), DetectorError> {
-        Log::new(ty, log.records.iter().cloned())?;
+        Log::at(ty, log.entity, log.records.iter().cloned())?;
         Ok(())
     }
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, DetectorError> {
-        let merged = Log::new(log.entity_type, log.records.iter().cloned())?;
+        let merged = Log::at(log.entity_type, log.entity, log.records.iter().cloned())?;
         let causality = self.index()?.causality(store, log.entity_type, log.tips)?;
         Ok(trail_conflict_detect::detect(
             &merged, log.added, &causality,

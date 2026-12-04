@@ -22,7 +22,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
                 entity: item,
                 source: trail_log::Error::Empty,
             },
-            format!("The history of item {item} isn't valid"),
+            format!("Trail data is damaged: the history of item {item} isn't valid"),
         ),
         (
             Error::IdentityConfig("Git setting `user.name` isn't set".into()),

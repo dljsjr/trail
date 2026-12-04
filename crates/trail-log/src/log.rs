@@ -23,6 +23,23 @@ impl Log {
         entity_type: EntityType,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
+        Self::build(entity_type, None, records)
+    }
+
+    /// Reads a complete history from the directory for `entity`.
+    pub fn at(
+        entity_type: EntityType,
+        entity: EntityId,
+        records: impl IntoIterator<Item = Record>,
+    ) -> Result<Self, Error> {
+        Self::build(entity_type, Some(entity), records)
+    }
+
+    fn build(
+        entity_type: EntityType,
+        location: Option<EntityId>,
+        records: impl IntoIterator<Item = Record>,
+    ) -> Result<Self, Error> {
         let mut records: Vec<Record> = records.into_iter().collect();
         records.sort_by_key(|record| (record.lamport(), record.id()));
         if let Some(pair) = records.windows(2).find(|pair| pair[0].id() == pair[1].id()) {
@@ -32,19 +49,14 @@ impl Log {
         if *first.operation().kind() != OpKind::Create {
             return Err(Error::FirstNotCreate(first.id()));
         }
-        let entity = EntityId::from(first.id());
+        let entity = location.unwrap_or_else(|| EntityId::from(first.id()));
 
         let mut entries = Vec::with_capacity(records.len());
         for (position, record) in records.into_iter().enumerate() {
             if position > 0 && *record.operation().kind() == OpKind::Create {
                 return Err(Error::SecondCreate(record.id()));
             }
-            if record.entity() != entity {
-                return Err(Error::OtherEntity(record.id()));
-            }
-            if record.entity_type() != entity_type {
-                return Err(Error::OtherType(record.id()));
-            }
+            check_record_location(entity_type, entity, &record)?;
             entries.push(entry(record)?);
         }
         let conflicts = check_references(&entries)?;
@@ -72,6 +84,21 @@ impl Log {
     pub fn conflicts(&self) -> &[ObservedConflict] {
         &self.conflicts
     }
+}
+
+/// Also used by the operation index, which reads only the changes since a parent.
+pub fn check_record_location(
+    entity_type: EntityType,
+    entity: EntityId,
+    record: &Record,
+) -> Result<(), Error> {
+    if record.entity() != entity {
+        return Err(Error::OtherEntity(record.id()));
+    }
+    if record.entity_type() != entity_type {
+        return Err(Error::OtherType(record.id()));
+    }
+    Ok(())
 }
 
 fn entry(record: Record) -> Result<Entry, Error> {

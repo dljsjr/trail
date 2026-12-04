@@ -43,7 +43,9 @@ type BoxError = Box<dyn StdError + Send + Sync>;
 pub enum Error {
     #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error("The history of item {entity} isn't valid")]
+    #[error(transparent)]
+    Index(#[from] trail_opindex::Error),
+    #[error("Trail data is damaged: the history of item {entity} isn't valid")]
     Log {
         entity: EntityId,
         #[source]
@@ -94,6 +96,7 @@ impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
             Self::Store(error) => error.recovery(),
+            Self::Index(error) => error.recovery(),
             Self::CheckTaskFiles(error) | Self::WriteTaskFiles(error) => error.recovery(),
             Self::Log { .. }
             | Self::IdentityConfig(_)

@@ -2,7 +2,7 @@ use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::EntityId;
 use trail_op::Record;
 use trail_opindex::OpIndex;
-use trail_testkit::{append_records, merge_commit};
+use trail_testkit::{append_records, merge_commit, replace_log};
 
 use crate::support::{History, Id, TASKS, merge_made, open};
 
@@ -202,6 +202,32 @@ fn an_adopted_squash_orders_its_operations_by_the_log_alone() {
 
     let left_first = (f.left.lamport(), f.left.id()) < (f.right.lamport(), f.right.id());
     assert_eq!([forwards, backwards], [left_first, !left_first]);
+}
+
+#[test]
+fn the_index_refuses_a_change_stored_under_another_item() {
+    use std::error::Error;
+
+    let history = History::new();
+    let task = history.create();
+    let stray = history
+        .change(task.entity(), &["For the first task"])
+        .remove(0);
+    let other = history.create();
+    replace_log(
+        &open(&history.repository),
+        TASKS,
+        other.entity(),
+        vec![other, stray.clone()],
+    );
+
+    let Err(error) = OpIndex::load(history.index_path(), |_| {}, &history.store) else {
+        panic!("the index accepted a change under the wrong item");
+    };
+    assert_eq!(
+        error.source().unwrap().to_string(),
+        format!("Change {} belongs to another item", stray.id())
+    );
 }
 
 #[test]
