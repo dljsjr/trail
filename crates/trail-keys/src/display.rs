@@ -99,19 +99,19 @@ impl<'a> DisplayKeys<'a> {
 
     pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
         let mut keys = BTreeMap::new();
-        let mut projects: BTreeMap<&str, Vec<EntityId>> = BTreeMap::new();
+        let mut projects: BTreeMap<&str, BTreeMap<EntityId, ()>> = BTreeMap::new();
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
         for task in self.tasks {
             projects
                 .entry(task.project_key.as_str())
                 .or_default()
-                .push(task.id);
+                .insert(task.id, ());
             for key in task.legacy_keys {
                 legacy_owners.entry(key).or_default().push(task.id);
             }
         }
         for (project, group) in projects {
-            for (id, shortest) in unique_prefixes(&group) {
+            for (id, shortest, ()) in unique_prefixes(group) {
                 let encoded = id.to_string();
                 let key = (shortest.len()..encoded.len())
                     .map(|length| format!("{project}-{}", &encoded[..length]))

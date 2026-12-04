@@ -15,18 +15,17 @@ use crate::{Error, conflicts::conflict_block};
 /// task directory.
 pub(crate) fn format_contents(view: &StoreView) -> Result<FilesByPath, Error> {
     let mut files = BTreeMap::new();
-    let mut by_key: BTreeMap<&str, Vec<(EntityId, ProjectFile)>> = BTreeMap::new();
+    let mut by_key: BTreeMap<&str, BTreeMap<EntityId, ProjectFile>> = BTreeMap::new();
     for project in &view.projects {
         by_key
             .entry(project.key.as_str())
             .or_default()
-            .push((project.id, project_file(project)));
+            .insert(project.id, project_file(project));
     }
     for (key, projects) in by_key {
-        let file_names = project_file_names(&projects);
-        for (id, file) in projects {
+        for (id, name, file) in named_project_files(projects) {
             files.insert(
-                format!("{key}/{}", file_names[&id]),
+                format!("{key}/{name}"),
                 file_contents(id, file.write(), &file.conflicts)?,
             );
         }
@@ -101,15 +100,19 @@ fn present<const N: usize>(fields: [(FieldName, Option<Value>); N]) -> Vec<(Fiel
         .collect()
 }
 
-/// `PROJECT.md`, or `PROJECT-<prefix>.md` when other projects share the key.
-fn project_file_names(projects: &[(EntityId, ProjectFile)]) -> BTreeMap<EntityId, String> {
-    if let [(id, _)] = projects {
-        return BTreeMap::from([(*id, "PROJECT.md".to_owned())]);
+/// The file of each of the projects that share a key, with its name:
+/// `PROJECT.md`, or `PROJECT-<prefix>.md` when there are several.
+fn named_project_files(
+    projects: BTreeMap<EntityId, ProjectFile>,
+) -> Vec<(EntityId, String, ProjectFile)> {
+    if projects.len() == 1 {
+        return projects
+            .into_iter()
+            .map(|(id, file)| (id, "PROJECT.md".to_owned(), file))
+            .collect();
     }
-    let ids: Vec<_> = projects.iter().map(|(id, _)| *id).collect();
-    unique_prefixes(&ids)
-        .into_iter()
-        .map(|(id, prefix)| (id, format!("PROJECT-{prefix}.md")))
+    unique_prefixes(projects)
+        .map(|(id, prefix, file)| (id, format!("PROJECT-{prefix}.md"), file))
         .collect()
 }
 
