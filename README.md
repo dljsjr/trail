@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/trail-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="brand/trail-logo-light.svg">
+    <img alt="Trail — Git-native task tracking" src="brand/trail-logo-light.svg" width="480">
+  </picture>
+</p>
+
 # Trail
 
 Trail is a task tracker that lives in your Git repository, for anyone who works in one: alone, with a team, or alongside coding agents. You work on tasks with the `trail` command or by editing their Markdown files, and both change the same data.
