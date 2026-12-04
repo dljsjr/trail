@@ -376,7 +376,6 @@ impl Git {
         read_back::read_back(self, guard, commit)
     }
 
-    /// Whether `descendant` is `ancestor`, or reaches it through parents.
     /// The best common ancestor of two commits, or `None` if their histories
     /// share none. The walk stops where it finds it.
     pub fn merge_base(&self, one: ObjectId, two: ObjectId) -> Result<Option<ObjectId>, Error> {
@@ -388,6 +387,7 @@ impl Git {
             .transpose()
     }
 
+    /// Whether `descendant` is `ancestor`, or reaches it through parents.
     pub fn is_ancestor(&self, ancestor: ObjectId, descendant: ObjectId) -> Result<bool, Error> {
         let mut seen = HashSet::from([descendant]);
         // Nearest first: the ancestor that is asked about is usually close.

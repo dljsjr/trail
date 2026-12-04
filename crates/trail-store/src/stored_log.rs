@@ -276,7 +276,7 @@ mod tests {
         let guard = backend.lock(|_| {}).unwrap();
         let entity: EntityId = "0".repeat(52).parse().unwrap();
         let record = Record::parse(
-            format!(r#"{{"entity":"{entity}","lamport":2,"op":"future_op","payload":{{}},"type":"task","v":2}}"#)
+            format!(r#"{{"author":"{entity}","entity":"{entity}","lamport":2,"nonce":"00000000000000000000000000","op":"set_body","payload":{{"body":"x"}},"source":"command","ts":1,"type":"task","v":1}}"#)
                 .as_bytes(),
         )
         .unwrap();
