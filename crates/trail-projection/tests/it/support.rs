@@ -28,7 +28,7 @@ impl Op {
             lamport,
             resolves: Vec::new(),
             nonce: Some(Nonce::generate()),
-            ts: 1_000 + lamport,
+            ts: (1_000 + lamport).try_into().unwrap(),
             author: Some(entity_id(1)),
             source: Source::Command,
             payload: CanonicalObject::from_bytes(&bytes).expect("a test payload is an object"),
@@ -36,7 +36,7 @@ impl Op {
     }
 
     pub fn ts(mut self, ts: u64) -> Self {
-        self.0.ts = ts;
+        self.0.ts = ts.try_into().unwrap();
         self
     }
 

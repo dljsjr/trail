@@ -551,7 +551,7 @@ fn conflict(base: &Record, sides: [&Record; 2]) -> Record {
         lamport: sides.iter().map(|entry| entry.lamport()).max().unwrap() + 1,
         author: None,
         nonce: None,
-        ts: 1000,
+        ts: 1000_u64.try_into().unwrap(),
         source: Source::Merge,
         resolves: vec![],
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),

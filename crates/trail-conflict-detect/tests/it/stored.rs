@@ -65,7 +65,7 @@ fn write(
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
         author: Some(ZERO.parse().unwrap()),
         source: Source::Command,
-        ts: 100,
+        ts: 100_u64.try_into().unwrap(),
         resolves: vec![],
     };
     let entity = txn.append(entity, vec![change]).unwrap()[0].entity();

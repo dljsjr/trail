@@ -5,7 +5,7 @@ use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
 use trail_nonce::Nonce;
 use trail_object_id::ObjectId;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source, Timestamp};
 use trail_prolly::Tail;
 
 use crate::{
@@ -38,7 +38,7 @@ pub struct NewOperation {
     pub payload: CanonicalObject,
     pub author: Option<EntityId>,
     pub source: Source,
-    pub ts: u64,
+    pub ts: Timestamp,
     pub resolves: Vec<OpId>,
 }
 

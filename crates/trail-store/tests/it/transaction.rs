@@ -24,7 +24,7 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
         entity_type: EntityType::Task,
         kind,
         author: Some(ZERO.parse().unwrap()),
-        ts: 1000,
+        ts: 1000_u64.try_into().unwrap(),
         source: Source::Command,
         resolves: vec![],
         payload: CanonicalObject::from_bytes(bytes).unwrap(),
@@ -187,14 +187,6 @@ fn refuses_invalid_appends(backend: Git) {
     assert!(matches!(
         txn.append(None, vec![create(), create()]),
         Err(Error::CreateOnExistingItem(_))
-    ));
-    let too_late = NewOperation {
-        ts: u64::MAX,
-        ..create()
-    };
-    assert!(matches!(
-        txn.append(None, vec![too_late]),
-        Err(Error::Encode(_))
     ));
     assert!(matches!(
         txn.commit(&META, &mut ()),

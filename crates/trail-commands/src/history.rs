@@ -4,7 +4,7 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::TaskRef;
 use trail_log::Entry;
-use trail_op::Source;
+use trail_op::{Source, Timestamp};
 use trail_payload::{
     Assignment, ConflictPart, Create, FieldName, Payload, Placement, RelationType,
 };
@@ -30,7 +30,7 @@ pub struct Change {
 pub struct Envelope {
     pub source: Source,
     pub author: Option<Label>,
-    pub time: u64,
+    pub time: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq)]

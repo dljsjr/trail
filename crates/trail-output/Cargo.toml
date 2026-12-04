@@ -18,7 +18,6 @@ trail-jcs = { path = "../trail-jcs" }
 trail-layout = { path = "../trail-layout" }
 trail-payload = { path = "../trail-payload" }
 trail-schema = { path = "../trail-schema" }
-trail-timestamp = { path = "../trail-timestamp" }
 
 [dev-dependencies]
 trail-id = { path = "../trail-id" }

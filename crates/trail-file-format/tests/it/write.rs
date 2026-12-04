@@ -24,8 +24,8 @@ fn task() -> TaskFile {
         kind: "TASK".to_owned(),
         parent: None,
         fields: vec![],
-        created_at_ms: NOVEMBER_27,
-        updated_at_ms: NOVEMBER_28_NOON,
+        created_at: NOVEMBER_27.try_into().unwrap(),
+        updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
         relations: vec![],
         body: String::new(),
         conflicts: vec![],
@@ -200,9 +200,9 @@ fn the_writer_adds_one_line_feed_after_the_body() {
 
 #[test]
 fn times_are_written_in_utc_to_the_millisecond() {
-    let times = |created_at_ms| {
+    let times = |millis: u64| {
         let file = TaskFile {
-            created_at_ms,
+            created_at: millis.try_into().unwrap(),
             ..task()
         };
         file.write()
@@ -225,8 +225,8 @@ fn a_project_file_has_conflicted_fields_before_the_times() {
             (field("key"), text("APP")),
             (field("name"), text("Projected name")),
         ],
-        created_at_ms: NOVEMBER_27,
-        updated_at_ms: NOVEMBER_28_NOON,
+        created_at: NOVEMBER_27.try_into().unwrap(),
+        updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
         body: String::new(),
         conflicts: vec![ConflictBlock::Field {
             name: field("name"),
@@ -263,8 +263,8 @@ fn a_project_file_has_sorted_fields_then_its_times() {
             (field("key"), text("APP")),
             (field("status"), text("active")),
         ],
-        created_at_ms: NOVEMBER_27,
-        updated_at_ms: NOVEMBER_28_NOON,
+        created_at: NOVEMBER_27.try_into().unwrap(),
+        updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
         body: "About the app.".to_owned(),
         conflicts: vec![],
     };

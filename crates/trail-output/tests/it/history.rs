@@ -36,7 +36,7 @@ fn change(op: &str, source: Source, author: Option<Label>, detail: Detail) -> Ch
         envelope: Envelope {
             source,
             author,
-            time: 1_796_000_000_123,
+            time: 1_796_000_000_123_u64.try_into().unwrap(),
         },
         detail,
     }

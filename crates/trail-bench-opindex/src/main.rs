@@ -151,7 +151,7 @@ fn operation(kind: OpKind, payload: CanonicalObject) -> Result<NewOperation> {
         payload,
         author: Some(AUTHOR.parse()?),
         source: Source::Command,
-        ts: 1_795_737_600_000,
+        ts: trail_op::Timestamp::try_from(1_795_737_600_000_u64)?,
         resolves: Vec::new(),
     })
 }

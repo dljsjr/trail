@@ -1921,8 +1921,8 @@ dependencies = [
  "thiserror",
  "trail-jcs",
  "trail-name-grammar",
+ "trail-op",
  "trail-payload",
- "trail-timestamp",
 ]
 
 [[package]]
@@ -2132,6 +2132,7 @@ dependencies = [
 name = "trail-op"
 version = "0.0.0"
 dependencies = [
+ "jiff",
  "proptest",
  "serde",
  "serde_json",
@@ -2175,7 +2176,6 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-schema",
- "trail-timestamp",
 ]
 
 [[package]]
@@ -2297,10 +2297,6 @@ dependencies = [
  "trail-repository",
  "trail-store",
 ]
-
-[[package]]
-name = "trail-timestamp"
-version = "0.0.0"
 
 [[package]]
 name = "trail-transport"

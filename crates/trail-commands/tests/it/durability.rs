@@ -216,7 +216,7 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
                 payload,
                 author: Some(missing),
                 source: Source::Command,
-                ts: 100,
+                ts: 100_u64.try_into().unwrap(),
                 resolves: vec![],
             }],
         )

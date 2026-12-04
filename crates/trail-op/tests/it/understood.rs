@@ -16,7 +16,7 @@ fn parses_a_create_into_a_typed_operation_that_keeps_its_bytes() {
     assert_eq!(operation.kind, OpKind::Create);
     assert_eq!(operation.entity, None);
     assert_eq!(operation.lamport, 1);
-    assert_eq!(operation.ts, 1795824000000);
+    assert_eq!(operation.ts.millis(), 1795824000000);
     assert_eq!(operation.author, Some(id(1).parse::<EntityId>().unwrap()));
     assert_eq!(operation.source, Source::Command);
     assert_eq!(operation.resolves, []);

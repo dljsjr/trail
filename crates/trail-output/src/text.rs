@@ -66,8 +66,8 @@ pub fn task(task: &TaskView) -> String {
     facts.extend([
         ("Assignee", task.assignee.as_ref().map(identity)),
         ("Reporter", task.reporter.as_ref().map(identity)),
-        ("Created", task.created_at.map(trail_timestamp::utc)),
-        ("Updated", task.updated_at.map(trail_timestamp::utc)),
+        ("Created", task.created_at.map(|time| time.to_string())),
+        ("Updated", task.updated_at.map(|time| time.to_string())),
     ]);
     page(
         format!("{}: {}", task.key, stored("title").unwrap_or_default()),
@@ -183,11 +183,7 @@ fn conflict(target: &ConflictTarget) -> String {
 }
 
 fn heading(envelope: &Envelope) -> String {
-    let mut heading = format!(
-        "{}  {}",
-        trail_timestamp::utc(envelope.time),
-        envelope.source.as_str()
-    );
+    let mut heading = format!("{}  {}", envelope.time, envelope.source.as_str());
     if let Some(author) = &envelope.author {
         heading = format!("{heading}  {}", identity(author));
     }
@@ -248,8 +244,8 @@ pub fn project(project: &ProjectView) -> String {
             ("Description", stored("description")),
             ("When to read", stored("when_to_read")),
             ("Status", stored("status")),
-            ("Created", project.created_at.map(trail_timestamp::utc)),
-            ("Updated", project.updated_at.map(trail_timestamp::utc)),
+            ("Created", project.created_at.map(|time| time.to_string())),
+            ("Updated", project.updated_at.map(|time| time.to_string())),
         ],
         &project.body,
     )

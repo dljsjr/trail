@@ -73,8 +73,8 @@ impl TaskFiles for BodyBlock {
                 kind: "TASK".into(),
                 parent: None,
                 fields: vec![],
-                created_at_ms: task.created_at.unwrap(),
-                updated_at_ms: task.updated_at.unwrap(),
+                created_at: task.created_at.unwrap(),
+                updated_at: task.updated_at.unwrap(),
                 relations: vec![],
                 body: String::new(),
                 conflicts: vec![trail_file_format::ConflictBlock::Body {

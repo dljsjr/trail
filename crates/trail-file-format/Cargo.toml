@@ -14,8 +14,8 @@ layer = "domain"
 thiserror.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-name-grammar = { path = "../trail-name-grammar" }
+trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
-trail-timestamp = { path = "../trail-timestamp" }
 
 [dev-dependencies]
 proptest.workspace = true

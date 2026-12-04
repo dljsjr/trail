@@ -108,7 +108,7 @@ pub fn operation(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: 
         lamport,
         resolves: Vec::new(),
         nonce: Some(Nonce::generate()),
-        ts: lamport * 1000,
+        ts: (lamport * 1000).try_into().unwrap(),
         author: Some(id(2).parse().unwrap()),
         source: Source::Command,
         payload: CanonicalObject::from_bytes(&bytes).unwrap(),

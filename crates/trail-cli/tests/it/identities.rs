@@ -29,7 +29,7 @@ fn shared_name() -> SharedName {
         lamport: 1,
         resolves: vec![],
         nonce: Some(Nonce::generate()),
-        ts: 1_796_000_000_000,
+        ts: 1_796_000_000_000_u64.try_into().unwrap(),
         author: Some(reporter.parse().unwrap()),
         source: Source::Command,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),

@@ -150,13 +150,14 @@ fn task_history(
     task: usize,
     row: &Row,
 ) -> Result<(Vec<NewOperation>, Option<Body>)> {
+    let ts = trail_op::Timestamp::try_from(TIMESTAMP)?;
     let op = |kind, payload: CanonicalObject| NewOperation {
         entity_type: EntityType::Task,
         kind,
         payload,
         author: Some(author),
         source: Source::Command,
-        ts: TIMESTAMP,
+        ts,
         resolves: vec![],
     };
     let draft = Draft {

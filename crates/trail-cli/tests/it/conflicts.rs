@@ -31,7 +31,7 @@ impl Item {
             lamport,
             resolves,
             nonce: (!merge).then(Nonce::generate),
-            ts: 1_796_000_000_000,
+            ts: 1_796_000_000_000_u64.try_into().unwrap(),
             author: (!merge).then_some(self.author),
             source: if merge {
                 Source::Merge

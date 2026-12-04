@@ -106,7 +106,7 @@ fn merge_author(config: &impl IdentityConfig) -> Result<MergeAuthor, Error> {
     Ok(MergeAuthor {
         name: git.name().to_owned(),
         email: git.email().to_owned(),
-        seconds: (now()? / 1000).cast_signed(),
+        seconds: now()?.seconds(),
     })
 }
 

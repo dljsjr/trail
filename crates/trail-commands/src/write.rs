@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
-use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
+use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::Schema;
 use trail_store::{Locked, NewOperation, RefObserver, Txn};
@@ -31,7 +31,7 @@ impl Change<'_> {
         txn: &mut Txn<'_, '_>,
         ty: EntityType,
         author: Option<EntityId>,
-        ts: u64,
+        ts: Timestamp,
         source: Source,
     ) -> Result<EntityId, Error> {
         let (previous, ops) = match self {
@@ -123,7 +123,7 @@ impl<'a, 'store> Author<'a, 'store> {
         config: &impl IdentityConfig,
         state: &State,
         lock: &'a Locked<'store>,
-        ts: u64,
+        ts: Timestamp,
     ) -> Result<Self, Error> {
         if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
             let projection = &state
@@ -169,7 +169,7 @@ impl<'a, 'store> Author<'a, 'store> {
         &mut self,
         config: &impl IdentityConfig,
         observer: &mut dyn RefObserver,
-        ts: u64,
+        ts: Timestamp,
     ) -> Result<(), Error> {
         if let Some(pending) = self.pending.take() {
             self.commit(pending, observer, ts, CREATE_IDENTITY)?;
@@ -181,7 +181,7 @@ impl<'a, 'store> Author<'a, 'store> {
         &self,
         txn: Txn<'_, '_>,
         observer: &mut dyn RefObserver,
-        ts: u64,
+        ts: Timestamp,
         message: &str,
     ) -> Result<(), Error> {
         txn.commit(&commit_meta(&self.name, &self.email, ts, message), observer)?;

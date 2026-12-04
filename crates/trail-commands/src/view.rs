@@ -40,8 +40,8 @@ pub struct TaskView {
     pub body: String,
     pub relations: Vec<RelationView>,
     pub conflicts: Vec<ConflictView>,
-    pub created_at: Option<u64>,
-    pub updated_at: Option<u64>,
+    pub created_at: Option<trail_op::Timestamp>,
+    pub updated_at: Option<trail_op::Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,8 +51,8 @@ pub struct ProjectView {
     pub fields: BTreeMap<FieldName, Value>,
     pub body: String,
     pub conflicts: Vec<ConflictView>,
-    pub created_at: Option<u64>,
-    pub updated_at: Option<u64>,
+    pub created_at: Option<trail_op::Timestamp>,
+    pub updated_at: Option<trail_op::Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

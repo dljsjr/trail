@@ -23,7 +23,7 @@ pub fn record(
         lamport,
         resolves,
         nonce: (!merge).then(|| "00000000000000000000000000".parse().unwrap()),
-        ts: 1,
+        ts: 1_u64.try_into().unwrap(),
         author: (!merge).then(|| PROJECT.parse().unwrap()),
         source: if merge {
             Source::Merge

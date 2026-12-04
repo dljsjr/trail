@@ -50,8 +50,8 @@ pub fn task() -> TaskView {
         body: "Body text\nsecond line\n".into(),
         relations: vec![],
         conflicts: vec![],
-        created_at: Some(1_796_000_000_123),
-        updated_at: Some(1_796_000_060_000),
+        created_at: Some(1_796_000_000_123_u64.try_into().unwrap()),
+        updated_at: Some(1_796_000_060_000_u64.try_into().unwrap()),
     }
 }
 
@@ -67,7 +67,7 @@ pub fn project() -> ProjectView {
         ]),
         body: String::new(),
         conflicts: vec![],
-        created_at: Some(1_796_000_000_123),
-        updated_at: Some(1_796_000_000_123),
+        created_at: Some(1_796_000_000_123_u64.try_into().unwrap()),
+        updated_at: Some(1_796_000_000_123_u64.try_into().unwrap()),
     }
 }

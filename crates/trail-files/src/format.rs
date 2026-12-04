@@ -79,8 +79,8 @@ fn task_file(task: &TaskView) -> Option<(String, TaskFile)> {
         kind: task.kind.clone()?,
         parent: task.parent.as_ref().map(|parent| parent.full()),
         fields: fields.into_iter().collect(),
-        created_at_ms: task.created_at?,
-        updated_at_ms: task.updated_at?,
+        created_at: task.created_at?,
+        updated_at: task.updated_at?,
         relations: relations
             .into_iter()
             .map(|(relation, peers)| (relation.clone(), peers))
@@ -113,8 +113,8 @@ fn project_file_names(
 fn project_file(project: &ProjectView) -> Option<(&ProjectKey, ProjectFile)> {
     let file = ProjectFile {
         fields: project.fields.clone().into_iter().collect(),
-        created_at_ms: project.created_at?,
-        updated_at_ms: project.updated_at?,
+        created_at: project.created_at?,
+        updated_at: project.updated_at?,
         body: project.body.clone(),
         conflicts: project.conflicts.iter().map(conflict_block).collect(),
     };

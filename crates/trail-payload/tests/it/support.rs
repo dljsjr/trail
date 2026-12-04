@@ -20,7 +20,7 @@ pub fn operation(entity_type: EntityType, kind: OpKind, payload: &str) -> Operat
         lamport: 1,
         resolves: Vec::new(),
         nonce: None,
-        ts: 0,
+        ts: 0_u64.try_into().unwrap(),
         author: None,
         source: Source::Command,
         payload: CanonicalObject::from_bytes(&canonical).expect("a test payload is an object"),

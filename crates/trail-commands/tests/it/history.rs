@@ -81,7 +81,7 @@ fn merge_record(
         lamport,
         resolves,
         nonce: None,
-        ts: 1_796_000_000_000,
+        ts: 1_796_000_000_000_u64.try_into().unwrap(),
         author: None,
         source: Source::Merge,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
@@ -231,7 +231,7 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
             payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
             author: task.reporter.as_ref().map(|reporter| reporter.id),
             source: source.clone(),
-            ts,
+            ts: ts.try_into().unwrap(),
             resolves: vec![],
         })
         .collect();
@@ -311,7 +311,12 @@ fn keeps_each_source_as_stored_and_the_log_order_whatever_the_clock_said() {
 
     let stored: Vec<_> = changes[1..]
         .iter()
-        .map(|change| (envelope(change).source.as_str(), envelope(change).time))
+        .map(|change| {
+            (
+                envelope(change).source.as_str(),
+                envelope(change).time.millis(),
+            )
+        })
         .collect();
     assert_eq!(stored, [("manual_edit", 2), ("command", 1)]);
 }

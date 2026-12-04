@@ -1,7 +1,7 @@
 use trail_id::{EntityId, OpId};
 use trail_nonce::Nonce;
 
-use crate::CanonicalObject;
+use crate::{CanonicalObject, Timestamp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityType {
@@ -103,7 +103,7 @@ pub struct Operation {
     pub lamport: u64,
     pub resolves: Vec<OpId>,
     pub nonce: Option<Nonce>,
-    pub ts: u64,
+    pub ts: Timestamp,
     pub author: Option<EntityId>,
     pub source: Source,
     pub payload: CanonicalObject,

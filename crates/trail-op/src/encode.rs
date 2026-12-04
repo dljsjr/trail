@@ -13,7 +13,7 @@ impl Operation {
             ("op", text(self.kind.as_str())),
             ("payload", object(&self.payload)?),
             ("lamport", integer("lamport", self.lamport)?),
-            ("ts", integer("ts", self.ts)?),
+            ("ts", integer("ts", self.ts.millis())?),
             ("source", text(self.source.as_str())),
         ];
         if let Some(entity) = self.entity {

@@ -102,7 +102,6 @@ fn rejects_an_integer_member_outside_0_to_2_to_the_53_minus_1() {
         ("v", "1.5"),
         ("v", r#""1""#),
         ("lamport", "9007199254740992"),
-        ("ts", "9007199254740992"),
     ] {
         assert_rejects(
             Members::task_create().set(member, raw),
@@ -117,6 +116,21 @@ fn rejects_an_integer_member_outside_0_to_2_to_the_53_minus_1() {
     ] {
         assert_wire_error(Members::task_create().set(member, raw), "expected u64");
     }
+}
+
+#[test]
+fn an_in_range_integer_that_exceeds_the_timestamp_limit_is_corrupt() {
+    let at_limit = Members::task_create().set("ts", "253402207200999");
+    let future = Members::task_create().set("ts", "253402207201000");
+
+    assert!(Record::parse(&at_limit.bytes()).is_ok());
+    assert_eq!(
+        Record::parse(&future.bytes()).unwrap_err(),
+        wrong_form(
+            "ts",
+            "milliseconds from the Unix epoch through 9999-12-30T22:00:00.999Z",
+        )
+    );
 }
 
 #[test]

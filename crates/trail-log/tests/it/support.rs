@@ -26,7 +26,7 @@ pub fn operation(kind: OpKind, entity: Option<EntityId>, lamport: u64, payload: 
         lamport,
         resolves: Vec::new(),
         nonce: Some(Nonce::generate()),
-        ts: 1_795_824_000_000,
+        ts: 1_795_824_000_000_u64.try_into().unwrap(),
         author: Some(entity_id(1)),
         source: Source::Command,
         payload: canonical(payload),

@@ -88,19 +88,6 @@ fn refuses_to_write_what_a_reader_would_reject() {
 }
 
 #[test]
-fn refuses_an_integer_that_json_cannot_hold_exactly() {
-    let operation = Operation {
-        ts: 1 << 53,
-        ..sample()
-    };
-
-    assert!(matches!(
-        operation.encode().unwrap_err(),
-        Error::WrongForm { member: "ts", .. }
-    ));
-}
-
-#[test]
 fn refuses_a_payload_that_makes_the_record_too_deep() {
     let nested = |arrays: usize| format!(r#"{{"x":{}{}}}"#, "[".repeat(arrays), "]".repeat(arrays));
     let with_payload_depth = |arrays: usize| Operation {

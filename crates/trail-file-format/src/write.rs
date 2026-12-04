@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use trail_jcs::Value;
 use trail_name_grammar::Name;
+use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
 
 use crate::{
@@ -20,8 +21,8 @@ pub struct TaskFile {
     pub kind: String,
     pub parent: Option<String>,
     pub fields: Vec<(FieldName, Value)>,
-    pub created_at_ms: u64,
-    pub updated_at_ms: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     pub relations: Vec<(RelationType, Vec<String>)>,
     pub body: String,
     pub conflicts: Vec<ConflictBlock>,
@@ -35,7 +36,7 @@ impl TaskFile {
                 .map(|(key, text)| (fixed(key), Entry::Value(Value::String(text.to_owned())))),
         );
         entries.extend(field_entries(&self.fields));
-        entries.extend(times(self.created_at_ms, self.updated_at_ms));
+        entries.extend(times(self.created_at, self.updated_at));
         entries.extend(
             self.relations
                 .iter()
@@ -58,8 +59,8 @@ impl TaskFile {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectFile {
     pub fields: Vec<(FieldName, Value)>,
-    pub created_at_ms: u64,
-    pub updated_at_ms: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     pub body: String,
     pub conflicts: Vec<ConflictBlock>,
 }
@@ -67,7 +68,7 @@ pub struct ProjectFile {
 impl ProjectFile {
     pub fn write(&self) -> Result<String, Error> {
         let mut entries: Vec<_> = field_entries(&self.fields).collect();
-        entries.extend(times(self.created_at_ms, self.updated_at_ms));
+        entries.extend(times(self.created_at, self.updated_at));
         write_file(
             &Frontmatter::new(entries, [])?,
             &self.body,
@@ -110,11 +111,11 @@ fn field_entries(fields: &[(FieldName, Value)]) -> impl Iterator<Item = (Name, E
         .map(|(key, value)| (key.as_ref().clone(), Entry::Value(value.clone())))
 }
 
-fn times(created_at_ms: u64, updated_at_ms: u64) -> [(Name, Entry); 2] {
-    let time = |ms| Entry::Value(Value::String(trail_timestamp::utc(ms)));
+fn times(created_at: Timestamp, updated_at: Timestamp) -> [(Name, Entry); 2] {
+    let time = |instant: Timestamp| Entry::Value(Value::String(instant.to_string()));
     [
-        (fixed("created_at"), time(created_at_ms)),
-        (fixed("updated_at"), time(updated_at_ms)),
+        (fixed("created_at"), time(created_at)),
+        (fixed("updated_at"), time(updated_at)),
     ]
 }
 

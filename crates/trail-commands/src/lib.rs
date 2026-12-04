@@ -13,6 +13,7 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_layout::Tips;
+use trail_op::Timestamp;
 use trail_recovery::{Classified, Recover, Recovery};
 use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
@@ -56,6 +57,8 @@ pub enum Error {
     SaveIdentity(#[source] BoxError),
     #[error("Couldn't read the system clock")]
     Time(#[from] std::time::SystemTimeError),
+    #[error("The system clock is outside the range Trail supports")]
+    TimeRange(#[source] trail_op::InvalidTimestamp),
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
     #[error("Project `{0}` already exists")]
@@ -97,6 +100,7 @@ impl Recover for Error {
             | Self::MissingIdentity(_)
             | Self::SaveIdentity(_)
             | Self::Time(_)
+            | Self::TimeRange(_)
             | Self::Encode(_)
             | Self::DuplicateProject(_)
             | Self::ProjectNotFound(_)
@@ -279,19 +283,23 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 }
 
-fn now() -> Result<u64, Error> {
+fn now() -> Result<Timestamp, Error> {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH)?;
-    Ok(elapsed
-        .as_millis()
-        .try_into()
-        .expect("clock fits the timestamp type"))
+    let millis = u64::try_from(elapsed.as_millis())
+        .map_err(|_| Error::TimeRange(trail_op::InvalidTimestamp))?;
+    Timestamp::try_from(millis).map_err(Error::TimeRange)
 }
 
-fn commit_meta<'a>(name: &'a str, email: &'a str, now: u64, message: &'a str) -> CommitMeta<'a> {
+fn commit_meta<'a>(
+    name: &'a str,
+    email: &'a str,
+    now: Timestamp,
+    message: &'a str,
+) -> CommitMeta<'a> {
     CommitMeta {
         name,
         email,
-        seconds: (now / 1000).try_into().expect("seconds fit i64"),
+        seconds: now.seconds(),
         message,
     }
 }

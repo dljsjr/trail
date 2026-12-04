@@ -93,7 +93,7 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
             lamport,
             resolves,
             nonce: by_hand.then(Nonce::generate),
-            ts: 1_796_000_000_000,
+            ts: 1_796_000_000_000_u64.try_into().unwrap(),
             author: by_hand.then(|| author.parse().unwrap()),
             source,
             payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),

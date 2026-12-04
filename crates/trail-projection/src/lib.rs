@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::{Log, ObservedConflict};
-use trail_op::EntityType;
+use trail_op::{EntityType, Timestamp};
 use trail_payload::{Assignment, FieldName, Part, PartValue, Payload, Placement, Relation};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -18,8 +18,8 @@ pub struct Projection {
     pub relations: BTreeSet<Relation>,
     pub placement: Option<Placement>,
     pub open_conflicts: Vec<ObservedConflict>,
-    pub created_at: Option<u64>,
-    pub updated_at: Option<u64>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
 }
 
 /// Applies the entries of `log` in log order (storage spec §7.5).

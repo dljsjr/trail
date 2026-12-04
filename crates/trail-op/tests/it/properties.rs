@@ -47,7 +47,7 @@ fn source() -> impl Strategy<Value = Source> {
 
 fn operation() -> impl Strategy<Value = Operation> {
     let placement = (entity_type(), kind(), source(), entity_id(), entity_id());
-    let numbers = (1..(1u64 << 53), 0..(1u64 << 53));
+    let numbers = (1..(1u64 << 53), 0..=trail_op::Timestamp::MAX_MILLIS);
     let sets = prop::collection::btree_set(op_id(), 0..4);
     let text = any::<String>();
     (placement, numbers, sets, text).prop_map(
@@ -62,7 +62,7 @@ fn operation() -> impl Strategy<Value = Operation> {
                 kind,
                 lamport,
                 resolves: resolves.into_iter().collect(),
-                ts,
+                ts: ts.try_into().unwrap(),
                 source,
                 payload: object_of(payload),
             }

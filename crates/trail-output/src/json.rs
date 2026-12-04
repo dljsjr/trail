@@ -43,8 +43,8 @@ pub fn task(task: &TaskView) -> Json {
         "assignee": task.assignee.as_ref().map(identity),
         "reporter": task.reporter.as_ref().map(identity),
         "body": task.body,
-        "created_at": task.created_at.map(trail_timestamp::utc),
-        "updated_at": task.updated_at.map(trail_timestamp::utc),
+        "created_at": task.created_at.map(|time| time.to_string()),
+        "updated_at": task.updated_at.map(|time| time.to_string()),
     });
     for (relation, peers) in relations(task) {
         shown[relation.as_str()] = json!(peers);
@@ -89,8 +89,8 @@ pub fn project(project: &ProjectView) -> Json {
         "when_to_read": stored(&project.fields, "when_to_read"),
         "status": stored(&project.fields, "status"),
         "body": project.body,
-        "created_at": project.created_at.map(trail_timestamp::utc),
-        "updated_at": project.updated_at.map(trail_timestamp::utc),
+        "created_at": project.created_at.map(|time| time.to_string()),
+        "updated_at": project.updated_at.map(|time| time.to_string()),
     })
 }
 
@@ -105,7 +105,7 @@ pub fn change(change: &Change) -> Json {
         "op": change.op,
         "source": envelope.source.as_str(),
         "author": envelope.author.as_ref().map(identity),
-        "time": trail_timestamp::utc(envelope.time),
+        "time": envelope.time.to_string(),
         "set": Json::Object(sets.iter().flat_map(set).collect()),
         "conflict": conflict,
         "resolves": change.resolves.iter().map(ToString::to_string).collect::<Vec<_>>(),

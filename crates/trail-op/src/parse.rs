@@ -6,7 +6,9 @@ use trail_id::OpId;
 use trail_jcs::{Object, Value, parse_canonical};
 use trail_name_grammar::TypeName;
 
-use crate::{CanonicalObject, EntityType, Error, NewerData, OpKind, Operation, Record, Source};
+use crate::{
+    CanonicalObject, EntityType, Error, NewerData, OpKind, Operation, Record, Source, Timestamp,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -120,7 +122,10 @@ fn operation(
         lamport,
         resolves: resolves(envelope.resolves)?,
         nonce,
-        ts: integer(envelope.ts, "ts")?,
+        ts: Timestamp::try_from(envelope.ts).map_err(|_| Error::WrongForm {
+            member: "ts",
+            expected: "milliseconds from the Unix epoch through 9999-12-30T22:00:00.999Z",
+        })?,
         author,
         source,
         payload: CanonicalObject::from_member(envelope.payload)?,
