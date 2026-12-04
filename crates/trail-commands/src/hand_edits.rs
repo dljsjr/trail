@@ -6,7 +6,8 @@ use trail_id::EntityId;
 use trail_identity_labels::Identities;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_payload::Assignment;
-use trail_schema::Schema;
+use trail_recovery::Recover;
+use trail_schema::{Schema, TaskResolution, TaskStatus};
 
 use crate::{
     CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
@@ -119,6 +120,15 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             } else {
                 Err(FileRefusal::MissingBase)
             };
+            let result = match (result, self.state.tasks.get(&file.entity)) {
+                (Ok(edit), Some(read)) => with_implied_clear(
+                    self.schema,
+                    &read.entity.status,
+                    read.entity.resolution.as_ref(),
+                    edit,
+                )?,
+                (result, _) => result,
+            };
             plans.push((file, result));
         }
         let mut edits = Edits::default();
@@ -148,6 +158,27 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             .write(&self.state.view()?, checked)
             .map_err(Error::CheckTaskFiles)?;
         reject(rejected, false)
+    }
+}
+
+/// `edit` of a task with the clear of its resolution that its new values imply,
+/// or why the edit is refused.
+fn with_implied_clear(
+    schema: &Schema,
+    status: &TaskStatus,
+    resolution: Option<&TaskResolution>,
+    mut edit: FileEdit,
+) -> Result<Result<FileEdit, FileRefusal>, Error> {
+    match trail_task::plan_resolution_change(schema, status, resolution, &edit.assignments) {
+        Ok(clear) => {
+            if let Some(clear) = clear {
+                edit.assignments.insert(0, clear);
+            }
+            Ok(Ok(edit))
+        }
+        // An error that has a way past it, such as a bug, isn't the edit's fault.
+        Err(error) if error.recovery().is_some() => Err(error.into()),
+        Err(error) => Ok(Err(trail_hand_edits::EditRefusal::from(error).into())),
     }
 }
 
@@ -208,11 +239,12 @@ fn compare_file(
     tip: &Snapshot<'_>,
     schema: &Schema,
 ) -> Result<FileEdit, FileRefusal> {
-    let task = tip.state.tasks.get(&entity);
-    let file_type = match task {
-        Some(_) => FileType::Task,
-        None if tip.state.projects.contains_key(&entity) => FileType::Project,
-        None => return Err(FileRefusal::MissingTarget),
+    let file_type = if tip.state.tasks.contains_key(&entity) {
+        FileType::Task
+    } else if tip.state.projects.contains_key(&entity) {
+        FileType::Project
+    } else {
+        return Err(FileRefusal::MissingTarget);
     };
     let base_contents = base.contents_of(entity).ok_or(FileRefusal::MissingBase)?;
     let tip_contents = tip.contents_of(entity).ok_or(FileRefusal::MissingTarget)?;
@@ -220,20 +252,37 @@ fn compare_file(
     let edited = file_type.parse(bytes, schema, base_contents.body_in_conflict)?;
     let base = base.written(base_contents, file_type, schema)?;
     let tip = tip.written(tip_contents, file_type, schema)?;
-    let mut assignments = trail_hand_edits::compare(&edited, &base, &tip, schema)?;
-    if let Some(read) = task
-        && let Some(clear) = trail_task::plan_resolution_change(
-            schema,
-            &read.entity.status,
-            read.entity.resolution.as_ref(),
-            &assignments,
-        )
-        .map_err(trail_hand_edits::EditRefusal::from)?
-    {
-        assignments.insert(0, clear);
-    }
+    let assignments = trail_hand_edits::compare(&edited, &base, &tip, schema)?;
     Ok(FileEdit {
         file_type,
         assignments,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_jcs::Value;
+    use trail_recovery::{Recover, Recovery};
+    use trail_schema::fields;
+
+    use super::*;
+
+    #[test]
+    fn a_new_value_that_trail_cant_read_fails_as_a_bug_and_refuses_no_edit() {
+        let schema = Schema::format_1();
+        let edit = FileEdit {
+            file_type: FileType::Task,
+            assignments: vec![Assignment::Field {
+                field: fields::STATUS,
+                value: Value::String("done".into()),
+            }],
+        };
+
+        let result = with_implied_clear(&schema, schema.initial_status(), None, edit);
+
+        let Err(error) = result else {
+            panic!("expected the command to fail");
+        };
+        assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
+    }
 }
