@@ -218,6 +218,52 @@ fn a_hand_edit_cannot_make_the_reserved_identity_the_reporter() {
 }
 
 #[test]
+fn a_hand_edit_and_a_command_both_refuse_an_unknown_identity_id() {
+    let (trail, key, path) = task_file("First");
+    let missing = "0".repeat(52);
+    let original = fs::read_to_string(&path).unwrap();
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
+    let edited = original.replace(
+        "assignee: UNASSIGNED\n",
+        &format!("assignee: \"{missing}\"\n"),
+    );
+    assert_ne!(edited, original);
+    let command = trail.run(&["task", "update", &key, "--assignee", &missing]);
+    assert_eq!(command.code, 1, "{}", command.stderr);
+    fs::write(&path, &edited).unwrap();
+
+    let file = trail.run(&["task", "show", &key]);
+
+    assert_eq!(file.code, 1, "{}", file.stdout);
+    assert!(file.stderr.contains(&missing), "{}", file.stderr);
+    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
+    assert_eq!(fs::read_to_string(saved).unwrap(), edited);
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
+}
+
+#[test]
+fn a_hand_edit_refuses_an_unknown_relation_peer_id() {
+    let (trail, key, path) = task_file("First");
+    let missing = "a".repeat(51) + "0";
+    let original = fs::read_to_string(&path).unwrap();
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
+    let edited = original.replace(
+        "title: First\n",
+        &format!("title: First\nrelated: [{missing}]\n"),
+    );
+    assert_ne!(edited, original);
+    fs::write(&path, &edited).unwrap();
+
+    let refused = trail.run(&["task", "show", &key]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stdout);
+    assert!(refused.stderr.contains(&missing), "{}", refused.stderr);
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
+}
+
+#[test]
 fn a_hand_edit_can_set_the_assignee_to_unassigned() {
     let (trail, key, path) = task_file("First");
     trail.ok(&["task", "pickup", &key]);

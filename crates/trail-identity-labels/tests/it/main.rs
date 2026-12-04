@@ -49,7 +49,10 @@ fn a_value_in_the_form_of_an_id_is_that_id_whatever_names_exist() {
     let identities = identities(vec![named("abcd", &other, &[]), named("beef", "Pat", &[])]);
 
     assert_eq!(identities.resolve(&other), Ok(id("beef")));
-    assert_eq!(identities.resolve(&id("cafe").to_string()), Ok(id("cafe")));
+    assert_eq!(
+        identities.resolve(&id("cafe").to_string()),
+        Err(Unresolved::UnknownId(id("cafe")))
+    );
 }
 
 #[test]

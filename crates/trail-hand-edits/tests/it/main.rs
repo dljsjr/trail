@@ -408,7 +408,7 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
     );
     let with_assignee = |value: &str| task(&format!("title: First\nassignee: {value}"), "");
     let assignee: trail_payload::FieldName = "assignee".parse().unwrap();
-    let base = with_assignee(&format!("\"{}\"", id("ffff")));
+    let base = with_assignee(&format!("\"{}\"", id("abce")));
     let compare = |file| compare_knowing(&identities, &with_assignee(file), &base, &base);
 
     for (input, expected) in [
@@ -535,8 +535,25 @@ fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
     let without = task("title: First", "");
     let with = task(&format!("title: First\nrelated: [\"{peer}\"]"), "");
 
-    assert_eq!(compare(&with, &without, &with).unwrap(), []);
-    assert_eq!(compare(&without, &with, &without).unwrap(), []);
+    let project = "APP".parse().unwrap();
+    let peers = [TaskKeyEntry {
+        id: peer,
+        project_key: Some(&project),
+        legacy_keys: &[],
+    }];
+    let identities = known(vec![]);
+    let with_known = written(&with, &peers, &identities);
+    let without_known = written(&without, &peers, &identities);
+    for (edited, base, tip) in [
+        (&with, &without_known, &with_known),
+        (&without, &with_known, &without_known),
+    ] {
+        assert!(
+            trail_hand_edits::compare(edited, base, tip, &Schema::format_1())
+                .unwrap()
+                .is_empty()
+        );
+    }
 }
 
 #[test]
@@ -559,10 +576,16 @@ fn a_word_written_in_another_case_than_the_base_shows_it_is_no_edit() {
 #[test]
 fn a_label_that_a_written_file_s_own_state_cannot_read_stops_the_import() {
     let base = task("title: First\nassignee: Nobody known", "");
-    let edited = task(&format!("title: First\nassignee: \"{}\"", id("abcd")), "");
+    let identity = id("abcd");
+    let edited = task(&format!("title: First\nassignee: \"{identity}\""), "");
+    let known = known(vec![IdentityNames {
+        id: identity,
+        name: Some("Sam"),
+        aliases: vec![],
+    }]);
 
     assert_eq!(
-        compare(&edited, &base, &base).unwrap_err(),
+        compare_knowing(&known, &edited, &base, &base).unwrap_err(),
         EditRefusal::UnknownIdentity("Nobody known".into())
     );
 }

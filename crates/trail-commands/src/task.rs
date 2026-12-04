@@ -157,8 +157,8 @@ fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> 
     };
     let names = state.identity_names();
     match names.resolve(&name) {
-        Ok(id) if id == UNASSIGNED || state.identity(id).is_some() => Ok(id),
-        Ok(id) => Err(Error::IdentityNotFound(id)),
+        Ok(id) => Ok(id),
+        Err(Unresolved::UnknownId(id)) => Err(Error::IdentityNotFound(id)),
         Err(Unresolved::Unknown) => Err(Error::UnknownIdentity(name)),
         Err(Unresolved::Ambiguous(ids)) => Err(Error::AmbiguousIdentity {
             name,

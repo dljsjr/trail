@@ -4,7 +4,7 @@ use trail_file_format::{BlockPart, ParsedFile, ParsedKind, Placement, TaskRefere
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, Unresolved};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, ResolveError};
+use trail_keys::{DisplayKeys, ResolveError, TaskRef};
 use trail_op::EntityType;
 use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, fields};
@@ -25,8 +25,10 @@ pub enum EditRefusal {
     IdentityValue(FieldName),
     #[error("The reserved `UNASSIGNED` identity can't be the reporter")]
     UnassignedReporter,
-    #[error("No identity matches `{0}`")]
+    #[error("No identity matches `{}`", .0.escape_debug())]
     UnknownIdentity(String),
+    #[error("No identity has the ID {0}")]
+    UnknownIdentityId(EntityId),
     #[error("More than one identity matches `{0}`")]
     AmbiguousIdentity(String),
     #[error("Couldn't use the value of field `{field}`")]
@@ -324,8 +326,12 @@ fn resolve_task<'a, 'k: 'a>(
     keys: impl IntoIterator<Item = &'a DisplayKeys<'k>>,
     reference: &TaskReference,
 ) -> Result<EntityId, EditRefusal> {
+    let full;
     let key = match reference {
-        TaskReference::Id(id) => return Ok(*id),
+        TaskReference::Id(id) => {
+            full = TaskRef::from(*id);
+            &full
+        }
         TaskReference::Key(key) => key,
     };
     for keys in keys {
@@ -349,6 +355,7 @@ fn identity_id(
         .map(Some)
         .map_err(|unresolved| match unresolved {
             Unresolved::Unknown => EditRefusal::UnknownIdentity(label.to_owned()),
+            Unresolved::UnknownId(id) => EditRefusal::UnknownIdentityId(id),
             Unresolved::Ambiguous(_) => EditRefusal::AmbiguousIdentity(label.to_owned()),
         })
 }

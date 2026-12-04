@@ -21,6 +21,7 @@ pub struct Identities<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unresolved {
     Unknown,
+    UnknownId(EntityId),
     Ambiguous(Vec<EntityId>),
 }
 
@@ -29,11 +30,15 @@ impl<'a> Identities<'a> {
         Self { known }
     }
 
-    /// The identity that `spelling` refers to (spec 13.4). A full id is that
-    /// id, whether or not the identity is known.
+    /// A full ID names only itself, even if another identity uses it as a name.
     pub fn resolve(&self, spelling: &str) -> Result<EntityId, Unresolved> {
         if let Ok(id) = spelling.parse() {
-            return Ok(id);
+            return self
+                .known
+                .iter()
+                .any(|identity| identity.id == id)
+                .then_some(id)
+                .ok_or(Unresolved::UnknownId(id));
         }
         let mut called: Vec<_> = self
             .known

@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use trail_id::has_only_id_symbols;
+use trail_id::{EntityId, has_only_id_symbols};
 
 use crate::project::is_project_key;
 
@@ -30,6 +30,15 @@ impl FromStr for TaskRef {
             text: text.to_owned(),
             dash,
         })
+    }
+}
+
+impl From<EntityId> for TaskRef {
+    fn from(id: EntityId) -> Self {
+        Self {
+            text: id.to_string(),
+            dash: None,
+        }
     }
 }
 
