@@ -2250,6 +2250,7 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-id",
+ "trail-jcs",
  "trail-log",
  "trail-op",
  "trail-payload",

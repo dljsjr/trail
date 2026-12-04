@@ -15,13 +15,50 @@ pub const WHEN_TO_READ: FieldName = field_name!("when_to_read");
 pub const EMAIL: FieldName = field_name!("email");
 pub const ALIASES: FieldName = field_name!("aliases");
 
-static TASK: [FieldName; 7] = [
-    TITLE, STATUS, PRIORITY, RESOLUTION, ASSIGNEE, REPORTER, LEGACY_KEY,
-];
-static PROJECT: [FieldName; 5] = [KEY, NAME, DESCRIPTION, WHEN_TO_READ, STATUS];
-static IDENTITY: [FieldName; 3] = [NAME, EMAIL, ALIASES];
+pub(crate) struct Field {
+    pub name: FieldName,
+    pub required: bool,
+}
 
-pub(crate) fn for_type(entity_type: EntityType) -> &'static [FieldName] {
+impl Field {
+    const fn required(name: FieldName) -> Self {
+        Self {
+            name,
+            required: true,
+        }
+    }
+
+    const fn optional(name: FieldName) -> Self {
+        Self {
+            name,
+            required: false,
+        }
+    }
+}
+
+static TASK: [Field; 7] = [
+    Field::required(TITLE),
+    Field::required(STATUS),
+    Field::required(PRIORITY),
+    Field::optional(RESOLUTION),
+    Field::optional(ASSIGNEE),
+    Field::required(REPORTER),
+    Field::optional(LEGACY_KEY),
+];
+static PROJECT: [Field; 5] = [
+    Field::required(KEY),
+    Field::required(NAME),
+    Field::optional(DESCRIPTION),
+    Field::optional(WHEN_TO_READ),
+    Field::optional(STATUS),
+];
+static IDENTITY: [Field; 3] = [
+    Field::required(NAME),
+    Field::optional(EMAIL),
+    Field::optional(ALIASES),
+];
+
+pub(crate) fn for_type(entity_type: EntityType) -> &'static [Field] {
     match entity_type {
         EntityType::Task => &TASK,
         EntityType::Project => &PROJECT,

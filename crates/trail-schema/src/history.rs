@@ -21,6 +21,8 @@ pub enum LogError {
 pub enum FieldError {
     #[error("Unknown field `{0}`")]
     Unknown(FieldName),
+    #[error("The initial value of field `{0}` is missing")]
+    Missing(FieldName),
 }
 
 impl Schema {
@@ -32,20 +34,39 @@ impl Schema {
     ) -> Result<Log, LogError> {
         let log = Log::at(entity_type, entity, records)?;
         for entry in log.entries() {
-            if let Payload::SetField { field, .. } = entry.payload() {
-                self.check_field(entity_type, field).map_err(|source| {
-                    LogError::InvalidOperation {
-                        operation: entry.record().id(),
-                        source,
-                    }
+            self.check_payload(entity_type, entry.payload())
+                .map_err(|source| LogError::InvalidOperation {
+                    operation: entry.record().id(),
+                    source,
                 })?;
-            }
         }
         Ok(log)
     }
 
+    fn check_payload(&self, entity_type: EntityType, payload: &Payload) -> Result<(), FieldError> {
+        match payload {
+            Payload::Create(create) => {
+                for field in create.fields.keys() {
+                    self.check_field(entity_type, field)?;
+                }
+                if let Some(field) = fields::for_type(entity_type)
+                    .iter()
+                    .find(|field| field.required && !create.fields.contains_key(&field.name))
+                {
+                    return Err(FieldError::Missing(field.name.clone()));
+                }
+                Ok(())
+            }
+            Payload::SetField { field, .. } => self.check_field(entity_type, field),
+            _ => Ok(()),
+        }
+    }
+
     fn check_field(&self, entity_type: EntityType, field: &FieldName) -> Result<(), FieldError> {
-        if fields::for_type(entity_type).contains(field) {
+        if fields::for_type(entity_type)
+            .iter()
+            .any(|entry| &entry.name == field)
+        {
             Ok(())
         } else {
             Err(FieldError::Unknown(field.clone()))

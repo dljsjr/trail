@@ -1,5 +1,7 @@
 use trail_schema::Schema;
 
+mod history;
+
 #[test]
 fn parsers_reject_words_outside_the_requested_set() {
     let schema = Schema::format_1();
