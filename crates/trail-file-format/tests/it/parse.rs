@@ -66,8 +66,8 @@ fn the_spec_example_file_reads_as_its_parts() {
 }
 
 fn value_of(line: &str) -> Value {
-    let file = parse(&format!("---\nlegacy_key: {line}\n---\n")).unwrap();
-    field(&file, "legacy_key").unwrap().clone()
+    let file = parse(&format!("---\nlegacy_keys: {line}\n---\n")).unwrap();
+    field(&file, "legacy_keys").unwrap().clone()
 }
 
 fn number(n: f64) -> Value {

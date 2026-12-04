@@ -9,7 +9,7 @@ use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus, f
 
 use crate::{
     Error, Unreadable,
-    values::{Values, parsed},
+    values::{Values, parsed, strings},
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,7 +22,7 @@ pub struct Task {
     pub resolution: Option<TaskResolution>,
     pub assignee: EntityId,
     pub reporter: EntityId,
-    pub legacy_key: Option<String>,
+    pub legacy_keys: Option<Vec<String>>,
     pub body: String,
     pub relations: BTreeMap<RelationType, BTreeSet<EntityId>>,
     pub conflicts: Vec<ObservedConflict>,
@@ -68,9 +68,7 @@ pub(crate) fn build(schema: &Schema, values: Values) -> Result<Task, Error> {
         reporter: values.required(&fields::REPORTER, |value| {
             parsed(value).filter(|&identity| fields::can_report_task(identity))
         })?,
-        legacy_key: values.optional(&fields::LEGACY_KEY, |value| {
-            value.as_str().map(str::to_owned)
-        })?,
+        legacy_keys: values.optional(&fields::LEGACY_KEYS, strings)?,
         relations: by_type(values.projection.relations),
         conflicts: values.projection.open_conflicts,
         body: values.projection.body,
@@ -167,7 +165,7 @@ mod tests {
             (fields::ASSIGNEE, text("someone")),
             (fields::REPORTER, text("someone")),
             (fields::REPORTER, text(&UNASSIGNED.to_string())),
-            (fields::LEGACY_KEY, Value::Bool(true)),
+            (fields::LEGACY_KEYS, Value::Bool(true)),
         ];
         for (field, value) in refused {
             let mut projection = projection();

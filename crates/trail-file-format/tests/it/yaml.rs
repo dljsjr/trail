@@ -16,12 +16,12 @@ fn value_of(frontmatter: &str, name: &str) -> Value {
 #[test]
 fn a_field_or_a_list_whose_whole_value_is_null_is_refused() {
     for line in [
-        "legacy_key: null",
-        "legacy_key: Null",
-        "legacy_key: NULL",
-        "legacy_key: ~",
-        "legacy_key:",
-        "legacy_key: # only a comment",
+        "legacy_keys: null",
+        "legacy_keys: Null",
+        "legacy_keys: NULL",
+        "legacy_keys: ~",
+        "legacy_keys:",
+        "legacy_keys: # only a comment",
         "depends_on:",
         "depends_on: ~",
     ] {
@@ -33,23 +33,23 @@ fn a_field_or_a_list_whose_whole_value_is_null_is_refused() {
         );
     }
     assert_eq!(
-        value_of("legacy_key: \"null\"", "legacy_key"),
+        value_of("legacy_keys: \"null\"", "legacy_keys"),
         string("null")
     );
-    assert_eq!(value_of("legacy_key: '~'", "legacy_key"), string("~"));
+    assert_eq!(value_of("legacy_keys: '~'", "legacy_keys"), string("~"));
 }
 
 #[test]
 fn only_core_booleans_are_booleans() {
     for word in ["yes", "no", "on", "off"] {
         assert_eq!(
-            value_of(&format!("legacy_key: {word}"), "legacy_key"),
+            value_of(&format!("legacy_keys: {word}"), "legacy_keys"),
             string(word)
         );
     }
     for word in ["True", "FALSE"] {
         assert!(matches!(
-            value_of(&format!("legacy_key: {word}"), "legacy_key"),
+            value_of(&format!("legacy_keys: {word}"), "legacy_keys"),
             Value::Bool(_)
         ));
     }
@@ -66,7 +66,10 @@ fn a_space_and_hash_start_a_comment_in_a_title() {
 #[test]
 fn a_string_may_take_several_lines() {
     assert_eq!(
-        value_of("legacy_key: |-\n  one\n  two\ntitle: a\n  b", "legacy_key"),
+        value_of(
+            "legacy_keys: |-\n  one\n  two\ntitle: a\n  b",
+            "legacy_keys"
+        ),
         string("one\ntwo")
     );
     assert_eq!(value_of("title: a\n  b", "title"), string("a b"));
@@ -89,12 +92,12 @@ fn a_relation_list_may_be_a_block_list_without_indentation_or_an_unquoted_flow_l
 #[test]
 fn the_yaml_that_trail_refuses_is_refused_with_its_line() {
     for yaml in [
-        "legacy_key: &a x",
-        "legacy_key: *a",
-        "legacy_key: !!str x",
-        "<<: {legacy_key: x}",
-        "legacy_key: x\nlegacy_key: y",
-        "legacy_key: \"x",
+        "legacy_keys: &a x",
+        "legacy_keys: *a",
+        "legacy_keys: !!str x",
+        "<<: {legacy_keys: x}",
+        "legacy_keys: x\nlegacy_keys: y",
+        "legacy_keys: \"x",
     ] {
         let result = read(&format!("title: a\n{yaml}"));
 
@@ -167,12 +170,12 @@ fn a_key_may_not_repeat_across_a_conflict_block() {
 
 #[test]
 fn crlf_line_ends_leave_no_carriage_return_in_a_value() {
-    let text = "---\r\ntitle: a\r\nlegacy_key: |\r\n  one\r\n  two\r\ndepends_on:\r\n- APP-k3x9\r\n---\r\n";
+    let text = "---\r\ntitle: a\r\nlegacy_keys: |\r\n  one\r\n  two\r\ndepends_on:\r\n- APP-k3x9\r\n---\r\n";
 
     let file = parse(text).unwrap();
 
     assert_eq!(field(&file, "title"), Some(&string("a")));
-    assert_eq!(field(&file, "legacy_key"), Some(&string("one\ntwo\n")));
+    assert_eq!(field(&file, "legacy_keys"), Some(&string("one\ntwo\n")));
     assert_eq!(
         peers(&file, "depends_on"),
         Some(vec!["APP-k3x9".to_owned()])

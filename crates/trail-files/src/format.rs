@@ -66,7 +66,12 @@ fn task_file(task: &TaskView) -> TaskFile {
         ),
         (fields::ASSIGNEE, Some(Value::String(task.assignee.full()))),
         (fields::REPORTER, Some(Value::String(task.reporter.full()))),
-        (fields::LEGACY_KEY, task.legacy_key.as_deref().map(text)),
+        (
+            fields::LEGACY_KEYS,
+            task.legacy_keys
+                .clone()
+                .map(|keys| Value::Array(keys.into_iter().map(Value::String).collect())),
+        ),
     ];
     TaskFile {
         project: task.project.full(),

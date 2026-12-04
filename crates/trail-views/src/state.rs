@@ -104,7 +104,7 @@ impl State {
             .map(|read| TaskKeyEntry {
                 id: read.entity.id,
                 project_key: self.project_key(read.entity.placement.project),
-                legacy_key: read.entity.legacy_key.as_deref(),
+                legacy_keys: read.entity.legacy_keys.as_deref().unwrap_or_default(),
             })
             .collect()
     }
@@ -184,7 +184,7 @@ impl State {
             resolution: task.resolution.clone(),
             assignee: identity(task.assignee),
             reporter: identity(task.reporter),
-            legacy_key: task.legacy_key.clone(),
+            legacy_keys: task.legacy_keys.clone(),
             body: task.body.clone(),
             relations: task
                 .relations

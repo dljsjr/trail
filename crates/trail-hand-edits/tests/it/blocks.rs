@@ -31,15 +31,23 @@ fn removing_the_block_of_a_field_that_must_have_a_value_is_refused() {
 
 #[test]
 fn a_removed_block_with_no_line_chooses_no_value() {
-    let fields = PRIORITY
-        .replace("field priority", "field legacy_key")
-        .replace("priority:", "legacy_key:");
-    let base = task(&fields, "");
+    let base = task(
+        "\
+title: First
+<<<<<<< conflict field legacy_keys: side 1 of 2
+legacy_keys: [APP-1]
+||||||| base
+legacy_keys: [APP-2]
+=======
+legacy_keys: [APP-3]
+>>>>>>> conflict field legacy_keys: side 2 of 2",
+        "",
+    );
     let edited = task("title: First", "");
 
     assert_eq!(
         compare(&edited, &base, &base).unwrap(),
-        [crate::unset("legacy_key")]
+        [crate::unset("legacy_keys")]
     );
 }
 

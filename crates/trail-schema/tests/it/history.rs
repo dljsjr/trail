@@ -268,6 +268,47 @@ fn creates_require_each_field_designated_for_the_entity_type() {
 }
 
 #[test]
+fn a_task_can_store_more_than_one_legacy_key() {
+    let initial = task();
+    let payload = encode_set_field(
+        "legacy_keys".parse().unwrap(),
+        Value::Array(vec![
+            Value::String("TRAIL-12".to_owned()),
+            Value::String("TRAIL-nxad".to_owned()),
+        ]),
+    )
+    .unwrap();
+    let edit = change(&initial, OpKind::SetField, payload);
+
+    Schema::format_1()
+        .read_log(EntityType::Task, initial.entity(), [initial, edit])
+        .unwrap();
+}
+
+#[test]
+fn a_stored_string_set_is_in_canonical_byte_order() {
+    let schema = Schema::format_1();
+    let unsorted = create(
+        EntityType::Identity,
+        r#"{"name":"Agent","aliases":["\n","A"]}"#,
+    );
+    let error = schema
+        .read_log(EntityType::Identity, unsorted.entity(), [unsorted])
+        .unwrap_err();
+    assert!(
+        matches!(error, LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. } if field.as_str() == "aliases")
+    );
+
+    let sorted = create(
+        EntityType::Identity,
+        r#"{"name":"Agent","aliases":["A","\n"]}"#,
+    );
+    schema
+        .read_log(EntityType::Identity, sorted.entity(), [sorted])
+        .unwrap();
+}
+
+#[test]
 fn supported_fields_reject_stored_values_of_the_wrong_form() {
     let schema = Schema::format_1();
     let reporter = id(0);
@@ -284,7 +325,9 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
         (&task, "resolution", "false"),
         (&task, "assignee", r#""not an identity ID""#),
         (&task, "reporter", "42"),
-        (&task, "legacy_key", "[]"),
+        (&task, "legacy_keys", r#""TRAIL-12""#),
+        (&task, "legacy_keys", r#"["TRAIL-12",17]"#),
+        (&task, "legacy_keys", r#"["TRAIL-12","TRAIL-12"]"#),
         (&project, "key", r#""app""#),
         (&project, "name", r#""two\nlines""#),
         (&project, "description", r#""two\rlines""#),

@@ -41,7 +41,7 @@ impl std::error::Error for ResolveError {}
 pub struct TaskKeyEntry<'a> {
     pub id: EntityId,
     pub project_key: Option<&'a ProjectKey>,
-    pub legacy_key: Option<&'a str>,
+    pub legacy_keys: &'a [String],
 }
 
 pub struct DisplayKeys<'a> {
@@ -97,7 +97,7 @@ impl<'a> DisplayKeys<'a> {
                     candidates.insert(task.id);
                 }
             }
-            if project.is_some() && task.legacy_key == Some(reference) {
+            if project.is_some() && task.legacy_keys.iter().any(|key| key == reference) {
                 legacy_matches.push(task.id);
             }
         }
@@ -110,35 +110,30 @@ impl<'a> DisplayKeys<'a> {
 
     pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
         let mut keys = BTreeMap::new();
-        let mut projects: BTreeMap<&str, Vec<(EntityId, String)>> = BTreeMap::new();
+        let mut projects: BTreeMap<&str, Vec<EntityId>> = BTreeMap::new();
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
         for task in self.tasks {
-            let encoded = task.id.to_string();
             if let Some(project) = task.project_key {
-                projects
-                    .entry(project.as_str())
-                    .or_default()
-                    .push((task.id, encoded));
+                projects.entry(project.as_str()).or_default().push(task.id);
             } else {
-                keys.insert(task.id, encoded);
+                keys.insert(task.id, task.id.to_string());
             }
-            if let Some(key) = task.legacy_key {
+            for key in task.legacy_keys {
                 legacy_owners.entry(key).or_default().push(task.id);
             }
         }
         for (project, group) in projects {
-            let ids: Vec<_> = group.iter().map(|(id, _)| *id).collect();
-            let shortest = unique_prefixes(&ids, self.min_key_length);
-            for (id, encoded) in &group {
-                let key = (shortest[id].len()..encoded.len())
+            for (id, shortest) in unique_prefixes(&group, self.min_key_length) {
+                let encoded = id.to_string();
+                let key = (shortest.len()..encoded.len())
                     .map(|length| format!("{project}-{}", &encoded[..length]))
                     .find(|key| {
                         legacy_owners
                             .get(key.as_str())
-                            .is_none_or(|owners| owners.iter().all(|owner| owner == id))
+                            .is_none_or(|owners| owners.iter().all(|owner| *owner == id))
                     })
                     .unwrap_or_else(|| format!("{project}-{encoded}"));
-                keys.insert(*id, key);
+                keys.insert(id, key);
             }
         }
         keys

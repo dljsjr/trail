@@ -9,6 +9,8 @@ pub enum FieldValueError {
     Required,
     #[error("The value must be text")]
     NotText,
+    #[error("The value must be a list of distinct strings")]
+    NotStringSet,
     #[error("The value isn't in Trail's vocabulary")]
     Schema(#[from] UnknownValue),
     #[error("The title isn't valid")]
@@ -37,7 +39,15 @@ pub fn read_field(
             schema.parse_task_resolution(text()?)?.as_str().to_owned()
         }
         field if field == &fields::TITLE => text()?.parse::<Title>()?.as_str().to_owned(),
-        field if field == &fields::LEGACY_KEY => text()?.to_owned(),
+        field if field == &fields::LEGACY_KEYS => {
+            let sorted = fields::sorted_strings(value).ok_or(FieldValueError::NotStringSet)?;
+            return Ok(Some(Value::Array(
+                sorted
+                    .into_iter()
+                    .map(|text| Value::String(text.to_owned()))
+                    .collect(),
+            )));
+        }
         _ => return Ok(Some(value.clone())),
     };
     Ok(Some(Value::String(normalized)))

@@ -96,22 +96,47 @@ fn unset(field: &str) -> Assignment {
 }
 
 #[test]
+fn a_hand_edit_adds_legacy_keys_in_storage_order() {
+    let base = task("title: Original", "");
+    let edited = task("title: Original\nlegacy_keys: [TRAIL-nxad, TRAIL-12]", "");
+
+    assert_eq!(
+        compare(&edited, &base, &base).unwrap(),
+        [Assignment::Field {
+            field: "legacy_keys".parse().unwrap(),
+            value: Value::Array(vec![
+                Value::String("TRAIL-12".into()),
+                Value::String("TRAIL-nxad".into()),
+            ]),
+        }]
+    );
+}
+
+#[test]
+fn reordering_legacy_keys_is_not_an_edit() {
+    let base = task("title: Original\nlegacy_keys: [TRAIL-12, TRAIL-nxad]", "");
+    let edited = task("title: Original\nlegacy_keys: [TRAIL-nxad, TRAIL-12]", "");
+
+    assert!(compare(&edited, &base, &base).unwrap().is_empty());
+}
+
+#[test]
 fn deleting_the_line_of_a_field_unsets_it() {
     let base = task(
-        "title: Original\nlegacy_key: TRAIL-12\nresolution: DONE",
+        "title: Original\nlegacy_keys: [TRAIL-12]\nresolution: DONE",
         "",
     );
     let edited = task("title: Original\nresolution: DONE", "");
 
     assert_eq!(
         compare(&edited, &base, &base).unwrap(),
-        [unset("legacy_key")]
+        [unset("legacy_keys")]
     );
 }
 
 #[test]
 fn a_deleted_line_is_no_edit_if_the_tip_has_no_value_either() {
-    let base = task("title: Original\nlegacy_key: TRAIL-12", "");
+    let base = task("title: Original\nlegacy_keys: [TRAIL-12]", "");
     let without = task("title: Original", "");
 
     assert_eq!(compare(&without, &base, &without).unwrap(), []);
@@ -120,7 +145,7 @@ fn a_deleted_line_is_no_edit_if_the_tip_has_no_value_either() {
 #[test]
 fn a_line_that_the_file_never_had_is_no_edit_when_the_tip_gains_it() {
     let base = task("title: Original", "");
-    let tip = task("title: Original\nlegacy_key: TRAIL-12", "");
+    let tip = task("title: Original\nlegacy_keys: [TRAIL-12]", "");
 
     assert_eq!(compare(&base, &base, &tip).unwrap(), []);
 }
@@ -188,12 +213,12 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
     let base_entries = [old_peer, retained, added].map(|id| TaskKeyEntry {
         id,
         project_key: Some(&project),
-        legacy_key: None,
+        legacy_keys: &[],
     });
     let tip_entries = [old_peer, retained, added, remote_added].map(|id| TaskKeyEntry {
         id,
         project_key: Some(&project),
-        legacy_key: None,
+        legacy_keys: &[],
     });
     let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
     let tip = task(

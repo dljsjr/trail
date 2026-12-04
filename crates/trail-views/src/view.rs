@@ -52,7 +52,7 @@ pub struct TaskView {
     pub resolution: Option<TaskResolution>,
     pub assignee: Label,
     pub reporter: Label,
-    pub legacy_key: Option<String>,
+    pub legacy_keys: Option<Vec<String>>,
     pub body: String,
     /// The peers of each relation type that has any, in the order of their labels.
     pub relations: BTreeMap<RelationType, Vec<Label>>,

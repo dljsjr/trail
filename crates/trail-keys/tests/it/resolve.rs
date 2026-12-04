@@ -12,17 +12,17 @@ fn a_unique_legacy_key_wins_over_id_prefixes() {
         TaskKeyEntry {
             id: first,
             project_key: Some(&project),
-            legacy_key: None,
+            legacy_keys: &[],
         },
         TaskKeyEntry {
             id: second,
             project_key: Some(&project),
-            legacy_key: None,
+            legacy_keys: &[],
         },
         TaskKeyEntry {
             id: legacy_owner,
             project_key: Some(&project),
-            legacy_key: Some("TRAIL-1"),
+            legacy_keys: &["TRAIL-1".to_owned()],
         },
     ];
     let keys = DisplayKeys::new(&tasks, 1.try_into().unwrap());
@@ -41,12 +41,12 @@ fn a_task_matching_via_prefix_and_legacy_key_is_only_one_candidate() {
         TaskKeyEntry {
             id: id("a"),
             project_key: Some(&app),
-            legacy_key: Some("APP-a"),
+            legacy_keys: &["APP-a".to_owned()],
         },
         TaskKeyEntry {
             id: id("b"),
             project_key: None,
-            legacy_key: Some("APP-a"),
+            legacy_keys: &["APP-a".to_owned()],
         },
     ];
 
@@ -75,12 +75,12 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
         TaskKeyEntry {
             id: first,
             project_key: Some(&app),
-            legacy_key: None,
+            legacy_keys: &[],
         },
         TaskKeyEntry {
             id: last,
             project_key: Some(&app),
-            legacy_key: Some(&first_key),
+            legacy_keys: std::slice::from_ref(&first_key),
         },
     ];
     let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
@@ -99,7 +99,7 @@ fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve_as_mentions() 
         let tasks = [TaskKeyEntry {
             id: id("a"),
             project_key: None,
-            legacy_key: Some(key),
+            legacy_keys: &[key.to_owned()],
         }];
         assert_eq!(
             DisplayKeys::new(&tasks, 4.try_into().unwrap()).resolve_mention(key),
@@ -114,7 +114,7 @@ fn legacy_keys_follow_the_task_after_a_project_change_and_ignore_the_minimum() {
     let tasks = [TaskKeyEntry {
         id: id("ab12"),
         project_key: Some(&app),
-        legacy_key: Some("OLD-1"),
+        legacy_keys: &["OLD-1".to_owned()],
     }];
     let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
@@ -135,7 +135,7 @@ fn mentions_only_resolve_qualified_prefixes_at_the_configured_minimum() {
     let tasks = [TaskKeyEntry {
         id: id("ab12"),
         project_key: Some(&app),
-        legacy_key: None,
+        legacy_keys: &[],
     }];
     let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
 
@@ -158,12 +158,12 @@ fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
         TaskKeyEntry {
             id: id("ab1"),
             project_key: Some(&app),
-            legacy_key: None,
+            legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("ab2"),
             project_key: Some(&bug),
-            legacy_key: None,
+            legacy_keys: &[],
         },
     ];
     let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
@@ -189,17 +189,17 @@ fn ambiguous_prefix_lists_every_candidate() {
         TaskKeyEntry {
             id: id("a1"),
             project_key: None,
-            legacy_key: None,
+            legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("a0"),
             project_key: None,
-            legacy_key: None,
+            legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("b"),
             project_key: None,
-            legacy_key: None,
+            legacy_keys: &[],
         },
     ];
     let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());
@@ -220,12 +220,12 @@ fn command_resolves_a_unique_bare_prefix_or_full_id() {
         TaskKeyEntry {
             id: id("a"),
             project_key: None,
-            legacy_key: None,
+            legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("b"),
             project_key: None,
-            legacy_key: None,
+            legacy_keys: &[],
         },
     ];
     let keys = DisplayKeys::new(&tasks, 4.try_into().unwrap());

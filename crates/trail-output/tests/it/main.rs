@@ -37,7 +37,7 @@ pub fn task() -> TaskView {
             id: id(USER_ID),
             name: None,
         },
-        legacy_key: None,
+        legacy_keys: None,
         body: "Body text\nsecond line\n".into(),
         relations: Default::default(),
         conflicts: vec![],

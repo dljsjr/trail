@@ -41,7 +41,7 @@ fn a_new_task_is_read_with_each_value_as_its_type() {
             resolution: None,
             assignee: UNASSIGNED,
             reporter: id(2),
-            legacy_key: None,
+            legacy_keys: None,
             body: "Body\n".to_owned(),
             relations: Default::default(),
             conflicts: Vec::new(),
@@ -75,7 +75,10 @@ fn a_task_is_read_with_the_values_that_it_may_have() {
     let legacy = changed(
         &create,
         3,
-        set(fields::LEGACY_KEY, Value::String("APP-12".into())),
+        set(
+            fields::LEGACY_KEYS,
+            Value::Array(vec![Value::String("APP-12".into())]),
+        ),
     );
 
     let task = trail_entity::task(&schema, create.entity(), [create, resolution, legacy])
@@ -87,7 +90,7 @@ fn a_task_is_read_with_the_values_that_it_may_have() {
         task.resolution,
         Some(schema.parse_task_resolution("wontfix").unwrap())
     );
-    assert_eq!(task.legacy_key.as_deref(), Some("APP-12"));
+    assert_eq!(task.legacy_keys, Some(vec!["APP-12".to_owned()]));
     assert_eq!(task.updated_at, 3000_u64.try_into().unwrap());
 }
 

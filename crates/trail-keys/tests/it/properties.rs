@@ -5,7 +5,7 @@ use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 
 use crate::id;
 
-type TaskSpec = (String, usize, Option<(usize, usize, usize)>);
+type TaskSpec = (String, usize, Vec<(usize, usize, usize)>);
 
 fn tasks_and_minimum() -> impl Strategy<Value = (Vec<TaskSpec>, u8)> {
     (
@@ -13,7 +13,7 @@ fn tasks_and_minimum() -> impl Strategy<Value = (Vec<TaskSpec>, u8)> {
             (
                 "[01ab]{0,6}",
                 0usize..3,
-                prop::option::of((0usize..3, 0usize..12, 1usize..13)),
+                prop::collection::vec((0usize..3, 0usize..12, 1usize..13), 0..3),
             ),
             1..12,
         ),
@@ -35,17 +35,17 @@ proptest! {
                 seen_ids.insert(id).then_some((id, project, legacy))
             })
             .collect();
-        let legacy: Vec<_> = specs.iter().map(|&(_, _, legacy)| {
-            legacy.map(|(project, target, length)| {
+        let legacy: Vec<Vec<_>> = specs.iter().map(|(_, _, aliases)| {
+            aliases.iter().map(|&(project, target, length)| {
                 let target = specs[target % specs.len()].0.to_string();
                 format!("{}-{}", ["AA", "BB", "CC"][project], &target[..length])
-            })
+            }).collect::<BTreeSet<_>>().into_iter().collect()
         }).collect();
         let tasks: Vec<_> = specs.iter().zip(&legacy)
-            .map(|(&(id, project, _), legacy_key)| TaskKeyEntry {
-                id,
-                project_key: projects.get(project),
-                legacy_key: legacy_key.as_deref(),
+            .map(|((id, project, _), legacy_keys)| TaskKeyEntry {
+                id: *id,
+                project_key: projects.get(*project),
+                legacy_keys,
             })
             .collect();
         let display = DisplayKeys::new(&tasks, min_key_length.try_into().unwrap());

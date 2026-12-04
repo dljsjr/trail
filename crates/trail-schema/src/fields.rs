@@ -1,7 +1,7 @@
-use std::{collections::BTreeSet, fmt};
+use std::{collections::BTreeMap, fmt};
 
 use trail_id::EntityId;
-use trail_jcs::Value;
+use trail_jcs::{Value, canonical_text};
 use trail_keys::ProjectKey;
 use trail_one_line::{OneLine, Title};
 use trail_op::EntityType;
@@ -15,7 +15,7 @@ pub const PRIORITY: FieldName = field_name!("priority");
 pub const RESOLUTION: FieldName = field_name!("resolution");
 pub const ASSIGNEE: FieldName = field_name!("assignee");
 pub const REPORTER: FieldName = field_name!("reporter");
-pub const LEGACY_KEY: FieldName = field_name!("legacy_key");
+pub const LEGACY_KEYS: FieldName = field_name!("legacy_keys");
 pub const KEY: FieldName = field_name!("key");
 pub const NAME: FieldName = field_name!("name");
 pub const DESCRIPTION: FieldName = field_name!("description");
@@ -50,12 +50,11 @@ impl Field {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Title,
-    Text,
     Line,
     ProjectKey,
     IdentityId,
     ReporterId,
-    Aliases,
+    StringSet,
     TaskStatus,
     TaskPriority,
     TaskResolution,
@@ -67,12 +66,11 @@ impl Form {
         let text = value.as_str();
         match self {
             Self::Title => text.is_some_and(|text| text.parse::<Title>().is_ok()),
-            Self::Text => text.is_some(),
             Self::Line => text.is_some_and(|text| text.parse::<OneLine>().is_ok()),
             Self::ProjectKey => text.is_some_and(|text| text.parse::<ProjectKey>().is_ok()),
             Self::IdentityId => text.is_some_and(|text| text.parse::<EntityId>().is_ok()),
             Self::ReporterId => text.is_some_and(|text| text.parse().is_ok_and(can_report_task)),
-            Self::Aliases => aliases(value).is_some(),
+            Self::StringSet => stored_strings(value).is_some(),
             Self::TaskStatus => text
                 .and_then(|word| schema.stored_task_status(word))
                 .is_some(),
@@ -93,12 +91,11 @@ impl fmt::Display for Form {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Title => "nonempty text on one line",
-            Self::Text => "text",
             Self::Line => "text on one line",
             Self::ProjectKey => "a project key",
             Self::IdentityId => "an identity ID",
             Self::ReporterId => "an identity ID other than the reserved `UNASSIGNED` identity",
-            Self::Aliases => "a list of distinct strings",
+            Self::StringSet => "a sorted list of distinct strings",
             Self::TaskStatus => "a task status",
             Self::TaskPriority => "a task priority",
             Self::TaskResolution => "a task resolution",
@@ -107,16 +104,32 @@ impl fmt::Display for Form {
     }
 }
 
-/// The names in a value of the form [`Form::Aliases`].
-pub fn aliases(value: &Value) -> Option<Vec<&str>> {
+pub fn stored_strings(value: &Value) -> Option<Vec<&str>> {
     let Value::Array(values) = value else {
         return None;
     };
-    let mut seen = BTreeSet::new();
-    values
+    let sorted = sorted_strings(value)?;
+    sorted
         .iter()
-        .map(|value| value.as_str().filter(|&text| seen.insert(text)))
-        .collect()
+        .copied()
+        .map(Some)
+        .eq(values.iter().map(Value::as_str))
+        .then_some(sorted)
+}
+
+pub fn sorted_strings(value: &Value) -> Option<Vec<&str>> {
+    let Value::Array(values) = value else {
+        return None;
+    };
+    let mut sorted = BTreeMap::new();
+    for value in values {
+        let text = value.as_str()?;
+        let bytes = canonical_text(value).ok()?;
+        if sorted.insert(bytes, text).is_some() {
+            return None;
+        }
+    }
+    Some(sorted.into_values().collect())
 }
 
 static TASK: [Field; 7] = [
@@ -126,7 +139,7 @@ static TASK: [Field; 7] = [
     Field::optional(RESOLUTION, Form::TaskResolution),
     Field::required(ASSIGNEE, Form::IdentityId),
     Field::required(REPORTER, Form::ReporterId),
-    Field::optional(LEGACY_KEY, Form::Text),
+    Field::optional(LEGACY_KEYS, Form::StringSet),
 ];
 static PROJECT: [Field; 5] = [
     Field::required(KEY, Form::ProjectKey),
@@ -138,7 +151,7 @@ static PROJECT: [Field; 5] = [
 static IDENTITY: [Field; 3] = [
     Field::required(NAME, Form::Line),
     Field::optional(EMAIL, Form::Line),
-    Field::optional(ALIASES, Form::Aliases),
+    Field::optional(ALIASES, Form::StringSet),
 ];
 
 /// The fields of an entity of `entity_type`, with the form of each.

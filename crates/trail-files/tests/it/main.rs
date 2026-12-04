@@ -55,7 +55,7 @@ pub fn task(key: &str, id_prefix: &str, title: &str) -> TaskView {
             id: id("r"),
             name: Some("Reporter".to_owned()),
         },
-        legacy_key: None,
+        legacy_keys: None,
         body: String::new(),
         relations: Default::default(),
         conflicts: vec![],

@@ -137,33 +137,33 @@ fn an_unset_conflict_side_is_empty_and_shows_first() {
     let base = task.record(
         OpKind::SetField,
         2,
-        r#"{"field":"legacy_key","value":"OLD-1"}"#,
+        r#"{"field":"legacy_keys","value":["OLD-1"]}"#,
         vec![],
     );
-    let unset = task.record(OpKind::UnsetField, 3, r#"{"field":"legacy_key"}"#, vec![]);
+    let unset = task.record(OpKind::UnsetField, 3, r#"{"field":"legacy_keys"}"#, vec![]);
     let set = task.record(
         OpKind::SetField,
         3,
-        r#"{"field":"legacy_key","value":"NEW-1"}"#,
+        r#"{"field":"legacy_keys","value":["NEW-1"]}"#,
         vec![],
     );
-    let conflict = task.conflict_from("field:legacy_key", &[&unset, &set], base.id());
+    let conflict = task.conflict_from("field:legacy_keys", &[&unset, &set], base.id());
     append_records(|| trail.backend(), &[base, unset, set, conflict]);
     refresh_task_files(&trail);
 
     let shown = trail.json(&["task", "show", &task.key]);
-    assert_eq!(shown["conflicts"][0]["base"], "OLD-1");
+    assert_eq!(shown["conflicts"][0]["base"], json!(["OLD-1"]));
     assert_eq!(
         shown["conflicts"][0]["sides"],
-        json!([{}, {"value": "NEW-1"}])
+        json!([{}, {"value": ["NEW-1"]}])
     );
     assert!(read_task_file(&trail, &task).contains(concat!(
-        "<<<<<<< conflict field legacy_key: side 1 of 2\n",
+        "<<<<<<< conflict field legacy_keys: side 1 of 2\n",
         "||||||| base\n",
-        "legacy_key: OLD-1\n",
+        "legacy_keys: [\"OLD-1\"]\n",
         "=======\n",
-        "legacy_key: NEW-1\n",
-        ">>>>>>> conflict field legacy_key: side 2 of 2\n",
+        "legacy_keys: [\"NEW-1\"]\n",
+        ">>>>>>> conflict field legacy_keys: side 2 of 2\n",
     )));
 }
 
@@ -583,7 +583,11 @@ fn a_deleted_line_and_an_emptied_body_in_a_second_worktree_survive_conflicts_at_
     };
     std::fs::write(
         trail.dir.join(&path),
-        read_file(&trail.dir).replacen("title: Task\n", "title: Task\nlegacy_key: TRAIL-12\n", 1),
+        read_file(&trail.dir).replacen(
+            "title: Task\n",
+            "title: Task\nlegacy_keys: [\"TRAIL-12\"]\n",
+            1,
+        ),
     )
     .unwrap();
     trail.ok(&["task", "show", key]);
@@ -596,7 +600,7 @@ fn a_deleted_line_and_an_emptied_body_in_a_second_worktree_survive_conflicts_at_
     let linked = trail.fixture.git_worktree(&trail.dir, "linked");
     run(&linked, &["sync", "--push"]);
     let original = read_file(&linked);
-    assert!(original.contains("legacy_key: TRAIL-12\n"));
+    assert!(original.contains("legacy_keys: [\"TRAIL-12\"]\n"));
     assert!(original.ends_with("\n\nOriginal body\n"));
 
     trail.fixture.git(
@@ -605,14 +609,14 @@ fn a_deleted_line_and_an_emptied_body_in_a_second_worktree_survive_conflicts_at_
     );
     let other = trail.fixture.root().join("other");
     run(&other, &["sync", "--push"]);
-    for (dir, side, legacy_key) in [
+    for (dir, side, legacy_keys) in [
         (&trail.dir, "Alpha", "TRAIL-13"),
         (&other, "Beta", "TRAIL-14"),
     ] {
         let edited = read_file(dir)
             .replace(
-                "legacy_key: TRAIL-12\n",
-                &format!("legacy_key: {legacy_key}\n"),
+                "legacy_keys: [\"TRAIL-12\"]\n",
+                &format!("legacy_keys: [{legacy_keys}]\n"),
             )
             .replace("Original body", side);
         std::fs::write(dir.join(&path), edited).unwrap();
@@ -626,7 +630,7 @@ fn a_deleted_line_and_an_emptied_body_in_a_second_worktree_survive_conflicts_at_
     assert_eq!(read_file(&linked), original);
 
     let edited = original
-        .replace("legacy_key: TRAIL-12\n", "")
+        .replace("legacy_keys: [\"TRAIL-12\"]\n", "")
         .replace("\n\nOriginal body\n", "\n");
     std::fs::write(linked.join(&path), edited).unwrap();
     let shown: serde_json::Value =
@@ -639,7 +643,7 @@ fn a_deleted_line_and_an_emptied_body_in_a_second_worktree_survive_conflicts_at_
     let last_two = &history[history.len() - 2..];
     let cleared = last_two
         .iter()
-        .find(|change| change["unset"] == json!(["legacy_key"]))
+        .find(|change| change["unset"] == json!(["legacy_keys"]))
         .unwrap();
     let emptied = last_two
         .iter()

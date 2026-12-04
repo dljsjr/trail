@@ -80,10 +80,10 @@ fn every_field_of_a_task_and_of_a_project_shows_in_its_file() {
     let task = session.task_create(&app, None, draft("First")).unwrap();
     let identity = task.reporter.id;
     let value = |form| match form {
-        Form::Title | Form::Text | Form::Line => Value::String("Words".into()),
+        Form::Title | Form::Line => Value::String("Words".into()),
         Form::ProjectKey => Value::String("APP".into()),
         Form::IdentityId | Form::ReporterId => Value::String(identity.to_string()),
-        Form::Aliases => Value::Array(vec![]),
+        Form::StringSet => Value::Array(vec![]),
         Form::TaskStatus => Value::String("COMPLETE".into()),
         Form::TaskPriority => Value::String("HIGH".into()),
         Form::TaskResolution => Value::String("DONE".into()),

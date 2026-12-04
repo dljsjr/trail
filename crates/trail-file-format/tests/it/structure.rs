@@ -92,7 +92,7 @@ fn text_that_is_not_keys_and_values_is_refused() {
 
 #[test]
 fn a_hand_written_line_after_a_value_does_not_change_it() {
-    let file = parse("---\nlegacy_key: \"a\" # b\n---\n").unwrap();
+    let file = parse("---\nlegacy_keys: \"a\" # b\n---\n").unwrap();
 
-    assert_eq!(field(&file, "legacy_key"), Some(&string("a")));
+    assert_eq!(field(&file, "legacy_keys"), Some(&string("a")));
 }

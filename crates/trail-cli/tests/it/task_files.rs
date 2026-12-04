@@ -386,8 +386,11 @@ fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
         &[update(
             EntityType::Task,
             task_id,
-            fields::LEGACY_KEY,
-            Value::String("APP-12".into()),
+            fields::LEGACY_KEYS,
+            Value::Array(vec![
+                Value::String("APP-12".into()),
+                Value::String("APP-nxad".into()),
+            ]),
         )],
     );
     append_records(
@@ -399,7 +402,9 @@ fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
             Value::Array(vec![Value::String("Legacy author".into())]),
         )],
     );
-    assert_eq!(trail.json(&["task", "show", "APP-12"])["id"], task["id"]);
+    for legacy_key in ["APP-12", "APP-nxad"] {
+        assert_eq!(trail.json(&["task", "show", legacy_key])["id"], task["id"]);
+    }
     trail.ok(&["task", "update", &key, "--priority", "HIGH"]);
     let edited = fs::read_to_string(&path)
         .unwrap()
@@ -410,7 +415,7 @@ fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
 
     assert_eq!(shown["assignee"], task["reporter"]);
     let restored = fs::read_to_string(path).unwrap();
-    assert!(restored.contains("legacy_key: APP-12\n"));
+    assert!(restored.contains("legacy_keys: [\"APP-12\",\"APP-nxad\"]\n"));
     assert!(!restored.contains("assignee: Legacy author\n"));
 }
 

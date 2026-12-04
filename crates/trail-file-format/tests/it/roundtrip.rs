@@ -111,7 +111,7 @@ fn number_like() -> impl Strategy<Value = String> {
 
 fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> TaskFile {
     let mut fields = vec![(trail_schema::fields::TITLE, string(title))];
-    fields.extend(field.map(|value| (trail_schema::fields::LEGACY_KEY, value)));
+    fields.extend(field.map(|value| (trail_schema::fields::LEGACY_KEYS, value)));
     TaskFile {
         project: "APP".to_owned(),
         kind: "TASK".to_owned(),
@@ -141,7 +141,7 @@ fn an_awkward_string_reads_back_unchanged_as_a_title_or_a_field() {
             "title {text:?}"
         );
         assert_eq!(
-            field_of(&file, "legacy_key"),
+            field_of(&file, "legacy_keys"),
             Some(&string(text)),
             "field {text:?}"
         );
@@ -188,7 +188,7 @@ fn json_values_read_back_unchanged() {
     ] {
         let file = read_back(&task_file_with("t", Some(value.clone()), vec![]));
 
-        assert_eq!(field_of(&file, "legacy_key"), Some(&value), "{value:?}");
+        assert_eq!(field_of(&file, "legacy_keys"), Some(&value), "{value:?}");
     }
 }
 
@@ -250,7 +250,7 @@ proptest! {
     #[test]
     fn any_task_file_reads_back_unchanged(
         title in prop_oneof![any::<String>(), number_like()],
-        fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_key", "reporter", "assignee", "resolution"]), value().prop_filter("a present field cannot be null", |v| v != &Value::Null), 0..5),
+        fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_keys", "reporter", "assignee", "resolution"]), value().prop_filter("a present field cannot be null", |v| v != &Value::Null), 0..5),
         peers in prop::collection::btree_set(reference(), 0..4),
         body in "[^\r]*",
     ) {

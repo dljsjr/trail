@@ -3,6 +3,7 @@ use trail_jcs::Value;
 use trail_op::Timestamp;
 use trail_payload::FieldName;
 use trail_projection::Projection;
+use trail_schema::fields;
 
 use crate::{Error, Unreadable};
 
@@ -52,6 +53,15 @@ impl Values {
     pub fn entity(&self) -> EntityId {
         self.projection.entity
     }
+}
+
+pub(crate) fn strings(value: &Value) -> Option<Vec<String>> {
+    Some(
+        fields::stored_strings(value)?
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 pub(crate) fn parsed<T: std::str::FromStr>(value: &Value) -> Option<T> {
