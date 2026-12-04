@@ -8,8 +8,8 @@ use trail_op::{EntityType, Record};
 use crate::{Error, Store, snapshot::changed_logs, stored_log};
 
 impl Store {
-    /// Whether the repository holds a Git object of this ID. One that can't
-    /// be read is an error, not a missing object.
+    /// Whether the repository holds a Git object of this ID, with the limits
+    /// of [`trail_backend_gix::Git::has_object`].
     pub fn has_commit(&self, commit: ObjectId) -> Result<bool, Error> {
         Ok(self.backend.has_object(commit)?)
     }

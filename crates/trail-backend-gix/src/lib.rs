@@ -295,7 +295,10 @@ impl Git {
         refs::tip(&self.repo, name.as_str().try_into().unwrap())
     }
 
-    /// Whether the repository holds a Git object of this ID.
+    /// Whether the repository holds a Git object of this ID. An error means
+    /// that gix couldn't tell. Not every such failure is one: gix answers
+    /// "no" where a pack index is damaged or unreadable, or where a directory
+    /// of loose objects can't be searched.
     pub fn has_object(&self, id: ObjectId) -> Result<bool, Error> {
         // `has_object` of gix answers from a file's presence, and says "no"
         // when it fails to search.
