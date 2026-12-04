@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
-# Sprint 3 acceptance test. Usage: TRAIL=/path/to/trail sh sprint-03.sh
+# Acceptance test of rejected edits, sync, and the stored format.
+# Usage: TRAIL=/path/to/trail sh edits-sync-and-format.sh
 # `trail` on PATH is the legacy CLI, so the new binary is passed in.
-# Sections carry the number of their point in the sprint's demo. Points 2 and 3
-# run last: they need the final store format, and 3 breaks its repository.
+# The check of data from a newer Trail runs last: it breaks its repository.
 set -eu
 : "${TRAIL:?set TRAIL to the new trail binary}"
 work=$(mktemp -d)
@@ -71,7 +71,7 @@ reject() {
   cmp -s "$file" "$work/original" || fail "the rejected file wasn't restored"
 }
 
-# 4. An edit Trail can't import is saved aside, the file is restored, and the
+# An edit Trail can't import is saved aside, the file is restored, and the
 # command fails. Edits in other files still import, and a rerun succeeds.
 git init -q "$work/r"
 setup r
@@ -83,7 +83,7 @@ t r task list >/dev/null || fail "the rerun after a rejected edit failed"
 shown r "$good" | jq -e '.title == "Accepted by hand"' >/dev/null || fail "the valid edit in another file was lost"
 shown r "$bad" | jq -e '.priority == "MEDIUM"' >/dev/null || fail "the rejected edit was imported"
 
-# 5. A whole-value null is refused. Deleting a field's line unsets the field.
+# A whole-value null is refused. Deleting a field's line unsets the field.
 closed=$(new_task r "Closed")
 t r task complete "$closed" --resolution DONE >/dev/null
 shown r "$closed" | jq -e '.resolution == "DONE"' >/dev/null || fail "the task has no resolution"
@@ -96,7 +96,7 @@ shown r "$closed" | jq -e '.status == "NOT STARTED" and (has("resolution") | not
 t r -f json task history "$closed" | jq -e 'any(.[]; .op == "unset_field" and .source == "manual_edit")' >/dev/null ||
   fail "history lacks the hand edit that unset the resolution"
 
-# 6. A new task is UNASSIGNED, and a task can be unassigned again.
+# A new task is UNASSIGNED, and a task can be unassigned again.
 owned=$(new_task r "Owned")
 assignee_is() {
   shown r "$owned" | jq -e --arg name "$1" '.assignee.name == $name' >/dev/null || fail "the assignee isn't $1 $2"
@@ -118,7 +118,7 @@ assignee_is "Test User" "after --assignee with a name"
 t r task update "$owned" --assignee UNASSIGNED >/dev/null
 assignee_is UNASSIGNED "after --assignee UNASSIGNED"
 
-# 7. Trail's record of the task files can't make it touch a file outside
+# Trail's record of the task files can't make it touch a file outside
 # .trail/tasks/. The record is changed to name an outside file that holds a task
 # file's bytes, as if Trail had written it there.
 git init -q "$work/p"
@@ -150,7 +150,7 @@ grep -qx 'title: Quack fox' "$1" || fail "an edit with the same size and time wa
 grep -qx 'Hint: Your change was saved.' "$work/err" || fail "the error doesn't say that the change was saved"
 shown p "$fox" | jq -e '.priority == "LOW" and .title == "Quick fox"' >/dev/null || fail "the update wasn't saved"
 
-# 8. `task show` leaves out single values that are absent, and shows relations,
+# `task show` leaves out single values that are absent, and shows relations,
 # which are arrays even when empty.
 blocked=$(new_task r "Blocked")
 blocker=$(new_task r "Blocker")
@@ -165,7 +165,7 @@ cat "$work/awk" >"$file"
 shown r "$blocked" | jq -e --arg peer "$blocker" '[.blocked_by, .depends_on, .related] == [[$peer], [], []]' >/dev/null || fail "task show -f json lacks the relation"
 t r task show "$blocked" | grep -qF "$blocker" || fail "task show lacks the relation"
 
-# 9. `sync` and `sync <fork>` bring changes in and push nothing; `sync --push`
+# `sync` and `sync <fork>` bring changes in and push nothing; `sync --push`
 # publishes.
 trail_refs() {
   git --git-dir="$work/$1" for-each-ref --format='%(refname) %(objectname)' refs/trail/
@@ -202,7 +202,7 @@ t a sync --push >/dev/null
 [ "$(trail_refs origin.git)" = "$(trail_refs a/.git)" ] || fail "sync --push didn't publish the fork's changes"
 [ "$(trail_refs fork.git)" = "$forked" ] || fail "sync --push pushed to the fork"
 
-# 2. The store is one ref, with config.json at the root of its tree.
+# The store is one ref, with config.json at the root of its tree.
 n() {
   git -C "$work/n" "$@"
 }
@@ -224,7 +224,7 @@ only_data_ref n/.git || fail "a write created another Trail ref"
 [ "$(n rev-parse refs/trail/data:config.json)" = "$config" ] || fail "a write changed config.json"
 only_data_ref origin.git || fail "the remote holds other Trail refs"
 
-# 3. A change from a newer Trail stops a command that reads it. The script
+# A change from a newer Trail stops a command that reads it. The script
 # stores one as a newer version would: a record with an unknown `op`, appended to
 # the task's history.
 id=$(shown n "$planted" | jq -r .id)
@@ -250,4 +250,4 @@ t n task show "$planted" >"$work/out" 2>"$work/err" || status=$?
 grep -qx 'Hint: Update Trail.' "$work/err" || fail "the error doesn't say to update Trail"
 ! grep -q 'Trail data is damaged' "$work/err" || fail "newer data reads as damaged"
 
-echo "sprint 3 acceptance: ok"
+echo "edits-sync-and-format acceptance: ok"

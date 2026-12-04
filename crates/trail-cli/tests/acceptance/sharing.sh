@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
-# Sprint 2 acceptance test. Usage: TRAIL=/path/to/trail sh sprint-02.sh
+# Acceptance test of sharing tasks between clones and forks.
+# Usage: TRAIL=/path/to/trail sh sharing.sh
 # `trail` on PATH is the legacy CLI, so the new binary is passed in.
 set -eu
 : "${TRAIL:?set TRAIL to the new trail binary}"
@@ -131,4 +132,4 @@ t c sync
 [ "$(snapshot b "$work/b/.git")" = "$before_b" ] || fail "clone B changed outside Trail data"
 [ "$(snapshot c "$work/c/.jj/repo/store/git")" = "$before_c" ] || fail "clone C changed outside Trail data"
 
-echo "sprint 2 acceptance: ok"
+echo "sharing acceptance: ok"

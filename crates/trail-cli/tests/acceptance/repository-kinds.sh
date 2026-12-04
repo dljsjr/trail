@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
-# Sprint 1 acceptance test. Usage: TRAIL=/path/to/trail sh sprint-01.sh
+# Acceptance test of tasks in each repository kind.
+# Usage: TRAIL=/path/to/trail sh repository-kinds.sh
 # `trail` on PATH is the legacy CLI, so the new binary is passed in.
 set -eu
 : "${TRAIL:?set TRAIL to the new trail binary}"
@@ -15,7 +16,8 @@ git config --file "$GIT_CONFIG_GLOBAL" user.name "Test User"
 git config --file "$GIT_CONFIG_GLOBAL" user.email "test@example.com"
 export JJ_USER="Test User" JJ_EMAIL="test@example.com"
 
-# The state that Trail must never change (invariant 3).
+# The state that Trail must never change: refs outside refs/trail*, and what Git
+# or jj reports about the repository.
 snapshot() {
   d=$1 gitdir=$2
   git --git-dir="$gitdir" for-each-ref --format='%(refname) %(objectname)' | grep -v '^refs/trail' || true
@@ -28,7 +30,7 @@ snapshot() {
   fi
 }
 
-# The board steps of the demo in one repository.
+# Creates and changes tasks in one repository.
 board() {
   d=$1
   t() { "$TRAIL" -C "$d" "$@"; }
@@ -105,4 +107,4 @@ before=$(snapshot "$work/noncoloc" "$work/noncoloc/.jj/repo/store/git")
 board "$work/noncoloc"
 [ "$(snapshot "$work/noncoloc" "$work/noncoloc/.jj/repo/store/git")" = "$before" ] || fail "non-colocated jj changed"
 
-echo "sprint 1 acceptance: ok"
+echo "repository-kinds acceptance: ok"
