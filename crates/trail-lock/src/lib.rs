@@ -9,7 +9,8 @@ use std::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
-const HOSTNAME_CAPACITY: usize = 256;
+/// A process ID of up to ten digits and a line feed.
+const RECORD_CAPACITY: usize = 11;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -43,14 +44,14 @@ pub struct Guard {
 }
 
 pub struct Waiting<'a> {
-    holder: Option<(&'a str, &'a str)>,
+    holder: Option<&'a str>,
 }
 
 impl fmt::Display for Waiting<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Waiting for another Trail command to finish")?;
-        if let Some((process, host)) = self.holder {
-            write!(f, " (process {process} on {host})")?;
+        if let Some(process) = self.holder {
+            write!(f, " (process {process})")?;
         }
         Ok(())
     }
@@ -89,8 +90,7 @@ impl Lock {
                 timeout: self.timeout,
             });
         }
-        let host = rustix::system::uname();
-        let metadata = format!("{} {}\n", process::id(), host.nodename().to_string_lossy());
+        let metadata = format!("{}\n", process::id());
         file.write_all_at(metadata.as_bytes(), 0).map_err(wrap_io)?;
         file.set_len(metadata.len() as u64).map_err(wrap_io)?;
         Ok(Guard { _file: file })
@@ -124,10 +124,10 @@ impl Lock {
 }
 
 fn report_wait(file: &File, waiting: impl FnOnce(Waiting<'_>)) -> io::Result<()> {
-    let mut bytes = [0; HOSTNAME_CAPACITY + 12];
+    let mut bytes = [0; RECORD_CAPACITY];
     let length = file.read_at(&mut bytes, 0)?;
     let record = String::from_utf8_lossy(&bytes[..length]);
-    let holder = record.lines().next().and_then(|line| line.split_once(' '));
+    let holder = record.lines().next();
     waiting(Waiting { holder });
     Ok(())
 }

@@ -11,7 +11,6 @@ description = "Exclude concurrent writers within a Trail store"
 layer = "storage"
 
 [dependencies]
-rustix = { workspace = true, features = ["system"] }
 thiserror.workspace = true
 
 [dev-dependencies]

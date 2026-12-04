@@ -1,9 +1,7 @@
 use std::{
     error::Error as _,
     fs::{self, File},
-    io,
-    process::{self, Command},
-    thread,
+    io, process, thread,
     time::{Duration, Instant},
 };
 
@@ -26,20 +24,17 @@ fn a_guard_holds_flock_until_it_is_dropped() {
 }
 
 #[test]
-fn a_holder_replaces_old_diagnostic_contents_with_its_pid_and_host() {
+fn a_holder_replaces_old_diagnostic_contents_with_its_process_id() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lock");
     fs::write(&path, "old metadata".repeat(80)).unwrap();
-    let host = Command::new("hostname").output().unwrap();
-    assert!(host.status.success());
-    let host = String::from_utf8(host.stdout).unwrap();
     let lock = Lock::new(Duration::from_secs(1), Duration::from_secs(10));
 
     let _guard = lock.acquire(&path, |_| unreachable!()).unwrap();
 
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
-        format!("{} {}\n", process::id(), host.trim_end()),
+        format!("{}\n", process::id()),
     );
 }
 
@@ -89,7 +84,6 @@ fn a_waiter_reports_the_holder_once_after_the_warning_interval() {
     let warning_after = Duration::from_millis(10);
     let lock = Lock::new(warning_after, Duration::from_millis(250));
     let _holder = lock.acquire(&path, |_| unreachable!()).unwrap();
-    let holder = fs::read_to_string(&path).unwrap();
     let start = Instant::now();
     let mut events = Vec::new();
 
@@ -101,10 +95,12 @@ fn a_waiter_reports_the_holder_once_after_the_warning_interval() {
         panic!("expected one waiting event, got {events:?}");
     };
     assert!(*elapsed >= warning_after);
-    let (process, host) = holder.trim_end().split_once(' ').unwrap();
     assert_eq!(
         message,
-        &format!("Waiting for another Trail command to finish (process {process} on {host})")
+        &format!(
+            "Waiting for another Trail command to finish (process {})",
+            process::id()
+        )
     );
 }
 

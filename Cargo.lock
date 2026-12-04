@@ -2100,7 +2100,6 @@ dependencies = [
 name = "trail-lock"
 version = "0.0.0"
 dependencies = [
- "rustix",
  "tempfile",
  "thiserror",
 ]
