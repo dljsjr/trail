@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "storage"
 
+[lints]
+workspace = true
+
 [dependencies]
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-object-id = { path = "../trail-object-id" }

@@ -1,3 +1,6 @@
+// This crate never ships, so it may stop at a failure (AGENTS.md).
+#![allow(clippy::expect_used)]
+
 use std::{
     env, error::Error, fs, num::NonZeroUsize, path::Path, process::Command, rc::Rc, sync::Arc,
 };

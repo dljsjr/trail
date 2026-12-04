@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "domain"
 
+[lints]
+workspace = true
+
 [dependencies]
 trail-integration = { path = "../trail-integration" }
 trail-layout = { path = "../trail-layout" }

@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "none"
 
+[lints]
+workspace = true
+
 [dependencies]
 
 trail-backend-gix = { path = "../trail-backend-gix" }

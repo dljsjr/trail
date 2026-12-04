@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "core"
 
+[lints]
+workspace = true
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

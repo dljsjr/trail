@@ -10,5 +10,8 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "storage"
 
+[lints]
+workspace = true
+
 [dependencies]
 thiserror.workspace = true

@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::panic, clippy::unwrap_used)]
+
 use std::path::PathBuf;
 
 use trail_backend_gix::{CommitMeta, Git, Swap};

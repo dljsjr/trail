@@ -10,6 +10,9 @@ description = "Exclude concurrent writers within a Trail store"
 [package.metadata.trail]
 layer = "storage"
 
+[lints]
+workspace = true
+
 [dependencies]
 thiserror.workspace = true
 

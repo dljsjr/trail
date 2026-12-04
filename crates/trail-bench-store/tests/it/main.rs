@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::panic, clippy::unwrap_used)]
+
 use std::{fs, path::Path};
 
 use trail_backend_gix::Git;

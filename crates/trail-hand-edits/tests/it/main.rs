@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::unwrap_used)]
+
 mod blocks;
 
 use trail_file_format::{ParsedFile, parse_project, parse_task};

@@ -1,3 +1,11 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
+
 mod encode;
 mod live;
 mod not_understood;

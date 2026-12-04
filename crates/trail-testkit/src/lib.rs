@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+// This crate never ships, so it may stop at a failure (AGENTS.md).
+#![allow(clippy::panic, clippy::unwrap_used)]
+
 mod gc;
 mod gix_fixture;
 

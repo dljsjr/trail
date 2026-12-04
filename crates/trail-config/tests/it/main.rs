@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::unwrap_used)]
+
 use trail_config::{Config, ConfigMismatch, Error, compare};
 
 #[test]

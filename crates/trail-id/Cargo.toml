@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "storage"
 
+[lints]
+workspace = true
+
 [dependencies]
 blake3.workspace = true
 thiserror.workspace = true

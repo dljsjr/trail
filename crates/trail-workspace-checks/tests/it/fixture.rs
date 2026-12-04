@@ -28,7 +28,7 @@ impl Fixture {
         };
         fixture.write(
             "Cargo.toml",
-            "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.lints]\n",
         );
         fixture
     }
@@ -49,6 +49,7 @@ impl Fixture {
             name: name.to_owned(),
             binary: None,
             layer: layer.map(str::to_owned),
+            lints: None,
             dependencies: Vec::new(),
             dev_dependencies: Vec::new(),
         }
@@ -64,6 +65,7 @@ pub struct CrateBuilder<'a> {
     name: String,
     binary: Option<String>,
     layer: Option<String>,
+    lints: Option<String>,
     dependencies: Vec<String>,
     dev_dependencies: Vec<String>,
 }
@@ -72,6 +74,12 @@ impl CrateBuilder<'_> {
     /// Makes the crate build a binary with this name from `src/main.rs`.
     pub fn builds_binary(mut self, name: &str) -> Self {
         self.binary = Some(name.to_owned());
+        self
+    }
+
+    /// Gives the manifest a `[lints]` table with the line `body`.
+    pub fn lints(mut self, body: &str) -> Self {
+        self.lints = Some(body.to_owned());
         self
     }
 
@@ -101,6 +109,9 @@ impl CrateBuilder<'_> {
             ));
             self.fixture
                 .write(&format!("crates/{}/src/main.rs", self.name), "fn main() {}");
+        }
+        if let Some(lints) = &self.lints {
+            manifest.push_str(&format!("\n[lints]\n{lints}\n"));
         }
         for (table, names) in [
             ("dependencies", &self.dependencies),

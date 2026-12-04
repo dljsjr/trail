@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::panic, clippy::unreachable, clippy::unwrap_used)]
+
 mod append;
 mod messages;
 mod names;

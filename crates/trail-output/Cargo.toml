@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "cli"
 
+[lints]
+workspace = true
+
 [dependencies]
 trail-history = { path = "../trail-history" }
 trail-views = { path = "../trail-views" }

@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "core"
 
+[lints]
+workspace = true
+
 [dependencies]
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }

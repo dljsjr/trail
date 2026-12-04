@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::unwrap_used)]
+
 use std::{cell::Cell, error::Error as _, fs, io, path::Path};
 
 use trail_fsync::{Durability, Error, Event, Method, Syncer};

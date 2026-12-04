@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[allow(clippy::unreachable)]
 mod durability_tests;
 mod read_back;
 mod records;

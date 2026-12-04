@@ -3,3 +3,6 @@
 disallowed-methods = [
     { path = "std::process::Command::new", reason = "only trail-transport starts processes (SDD invariant 2)" },
 ]
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "cli"
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "trail"
 path = "src/main.rs"

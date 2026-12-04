@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::unwrap_used)]
+
 use std::{path::Path, rc::Rc, sync::Arc};
 
 use trail_commands_git::{Error, init, open};

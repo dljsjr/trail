@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::unwrap_used)]
+
 use trail_backend_gix::CommitMeta;
 use trail_id::{EntityId, OpId};
 use trail_op::{CanonicalObject, EntityType, OpKind};

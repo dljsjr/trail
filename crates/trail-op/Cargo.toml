@@ -10,6 +10,9 @@ publish.workspace = true
 [package.metadata.trail]
 layer = "storage"
 
+[lints]
+workspace = true
+
 [dependencies]
 jiff.workspace = true
 serde.workspace = true

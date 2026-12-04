@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::unreachable)]
+
 use std::{
     error::Error as _,
     fs::{self, File},

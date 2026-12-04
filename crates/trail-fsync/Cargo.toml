@@ -10,6 +10,9 @@ description = "Flush files and directories according to Trail's durability setti
 [package.metadata.trail]
 layer = "storage"
 
+[lints]
+workspace = true
+
 [dependencies]
 libc.workspace = true
 thiserror.workspace = true

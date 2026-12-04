@@ -1,3 +1,6 @@
+// Test code stops at a failure; shipped code may not (AGENTS.md).
+#![allow(clippy::panic, clippy::unwrap_used)]
+
 use trail_jcs::{Number, Object, Value};
 use trail_yaml::{Entry, Error, read_mapping};
 
