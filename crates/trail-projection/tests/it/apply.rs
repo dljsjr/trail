@@ -77,6 +77,15 @@ fn set_field_sets_a_field_to_any_json_value() {
 }
 
 #[test]
+fn unset_field_removes_the_key_from_the_projection() {
+    let mut build = Build::new(create_op("First", None));
+    build.add(set_field(2, "resolution", r#""DONE""#));
+    build.add(Op::new(OpKind::UnsetField, 3, r#"{"field":"resolution"}"#));
+
+    assert_eq!(field(&build.project(), "resolution"), None);
+}
+
+#[test]
 fn set_field_null_removes_the_field() {
     let mut build = Build::new(create_op("First", None));
     build.add(set_field(2, "status", "null"));

@@ -32,6 +32,7 @@ fn kind() -> impl Strategy<Value = OpKind> {
     prop_oneof![
         Just(OpKind::Create),
         Just(OpKind::SetField),
+        Just(OpKind::UnsetField),
         Just(OpKind::SetBody),
         Just(OpKind::AddRelation),
         Just(OpKind::RemoveRelation),
