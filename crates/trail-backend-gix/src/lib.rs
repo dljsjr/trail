@@ -15,7 +15,7 @@ use std::{
 };
 
 use gix::error::ResultExt;
-use gix::objs::{Kind, Write, WriteTo};
+use gix::objs::{CommitRefIter, Kind, Write, WriteTo, commit::ref_iter::Token};
 use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
 use trail_object_id::ObjectId;
@@ -451,15 +451,18 @@ fn object_id(id: gix::ObjectId) -> Result<ObjectId, UnsupportedObjectId> {
     }
 }
 
-/// The tree and parents of a commit. Nothing else in it is parsed.
+/// The tree and parents of a commit. Nothing after them is read.
 fn decode_commit(data: &[u8]) -> Result<Commit, Box<dyn std::error::Error + Send + Sync>> {
-    let tree = gix::objs::CommitRefIter::from_bytes(data, gix::hash::Kind::Sha1).tree_id()?;
-    let parents = data
-        .split(|&byte| byte == b'\n')
-        .skip(1)
-        .map_while(|line| line.strip_prefix(b"parent "))
-        .map(|line| Ok(object_id(gix::ObjectId::from_hex(line)?)?))
-        .collect::<Result<_, Box<dyn std::error::Error + Send + Sync>>>()?;
+    let mut tokens = CommitRefIter::from_bytes(data, gix::hash::Kind::Sha1);
+    let tree = tokens.tree_id()?;
+    let mut parents = Vec::new();
+    // `parent_ids` would end the list quietly at a line that it can't parse.
+    for token in tokens {
+        let Token::Parent { id } = token? else {
+            break;
+        };
+        parents.push(object_id(id)?);
+    }
     Ok(Commit {
         tree: object_id(tree)?,
         parents,

@@ -1,3 +1,4 @@
+mod commits;
 mod messages;
 
 use std::path::Path;
