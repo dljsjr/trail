@@ -23,8 +23,6 @@ pub enum Error {
     GitConfig(#[from] trail_git_config::Error),
     #[error(transparent)]
     Transport(#[from] trail_transport::Error),
-    #[error("Git setting `trail.remote` isn't a valid remote name")]
-    RemoteName(#[source] trail_layout::RemoteNameError),
     #[error("Git remote `{remote}` didn't accept all Trail changes")]
     PushRejected {
         remote: trail_layout::RemoteName,

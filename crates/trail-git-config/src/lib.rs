@@ -14,7 +14,6 @@ use trail_repo_check::Checked;
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     pub identity: Option<EntityId>,
-    pub remote: Option<String>,
     pub durability: Durability,
     pub prune_expire_warning: Option<PruneExpireWarning>,
 }
@@ -47,6 +46,14 @@ pub enum Error {
         #[source]
         source: std::string::FromUtf8Error,
     },
+    #[error("Git setting `{key}` isn't a valid remote name")]
+    RemoteName {
+        key: &'static str,
+        #[source]
+        source: trail_layout::RemoteNameError,
+    },
+    #[error("Git setting `trail.remote` has been replaced by `trail.fetch` and `trail.push`")]
+    ReplacedRemote(String),
     #[error("Git remote `{0}` isn't configured")]
     UnconfiguredRemote(RemoteName),
     #[error("Git setting `remote.{remote}.fetch` has an invalid refspec: `{}`", .refspec.escape_debug())]
@@ -101,12 +108,11 @@ fn open(repo: &Checked) -> Result<gix::Repository, Error> {
 }
 
 fn setting(config: &gix::config::Snapshot<'_>, key: &'static str) -> Result<Option<String>, Error> {
-    config
-        .string(key)
-        .map(|value| {
-            String::from_utf8(value.into()).map_err(|source| Error::ConfigEncoding { key, source })
-        })
-        .transpose()
+    config.string(key).map(|value| text(key, value)).transpose()
+}
+
+fn text(key: &'static str, value: gix::bstr::BString) -> Result<String, Error> {
+    String::from_utf8(value.into()).map_err(|source| Error::ConfigEncoding { key, source })
 }
 
 pub fn identity(repo: &Checked) -> Result<Option<EntityId>, Error> {
@@ -121,12 +127,59 @@ fn configured_identity(config: &gix::config::Snapshot<'_>) -> Result<Option<Enti
         .transpose()?)
 }
 
+/// Where a sync gets changes from and where it publishes them.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SyncRemotes {
+    /// The first value of `trail.fetch`, or `origin`.
+    pub fetch: RemoteName,
+    /// The further values of `trail.fetch`, in Git's order.
+    pub also_fetch: Vec<RemoteName>,
+    /// `trail.push`, or `origin`.
+    pub push: RemoteName,
+}
+
+/// Only a sync reads these, so that a bad value stops nothing else.
+pub fn sync_remotes(repo: &Checked) -> Result<SyncRemotes, Error> {
+    let repo = open(repo)?;
+    let config = repo.config_snapshot();
+    if let Some(value) = setting(&config, "trail.remote")? {
+        return Err(Error::ReplacedRemote(value));
+    }
+    let remote = |key: &'static str, value: &str| {
+        value
+            .parse::<RemoteName>()
+            .map_err(|source| Error::RemoteName { key, source })
+    };
+    let mut fetched = config
+        .plumbing()
+        .strings("trail.fetch")
+        .unwrap_or_default()
+        .into_iter()
+        .map(|value| {
+            let value = text("trail.fetch", value)?;
+            remote("trail.fetch", &value)
+        });
+    let fetch = match fetched.next() {
+        Some(first) => first?,
+        None => remote("trail.fetch", ORIGIN)?,
+    };
+    let also_fetch = fetched.collect::<Result<_, _>>()?;
+    let push = setting(&config, "trail.push")?;
+    let push = remote("trail.push", push.as_deref().unwrap_or(ORIGIN))?;
+    Ok(SyncRemotes {
+        fetch,
+        also_fetch,
+        push,
+    })
+}
+
+const ORIGIN: &str = "origin";
+
 pub fn read(repo: &Checked) -> Result<Settings, Error> {
     let repo = open(repo)?;
     let config = repo.config_snapshot();
     Ok(Settings {
         identity: configured_identity(&config)?,
-        remote: setting(&config, "trail.remote")?,
         durability: setting(&config, "trail.durability")?
             .as_deref()
             .map(str::parse)

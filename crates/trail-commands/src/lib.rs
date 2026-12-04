@@ -28,7 +28,7 @@ mod write;
 pub use conflicts::{ConflictNote, ConflictNoteKind, ConflictSides, ConflictView, PlacementView};
 pub use hand_edits::FileRefusal;
 pub use history::{Change, ConflictTarget, Detail, Envelope, FieldValue, Set, TargetPart};
-pub use sync::{Integrated, SyncReport};
+pub use sync::{Integrated, SyncReport, SyncSource};
 pub use task::TaskFilter;
 pub use view::{Label, ProjectView, RelationView, StoreView, TaskView};
 

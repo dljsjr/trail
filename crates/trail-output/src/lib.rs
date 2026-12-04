@@ -44,23 +44,8 @@ impl Format {
 
     pub fn synced(self, report: &SyncReport) -> String {
         match self {
-            Self::Text if report.joined => {
-                format!("Joined the Trail data on Git remote `{}`.", report.remote)
-            }
-            Self::Text if report.integrated == 0 && report.pushed == 0 => {
-                format!(
-                    "Trail data is up to date with Git remote `{}`.",
-                    report.remote
-                )
-            }
-            Self::Text => format!("Synced Trail data with Git remote `{}`.", report.remote),
-            Self::Json => serde_json::json!({
-                "remote": report.remote.as_str(),
-                "joined": report.joined,
-                "integrated": report.integrated,
-                "pushed": report.pushed,
-            })
-            .to_string(),
+            Self::Text => text::synced(report),
+            Self::Json => json::synced(report).to_string(),
         }
     }
 

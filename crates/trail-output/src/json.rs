@@ -3,15 +3,30 @@ use std::{collections::BTreeMap, path::Path};
 use serde_json::{Map, Value as Json, json};
 use trail_commands::{
     Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Detail, FieldValue,
-    Label, ProjectView, Set, TargetPart, TaskView,
+    Label, ProjectView, Set, SyncReport, TargetPart, TaskView,
 };
 use trail_jcs::Value;
+use trail_layout::RemoteName;
 use trail_payload::{ConflictKind, FieldName, Part};
 
 use crate::{field, relations};
 
 pub fn initialized(repository: &Path) -> Json {
     json!({"path": repository.display().to_string()})
+}
+
+pub fn synced(report: &SyncReport) -> Json {
+    let fetched: Vec<_> = report.fetched.iter().map(RemoteName::as_str).collect();
+    let mut shown = Map::from_iter([
+        ("fetched".to_owned(), json!(fetched)),
+        ("joined".to_owned(), json!(report.joined)),
+        ("integrated".to_owned(), json!(report.integrated)),
+        ("pushed".to_owned(), json!(report.pushed)),
+    ]);
+    if let Some(destination) = &report.pushed_to {
+        shown.insert("pushed_to".to_owned(), json!(destination.as_str()));
+    }
+    Json::Object(shown)
 }
 
 pub fn task(task: &TaskView) -> Json {

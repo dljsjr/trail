@@ -12,73 +12,105 @@ use crate::{BoxError, Error, IdentityConfig, Session, TaskFiles, now};
 
 #[derive(Debug)]
 pub struct SyncReport {
-    pub remote: RemoteName,
+    /// The remotes whose changes were brought in, in order.
+    pub fetched: Vec<RemoteName>,
     pub joined: bool,
     pub integrated: usize,
+    /// The remote that the sync published to, if it was asked to publish.
+    pub pushed_to: Option<RemoteName>,
     pub pushed: usize,
+}
+
+/// A remote and the copy of its refs that a fetch made.
+pub struct SyncSource {
+    pub remote: RemoteName,
+    pub tracking: TrackingTips,
 }
 
 pub struct Integrated {
     pub changed_refs: usize,
+    /// Permission to push, when the destination lacks something.
     pub push: Option<PushPermit>,
 }
 
 const ORDER: [EntityType; 3] = [EntityType::Identity, EntityType::Project, EntityType::Task];
 
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
+    /// Brings in each of `sources` in order, after comparing all of them and
+    /// `destination` with this repository's data.
     pub fn integrate(
         &mut self,
-        remote: &RemoteName,
-        tracking: &TrackingTips,
+        sources: &[SyncSource],
+        destination: Option<&SyncSource>,
         index_path: PathBuf,
         unsaved: impl Fn(&SaveError) + 'static,
     ) -> Result<Integrated, Error> {
-        let (mut session, (permit, mut needs_push)) =
-            self.lock_with(|store, _| match store.compare_config(remote, tracking)? {
-                ConfigMatch::Same(permit) => Ok((permit, false)),
-                ConfigMatch::Empty(permit) => Ok((permit, true)),
-                ConfigMatch::Join(_) | ConfigMatch::NoStore => {
-                    // Another tool removed the config after this session was opened.
-                    Err(trail_store::Error::MissingConfig.into())
-                }
-            })?;
+        let (mut session, permit) = self.lock_with(|store, _| {
+            for source in sources {
+                compare(store, source)?;
+            }
+            destination
+                .map(|destination| Ok::<_, Error>((destination, compare(store, destination)?)))
+                .transpose()
+        })?;
         let store = session.store;
         let mut detector = Detector {
             load: Some(move || OpIndex::load(index_path, unsaved, store)),
             index: None,
         };
         let mut changed_refs = 0;
-        for ty in ORDER {
-            let name = StoreRef::Entity(ty);
-            let tip = tracking.tip(name);
-            let author = || {
-                let git = session.config.user()?;
-                Ok(MergeAuthor {
-                    name: git.name().to_owned(),
-                    email: git.email().to_owned(),
-                    seconds: (now()? / 1000).try_into().expect("seconds fit i64"),
-                })
-            };
-            let result =
-                session
-                    .lock
-                    .integrate(ty, tip, author, &mut detector, session.observer)?;
-            match result {
-                Integration::Unchanged => {}
-                Integration::Adopted(receipt)
-                | Integration::FastForwarded(receipt)
-                | Integration::Merged(receipt) => {
-                    detector.index()?.moved(store, ty, receipt.new)?;
-                    changed_refs += 1;
+        for source in sources {
+            for ty in ORDER {
+                let tip = source.tracking.tip(StoreRef::Entity(ty));
+                let author = || {
+                    let git = session.config.user()?;
+                    Ok(MergeAuthor {
+                        name: git.name().to_owned(),
+                        email: git.email().to_owned(),
+                        seconds: (now()? / 1000).try_into().expect("seconds fit i64"),
+                    })
+                };
+                let result =
+                    session
+                        .lock
+                        .integrate(ty, tip, author, &mut detector, session.observer)?;
+                match result {
+                    Integration::Unchanged => {}
+                    Integration::Adopted(receipt)
+                    | Integration::FastForwarded(receipt)
+                    | Integration::Merged(receipt) => {
+                        detector.index()?.moved(store, ty, receipt.new)?;
+                        changed_refs += 1;
+                    }
                 }
             }
-            needs_push |= session.store.tip(name)? != tip;
         }
         session.finish()?;
-        Ok(Integrated {
-            changed_refs,
-            push: needs_push.then_some(permit),
-        })
+        let push = match permit {
+            Some((destination, (permit, empty))) => {
+                let mut lacks = empty;
+                for ty in ORDER {
+                    let name = StoreRef::Entity(ty);
+                    lacks |= store.tip(name)? != destination.tracking.tip(name);
+                }
+                lacks.then_some(permit)
+            }
+            None => None,
+        };
+        Ok(Integrated { changed_refs, push })
+    }
+}
+
+/// The permission to push to a source that holds this repository's data or
+/// none, and whether it holds none.
+fn compare(store: &Store, source: &SyncSource) -> Result<(PushPermit, bool), Error> {
+    match store.compare_config(&source.remote, &source.tracking)? {
+        ConfigMatch::Same(permit) => Ok((permit, false)),
+        ConfigMatch::Empty(permit) => Ok((permit, true)),
+        ConfigMatch::Join(_) | ConfigMatch::NoStore => {
+            // Another tool removed the config after this session was opened.
+            Err(trail_store::Error::MissingConfig.into())
+        }
     }
 }
 

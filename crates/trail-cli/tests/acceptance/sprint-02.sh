@@ -57,7 +57,7 @@ t a init
 t a project create APP --name "App" --description "Test project" --when-to-read "Tests"
 x=$(t a -f json task create -p APP -t "First" | jq -r .key)
 y=$(t a -f json task create -p APP -t "Second" | jq -r .key)
-t a sync
+t a sync --push
 t b sync
 [ "$(t b -f json task list | jq length)" = 2 ] || fail "B did not join"
 
@@ -65,18 +65,18 @@ t b sync
 t a task update "$x" --priority HIGH
 t b task update "$x" --desc "Body from B"
 t b task create -p APP -t "From B" >/dev/null
-t a sync
-t b sync
-t a sync
+t a sync --push
+t b sync --push
+t a sync --push
 [ "$(board a)" = "$(board b)" ] || fail "clones differ after concurrent changes"
 t a -f json task show "$x" | jq -e '.priority == "HIGH" and .body == "Body from B"' >/dev/null || fail "a change was lost"
 
 # 3. The same field changed in both clones becomes one conflict on both.
 t a task update "$y" --priority HIGH
 t b task update "$y" --priority LOW
-t a sync
-t b sync
-t a sync
+t a sync --push
+t b sync --push
+t a sync --push
 for d in a b; do
   t "$d" -f json task show "$y" | jq -e '.conflicts | length == 1' >/dev/null || fail "no conflict in $d"
 done
@@ -85,8 +85,8 @@ grep -q '^<<<<<<< ' "$work/b/.trail/tasks/APP/$y.md" || fail "no conflict marker
 # 4. Editing the markers away in B resolves the conflict on both clones.
 resolve_in_file "$work/b/.trail/tasks/APP/$y.md" "priority: LOW"
 t b task list >/dev/null
-t b sync
-t a sync
+t b sync --push
+t a sync --push
 for d in a b; do
   t "$d" -f json task show "$y" | jq -e '(.conflicts | length == 0) and .priority == "LOW"' >/dev/null ||
     fail "conflict not resolved in $d"
@@ -96,9 +96,9 @@ done
 sed 's/^title: First$/title: First, edited by hand/' "$work/a/.trail/tasks/APP/$x.md" >"$work/page"
 mv "$work/page" "$work/a/.trail/tasks/APP/$x.md"
 t b task update "$x" --priority LOW
-t a sync
-t b sync
-t a sync
+t a sync --push
+t b sync --push
+t a sync --push
 for d in a b; do
   t "$d" -f json task show "$x" | jq -e '.title == "First, edited by hand" and .priority == "LOW"' >/dev/null ||
     fail "a change was lost in $d"
@@ -113,7 +113,7 @@ git clone -q "$work/fork.git" "$work/f"
 git -C "$work/f" remote add upstream "$work/remote.git"
 t f sync upstream
 t f task create -p APP -t "From the fork" >/dev/null
-t f sync
+t f sync --push
 [ "$(snapshot b "$work/b/.git")" = "$before_b" ] || fail "clone B changed outside Trail data"
 jj -R "$work/b" git remote add fork "$work/fork.git"
 before_b=$(snapshot b "$work/b/.git")
@@ -123,7 +123,7 @@ t b -f json task list | jq -e 'any(.[]; .title == "From the fork")' >/dev/null |
 # 7. A non-colocated jj clone joins and sees the same tasks.
 jj git clone --no-colocate "$work/remote.git" "$work/c" >/dev/null 2>&1
 before_c=$(snapshot c "$work/c/.jj/repo/store/git")
-t b sync
+t b sync --push
 t c sync
 [ "$(board b)" = "$(board c)" ] || fail "C differs from B"
 

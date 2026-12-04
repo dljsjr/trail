@@ -38,10 +38,17 @@ pub fn run(cli: Cli) -> Result<String, Error> {
             warn(warning);
             Ok(format.initialized(&repository))
         }
-        Command::Sync { remote } => {
+        Command::Sync { remote, push } => {
             let (checked, task_files) = prepare(&directory)?;
-            let report =
-                trail_commands_git::sync(checked, task_files, remote, notify, warn_unsaved, warn)?;
+            let report = trail_commands_git::sync(
+                checked,
+                task_files,
+                remote,
+                push,
+                notify,
+                warn_unsaved,
+                warn,
+            )?;
             Ok(format.synced(&report))
         }
         Command::Project(command) => project(&mut open(&directory)?, format, command),

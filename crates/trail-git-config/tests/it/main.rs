@@ -7,7 +7,7 @@ use std::process::Command;
 
 use trail_discover::discover;
 use trail_fsync::Durability;
-use trail_git_config::{PruneExpireWarning, Settings, read, set_identity};
+use trail_git_config::{PruneExpireWarning, Settings, read, set_identity, sync_remotes};
 use trail_repo_check::{Checked, check};
 use trail_testkit::Fixture;
 
@@ -95,7 +95,6 @@ fn reads_per_clone_settings() {
             read(&checked(Path::new("."))).unwrap(),
             Settings {
                 identity: Some(ID.parse().unwrap()),
-                remote: Some("upstream".into()),
                 durability: Durability::On,
                 prune_expire_warning: None,
             }
@@ -106,7 +105,6 @@ fn reads_per_clone_settings() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
     fixture.git(&repo, &["config", "--local", "trail.identity", ID]);
-    fixture.git(&repo, &["config", "--local", "trail.remote", "upstream"]);
     run_child(&fixture, &repo, "reads_per_clone_settings", |child| {
         child.env(CHILD, "1");
     });
@@ -160,12 +158,48 @@ fn reads_durability_from_git_and_rejects_invalid_values() {
 }
 
 #[test]
+fn sync_remotes_default_to_origin() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+
+    let remotes = sync_remotes(&checked(&repo)).unwrap();
+
+    assert_eq!(remotes.fetch.as_str(), "origin");
+    assert!(remotes.also_fetch.is_empty());
+    assert_eq!(remotes.push.as_str(), "origin");
+}
+
+#[test]
+fn every_value_of_trail_fetch_is_read_in_order() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    for remote in ["upstream", "origin"] {
+        fixture.git(&repo, &["config", "--add", "trail.fetch", remote]);
+    }
+    fixture.git(&repo, &["config", "trail.push", "fork"]);
+
+    let remotes = sync_remotes(&checked(&repo)).unwrap();
+
+    assert_eq!(remotes.fetch.as_str(), "upstream");
+    let also: Vec<_> = remotes
+        .also_fetch
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    assert_eq!(also, ["origin"]);
+    assert_eq!(remotes.push.as_str(), "fork");
+}
+
+#[test]
 fn reads_git_scopes_in_precedence_order() {
     const EXPECTED_REMOTE: &str = "TRAIL_TEST_EXPECTED_REMOTE";
     if let Ok(expected) = std::env::var(EXPECTED_REMOTE) {
         assert_eq!(
-            read(&checked(Path::new("."))).unwrap().remote.as_deref(),
-            Some(expected.as_str())
+            sync_remotes(&checked(Path::new(".")))
+                .unwrap()
+                .push
+                .as_str(),
+            expected
         );
         return;
     }
@@ -174,7 +208,7 @@ fn reads_git_scopes_in_precedence_order() {
     let repo = fixture.git_repo("main");
     let worktree = fixture.git_worktree(&repo, "linked");
     let system = fixture.root().join("system-config");
-    std::fs::write(&system, "[trail]\n\tremote = system-scope\n").unwrap();
+    std::fs::write(&system, "[trail]\n\tpush = system-scope\n").unwrap();
     let run = |expected: &str| {
         run_child(
             &fixture,
@@ -188,7 +222,7 @@ fn reads_git_scopes_in_precedence_order() {
                 if expected == "env-scope" {
                     child
                         .env("GIT_CONFIG_COUNT", "1")
-                        .env("GIT_CONFIG_KEY_0", "trail.remote")
+                        .env("GIT_CONFIG_KEY_0", "trail.push")
                         .env("GIT_CONFIG_VALUE_0", expected);
                 }
             },
@@ -196,17 +230,14 @@ fn reads_git_scopes_in_precedence_order() {
     };
 
     run("system-scope");
-    fixture.git(
-        &repo,
-        &["config", "--global", "trail.remote", "global-scope"],
-    );
+    fixture.git(&repo, &["config", "--global", "trail.push", "global-scope"]);
     run("global-scope");
-    fixture.git(&repo, &["config", "--local", "trail.remote", "local-scope"]);
+    fixture.git(&repo, &["config", "--local", "trail.push", "local-scope"]);
     run("local-scope");
     fixture.git(&repo, &["config", "extensions.worktreeConfig", "true"]);
     fixture.git(
         &worktree,
-        &["config", "--worktree", "trail.remote", "worktree-scope"],
+        &["config", "--worktree", "trail.push", "worktree-scope"],
     );
     run("worktree-scope");
     run("env-scope");

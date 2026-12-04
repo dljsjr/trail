@@ -81,7 +81,7 @@ fn session_git(error: &trail_commands_git::Error) -> Option<Advice> {
             ..
         }) => Some(Advice::Bug),
         trail_commands_git::Error::PushRejected { remote, report } => push_rejected(remote, report),
-        trail_commands_git::Error::Transport(_) | trail_commands_git::Error::RemoteName(_) => None,
+        trail_commands_git::Error::Transport(_) => None,
         trail_commands_git::Error::Backend(error) => backend(error),
         trail_commands_git::Error::Store(error) => store(error),
         trail_commands_git::Error::Session(error) => session(error),
@@ -105,7 +105,7 @@ fn push_rejected(
     });
     if moved {
         hint(format!(
-            "Git remote `{remote}` changed. Run `trail sync {remote}` again to bring in its changes."
+            "Git remote `{remote}` changed. Run `trail sync {remote} --push` to bring in its changes and share yours."
         ))
     } else {
         None
@@ -209,6 +209,9 @@ fn gc_guard(error: &trail_gc_guard::Error) -> Option<Advice> {
 
 fn git_config(error: &trail_git_config::Error) -> Option<Advice> {
     match error {
+        trail_git_config::Error::ReplacedRemote(remote) => hint(format!(
+            "Remove it, then run `git config trail.fetch {remote}` and `git config trail.push {remote}`."
+        )),
         trail_git_config::Error::Identity(_) => {
             hint("Fix the value, or run `git config --unset trail.identity` to get a new identity.")
         }

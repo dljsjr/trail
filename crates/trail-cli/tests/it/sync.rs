@@ -22,16 +22,16 @@ fn sync_with_no_store_names_the_requested_remote_without_initializing() {
 }
 
 #[test]
-fn sync_selects_an_explicit_remote_then_the_git_setting_then_origin() {
+fn sync_fetches_from_a_named_remote_then_trail_fetch_then_origin() {
     let trail = Trail::default();
     bare_remote(&trail, "fork");
     bare_remote(&trail, "origin");
-    trail.git(&["config", "trail.remote", "fork"]);
+    trail.git(&["config", "trail.fetch", "fork"]);
 
-    let configured = trail.run(&["sync"]);
+    let configured = trail.run(&["sync", "--push"]);
     let explicit = trail.run(&["sync", "origin"]);
-    trail.git(&["config", "--unset", "trail.remote"]);
-    let default = trail.run(&["sync"]);
+    trail.git(&["config", "--unset", "trail.fetch"]);
+    let default = trail.run(&["sync", "--push"]);
 
     for (result, name) in [
         (configured, "fork"),
@@ -52,12 +52,12 @@ fn a_rejected_edit_fails_a_sync_before_it_integrates_or_pushes() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
-    local.ok(&["sync"]);
+    local.ok(&["sync", "--push"]);
     let peer = Trail::default();
     peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    peer.ok(&["sync"]);
+    peer.ok(&["sync", "--push"]);
     peer.ok(&["task", "update", &task, "--priority", "HIGH"]);
-    peer.ok(&["sync"]);
+    peer.ok(&["sync", "--push"]);
     fs::write(
         local.dir.join(format!(".trail/tasks/APP/{task}.md")),
         "invalid page",
@@ -65,7 +65,7 @@ fn a_rejected_edit_fails_a_sync_before_it_integrates_or_pushes() {
     .unwrap();
     let before = store_refs(&local, &local.dir);
 
-    let result = local.run(&["sync"]);
+    let result = local.run(&["sync", "--push"]);
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(result.stdout.is_empty());
@@ -77,7 +77,7 @@ fn a_rejected_edit_fails_a_sync_before_it_integrates_or_pushes() {
         result.stderr
     );
     assert_eq!(store_refs(&local, &local.dir), before);
-    local.ok(&["sync"]);
+    local.ok(&["sync", "--push"]);
     assert_eq!(local.json(&["task", "show", &task])["priority"], "HIGH");
 }
 
@@ -86,10 +86,10 @@ fn a_sync_does_not_move_to_a_remote_history_that_has_no_create() {
     let ours = Trail::initialized();
     let upstream = bare_remote(&ours, "origin");
     new_task(&ours, "First");
-    ours.ok(&["sync"]);
+    ours.ok(&["sync", "--push"]);
     let theirs = Trail::default();
     theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    theirs.ok(&["sync"]);
+    theirs.ok(&["sync", "--push"]);
     let entity = format!("zz{}", "0".repeat(50));
     let record = Record::parse(
         format!(r#"{{"author":"{entity}","entity":"{entity}","lamport":2,"nonce":"00000000000000000000000000","op":"set_body","payload":{{"body":"x"}},"source":"command","ts":1,"type":"task","v":1}}"#)
@@ -100,7 +100,7 @@ fn a_sync_does_not_move_to_a_remote_history_that_has_no_create() {
     theirs.git(&["push", "origin", "refs/trail/*:refs/trail/*"]);
     let before = store_refs(&ours, &ours.dir);
 
-    let result = ours.run(&["sync"]);
+    let result = ours.run(&["sync", "--push"]);
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(
@@ -112,6 +112,190 @@ fn a_sync_does_not_move_to_a_remote_history_that_has_no_create() {
     );
     assert_eq!(store_refs(&ours, &ours.dir), before);
     ours.ok(&["task", "list"]);
+}
+
+#[test]
+fn sync_without_push_publishes_nothing() {
+    let trail = Trail::initialized();
+    let upstream = bare_remote(&trail, "origin");
+    new_task(&trail, "Only here");
+
+    trail.ok(&["sync"]);
+
+    assert!(store_refs(&trail, &upstream).is_empty());
+}
+
+#[test]
+fn sync_push_publishes_to_trail_push_alone() {
+    let trail = Trail::initialized();
+    let origin = bare_remote(&trail, "origin");
+    let fork = bare_remote(&trail, "fork");
+    trail.git(&["config", "trail.push", "fork"]);
+
+    trail.ok(&["sync", "--push"]);
+
+    assert_eq!(store_refs(&trail, &fork), store_refs(&trail, &trail.dir));
+    assert!(store_refs(&trail, &origin).is_empty());
+}
+
+/// A repository whose Trail data both `upstream` and `fork` hold, with a task
+/// that only each of them has.
+/// The repositories that own the remotes keep them alive.
+fn two_remotes() -> ([Trail; 2], std::path::PathBuf, std::path::PathBuf) {
+    let owner = Trail::initialized();
+    let upstream = bare_remote(&owner, "origin");
+    new_task(&owner, "Shared");
+    owner.ok(&["sync", "--push"]);
+    let contributor = Trail::default();
+    contributor.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    contributor.ok(&["sync"]);
+    let fork = bare_remote(&contributor, "fork");
+    contributor.ok(&["task", "create", "-p", "APP", "-t", "From the fork"]);
+    contributor.git(&["config", "trail.push", "fork"]);
+    contributor.ok(&["sync", "--push"]);
+    owner.ok(&["task", "create", "-p", "APP", "-t", "From upstream"]);
+    owner.ok(&["sync", "--push"]);
+    ([owner, contributor], upstream, fork)
+}
+
+fn titles(trail: &Trail) -> Vec<String> {
+    let mut titles: Vec<_> = trail
+        .json(&["task", "list"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| task["title"].as_str().unwrap().to_owned())
+        .collect();
+    titles.sort();
+    titles
+}
+
+#[test]
+fn sync_fetches_from_every_trail_fetch_remote_and_pushes_none() {
+    let (_owner, upstream, fork) = two_remotes();
+    let trail = Trail::default();
+    trail.git(&["remote", "add", "upstream", upstream.to_str().unwrap()]);
+    trail.git(&["remote", "add", "fork", fork.to_str().unwrap()]);
+    trail.git(&["config", "--add", "trail.fetch", "upstream"]);
+    trail.git(&["config", "--add", "trail.fetch", "fork"]);
+    let before = [store_refs(&trail, &upstream), store_refs(&trail, &fork)];
+
+    let synced = trail.json(&["sync"]);
+
+    assert_eq!(titles(&trail), ["From the fork", "From upstream", "Shared"]);
+    assert_eq!(synced["fetched"], serde_json::json!(["upstream", "fork"]));
+    assert!(synced.get("pushed_to").is_none(), "{synced}");
+    assert_eq!(
+        [store_refs(&trail, &upstream), store_refs(&trail, &fork)],
+        before
+    );
+}
+
+#[test]
+fn a_named_remote_is_fetched_in_place_of_trail_fetch() {
+    let (_owners, upstream, fork) = two_remotes();
+    let trail = Trail::default();
+    trail.git(&["remote", "add", "upstream", upstream.to_str().unwrap()]);
+    trail.git(&["remote", "add", "fork", fork.to_str().unwrap()]);
+    trail.git(&["config", "trail.fetch", "missing"]);
+    trail.git(&["config", "trail.push", "fork"]);
+    let before = store_refs(&trail, &fork);
+
+    trail.ok(&["sync", "upstream"]);
+
+    assert_eq!(titles(&trail), ["From upstream", "Shared"]);
+    assert_eq!(store_refs(&trail, &fork), before);
+}
+
+#[test]
+fn a_fetched_remote_with_other_data_stops_a_sync_before_any_change() {
+    let (_owner, upstream, _) = two_remotes();
+    let trail = Trail::default();
+    trail.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    trail.ok(&["sync"]);
+    let foreign = Trail::initialized();
+    let other = bare_remote(&foreign, "origin");
+    foreign.ok(&["sync", "--push"]);
+    trail.git(&["remote", "add", "other", other.to_str().unwrap()]);
+    trail.git(&["config", "--add", "trail.fetch", "origin"]);
+    trail.git(&["config", "--add", "trail.fetch", "other"]);
+    let origin = Trail::default();
+    origin.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    origin.ok(&["sync"]);
+    origin.ok(&["task", "create", "-p", "APP", "-t", "News"]);
+    origin.ok(&["sync", "--push"]);
+    let before = store_refs(&trail, &trail.dir);
+
+    let result = trail.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(
+        result.stderr.contains("Can't sync with Git remote `other`"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(store_refs(&trail, &trail.dir), before);
+}
+
+#[test]
+fn a_rejected_push_to_a_remote_that_is_not_fetched_says_how_to_bring_it_in() {
+    let (_owners, upstream, fork) = two_remotes();
+    let trail = Trail::default();
+    trail.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    trail.git(&["remote", "add", "fork", fork.to_str().unwrap()]);
+    trail.git(&["config", "trail.push", "fork"]);
+    trail.ok(&["sync"]);
+
+    let rejected = trail.run(&["sync", "--push"]);
+
+    assert_eq!(rejected.code, 1, "{}", rejected.stderr);
+    assert!(
+        rejected
+            .stderr
+            .contains("Run `trail sync fork --push` to bring in its changes and share yours."),
+        "{}",
+        rejected.stderr
+    );
+    trail.ok(&["sync", "fork", "--push"]);
+    assert_eq!(store_refs(&trail, &fork), store_refs(&trail, &trail.dir));
+}
+
+#[test]
+fn a_leftover_trail_remote_setting_stops_a_sync_and_says_what_replaced_it() {
+    let trail = Trail::initialized();
+    bare_remote(&trail, "origin");
+    trail.git(&["config", "trail.remote", "origin"]);
+
+    let result = trail.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert_eq!(
+        result.stderr,
+        "Error: Git setting `trail.remote` has been replaced by `trail.fetch` and `trail.push`\nHint: Remove it, then run `git config trail.fetch origin` and `git config trail.push origin`.\n"
+    );
+}
+
+#[test]
+fn a_bad_remote_name_in_a_sync_setting_names_the_setting() {
+    let trail = Trail::initialized();
+    for (key, value) in [
+        ("trail.fetch", "upstream, origin"),
+        ("trail.push", "bad name"),
+    ] {
+        trail.git(&["config", key, value]);
+
+        let result = trail.run(&["sync", "--push"]);
+
+        assert_eq!(result.code, 1, "{}", result.stderr);
+        assert!(
+            result.stderr.starts_with(&format!(
+                "Error: Git setting `{key}` isn't a valid remote name\n"
+            )),
+            "{}",
+            result.stderr
+        );
+        trail.git(&["config", "--unset", key]);
+    }
 }
 
 #[test]
@@ -159,14 +343,15 @@ fn init_then_sync_publishes_config_even_when_there_are_no_tasks_to_push() {
     let fresh = Trail::default();
     fresh.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
 
-    let report = local.json(&["sync"]);
+    let report = local.json(&["sync", "--push"]);
 
-    assert_eq!(report["remote"], "origin");
+    assert_eq!(report["fetched"], serde_json::json!(["origin"]));
+    assert_eq!(report["pushed_to"], "origin");
     assert_eq!(report["joined"], false);
     assert_eq!(report["pushed"], 1);
     let local_refs = store_refs(&local, &local.dir);
     assert_eq!(store_refs(&local, &upstream), local_refs);
-    assert_eq!(fresh.json(&["sync"])["joined"], true);
+    assert_eq!(fresh.json(&["sync", "--push"])["joined"], true);
     assert_eq!(store_refs(&fresh, &fresh.dir), local_refs);
     assert_eq!(fresh.json(&["task", "list"]), serde_json::json!([]));
 }
@@ -183,7 +368,7 @@ fn a_remote_with_trail_refs_but_no_config_cannot_be_joined_or_overwritten() {
     fresh.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
 
     for trail in [&local, &fresh] {
-        let result = trail.run(&["sync"]);
+        let result = trail.run(&["sync", "--push"]);
         assert_eq!(result.code, 1, "{}", result.stderr);
         assert!(result.stdout.is_empty());
         assert!(
@@ -205,7 +390,7 @@ fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     new_task(&local, "First");
-    local.ok(&["sync"]);
+    local.ok(&["sync", "--push"]);
     let before = store_refs(&local, &local.dir);
     assert_eq!(store_refs(&local, &upstream), before);
     local
@@ -217,7 +402,7 @@ fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
         "refs/trail/tasks",
     ]);
 
-    let report = local.json(&["sync"]);
+    let report = local.json(&["sync", "--push"]);
 
     assert_eq!(report["pushed"], 1);
     assert_eq!(store_refs(&local, &upstream), before);
@@ -229,11 +414,11 @@ fn an_up_to_date_sync_does_not_rebuild_a_missing_operation_index() {
     let trail = Trail::initialized();
     bare_remote(&trail, "origin");
     new_task(&trail, "First");
-    trail.ok(&["sync"]);
+    trail.ok(&["sync", "--push"]);
     let index = trail.dir.join(".git/trail/opindex");
     fs::remove_file(&index).unwrap();
 
-    let report = trail.json(&["sync"]);
+    let report = trail.json(&["sync", "--push"]);
 
     assert_eq!(report["integrated"], 0);
     assert_eq!(report["pushed"], 0);
@@ -245,12 +430,12 @@ fn a_failed_index_save_warns_once_even_when_sync_imports_and_integrates() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
-    local.ok(&["sync"]);
+    local.ok(&["sync", "--push"]);
     let other = Trail::default();
     other.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    other.ok(&["sync"]);
+    other.ok(&["sync", "--push"]);
     other.ok(&["project", "create", "OTHER", "--name", "Other"]);
-    other.ok(&["sync"]);
+    other.ok(&["sync", "--push"]);
     let file = local.dir.join(format!(".trail/tasks/APP/{task}.md"));
     let edited = fs::read_to_string(&file)
         .unwrap()
@@ -260,7 +445,7 @@ fn a_failed_index_save_warns_once_even_when_sync_imports_and_integrates() {
     fs::remove_file(&index).unwrap();
     fs::create_dir(&index).unwrap();
 
-    let run = local.run(&["sync"]);
+    let run = local.run(&["sync", "--push"]);
 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
@@ -283,12 +468,12 @@ fn adoption_and_fast_forward_record_tips_in_dependency_order() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
-    local.ok(&["sync"]);
+    local.ok(&["sync", "--push"]);
     let fresh = Trail::default();
     fresh.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
     let index = fresh.dir.join(".git/trail/opindex");
 
-    fresh.ok(&["sync"]);
+    fresh.ok(&["sync", "--push"]);
 
     let adopted = fs::read_to_string(&index).unwrap();
     let tips: Vec<_> = adopted
@@ -302,10 +487,10 @@ fn adoption_and_fast_forward_record_tips_in_dependency_order() {
         ["identity", "project", "task"]
     );
     local.ok(&["task", "update", &task, "--priority", "HIGH"]);
-    local.ok(&["sync"]);
+    local.ok(&["sync", "--push"]);
     let expected = local.git(&["rev-parse", "refs/trail/tasks"]);
 
-    fresh.ok(&["sync"]);
+    fresh.ok(&["sync", "--push"]);
 
     let index = fs::read_to_string(index).unwrap();
     assert!(
@@ -320,10 +505,10 @@ fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
-    local.ok(&["sync"]);
+    local.ok(&["sync", "--push"]);
     let rival = Trail::default();
     rival.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    rival.ok(&["sync"]);
+    rival.ok(&["sync", "--push"]);
     rival.ok(&["task", "update", &task, "--desc", "Rival change"]);
     rival.git(&["push", "origin", "refs/trail/tasks:refs/race/tasks"]);
     let rival_tip = rival.git(&["rev-parse", "refs/trail/tasks"]);
@@ -349,7 +534,7 @@ fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
         "echo 'Accepted the project update' >&2",
     );
 
-    let result = local.run(&["-f", "json", "sync"]);
+    let result = local.run(&["-f", "json", "sync", "--push"]);
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(result.stdout.is_empty());
@@ -361,7 +546,7 @@ fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
             "1: Git ref `refs/trail/tasks`: [rejected] (fetch first)\n",
             "2: remote: Accepted the project update\n",
             "Shared Git ref `refs/trail/projects`.\n",
-            "Hint: Git remote `origin` changed. Run `trail sync origin` again to bring in its changes.\n",
+            "Hint: Git remote `origin` changed. Run `trail sync origin --push` to bring in its changes and share yours.\n",
         )
     );
     assert_eq!(fs::read_to_string(calls).unwrap(), "push\n");
@@ -381,7 +566,7 @@ fn a_failed_fetch_prints_the_git_diagnostic_without_json_output() {
     let local = Trail::initialized();
     local.git(&["remote", "add", "origin", "../missing.git"]);
 
-    let result = local.run(&["-f", "json", "sync"]);
+    let result = local.run(&["-f", "json", "sync", "--push"]);
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(result.stdout.is_empty());
@@ -410,7 +595,7 @@ fn a_remote_hook_refusal_keeps_the_servers_reason_instead_of_a_retry_hint() {
         "echo 'Ask a maintainer' >&2; exit 1",
     );
 
-    let result = local.run(&["sync"]);
+    let result = local.run(&["sync", "--push"]);
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(result.stdout.is_empty());
@@ -437,7 +622,7 @@ fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
     let key = new_task(&ours, "First");
     let task = ours.json(&["task", "show", &key]);
     let entity = task["id"].as_str().unwrap().parse().unwrap();
-    ours.ok(&["sync"]);
+    ours.ok(&["sync", "--push"]);
     let theirs = Trail::default();
     theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
     theirs.ok(&["sync"]);
@@ -459,7 +644,7 @@ fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
     let local_before = store_refs(&ours, &ours.dir);
     let remote_before = store_refs(&ours, &upstream);
 
-    let result = ours.run(&["sync"]);
+    let result = ours.run(&["sync", "--push"]);
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(result.stdout.is_empty());
@@ -476,15 +661,15 @@ fn sync_records_and_indexes_the_conflict_found_in_a_two_sided_merge() {
     let ours = Trail::initialized();
     let upstream = bare_remote(&ours, "origin");
     let task = new_task(&ours, "First");
-    ours.ok(&["sync"]);
+    ours.ok(&["sync", "--push"]);
     let theirs = Trail::default();
     theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    theirs.ok(&["sync"]);
+    theirs.ok(&["sync", "--push"]);
     ours.ok(&["task", "update", &task, "--priority", "HIGH"]);
     theirs.ok(&["task", "update", &task, "--priority", "LOW"]);
-    theirs.ok(&["sync"]);
+    theirs.ok(&["sync", "--push"]);
 
-    ours.ok(&["sync"]);
+    ours.ok(&["sync", "--push"]);
 
     let shown = ours.json(&["task", "show", &task]);
     assert_eq!(shown["conflicts"].as_array().unwrap().len(), 1);

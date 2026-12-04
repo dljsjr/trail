@@ -1,12 +1,45 @@
 use trail_commands::{
     Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Detail, Envelope,
-    FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
+    FieldValue, Label, ProjectView, Set, SyncReport, TargetPart, TaskView,
 };
 use trail_jcs::Value;
+use trail_layout::RemoteName;
 use trail_payload::ConflictKind;
 use trail_schema::RelationType;
 
 use crate::{field, json, relations};
+
+pub fn synced(report: &SyncReport) -> String {
+    let from = remotes(&report.fetched);
+    let brought = if report.joined {
+        format!("Joined the Trail data on {from}.")
+    } else if report.integrated == 0 {
+        format!("Trail data is up to date with {from}.")
+    } else {
+        format!("Synced Trail data with {from}.")
+    };
+    let Some(destination) = &report.pushed_to else {
+        return brought;
+    };
+    let shared = if report.pushed == 0 {
+        format!("Git remote `{destination}` already has this Trail data.")
+    } else {
+        format!("Pushed Trail data to Git remote `{destination}`.")
+    };
+    format!("{brought}\n{shared}")
+}
+
+/// ``Git remote `a` ``, or ``Git remotes `a` and `b` ``.
+fn remotes(names: &[RemoteName]) -> String {
+    let quoted: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
+    match quoted.as_slice() {
+        [others @ .., last] if others.len() > 1 => {
+            format!("Git remotes {}, and {last}", others.join(", "))
+        }
+        [first, second] => format!("Git remotes {first} and {second}"),
+        names => format!("Git remote {}", names.concat()),
+    }
+}
 
 pub fn task(task: &TaskView) -> String {
     let stored = |name| field(&task.fields, name).map(shown);

@@ -36,10 +36,13 @@ pub struct Cli {
 pub enum Command {
     /// Set up Trail in this repository
     Init,
-    /// Share Trail data with a Git remote
+    /// Bring in Trail data from Git remotes, and share it with --push
     Sync {
-        /// Git remote [default: the Git setting trail.remote, or origin]
+        /// Fetch from this Git remote instead [default: the Git setting trail.fetch, or origin]
         remote: Option<RemoteName>,
+        /// Also push to the Git remote in the Git setting trail.push [default: origin]
+        #[arg(long)]
+        push: bool,
     },
     /// Create, list, and show projects
     #[command(subcommand)]

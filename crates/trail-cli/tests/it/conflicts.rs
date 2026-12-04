@@ -736,9 +736,9 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
         &trail.dir,
         &["remote", "add", "origin", remote.to_str().unwrap()],
     );
-    trail.ok(&["sync"]);
+    trail.ok(&["sync", "--push"]);
     let linked = trail.fixture.git_worktree(&trail.dir, "linked");
-    run(&linked, &["sync"]);
+    run(&linked, &["sync", "--push"]);
     let original = read_file(&linked);
     assert!(original.contains("memo: Original\n"));
     assert!(original.ends_with("\n\nOriginal body\n"));
@@ -748,7 +748,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
         &["clone", "-q", remote.to_str().unwrap(), "other"],
     );
     let other = trail.fixture.root().join("other");
-    run(&other, &["sync"]);
+    run(&other, &["sync", "--push"]);
     for (dir, side) in [(&trail.dir, "Alpha"), (&other, "Beta")] {
         let edited = read_file(dir)
             .replace("memo: Original\n", &format!("memo: {side}\n"))
@@ -756,9 +756,9 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
         std::fs::write(dir.join(&path), edited).unwrap();
         run(dir, &["task", "show", key]);
     }
-    trail.ok(&["sync"]);
-    run(&other, &["sync"]);
-    trail.ok(&["sync"]);
+    trail.ok(&["sync", "--push"]);
+    run(&other, &["sync", "--push"]);
+    trail.ok(&["sync", "--push"]);
     let conflicts = trail.json(&["task", "show", key])["conflicts"].clone();
     assert_eq!(conflicts.as_array().unwrap().len(), 2);
     assert_eq!(read_file(&linked), original);

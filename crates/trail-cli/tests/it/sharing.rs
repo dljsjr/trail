@@ -12,14 +12,14 @@ fn git_jj_and_a_fork_converge_through_the_sync_command() {
     let git = Trail::initialized();
     let upstream = bare_remote(&git, "origin");
     let task = new_task(&git, "First");
-    git.ok(&["sync"]);
+    git.ok(&["sync", "--push"]);
     let colocated = clone_from(&upstream, Some("--colocate"));
-    colocated.ok(&["sync"]);
+    colocated.ok(&["sync", "--push"]);
     git.ok(&["task", "update", &task, "--priority", "HIGH"]);
     colocated.ok(&["task", "update", &task, "--desc", "Body from jj"]);
-    git.ok(&["sync"]);
-    colocated.ok(&["sync"]);
-    git.ok(&["sync"]);
+    git.ok(&["sync", "--push"]);
+    colocated.ok(&["sync", "--push"]);
+    git.ok(&["sync", "--push"]);
     let merged = git.json(&["task", "show", &task]);
     assert_eq!(merged["priority"], "HIGH");
     assert_eq!(merged["body"], "Body from jj");
@@ -37,14 +37,14 @@ fn git_jj_and_a_fork_converge_through_the_sync_command() {
     fork.git(&["remote", "add", "upstream", upstream.to_str().unwrap()]);
     fork.ok(&["sync", "upstream"]);
     fork.ok(&["task", "create", "-p", "APP", "-t", "From the fork"]);
-    fork.ok(&["sync"]);
+    fork.ok(&["sync", "--push"]);
 
     colocated.git(&["remote", "add", "fork", fork_path.to_str().unwrap()]);
     colocated.ok(&["sync", "fork"]);
-    colocated.ok(&["sync"]);
-    git.ok(&["sync"]);
+    colocated.ok(&["sync", "--push"]);
+    git.ok(&["sync", "--push"]);
     let non_colocated = clone_from(&upstream, Some("--no-colocate"));
-    non_colocated.ok(&["sync"]);
+    non_colocated.ok(&["sync", "--push"]);
 
     let expected = fork.json(&["task", "list"]);
     assert_eq!(expected.as_array().unwrap().len(), 2);
@@ -104,7 +104,7 @@ fn fetch_and_push_both_run_outside_the_store_lock() {
         ]);
     }
 
-    trail.ok(&["sync"]);
+    trail.ok(&["sync", "--push"]);
 
     assert_eq!(
         fs::read_to_string(calls).unwrap(),
