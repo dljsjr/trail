@@ -136,7 +136,7 @@ pub fn tasks(tasks: &[TaskView]) -> String {
     let rows = tasks
         .iter()
         .map(|task| {
-            vec![
+            [
                 task.key.clone(),
                 task.kind.as_str().to_owned(),
                 task.status.as_str().to_owned(),
@@ -277,7 +277,7 @@ pub fn projects(projects: &[ProjectView]) -> String {
                 .map(|line| line.as_str())
                 .collect::<Vec<_>>()
                 .join(" - ");
-            vec![project.key.as_str().to_owned(), summary]
+            [project.key.as_str().to_owned(), summary]
         })
         .collect();
     table(rows, "No projects found.")
@@ -310,17 +310,20 @@ fn page<'a>(
 }
 
 /// Pads every column but the last to the widest cell of its column.
-fn table(rows: Vec<Vec<String>>, empty: &str) -> String {
-    let Some(columns) = rows.first().map(Vec::len) else {
+fn table<const COLUMNS: usize>(rows: Vec<[String; COLUMNS]>, empty: &str) -> String {
+    if rows.is_empty() {
         return empty.to_owned();
-    };
-    let widths: Vec<usize> = (0..columns)
-        .map(|column| rows.iter().map(|row| row[column].len()).max().unwrap_or(0))
-        .collect();
+    }
+    let mut widths = [0; COLUMNS];
+    for row in &rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.len());
+        }
+    }
     rows.iter()
         .map(|row| {
             row.iter()
-                .zip(&widths)
+                .zip(widths)
                 .map(|(cell, width)| format!("{cell:<width$}"))
                 .collect::<Vec<_>>()
                 .join("  ")
