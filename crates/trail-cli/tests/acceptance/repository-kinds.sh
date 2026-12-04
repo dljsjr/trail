@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Acceptance test of tasks in each repository kind.
 # Usage: TRAIL=/path/to/trail sh repository-kinds.sh
-# `trail` on PATH is the legacy CLI, so the new binary is passed in.
+# The binary under test is passed in, so whatever `trail` is on PATH never runs.
 set -eu
 : "${TRAIL:?set TRAIL to the new trail binary}"
 work=$(mktemp -d)

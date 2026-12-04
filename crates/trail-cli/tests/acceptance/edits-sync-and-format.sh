@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Acceptance test of rejected edits, sync, and the stored format.
 # Usage: TRAIL=/path/to/trail sh edits-sync-and-format.sh
-# `trail` on PATH is the legacy CLI, so the new binary is passed in.
+# The binary under test is passed in, so whatever `trail` is on PATH never runs.
 # The check of data from a newer Trail runs last: it breaks its repository.
 set -eu
 : "${TRAIL:?set TRAIL to the new trail binary}"
