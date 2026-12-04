@@ -336,47 +336,6 @@ fn a_bad_assignee_names_the_value_and_the_two_forms() {
 }
 
 #[test]
-fn every_argument_in_every_help_text_has_a_description() {
-    let trail = Trail::default();
-    let commands: &[&[&str]] = &[
-        &["--help"],
-        &["init", "--help"],
-        &["project", "--help"],
-        &["project", "create", "--help"],
-        &["project", "list", "--help"],
-        &["project", "show", "--help"],
-        &["task", "--help"],
-        &["task", "create", "--help"],
-        &["task", "show", "--help"],
-        &["task", "list", "--help"],
-        &["task", "update", "--help"],
-        &["task", "pickup", "--help"],
-        &["task", "complete", "--help"],
-        &["task", "reopen", "--help"],
-    ];
-    for args in commands {
-        let run = trail.run_in(trail.fixture.root(), args);
-        let mut in_list = false;
-        for line in run.stdout.lines() {
-            if line.is_empty() || !line.starts_with(' ') {
-                in_list = line.ends_with(':') && line != "Usage:";
-                continue;
-            }
-            if in_list {
-                let description = line
-                    .trim_start()
-                    .split_once("  ")
-                    .map(|(_, rest)| rest.trim());
-                assert!(
-                    description.is_some_and(|text| !text.is_empty()),
-                    "{args:?}: no description for {line:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn the_command_list_describes_each_command_in_plain_words() {
     let trail = Trail::default();
 

@@ -203,3 +203,47 @@ fn status(input: &str) -> Result<TaskStatus, UnknownValue> {
 fn resolution(input: &str) -> Result<TaskResolution, UnknownValue> {
     SCHEMA.parse_task_resolution(input)
 }
+
+#[cfg(test)]
+mod tests {
+    use clap::{Command, CommandFactory};
+
+    use super::Cli;
+
+    /// `command` and every command below it, each with the words that name it.
+    fn walk(command: &Command, name: String, found: &mut Vec<(String, Command)>) {
+        for below in command.get_subcommands() {
+            walk(below, format!("{name} {}", below.get_name()), found);
+        }
+        found.push((name, command.clone()));
+    }
+
+    #[test]
+    fn every_command_and_argument_in_the_help_has_a_description() {
+        let mut cli = Cli::command();
+        cli.build();
+        let mut commands = Vec::new();
+        walk(&cli, "trail".to_owned(), &mut commands);
+
+        let names: Vec<_> = commands.iter().map(|(name, _)| name.as_str()).collect();
+        for expected in ["trail sync", "trail task history", "trail project show"] {
+            assert!(names.contains(&expected), "{names:?}");
+        }
+        for (name, command) in &commands {
+            let described = |text: Option<&clap::builder::StyledStr>| {
+                text.is_some_and(|text| !text.to_string().trim().is_empty())
+            };
+            assert!(
+                described(command.get_about()),
+                "no description for `{name}`"
+            );
+            for argument in command.get_arguments() {
+                assert!(
+                    described(argument.get_help()),
+                    "no description for `{name}` argument `{}`",
+                    argument.get_id()
+                );
+            }
+        }
+    }
+}
