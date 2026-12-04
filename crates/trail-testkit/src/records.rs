@@ -113,7 +113,7 @@ fn extend(logs: &mut Logs, ours: &Snapshot<'_>, records: Vec<Record>) {
     }
 }
 
-/// Commits `logs` over the tree of `old` and moves the entity ref there.
+/// Commits `logs` over the tree of `old` and moves the data ref there.
 fn move_to_commit(
     backend: &Git,
     guard: &Guard,

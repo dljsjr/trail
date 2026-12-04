@@ -54,8 +54,8 @@ impl OpIndex {
         Ok(index)
     }
 
-    /// Takes in what moved the ref of `ty` to `tip`: a fast-forward, an
-    /// adoption, or a merge.
+    /// Takes in what moved the data ref to `tip`: a fast-forward, an adoption,
+    /// or a merge.
     pub fn moved(&mut self, store: &Store, tip: ObjectId) -> Result<(), Error> {
         if self.advance(store, tip)? {
             self.save();

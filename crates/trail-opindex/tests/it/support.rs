@@ -58,7 +58,7 @@ impl History {
         self.write(None, &[create()], &mut ()).remove(0)
     }
 
-    /// Writes one change for each body text, in one commit on the tasks ref.
+    /// Writes one change for each body text, in one commit.
     pub fn change(&self, task: EntityId, bodies: &[&str]) -> Vec<Record> {
         let changes: Vec<_> = bodies.iter().map(|text| body(text)).collect();
         self.write(Some(task), &changes, &mut ())
@@ -77,7 +77,7 @@ impl History {
         records
     }
 
-    /// Points the tasks ref at `commit`, as a rewrite of its history does.
+    /// Points the data ref at `commit`, as a rewrite of its history does.
     pub fn reset(&self, commit: Id) {
         let backend = open(&self.repository);
         let guard = backend.lock(|_| {}).unwrap();

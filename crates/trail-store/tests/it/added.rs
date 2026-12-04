@@ -40,7 +40,7 @@ fn body(text: &str) -> NewOperation {
     operation(OpKind::SetBody, &format!(r#"{{"body":"{text}"}}"#))
 }
 
-/// Commits one command on the tasks ref and returns the new tip and what it
+/// Commits one command on the data ref and returns the new tip and what it
 /// appended.
 fn commit(
     store: &Store,
