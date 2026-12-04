@@ -1,8 +1,7 @@
 use trail_jcs::Value;
+use trail_one_line::{InvalidTitle, Title};
 use trail_payload::FieldName;
-use trail_schema::{Schema, UnknownValue};
-
-use crate::Title;
+use trail_schema::{Schema, UnknownValue, fields};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FieldValueError {
@@ -13,7 +12,7 @@ pub enum FieldValueError {
     #[error("The value isn't in Trail's vocabulary")]
     Schema(#[from] UnknownValue),
     #[error("The title isn't valid")]
-    Title(#[from] crate::InvalidTitle),
+    Title(#[from] InvalidTitle),
 }
 
 pub fn read_field(
@@ -22,22 +21,23 @@ pub fn read_field(
     schema: &Schema,
 ) -> Result<Value, FieldValueError> {
     if value == &Value::Null {
-        return if matches!(field.as_str(), "title" | "status" | "priority" | "reporter") {
+        return if fields::is_required_on_create(trail_op::EntityType::Task, field) {
             Err(FieldValueError::Required)
         } else {
             Ok(Value::Null)
         };
     }
-    let text = || match value {
-        Value::String(text) => Ok(text.as_str()),
-        _ => Err(FieldValueError::NotText),
-    };
-    let normalized = match field.as_str() {
-        "priority" => schema.parse_task_priority(text()?)?.as_str().to_owned(),
-        "status" => schema.parse_task_status(text()?)?.as_str().to_owned(),
-        "resolution" => schema.parse_task_resolution(text()?)?.as_str().to_owned(),
-        "title" => text()?.parse::<Title>()?.as_str().to_owned(),
-        "legacy_key" => text()?.to_owned(),
+    let text = || value.as_str().ok_or(FieldValueError::NotText);
+    let normalized = match field {
+        field if field == &fields::PRIORITY => {
+            schema.parse_task_priority(text()?)?.as_str().to_owned()
+        }
+        field if field == &fields::STATUS => schema.parse_task_status(text()?)?.as_str().to_owned(),
+        field if field == &fields::RESOLUTION => {
+            schema.parse_task_resolution(text()?)?.as_str().to_owned()
+        }
+        field if field == &fields::TITLE => text()?.parse::<Title>()?.as_str().to_owned(),
+        field if field == &fields::LEGACY_KEY => text()?.to_owned(),
         _ => return Ok(value.clone()),
     };
     Ok(Value::String(normalized))

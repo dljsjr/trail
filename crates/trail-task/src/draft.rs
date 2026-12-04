@@ -1,8 +1,9 @@
 use trail_id::EntityId;
+use trail_one_line::Title;
 use trail_payload::{Create, Placement};
-use trail_schema::{Schema, TaskKind, TaskPriority};
+use trail_schema::{Schema, TaskKind, TaskPriority, fields};
 
-use crate::{Body, Error, Title};
+use crate::{Body, Error};
 
 #[derive(Debug)]
 pub struct Draft {
@@ -32,7 +33,10 @@ impl Draft {
             if placement.project != project {
                 return Err(Error::ParentProject);
             }
-            if !schema.is_parent_kind(&placement.kind) {
+            if !schema
+                .stored_task_kind(&placement.kind)
+                .is_some_and(|kind| !schema.is_subtask(kind))
+            {
                 return Err(Error::ParentKind);
             }
         }
@@ -40,12 +44,12 @@ impl Draft {
             .priority
             .unwrap_or_else(|| schema.default_task_priority().clone());
         let fields = [
-            ("title", self.title.as_str().to_owned()),
-            ("status", schema.initial_status().as_str().to_owned()),
-            ("priority", priority.as_str().to_owned()),
-            ("reporter", reporter.to_string()),
+            (fields::TITLE, self.title.as_str().to_owned()),
+            (fields::STATUS, schema.initial_status().as_str().to_owned()),
+            (fields::PRIORITY, priority.as_str().to_owned()),
+            (fields::REPORTER, reporter.to_string()),
         ]
-        .map(|(field, text)| (crate::field(field), trail_jcs::Value::String(text)))
+        .map(|(field, text)| (field, trail_jcs::Value::String(text)))
         .into();
         Ok(Create {
             fields,

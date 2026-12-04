@@ -194,7 +194,7 @@ fn task_history(
     if let Some(initial) = body_revisions.next() {
         ops.push(body(initial)?);
     }
-    let title: trail_payload::FieldName = "title".parse()?;
+    let title = trail_schema::fields::TITLE;
     for revision in 1..=row.field_changes {
         let value = Value::String(format!("Benchmark task {task}: revision {revision}"));
         ops.push(op(

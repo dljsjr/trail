@@ -2,7 +2,8 @@ mod draft;
 mod edit;
 mod messages;
 
-use trail_task::{Body, Error, Title};
+use trail_one_line::Title;
+use trail_task::{Body, Error};
 
 #[test]
 fn body_preserves_empty_and_multiline_text_but_refuses_cr() {

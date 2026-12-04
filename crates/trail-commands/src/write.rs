@@ -4,7 +4,7 @@ use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::Schema;
+use trail_schema::{Schema, fields};
 use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
 
 use crate::{
@@ -129,10 +129,12 @@ impl<'a, 'store> Author<'a, 'store> {
                 .get(&id)
                 .ok_or(Error::MissingIdentity(id))?
                 .projection;
-            let (name, email) = match text(projection, "name") {
+            let (name, email) = match text(projection, &fields::NAME) {
                 Some(name) => (
                     name.to_owned(),
-                    text(projection, "email").unwrap_or_default().to_owned(),
+                    text(projection, &fields::EMAIL)
+                        .unwrap_or_default()
+                        .to_owned(),
                 ),
                 None => {
                     let user = config.user().map_err(Error::IdentityConfig)?;
@@ -199,7 +201,7 @@ pub(crate) struct LockedSession<'a, C, R> {
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
         self.state = State::read(self.store, self.schema)?;
-        let view = self.state.view(self.schema);
+        let view = self.state.view();
         let rejected = self
             .task_files
             .write(&view, Vec::new())

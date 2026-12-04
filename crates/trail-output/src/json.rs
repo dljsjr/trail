@@ -12,7 +12,7 @@ use trail_commands::{
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::{FieldName, Part};
-use trail_schema::Schema;
+use trail_schema::{Schema, fields};
 
 use crate::{field, relations};
 
@@ -83,10 +83,10 @@ pub fn task<'a>(task: &'a TaskView, schema: &Schema) -> TaskObject<'a> {
     TaskObject {
         key: &task.key,
         id: task.id.to_string(),
-        title: stored(&task.fields, "title"),
-        status: stored(&task.fields, "status"),
-        priority: stored(&task.fields, "priority"),
-        resolution: stored(&task.fields, "resolution"),
+        title: stored(&task.fields, &fields::TITLE),
+        status: stored(&task.fields, &fields::STATUS),
+        priority: stored(&task.fields, &fields::PRIORITY),
+        resolution: stored(&task.fields, &fields::RESOLUTION),
         kind: task.kind.as_deref(),
         project: task.project.as_ref().map(Label::full),
         parent: task.parent.as_ref().map(Label::full),
@@ -183,10 +183,10 @@ pub fn project(project: &ProjectView) -> ProjectObject<'_> {
     ProjectObject {
         id: project.id.to_string(),
         key: project.key.as_ref().map(ToString::to_string),
-        name: stored(&project.fields, "name"),
-        description: stored(&project.fields, "description"),
-        when_to_read: stored(&project.fields, "when_to_read"),
-        status: stored(&project.fields, "status"),
+        name: stored(&project.fields, &fields::NAME),
+        description: stored(&project.fields, &fields::DESCRIPTION),
+        when_to_read: stored(&project.fields, &fields::WHEN_TO_READ),
+        status: stored(&project.fields, &fields::STATUS),
         body: &project.body,
         created_at: project.created_at.map(|time| time.to_string()),
         updated_at: project.updated_at.map(|time| time.to_string()),
@@ -354,7 +354,7 @@ pub fn convert(value: &Value) -> Json {
     }
 }
 
-fn stored(fields: &BTreeMap<FieldName, Value>, name: &str) -> Option<Json> {
+fn stored(fields: &BTreeMap<FieldName, Value>, name: &FieldName) -> Option<Json> {
     field(fields, name)
         .filter(|value| !matches!(value, Value::Null))
         .map(convert)

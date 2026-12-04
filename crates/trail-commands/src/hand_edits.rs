@@ -60,7 +60,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn import_hand_edits(&mut self) -> Result<(), Error> {
         let tip_contents = self
             .task_files
-            .contents(&self.state.view(self.schema))
+            .contents(&self.state.view())
             .map_err(Error::CheckTaskFiles)?;
         let mut found = self.find_edits(&tip_contents)?;
         if let Some(HandEdits {
@@ -91,7 +91,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     let state = State::read_at(self.store, self.schema, base)?;
                     let contents = self
                         .task_files
-                        .contents(&state.view(self.schema))
+                        .contents(&state.view())
                         .map_err(Error::CheckTaskFiles)?;
                     entry.insert((state, contents));
                 }
@@ -125,7 +125,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         self.import(edits)?;
         let rejected = self
             .task_files
-            .write(&self.state.view(self.schema), checked)
+            .write(&self.state.view(), checked)
             .map_err(Error::CheckTaskFiles)?;
         reject(rejected, false)
     }
@@ -208,12 +208,7 @@ fn compare_file(
     if matches!(kind, FileKind::Task)
         && let Some((field, value)) = trail_task::plan_resolution_change(
             schema,
-            |key| {
-                latest
-                    .projection
-                    .fields
-                    .get(&key.parse().expect("known field name"))
-            },
+            |key| latest.projection.fields.get(key),
             assignments.iter().filter_map(|edit| match edit {
                 Assignment::Field { field, value } => Some((field, value)),
                 _ => None,

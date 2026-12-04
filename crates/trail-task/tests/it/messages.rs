@@ -1,6 +1,7 @@
 use std::error::Error as _;
 
-use trail_task::{Body, Error, Title};
+use trail_one_line::Title;
+use trail_task::{Body, Error};
 
 #[test]
 fn every_error_says_what_to_change() {

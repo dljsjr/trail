@@ -4,10 +4,11 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::TaskRef;
 use trail_log::Entry;
-use trail_op::{Source, Timestamp};
+use trail_op::{EntityType, Source, Timestamp};
 use trail_payload::{
     Assignment, ConflictPart, Create, FieldName, Payload, Placement, RelationType,
 };
+use trail_schema::fields;
 
 use crate::{
     Error, IdentityConfig, Label, Session, TaskFiles,
@@ -83,7 +84,6 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             tasks: state.task_keys(),
             identities: state.identity_labels(),
             state: &state,
-            schema: self.schema(),
         };
         Ok(state.tasks[&id]
             .log
@@ -97,7 +97,6 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
 /// Turns operations into changes that name things by their current labels.
 struct Reader<'a> {
     state: &'a State,
-    schema: &'a trail_schema::Schema,
     tasks: BTreeMap<EntityId, String>,
     identities: BTreeMap<EntityId, String>,
 }
@@ -170,7 +169,7 @@ impl Reader<'_> {
     }
 
     fn field(&self, name: &FieldName, value: &Value) -> Set {
-        let identity = if self.schema.task_identity_fields().contains(&name.as_str()) {
+        let identity = if fields::is_identity_reference(EntityType::Task, name) {
             identity_reference(value, &self.identities)
         } else {
             None

@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use trail_conflict_view::ConflictView as Stored;
 use trail_id::EntityId;
 use trail_log::ObservedConflict;
+use trail_op::EntityType;
 use trail_payload::{ConflictPart, FieldName};
+use trail_schema::fields;
 
 use crate::{FieldValue, state::identity_reference};
 
@@ -29,7 +31,7 @@ impl ConflictView {
 
 pub(crate) fn labeled(
     open: &[ObservedConflict],
-    identity_fields: &[&str],
+    entity_type: EntityType,
     identities: &BTreeMap<EntityId, String>,
 ) -> Vec<ConflictView> {
     trail_conflict_view::conflicts(open)
@@ -37,7 +39,7 @@ pub(crate) fn labeled(
         .map(|conflict| match conflict {
             Stored::Body(values) => ConflictView::Body(values),
             Stored::Field { name, values } => {
-                let known_identity_field = identity_fields.contains(&name.as_str());
+                let known_identity_field = fields::is_identity_reference(entity_type, &name);
                 let values = values.map(|value| {
                     if known_identity_field
                         && let Some(label) = identity_reference(&value, identities)

@@ -128,7 +128,7 @@ fn parse_frontmatter(
         let invalid_value = invalid_value(line_number, name);
         let relation = relation_types
             .iter()
-            .any(|relation| relation.as_str() == name);
+            .any(|relation| relation.as_ref() == &key);
         let entry = match Slot::of(name, ty == EntityType::Task, relation) {
             Slot::Relation(_) => match scalar::list(value).map_err(invalid_value)? {
                 scalar::List::Block => {

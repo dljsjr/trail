@@ -125,6 +125,6 @@ fn relations(task: &TaskView, schema: &Schema) -> Vec<(RelationType, Vec<String>
         .collect()
 }
 
-fn field<'a>(fields: &'a BTreeMap<FieldName, Value>, name: &str) -> Option<&'a Value> {
-    fields.get(&name.parse().expect("known field names are valid"))
+fn field<'a>(fields: &'a BTreeMap<FieldName, Value>, name: &FieldName) -> Option<&'a Value> {
+    fields.get(name)
 }

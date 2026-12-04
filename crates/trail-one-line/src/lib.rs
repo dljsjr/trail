@@ -1,3 +1,7 @@
+mod title;
+
+pub use title::{InvalidTitle, Title};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OneLine(String);
 

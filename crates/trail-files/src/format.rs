@@ -6,7 +6,8 @@ use trail_file_format::{ConflictBlock, ProjectFile, TaskFile};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{ProjectKey, unique_prefixes};
-use trail_payload::{FieldName, RelationType};
+use trail_payload::RelationType;
+use trail_schema::fields;
 
 use crate::{Error, conflicts::conflict_block};
 
@@ -60,10 +61,13 @@ fn file_contents(
 fn task_file(task: &TaskView) -> Option<(String, TaskFile)> {
     let project = task.project.as_ref()?;
     let mut fields = task.fields.clone();
-    let title = fields.remove(&field_name("title")).unwrap_or(Value::Null);
-    for (name, label) in [("assignee", &task.assignee), ("reporter", &task.reporter)] {
+    let title = fields.remove(&fields::TITLE).unwrap_or(Value::Null);
+    for (name, label) in [
+        (fields::ASSIGNEE, &task.assignee),
+        (fields::REPORTER, &task.reporter),
+    ] {
         if let Some(label) = label {
-            fields.insert(field_name(name), Value::String(label.full()));
+            fields.insert(name, Value::String(label.full()));
         }
     }
     let mut relations: BTreeMap<&RelationType, Vec<String>> = BTreeMap::new();
@@ -89,10 +93,6 @@ fn task_file(task: &TaskView) -> Option<(String, TaskFile)> {
         conflicts: task.conflicts.iter().map(conflict_block).collect(),
     };
     Some((project.full(), file))
-}
-
-fn field_name(name: &str) -> FieldName {
-    name.parse().expect("a fixed field name is valid")
 }
 
 /// `PROJECT.md`, or `PROJECT-<prefix>.md` when other projects share the key.

@@ -83,11 +83,17 @@ impl AsRef<Name> for RelationType {
     }
 }
 
+impl From<Name> for RelationType {
+    fn from(name: Name) -> Self {
+        Self(name)
+    }
+}
+
 impl FromStr for RelationType {
     type Err = InvalidName;
 
     fn from_str(text: &str) -> Result<Self, InvalidName> {
-        text.parse().map(RelationType)
+        text.parse::<Name>().map(Self::from)
     }
 }
 

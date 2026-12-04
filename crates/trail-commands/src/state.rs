@@ -8,8 +8,9 @@ use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_layout::Tips;
 use trail_log::Log;
 use trail_op::EntityType;
+use trail_payload::FieldName;
 use trail_projection::{Projection, project};
-use trail_schema::Schema;
+use trail_schema::{Schema, fields};
 use trail_store::{Snapshot, Store};
 
 use crate::{
@@ -70,7 +71,7 @@ impl State {
         let project_keys = projects
             .iter()
             .filter_map(|(&id, project)| {
-                Some((id, text(&project.projection, "key")?.parse().ok()?))
+                Some((id, text(&project.projection, &fields::KEY)?.parse().ok()?))
             })
             .collect();
         Ok(Self {
@@ -110,7 +111,7 @@ impl State {
                         .placement
                         .as_ref()
                         .and_then(|p| self.project_keys.get(&p.project)),
-                    legacy_key: text(task, "legacy_key"),
+                    legacy_key: text(task, &fields::LEGACY_KEY),
                 }
             })
             .collect()
@@ -127,7 +128,7 @@ impl State {
         }
     }
 
-    pub fn view(&self, schema: &Schema) -> StoreView {
+    pub fn view(&self) -> StoreView {
         let keys = self.task_keys();
         let identities = self.identity_labels();
         let tasks = self
@@ -140,7 +141,7 @@ impl State {
                     &identities,
                     labeled(
                         &task.projection.open_conflicts,
-                        schema.task_identity_fields(),
+                        EntityType::Task,
                         &identities,
                     ),
                 )
@@ -152,7 +153,11 @@ impl State {
             .map(|project| {
                 self.project_view(
                     &project.projection,
-                    labeled(&project.projection.open_conflicts, &[], &identities),
+                    labeled(
+                        &project.projection.open_conflicts,
+                        EntityType::Project,
+                        &identities,
+                    ),
                 )
             })
             .collect();
@@ -171,8 +176,8 @@ impl State {
             .iter()
             .map(|(&id, identity)| IdentityNames {
                 id,
-                name: text(&identity.projection, "name"),
-                aliases: strings(&identity.projection, "aliases"),
+                name: text(&identity.projection, &fields::NAME),
+                aliases: strings(&identity.projection, &fields::ALIASES),
             })
             .collect();
         Identities::new(known, self.minimum)
@@ -194,10 +199,7 @@ impl State {
         identities: &BTreeMap<EntityId, String>,
         conflicts: Vec<ConflictView>,
     ) -> TaskView {
-        let identity_label = |name: &str| {
-            let name = name.parse().expect("known field names are valid");
-            identity_reference(task.fields.get(&name)?, identities)
-        };
+        let identity_label = |name| identity_reference(task.fields.get(&name)?, identities);
         TaskView {
             id: task.entity,
             key: keys[&task.entity].clone(),
@@ -211,8 +213,8 @@ impl State {
                 .as_ref()
                 .and_then(|p| p.parent)
                 .map(|id| task_label(id, keys)),
-            assignee: identity_label("assignee"),
-            reporter: identity_label("reporter"),
+            assignee: identity_label(fields::ASSIGNEE),
+            reporter: identity_label(fields::REPORTER),
             fields: task.fields.clone(),
             body: task.body.clone(),
             relations: task
@@ -254,10 +256,7 @@ pub(crate) fn identity_reference(
     value: &Value,
     names: &BTreeMap<EntityId, String>,
 ) -> Option<Label> {
-    let Value::String(text) = value else {
-        return None;
-    };
-    let id = text.parse().ok()?;
+    let id = value.as_str()?.parse().ok()?;
     Some(Label {
         id,
         name: names.get(&id).cloned(),
@@ -285,30 +284,14 @@ fn load(
         .collect()
 }
 
-pub(crate) fn text<'a>(projection: &'a Projection, field: &str) -> Option<&'a str> {
-    match projection
-        .fields
-        .get(&field.parse().expect("known field names are valid"))
-    {
-        Some(Value::String(value)) => Some(value),
-        _ => None,
-    }
+pub(crate) fn text<'a>(projection: &'a Projection, field: &FieldName) -> Option<&'a str> {
+    projection.fields.get(field)?.as_str()
 }
 
 /// The strings of a field that holds a list of them.
-fn strings<'a>(projection: &'a Projection, field: &str) -> Vec<&'a str> {
-    let value = projection
-        .fields
-        .iter()
-        .find_map(|(name, value)| (name.as_str() == field).then_some(value));
-    match value {
-        Some(Value::Array(values)) => values
-            .iter()
-            .filter_map(|value| match value {
-                Value::String(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect(),
+fn strings<'a>(projection: &'a Projection, field: &FieldName) -> Vec<&'a str> {
+    match projection.fields.get(field) {
+        Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).collect(),
         _ => Vec::new(),
     }
 }

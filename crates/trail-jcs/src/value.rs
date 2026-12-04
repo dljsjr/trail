@@ -12,6 +12,15 @@ pub enum Value {
     Object(Object),
 }
 
+impl Value {
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
 const MAX_SAFE_INTEGER: u64 = SpecInt::MAX;
 
 /// A finite IEEE 754 double, the only kind of number that I-JSON and JCS allow.

@@ -21,14 +21,13 @@ fn parsers_reject_words_outside_the_requested_set() {
 fn only_stored_members_of_the_closed_set_are_closed() {
     let schema = Schema::format_1();
 
-    assert!(schema.is_closed(Some("COMPLETE")));
-    for status in [
-        None,
-        Some("NEEDS REVIEW"),
-        Some("complete"),
-        Some("CANCELLED"),
-    ] {
-        assert!(!schema.is_closed(status), "{status:?} is open");
+    assert!(schema.is_closed(schema.stored_task_status("COMPLETE").unwrap()));
+    for word in ["NEEDS REVIEW", "complete", "CANCELLED"] {
+        let status = schema.stored_task_status(word);
+        assert!(
+            !status.is_some_and(|status| schema.is_closed(status)),
+            "{word:?} is open"
+        );
     }
 }
 

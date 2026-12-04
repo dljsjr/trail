@@ -3,6 +3,7 @@ use std::fmt;
 use trail_jcs::Value;
 use trail_name_grammar::Name;
 use trail_payload::FieldName;
+use trail_schema::fields;
 
 use crate::{
     Error,
@@ -23,7 +24,7 @@ pub enum BlockPart {
 impl fmt::Display for BlockPart {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Field(name) if name.as_str() == "title" => f.write_str("title"),
+            Self::Field(name) if name == &fields::TITLE => name.fmt(f),
             Self::Field(name) => write!(f, "field {name}"),
             Self::Body => f.write_str("body"),
         }
@@ -110,13 +111,14 @@ fn read_snapshot<'a>(lines: &mut Lines<'a>, width: usize, title: &str) -> Option
 }
 
 fn read_part(title: &str) -> Option<BlockPart> {
-    let field = match title {
-        "title" => "title",
-        "body" => return Some(BlockPart::Body),
-        "field title" => return None,
-        _ => title.strip_prefix("field ")?,
-    };
-    field.parse().ok().map(BlockPart::Field)
+    if title == fields::TITLE.as_str() {
+        return Some(BlockPart::Field(fields::TITLE));
+    }
+    if title == "body" {
+        return Some(BlockPart::Body);
+    }
+    let field: FieldName = title.strip_prefix("field ")?.parse().ok()?;
+    (field != fields::TITLE).then_some(BlockPart::Field(field))
 }
 
 fn read_value(part: &BlockPart, lines: Vec<Line<'_>>, opening: usize) -> Result<BlockValue, Error> {

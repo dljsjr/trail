@@ -2008,6 +2008,8 @@ dependencies = [
  "trail-identity-labels",
  "trail-jcs",
  "trail-keys",
+ "trail-one-line",
+ "trail-op",
  "trail-payload",
  "trail-project",
  "trail-schema",
@@ -2032,6 +2034,7 @@ dependencies = [
  "trail-jcs",
  "trail-one-line",
  "trail-payload",
+ "trail-schema",
 ]
 
 [[package]]
@@ -2204,6 +2207,7 @@ dependencies = [
  "trail-jcs",
  "trail-keys",
  "trail-one-line",
+ "trail-op",
  "trail-payload",
  "trail-schema",
 ]
@@ -2289,6 +2293,8 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
+ "trail-one-line",
+ "trail-op",
  "trail-payload",
  "trail-schema",
 ]

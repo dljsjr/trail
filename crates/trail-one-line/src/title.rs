@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use trail_one_line::{Multiline, OneLine};
+use crate::{Multiline, OneLine};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Title(OneLine);

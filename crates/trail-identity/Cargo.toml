@@ -14,4 +14,5 @@ layer = "domain"
 thiserror.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-payload = { path = "../trail-payload" }
+trail-schema = { path = "../trail-schema" }
 trail-one-line = { path = "../trail-one-line" }

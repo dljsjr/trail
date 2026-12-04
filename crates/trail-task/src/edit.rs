@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 
 use trail_id::EntityId;
 use trail_jcs::Value;
+use trail_one_line::Title;
 use trail_payload::FieldName;
-use trail_schema::{Schema, TaskPriority, TaskResolution, TaskStatus};
+use trail_schema::{Schema, TaskPriority, TaskResolution, TaskStatus, fields};
 
-use crate::{Body, Error, Title, field};
+use crate::{Body, Error};
 
 #[derive(Debug, Default)]
 pub struct Changes {
@@ -65,24 +66,24 @@ impl Edit {
         };
         if let Some(status) = changes.status {
             if let Some(resolution) = resolution {
-                patch.set_text("resolution", resolution.as_str());
+                patch.set_text(fields::RESOLUTION, resolution.as_str());
             }
-            patch.set_text("status", status.as_str());
+            patch.set_text(fields::STATUS, status.as_str());
         }
         if let Some(title) = changes.title {
-            patch.set_text("title", title.as_str());
+            patch.set_text(fields::TITLE, title.as_str());
         }
         if let Some(priority) = changes.priority {
-            patch.set_text("priority", priority.as_str());
+            patch.set_text(fields::PRIORITY, priority.as_str());
         }
         if let Some(assignee) = changes.assignee {
             let value = assignee.map_or(Value::Null, |id| Value::String(id.to_string()));
-            patch.fields.push((field("assignee"), value));
+            patch.fields.push((fields::ASSIGNEE, value));
         }
         patch.body = changes.body.map(|body| body.0);
         if let Some(clear) = plan_resolution_change(
             schema,
-            |key| fields.get(&field(key)),
+            |key| fields.get(key),
             patch.fields.iter().map(|(field, value)| (field, value)),
         )? {
             patch.fields.insert(0, clear);
@@ -95,59 +96,53 @@ impl Edit {
 /// when a status change leaves the task open without requesting a resolution.
 pub fn plan_resolution_change<'a>(
     schema: &Schema,
-    current: impl Fn(&str) -> Option<&'a Value>,
+    current: impl Fn(&FieldName) -> Option<&'a Value>,
     changes: impl IntoIterator<Item = (&'a FieldName, &'a Value)>,
 ) -> Result<Option<(FieldName, Value)>, Error> {
     let (mut requested_status, mut requested_resolution) = (None, None);
     for (field, value) in changes {
-        match field.as_str() {
-            "status" => requested_status = Some(value),
-            "resolution" => requested_resolution = Some(value),
-            _ => {}
+        if field == &fields::STATUS {
+            requested_status = Some(value);
+        } else if field == &fields::RESOLUTION {
+            requested_resolution = Some(value);
         }
     }
     if requested_status.is_none() && requested_resolution.is_none() {
         return Ok(None);
     }
     let status = requested_status
-        .or_else(|| current("status"))
-        .and_then(text);
-    let resolution = current("resolution");
+        .or_else(|| current(&fields::STATUS))
+        .and_then(Value::as_str)
+        .and_then(|word| schema.stored_task_status(word));
+    let closed = status.is_some_and(|status| schema.is_closed(status));
+    let resolution = current(&fields::RESOLUTION);
     let clear = requested_status.is_some()
-        && !schema.is_closed(status)
+        && !closed
         && requested_resolution.is_none()
         && resolution.is_some();
     let next_resolution = if clear {
         None
     } else {
-        requested_resolution.or(resolution).and_then(text)
+        requested_resolution
+            .or(resolution)
+            .and_then(Value::as_str)
+            .and_then(|word| schema.stored_task_resolution(word))
     };
-    check_resolution(schema, status, next_resolution)?;
-    Ok(clear.then(|| (field("resolution"), Value::Null)))
+    check_resolution(closed, next_resolution)?;
+    Ok(clear.then_some((fields::RESOLUTION, Value::Null)))
 }
 
-fn check_resolution(
-    schema: &Schema,
-    status: Option<&str>,
-    resolution: Option<&str>,
-) -> Result<(), Error> {
-    match (schema.is_closed(status), resolution) {
-        (true, Some(word)) if schema.is_task_resolution(word) => Ok(()),
+fn check_resolution(closed: bool, resolution: Option<&TaskResolution>) -> Result<(), Error> {
+    match (closed, resolution) {
+        (true, Some(_)) => Ok(()),
         (true, _) => Err(Error::ResolutionRequired),
         (false, Some(_)) => Err(Error::ResolutionOnOpenTask),
         (false, None) => Ok(()),
     }
 }
 
-fn text(value: &Value) -> Option<&str> {
-    match value {
-        Value::String(word) => Some(word),
-        _ => None,
-    }
-}
-
 impl Patch {
-    fn set_text(&mut self, name: &str, value: &str) {
-        self.fields.push((field(name), Value::String(value.into())));
+    fn set_text(&mut self, name: FieldName, value: &str) {
+        self.fields.push((name, Value::String(value.into())));
     }
 }

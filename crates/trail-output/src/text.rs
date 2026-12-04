@@ -6,7 +6,7 @@ use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
 use trail_payload::RelationType;
-use trail_schema::Schema;
+use trail_schema::{Schema, fields};
 
 use crate::{field, json, relations};
 
@@ -43,7 +43,7 @@ fn remotes(names: &[RemoteName]) -> String {
 }
 
 pub fn task(task: &TaskView, schema: &Schema) -> String {
-    let stored = |name| field(&task.fields, name).map(shown);
+    let stored = |name| field(&task.fields, &name).map(shown);
     let relations: Vec<_> = relations(task, schema)
         .into_iter()
         .map(|(relation, peers)| {
@@ -52,9 +52,9 @@ pub fn task(task: &TaskView, schema: &Schema) -> String {
         })
         .collect();
     let mut facts = vec![
-        ("Status", stored("status")),
-        ("Priority", stored("priority")),
-        ("Resolution", stored("resolution")),
+        ("Status", stored(fields::STATUS)),
+        ("Priority", stored(fields::PRIORITY)),
+        ("Resolution", stored(fields::RESOLUTION)),
         ("Kind", task.kind.clone()),
         ("Project", task.project.as_ref().map(Label::full)),
         ("Parent", task.parent.as_ref().map(Label::full)),
@@ -71,7 +71,11 @@ pub fn task(task: &TaskView, schema: &Schema) -> String {
         ("Updated", task.updated_at.map(|time| time.to_string())),
     ]);
     page(
-        format!("{}: {}", task.key, stored("title").unwrap_or_default()),
+        format!(
+            "{}: {}",
+            task.key,
+            stored(fields::TITLE).unwrap_or_default()
+        ),
         facts,
         &task.body,
     )
@@ -131,13 +135,13 @@ pub fn tasks(tasks: &[TaskView]) -> String {
     let rows = tasks
         .iter()
         .map(|task| {
-            let stored = |name| field(&task.fields, name).map(shown).unwrap_or_default();
+            let stored = |name| field(&task.fields, &name).map(shown).unwrap_or_default();
             vec![
                 task.key.clone(),
                 task.kind.clone().unwrap_or_default(),
-                stored("status"),
-                stored("priority"),
-                stored("title"),
+                stored(fields::STATUS),
+                stored(fields::PRIORITY),
+                stored(fields::TITLE),
             ]
         })
         .collect();
@@ -234,17 +238,17 @@ fn member(name: &str, value: Option<&str>) -> Vec<String> {
 }
 
 pub fn project(project: &ProjectView) -> String {
-    let stored = |name| field(&project.fields, name).map(shown);
+    let stored = |name| field(&project.fields, &name).map(shown);
     page(
         format!(
             "{}: {}",
             project_key(project),
-            stored("name").unwrap_or_default()
+            stored(fields::NAME).unwrap_or_default()
         ),
         [
-            ("Description", stored("description")),
-            ("When to read", stored("when_to_read")),
-            ("Status", stored("status")),
+            ("Description", stored(fields::DESCRIPTION)),
+            ("When to read", stored(fields::WHEN_TO_READ)),
+            ("Status", stored(fields::STATUS)),
             ("Created", project.created_at.map(|time| time.to_string())),
             ("Updated", project.updated_at.map(|time| time.to_string())),
         ],
@@ -256,8 +260,8 @@ pub fn projects(projects: &[ProjectView]) -> String {
     let rows = projects
         .iter()
         .map(|project| {
-            let stored = |name| field(&project.fields, name).map(shown);
-            let summary = [stored("name"), stored("description")]
+            let stored = |name| field(&project.fields, &name).map(shown);
+            let summary = [stored(fields::NAME), stored(fields::DESCRIPTION)]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()

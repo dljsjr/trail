@@ -3,7 +3,7 @@ use trail_jcs::Value;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_op::EntityType;
 use trail_payload::Assignment;
-use trail_schema::{TaskResolution, TaskStatus};
+use trail_schema::{TaskResolution, TaskStatus, fields};
 use trail_task::{Changes, Draft, Edit, Patch};
 
 use crate::{
@@ -102,7 +102,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
 
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
         let (state, id) = self.read_task(task)?;
-        Ok(take_task(state.view(&self.schema), id))
+        Ok(take_task(state.view(), id))
     }
 
     pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
@@ -111,12 +111,20 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             .parent
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
-        let status = "status".parse().expect("status is a valid field name");
-        let mut tasks = state.view(&self.schema).tasks;
+        let mut tasks = state.view().tasks;
         tasks.retain(|task| {
-            filter.project.is_none_or(|key| task.project.as_ref().and_then(|project| state.project_keys.get(&project.id)) == Some(key))
-                && filter.status.is_none_or(|wanted| matches!(task.fields.get(&status), Some(Value::String(value)) if value == wanted.as_str()))
-                && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
+            filter.project.is_none_or(|key| {
+                task.project
+                    .as_ref()
+                    .and_then(|project| state.project_keys.get(&project.id))
+                    == Some(key)
+            }) && filter.status.is_none_or(|wanted| {
+                task.fields
+                    .get(&fields::STATUS)
+                    .and_then(Value::as_str)
+                    .and_then(|word| self.schema.stored_task_status(word))
+                    == Some(wanted)
+            }) && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         });
         tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
         Ok(tasks)

@@ -2,12 +2,10 @@
 
 pub mod fields;
 mod history;
-mod title;
 
 use trail_payload::{RelationType, relation_type};
 
 pub use history::{FieldError, LogError};
-pub use title::{InvalidTitle, Title};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("must be {accepted}")]
@@ -134,27 +132,12 @@ impl Schema {
         kind == &self.subtask_kind
     }
 
-    pub fn is_parent_kind(&self, stored_kind: &str) -> bool {
-        self.stored_task_kind(stored_kind)
-            .is_some_and(|kind| !self.is_subtask(kind))
-    }
-
-    pub fn is_task_resolution(&self, stored_resolution: &str) -> bool {
-        self.stored_task_resolution(stored_resolution).is_some()
-    }
-
     pub fn default_task_priority(&self) -> &TaskPriority {
         &self.default_priority
     }
 
-    pub fn is_closed(&self, stored_status: Option<&str>) -> bool {
-        self.closed_statuses
-            .iter()
-            .any(|status| Some(status.as_str()) == stored_status)
-    }
-
-    pub fn task_identity_fields(&self) -> &[&str] {
-        &["assignee", "reporter"]
+    pub fn is_closed(&self, status: &TaskStatus) -> bool {
+        self.closed_statuses.contains(status)
     }
 
     pub fn format_1() -> Self {

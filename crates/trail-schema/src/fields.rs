@@ -3,11 +3,11 @@ use std::{collections::BTreeSet, fmt};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
-use trail_one_line::OneLine;
+use trail_one_line::{OneLine, Title};
 use trail_op::EntityType;
 use trail_payload::{FieldName, field_name};
 
-use crate::{Schema, Title};
+use crate::Schema;
 
 pub const TITLE: FieldName = field_name!("title");
 pub const STATUS: FieldName = field_name!("status");
@@ -66,10 +66,7 @@ impl Form {
         if value == &Value::Null {
             return true;
         }
-        let text = match value {
-            Value::String(text) => Some(text.as_str()),
-            _ => None,
-        };
+        let text = value.as_str();
         match self {
             Self::Title => text.is_some_and(|text| text.parse::<Title>().is_ok()),
             Self::Text => text.is_some(),
@@ -145,6 +142,14 @@ static IDENTITY: [Field; 3] = [
 
 pub fn is_known(entity_type: EntityType, name: &str) -> bool {
     find(entity_type, name).is_some()
+}
+
+pub fn is_required_on_create(entity_type: EntityType, name: &FieldName) -> bool {
+    find(entity_type, name.as_str()).is_some_and(|field| field.required)
+}
+
+pub fn is_identity_reference(entity_type: EntityType, name: &FieldName) -> bool {
+    find(entity_type, name.as_str()).is_some_and(|field| field.form == Form::IdentityId)
 }
 
 pub(crate) fn find(entity_type: EntityType, name: &str) -> Option<&'static Field> {

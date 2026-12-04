@@ -3,6 +3,7 @@ use std::fmt;
 use trail_jcs::Value;
 use trail_one_line::OneLine;
 use trail_payload::Create;
+use trail_schema::fields;
 
 /// The Git setting that an identity comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,16 +60,12 @@ impl Identity {
     pub fn create(&self) -> Create {
         Create {
             fields: [
-                (field("name"), Value::String(self.name().into())),
-                (field("email"), Value::String(self.email().into())),
+                (fields::NAME, Value::String(self.name().into())),
+                (fields::EMAIL, Value::String(self.email().into())),
             ]
             .into(),
             body: String::new(),
             placement: None,
         }
     }
-}
-
-fn field(name: &str) -> trail_payload::FieldName {
-    name.parse().expect("known field names are valid")
 }

@@ -5,8 +5,9 @@ use trail_id::EntityId;
 use trail_identity_labels::{Identities, Unresolved};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, InvalidTaskRef, ResolveError};
+use trail_op::EntityType;
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
-use trail_schema::Schema;
+use trail_schema::{Schema, fields};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EditRefusal {
@@ -93,8 +94,9 @@ pub fn compare(
             }
         }
         FileKind::Project => {
-            let part = BlockPart::Field("key".parse().expect("known field name"));
-            let [edited, base, tip] = [edited, base, tip].map(|file| value_at(file, "key"));
+            let part = BlockPart::Field(fields::KEY);
+            let [edited, base, tip] =
+                [edited, base, tip].map(|file| value_at(file, fields::KEY.as_str()));
             if replaced.contains(&part) || changed(edited, base, tip) {
                 return Err(EditRefusal::ProjectKey);
             }
@@ -157,7 +159,7 @@ pub fn compare(
                     }),
             }?;
         let value = if matches!(context.kind, FileKind::Task)
-            && context.schema.task_identity_fields().contains(&key)
+            && fields::is_identity_reference(EntityType::Task, &field)
         {
             if !matches!(value, Value::String(_) | Value::Null) {
                 return Err(EditRefusal::IdentityValue(field));
@@ -265,7 +267,7 @@ fn relations(
     let mut relations = BTreeSet::new();
     for (name, entry) in file.frontmatter.iter() {
         let Entry::List(peers) = entry else { continue };
-        let relation: RelationType = name.as_str().parse().expect("parsed relation name");
+        let relation = RelationType::from(name.clone());
         for peer in peers {
             relations.insert(Relation {
                 relation: relation.clone(),
