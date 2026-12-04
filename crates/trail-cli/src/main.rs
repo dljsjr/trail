@@ -24,7 +24,7 @@ fn main() -> ExitCode {
     let schema = Arc::new(Schema::format_1());
     let cli = Cli::parse(&schema);
     let console = Rc::new(Console::default());
-    match run::run(cli, console.clone())
+    match run::run(cli, console.clone(), schema)
         .and_then(|output| writeln!(io::stdout(), "{output}").map_err(Error::Output))
     {
         Ok(()) => ExitCode::SUCCESS,

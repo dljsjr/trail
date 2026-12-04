@@ -102,7 +102,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
 
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
         let (state, id) = self.read_task(task)?;
-        Ok(take_task(state.view(), id))
+        Ok(take_task(state.view(&self.schema), id))
     }
 
     pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
@@ -112,7 +112,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
         let status = "status".parse().expect("status is a valid field name");
-        let mut tasks = state.view().tasks;
+        let mut tasks = state.view(&self.schema).tasks;
         tasks.retain(|task| {
             filter.project.is_none_or(|key| task.project.as_ref().and_then(|project| state.project_keys.get(&project.id)) == Some(key))
                 && filter.status.is_none_or(|wanted| matches!(task.fields.get(&status), Some(Value::String(value)) if value == wanted.as_str()))

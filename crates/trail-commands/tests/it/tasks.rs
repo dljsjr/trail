@@ -14,6 +14,7 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -185,13 +186,20 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     let app: ProjectKey = "APP".parse().unwrap();
     first.project_create(project("APP")).unwrap();
     let by_first = first.task_create(&app, None, draft("First")).unwrap();
     let store = trail_store::Store::open(repo.open()).unwrap();
-    let mut second = Session::open(store, CloneConfig::default(), (), Rc::new(()));
+    let mut second = Session::open(
+        store,
+        CloneConfig::default(),
+        (),
+        Rc::new(()),
+        crate::schema(),
+    );
     let by_second = second.task_create(&app, None, draft("Second")).unwrap();
 
     let by_first = second.task_show(&by_first.key.parse().unwrap()).unwrap();

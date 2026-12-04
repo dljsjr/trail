@@ -31,6 +31,7 @@ fn the_observer_hears_of_every_write_of_a_command() {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap()
     .observing(Box::new(writes.clone()));

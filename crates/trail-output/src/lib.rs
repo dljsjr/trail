@@ -55,24 +55,29 @@ impl Format {
         })
     }
 
-    pub fn task(self, task: &TaskView) -> Result<String, JsonError> {
+    pub fn task(self, task: &TaskView, schema: &Schema) -> Result<String, JsonError> {
         Ok(match self {
-            Self::Text => text::task(task),
-            Self::Json => write(&json::task(task))?,
+            Self::Text => text::task(task, schema),
+            Self::Json => write(&json::task(task, schema))?,
         })
     }
 
-    pub fn task_show(self, task: &TaskView) -> Result<String, JsonError> {
+    pub fn task_show(self, task: &TaskView, schema: &Schema) -> Result<String, JsonError> {
         Ok(match self {
-            Self::Text => text::task_show(task),
-            Self::Json => write(&json::task_show(task))?,
+            Self::Text => text::task_show(task, schema),
+            Self::Json => write(&json::task_show(task, schema))?,
         })
     }
 
-    pub fn tasks(self, tasks: &[TaskView]) -> Result<String, JsonError> {
+    pub fn tasks(self, tasks: &[TaskView], schema: &Schema) -> Result<String, JsonError> {
         Ok(match self {
             Self::Text => text::tasks(tasks),
-            Self::Json => write(&tasks.iter().map(json::task).collect::<Vec<_>>())?,
+            Self::Json => write(
+                &tasks
+                    .iter()
+                    .map(|task| json::task(task, schema))
+                    .collect::<Vec<_>>(),
+            )?,
         })
     }
 
@@ -103,8 +108,8 @@ fn write(shape: &impl Serialize) -> Result<String, JsonError> {
 }
 
 /// The keys of a task's peers, sorted, for each relation type of the schema.
-fn relations(task: &TaskView) -> Vec<(RelationType, Vec<String>)> {
-    Schema::format_1()
+fn relations(task: &TaskView, schema: &Schema) -> Vec<(RelationType, Vec<String>)> {
+    schema
         .relation_types()
         .iter()
         .map(|relation| {

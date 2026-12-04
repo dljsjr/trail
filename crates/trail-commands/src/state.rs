@@ -9,6 +9,7 @@ use trail_layout::Tips;
 use trail_log::Log;
 use trail_op::EntityType;
 use trail_projection::{Projection, project};
+use trail_schema::Schema;
 use trail_store::{Snapshot, Store};
 
 use crate::{
@@ -125,10 +126,9 @@ impl State {
         }
     }
 
-    pub fn view(&self) -> StoreView {
+    pub fn view(&self, schema: &Schema) -> StoreView {
         let keys = self.task_keys();
         let identities = self.identity_labels();
-        let schema = trail_schema::Schema::format_1();
         let tasks = self
             .tasks
             .values()

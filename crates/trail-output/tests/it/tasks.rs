@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 use trail_commands::{ConflictSides, ConflictView, FieldValue, Label, RelationView};
 use trail_jcs::Value as Stored;
 use trail_output::Format;
+use trail_schema::Schema;
 
 use crate::{TASK_ID, USER_ID, task};
 
@@ -11,7 +12,7 @@ fn parse(text: &str) -> Value {
 
 #[test]
 fn a_task_in_json_has_one_member_per_fact() {
-    let output = Format::Json.task(&task()).unwrap();
+    let output = Format::Json.task(&task(), &Schema::format_1()).unwrap();
 
     assert_eq!(
         parse(&output),
@@ -51,7 +52,7 @@ fn a_task_in_json_shows_values_of_another_type_as_stored() {
         name: Some("APP-ef01".into()),
     });
 
-    let output = parse(&Format::Json.task(&task).unwrap());
+    let output = parse(&Format::Json.task(&task, &Schema::format_1()).unwrap());
 
     assert_eq!(output["priority"], json!(true));
     assert_eq!(output["resolution"], json!([null]));
@@ -72,7 +73,7 @@ fn a_task_in_json_leaves_out_each_single_value_that_it_doesnt_have() {
     task.body = String::new();
 
     assert_eq!(
-        parse(&Format::Json.task_show(&task).unwrap()),
+        parse(&Format::Json.task_show(&task, &Schema::format_1()).unwrap()),
         json!({
             "key": "APP-abcd",
             "id": TASK_ID,
@@ -105,7 +106,11 @@ fn task_with_relations() -> trail_commands::TaskView {
 
 #[test]
 fn a_task_in_json_lists_the_keys_of_its_peers_by_relation_type() {
-    let output = parse(&Format::Json.task_show(&task_with_relations()).unwrap());
+    let output = parse(
+        &Format::Json
+            .task_show(&task_with_relations(), &Schema::format_1())
+            .unwrap(),
+    );
 
     assert_eq!(output["blocked_by"], json!(["APP-ef01", "OPS-ef01"]));
     assert_eq!(output["depends_on"], json!([]));
@@ -120,7 +125,7 @@ fn a_task_in_text_has_a_line_for_each_relation_type_with_peers() {
         name: Some("APP-0001".into()),
     });
 
-    let output = Format::Text.task_show(&task).unwrap();
+    let output = Format::Text.task_show(&task, &Schema::format_1()).unwrap();
 
     assert!(
         output.contains(&format!(
@@ -137,7 +142,7 @@ Assignee:"
 
 #[test]
 fn a_task_in_text_lists_its_facts_then_the_body() {
-    let output = Format::Text.task(&task()).unwrap();
+    let output = Format::Text.task(&task(), &Schema::format_1()).unwrap();
 
     assert_eq!(
         output,
@@ -173,7 +178,7 @@ fn a_task_in_text_names_its_parent_and_resolution_and_omits_unset_facts() {
         Stored::String("WONTFIX".into()),
     );
 
-    let output = Format::Text.task(&task).unwrap();
+    let output = Format::Text.task(&task, &Schema::format_1()).unwrap();
 
     assert!(output.contains("\nParent:     APP-ef01\n"), "{output}");
     assert!(output.contains("\nResolution: WONTFIX\n"), "{output}");
@@ -186,12 +191,19 @@ fn a_task_list_in_json_is_an_array_of_task_objects() {
     let mut second = task();
     second.key = "APP-ef01".into();
 
-    let output = parse(&Format::Json.tasks(&[task(), second]).unwrap());
+    let output = parse(
+        &Format::Json
+            .tasks(&[task(), second], &Schema::format_1())
+            .unwrap(),
+    );
 
     assert_eq!(output.as_array().unwrap().len(), 2);
     assert_eq!(output[0]["key"], json!("APP-abcd"));
     assert_eq!(output[1]["key"], json!("APP-ef01"));
-    assert_eq!(parse(&Format::Json.tasks(&[]).unwrap()), json!([]));
+    assert_eq!(
+        parse(&Format::Json.tasks(&[], &Schema::format_1()).unwrap()),
+        json!([])
+    );
 }
 
 #[test]
@@ -208,7 +220,9 @@ fn a_task_list_in_text_aligns_one_row_per_task() {
     bug.fields
         .insert("title".parse().unwrap(), Stored::String("A bug".into()));
 
-    let output = Format::Text.tasks(&[task(), bug]).unwrap();
+    let output = Format::Text
+        .tasks(&[task(), bug], &Schema::format_1())
+        .unwrap();
 
     assert_eq!(
         output,
@@ -216,7 +230,10 @@ fn a_task_list_in_text_aligns_one_row_per_task() {
 APP-abcd  TASK  IN PROGRESS  LOW   First task
 APP-ef01  BUG   NOT STARTED  HIGH  A bug"
     );
-    assert_eq!(Format::Text.tasks(&[]).unwrap(), "No tasks found.");
+    assert_eq!(
+        Format::Text.tasks(&[], &Schema::format_1()).unwrap(),
+        "No tasks found."
+    );
 }
 
 fn task_with_conflicts() -> trail_commands::TaskView {
@@ -254,7 +271,11 @@ fn task_with_conflicts() -> trail_commands::TaskView {
 
 #[test]
 fn a_task_in_json_shows_each_open_conflict_with_its_sides() {
-    let output = parse(&Format::Json.task_show(&task_with_conflicts()).unwrap());
+    let output = parse(
+        &Format::Json
+            .task_show(&task_with_conflicts(), &Schema::format_1())
+            .unwrap(),
+    );
 
     let id = |digit: char| format!("{digit:0<52}");
     assert_eq!(

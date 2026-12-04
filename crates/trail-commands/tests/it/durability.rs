@@ -70,8 +70,15 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
         saved: saved.clone(),
         fail: false,
     };
-    let mut session =
-        Session::init(repo.open(), config, (), Default::default(), Rc::new(())).unwrap();
+    let mut session = Session::init(
+        repo.open(),
+        config,
+        (),
+        Default::default(),
+        Rc::new(()),
+        crate::schema(),
+    )
+    .unwrap();
     assert_eq!(repo.open().tip(IDENTITIES).unwrap(), None);
 
     let project_id = session.project_create(project("APP")).unwrap().id;
@@ -103,8 +110,15 @@ fn a_config_write_failure_leaves_only_the_identity_committed() {
         saved: saved.clone(),
         fail: true,
     };
-    let mut session =
-        Session::init(repo.open(), config, (), Default::default(), Rc::new(())).unwrap();
+    let mut session = Session::init(
+        repo.open(),
+        config,
+        (),
+        Default::default(),
+        Rc::new(()),
+        crate::schema(),
+    )
+    .unwrap();
 
     let error = session.project_create(project("APP")).unwrap_err();
 
@@ -123,6 +137,7 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -175,6 +190,7 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     let missing: EntityId = format!("{:0<52}", "a1").parse().unwrap();
@@ -269,6 +285,7 @@ fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
         UnreadableFiles,
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
 

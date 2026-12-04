@@ -1,9 +1,10 @@
-use std::{fmt::Display, rc::Rc};
+use std::{fmt::Display, rc::Rc, sync::Arc};
 
 use trail_commands::{Diagnostics, Session, SyncReport, SyncSource, TaskFiles};
 use trail_git_config::{GitConfig, SyncRemotes};
 use trail_layout::{RemoteName, StoreRef};
 use trail_repository::Checked;
+use trail_schema::Schema;
 use trail_store::Store;
 use trail_transport::PushRef;
 
@@ -17,6 +18,7 @@ pub fn sync<R: TaskFiles>(
     from: Option<RemoteName>,
     publish: bool,
     diagnostics: Rc<dyn Diagnostics>,
+    schema: Arc<Schema>,
 ) -> Result<SyncReport, Error> {
     let config = Rc::new(GitConfig::open(&checked)?);
     let settings = read_settings(&config, diagnostics.as_ref())?;
@@ -69,7 +71,8 @@ pub fn sync<R: TaskFiles>(
         config: Rc::clone(&config),
         durability: settings.durability,
     };
-    let mut session = Session::open(store, clone, task_files, diagnostics).observing(observer);
+    let mut session =
+        Session::open(store, clone, task_files, diagnostics, schema).observing(observer);
     let integrated = session.integrate(&sources, destination.as_ref(), index)?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {

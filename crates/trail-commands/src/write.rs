@@ -196,7 +196,7 @@ pub(crate) struct LockedSession<'a, C, R> {
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
         self.state = State::read(self.store)?;
-        let view = self.state.view();
+        let view = self.state.view(self.schema);
         let rejected = self
             .task_files
             .write(&view, Vec::new())

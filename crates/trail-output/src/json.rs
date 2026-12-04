@@ -12,6 +12,7 @@ use trail_commands::{
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::{FieldName, Part};
+use trail_schema::Schema;
 
 use crate::{field, relations};
 
@@ -78,7 +79,7 @@ pub struct TaskObject<'a> {
     updated_at: Option<String>,
 }
 
-pub fn task(task: &TaskView) -> TaskObject<'_> {
+pub fn task<'a>(task: &'a TaskView, schema: &Schema) -> TaskObject<'a> {
     TaskObject {
         key: &task.key,
         id: task.id.to_string(),
@@ -91,7 +92,7 @@ pub fn task(task: &TaskView) -> TaskObject<'_> {
         parent: task.parent.as_ref().map(Label::full),
         assignee: task.assignee.as_ref().map(identity),
         reporter: task.reporter.as_ref().map(identity),
-        relations: relations(task)
+        relations: relations(task, schema)
             .into_iter()
             .map(|(relation, peers)| (relation.as_str().to_owned(), peers))
             .collect(),
@@ -108,9 +109,9 @@ pub struct ShownTask<'a> {
     conflicts: Vec<OpenConflict<'a>>,
 }
 
-pub fn task_show(view: &TaskView) -> ShownTask<'_> {
+pub fn task_show<'a>(view: &'a TaskView, schema: &Schema) -> ShownTask<'a> {
     ShownTask {
-        task: task(view),
+        task: task(view, schema),
         conflicts: view.conflicts.iter().map(open_conflict).collect(),
     }
 }

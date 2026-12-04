@@ -51,8 +51,29 @@ impl IdentityConfig for CloneConfig {
     }
 }
 
+fn schema() -> std::sync::Arc<trail_schema::Schema> {
+    std::sync::Arc::new(trail_schema::Schema::format_1())
+}
+
+#[test]
+fn the_session_uses_the_schema_given_by_the_caller() {
+    let repo = GixFixture::new();
+    let schema = schema();
+    let session = Session::init(
+        repo.open(),
+        CloneConfig::default(),
+        (),
+        Default::default(),
+        Rc::new(()),
+        schema.clone(),
+    )
+    .unwrap();
+
+    assert!(std::ptr::eq(session.schema(), schema.as_ref()));
+}
+
 fn project(key: &str) -> trail_project::Draft {
-    trail_project::Draft::new(key.parse().unwrap(), key.parse().unwrap(), None, None, None)
+    trail_project::Draft::new(key.parse().unwrap(), key.parse().unwrap(), None, None)
 }
 
 #[derive(Default)]
@@ -79,6 +100,7 @@ fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
         &mut task_files,
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -116,6 +138,7 @@ fn a_file_that_changed_during_a_write_fails_the_command_whose_change_is_saved() 
         ChangedDuringWrite,
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
 
@@ -153,6 +176,7 @@ fn creates_a_project_and_writes_its_file_in_a_new_store() {
         &mut task_files,
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
 

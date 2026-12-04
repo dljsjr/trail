@@ -23,7 +23,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     pub fn project_list(&mut self) -> Result<Vec<ProjectView>, Error> {
-        let mut projects = self.read(None, None)?.view().projects;
+        let mut projects = self.read(None, None)?.view(&self.schema).projects;
         projects.sort_by(|a, b| {
             a.key
                 .as_ref()
@@ -38,7 +38,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let id = resolve_project(&state, key)?;
         let state = self.read(Some(id), Some(state))?;
         Ok(state
-            .view()
+            .view(&self.schema)
             .projects
             .into_iter()
             .find(|project| project.id == id)

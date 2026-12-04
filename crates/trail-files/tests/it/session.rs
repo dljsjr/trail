@@ -28,6 +28,7 @@ fn session(fixture: &Fixture, root: &std::path::Path) -> GitSession<TaskDirector
         Default::default(),
         task_files,
         std::rc::Rc::new(()),
+        std::sync::Arc::new(trail_schema::Schema::format_1()),
     )
     .unwrap()
 }
@@ -38,13 +39,8 @@ fn a_session_rejects_a_bad_edit_and_then_works_again() {
     let root = fixture.git_repo("repo");
     let mut session = session(&fixture, &root);
     let app = "APP".parse().unwrap();
-    let project = trail_project::Draft::new(
-        "APP".parse().unwrap(),
-        "App".parse().unwrap(),
-        None,
-        None,
-        None,
-    );
+    let project =
+        trail_project::Draft::new("APP".parse().unwrap(), "App".parse().unwrap(), None, None);
     session.project_create(project).unwrap();
     let task = session.task_create(&app, None, draft("First")).unwrap();
     let path = root.join(format!(".trail/tasks/APP/{}.md", task.key));

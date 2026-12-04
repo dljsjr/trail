@@ -31,6 +31,7 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();

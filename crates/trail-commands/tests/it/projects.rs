@@ -11,6 +11,7 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap()
 }

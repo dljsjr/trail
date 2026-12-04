@@ -1,13 +1,14 @@
-use std::{path::Path, rc::Rc};
+use std::{path::Path, rc::Rc, sync::Arc};
 
 use trail_commands_git::{Error, init, open};
 use trail_recovery::{Recover, Recovery};
 use trail_repository::Checked;
+use trail_schema::Schema;
 use trail_task::Draft;
 use trail_testkit::Fixture;
 
 fn project(key: &str) -> trail_project::Draft {
-    trail_project::Draft::new(key.parse().unwrap(), key.parse().unwrap(), None, None, None)
+    trail_project::Draft::new(key.parse().unwrap(), key.parse().unwrap(), None, None)
 }
 
 fn checked(path: &Path) -> Checked {
@@ -19,7 +20,15 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
     const CHILD: &str = "TRAIL_TEST_GIT_SESSION_CHILD";
     if std::env::var_os(CHILD).is_some() {
         let path = Path::new(".");
-        let mut session = init(checked(path), Default::default(), (), Rc::new(())).unwrap();
+        let schema = Arc::new(Schema::format_1());
+        let mut session = init(
+            checked(path),
+            Default::default(),
+            (),
+            Rc::new(()),
+            Arc::clone(&schema),
+        )
+        .unwrap();
         assert!(
             trail_git_config::identity(&checked(path))
                 .unwrap()
@@ -28,7 +37,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
 
         session.project_create(project("APP")).unwrap();
         let identity = trail_git_config::identity(&checked(path)).unwrap().unwrap();
-        let mut reopened = open(checked(path), (), Rc::new(())).unwrap();
+        let mut reopened = open(checked(path), (), Rc::new(()), schema).unwrap();
         let task = reopened
             .task_create(
                 &"APP".parse().unwrap(),

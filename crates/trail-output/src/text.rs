@@ -5,7 +5,7 @@ use trail_commands::{
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
-use trail_schema::RelationType;
+use trail_schema::{RelationType, Schema};
 
 use crate::{field, json, relations};
 
@@ -41,9 +41,9 @@ fn remotes(names: &[RemoteName]) -> String {
     }
 }
 
-pub fn task(task: &TaskView) -> String {
+pub fn task(task: &TaskView, schema: &Schema) -> String {
     let stored = |name| field(&task.fields, name).map(shown);
-    let relations: Vec<_> = relations(task)
+    let relations: Vec<_> = relations(task, schema)
         .into_iter()
         .map(|(relation, peers)| {
             let line = (!peers.is_empty()).then(|| peers.join(", "));
@@ -85,8 +85,8 @@ fn relation_label(relation: &RelationType) -> String {
     label
 }
 
-pub fn task_show(view: &TaskView) -> String {
-    let mut text = task(view);
+pub fn task_show(view: &TaskView, schema: &Schema) -> String {
+    let mut text = task(view, schema);
     if !view.conflicts.is_empty() {
         text.push_str("\n\nConflicts:");
         for open in &view.conflicts {

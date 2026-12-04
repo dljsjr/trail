@@ -2,7 +2,7 @@ use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_one_line::OneLine;
 use trail_payload::{Create, FieldName};
-use trail_schema::{ProjectStatus, Schema, UnknownValue};
+use trail_schema::{Schema, UnknownValue};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FieldValueError {
@@ -49,7 +49,6 @@ pub struct Draft {
     name: OneLine,
     description: Option<OneLine>,
     when_to_read: Option<OneLine>,
-    status: Option<ProjectStatus>,
 }
 
 impl Draft {
@@ -58,14 +57,12 @@ impl Draft {
         name: OneLine,
         description: Option<OneLine>,
         when_to_read: Option<OneLine>,
-        status: Option<ProjectStatus>,
     ) -> Self {
         Self {
             key,
             name,
             description,
             when_to_read,
-            status,
         }
     }
 
@@ -79,10 +76,6 @@ impl Draft {
             ("name", Some(self.name.into())),
             ("description", self.description.map(Into::into)),
             ("when_to_read", self.when_to_read.map(Into::into)),
-            (
-                "status",
-                self.status.map(|status| status.as_str().to_owned()),
-            ),
         ];
         Create {
             fields: fields

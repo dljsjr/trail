@@ -1,4 +1,4 @@
-use std::{error::Error as StdError, path::PathBuf, rc::Rc};
+use std::{error::Error as StdError, path::PathBuf, rc::Rc, sync::Arc};
 
 mod sync;
 pub use sync::sync;
@@ -14,6 +14,7 @@ use trail_identity::Identity;
 use trail_opindex::Recorder;
 use trail_recovery::{Recover, Recovery};
 use trail_repository::Checked;
+use trail_schema::Schema;
 use trail_store::Store;
 
 type BoxError = Box<dyn StdError + Send + Sync>;
@@ -80,10 +81,17 @@ pub fn open<R: TaskFiles>(
     checked: Checked,
     task_files: R,
     diagnostics: Rc<dyn Diagnostics>,
+    schema: Arc<Schema>,
 ) -> Result<GitSession<R>, Error> {
     let recorder = recorder(&checked, &diagnostics);
     let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
-    let session = Session::open(Store::open(backend)?, clone, task_files, diagnostics);
+    let session = Session::open(
+        Store::open(backend)?,
+        clone,
+        task_files,
+        diagnostics,
+        schema,
+    );
     Ok(session.observing(recorder))
 }
 
@@ -92,10 +100,11 @@ pub fn init<R: TaskFiles>(
     minimum: MinKeyLength,
     task_files: R,
     diagnostics: Rc<dyn Diagnostics>,
+    schema: Arc<Schema>,
 ) -> Result<GitSession<R>, Error> {
     let recorder = recorder(&checked, &diagnostics);
     let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
-    let session = Session::init(backend, clone, task_files, minimum, diagnostics)?;
+    let session = Session::init(backend, clone, task_files, minimum, diagnostics, schema)?;
     Ok(session.observing(recorder))
 }
 

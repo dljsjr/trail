@@ -4,6 +4,7 @@ use std::{
     fmt::Display,
     path::PathBuf,
     rc::Rc,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -222,7 +223,7 @@ pub struct Session<C, R> {
     observer: Box<dyn RefObserver>,
     clone_config: C,
     task_files: R,
-    schema: Schema,
+    schema: Arc<Schema>,
     diagnostics: Rc<dyn Diagnostics>,
 }
 
@@ -233,13 +234,20 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         task_files: R,
         minimum: MinKeyLength,
         diagnostics: Rc<dyn Diagnostics>,
+        schema: Arc<Schema>,
     ) -> Result<Self, Error> {
         let user = clone_config.user().map_err(Error::IdentityConfig)?;
         let now = now()?;
         let meta = commit_meta(user.name(), user.email(), now, "Initialize Trail");
         let progress = |message: &dyn Display| diagnostics.progress(message);
         let store = Store::init(backend, minimum, &meta, progress, &mut ())?;
-        Ok(Self::open(store, clone_config, task_files, diagnostics))
+        Ok(Self::open(
+            store,
+            clone_config,
+            task_files,
+            diagnostics,
+            schema,
+        ))
     }
 
     pub fn open(
@@ -247,13 +255,14 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         clone_config: C,
         task_files: R,
         diagnostics: Rc<dyn Diagnostics>,
+        schema: Arc<Schema>,
     ) -> Self {
         Self {
             store,
             observer: Box::new(()),
             clone_config,
             task_files,
-            schema: Schema::format_1(),
+            schema,
             diagnostics,
         }
     }

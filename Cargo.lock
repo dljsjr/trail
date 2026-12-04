@@ -1859,6 +1859,7 @@ dependencies = [
  "trail-project",
  "trail-recovery",
  "trail-repository",
+ "trail-schema",
  "trail-store",
  "trail-task",
  "trail-testkit",
@@ -1954,6 +1955,7 @@ dependencies = [
  "trail-project",
  "trail-recovery",
  "trail-repository",
+ "trail-schema",
  "trail-task",
  "trail-testkit",
 ]

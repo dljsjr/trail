@@ -46,9 +46,19 @@ pub enum Command {
     #[command(subcommand)]
     Project(ProjectCommand),
     /// Create, show, list, and change tasks
-    #[command(subcommand)]
+    #[command(name = TASK, subcommand)]
     Task(TaskCommand),
 }
+
+const TASK: &str = "task";
+const CREATE: &str = "create";
+const LIST: &str = "list";
+const UPDATE: &str = "update";
+const COMPLETE: &str = "complete";
+const KIND: &str = "kind";
+const PRIORITY: &str = "priority";
+const STATUS: &str = "status";
+const RESOLUTION: &str = "resolution";
 
 const TASK_HELP: &str = "The task key (APP-9dv4) or ID";
 
@@ -80,6 +90,7 @@ pub enum ProjectCommand {
 #[derive(Debug, Subcommand)]
 pub enum TaskCommand {
     /// Create a task, bug, or subtask
+    #[command(name = CREATE)]
     Create {
         /// The project key, for example APP
         #[arg(short, long)]
@@ -88,13 +99,13 @@ pub enum TaskCommand {
         #[arg(short, long)]
         title: Title,
         /// The kind
-        #[arg(short, long, value_parser = StringValueParser::new())]
+        #[arg(id = KIND, short, long, value_parser = StringValueParser::new())]
         kind: Option<TaskKind>,
         /// The parent task, for a subtask
         #[arg(long)]
         parent: Option<TaskRef>,
         /// The priority
-        #[arg(long, value_parser = StringValueParser::new())]
+        #[arg(id = PRIORITY, long, value_parser = StringValueParser::new())]
         priority: Option<TaskPriority>,
         /// The task description
         #[arg(long = "desc")]
@@ -106,12 +117,13 @@ pub enum TaskCommand {
         task: TaskRef,
     },
     /// List tasks, oldest first
+    #[command(name = LIST)]
     List {
         /// Only tasks in this project
         #[arg(short, long)]
         project: Option<ProjectKey>,
         /// Only tasks with this status
-        #[arg(short, long, value_parser = StringValueParser::new())]
+        #[arg(id = STATUS, short, long, value_parser = StringValueParser::new())]
         status: Option<TaskStatus>,
         /// Only subtasks of this task
         #[arg(long)]
@@ -123,6 +135,7 @@ pub enum TaskCommand {
         task: TaskRef,
     },
     /// Change fields of a task
+    #[command(name = UPDATE)]
     Update {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
@@ -130,10 +143,10 @@ pub enum TaskCommand {
         #[arg(short, long)]
         title: Option<Title>,
         /// The new status
-        #[arg(short, long, value_parser = StringValueParser::new())]
+        #[arg(id = STATUS, short, long, value_parser = StringValueParser::new())]
         status: Option<TaskStatus>,
         /// The new priority
-        #[arg(long, value_parser = StringValueParser::new())]
+        #[arg(id = PRIORITY, long, value_parser = StringValueParser::new())]
         priority: Option<TaskPriority>,
         /// The identity ID to assign, or "none" to unassign
         #[arg(short, long)]
@@ -148,11 +161,12 @@ pub enum TaskCommand {
         task: TaskRef,
     },
     /// Complete a task with a resolution
+    #[command(name = COMPLETE)]
     Complete {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
         /// How the task ended
-        #[arg(long, value_parser = StringValueParser::new())]
+        #[arg(id = RESOLUTION, long, value_parser = StringValueParser::new())]
         resolution: TaskResolution,
     },
     /// Put a completed task back in progress
@@ -227,24 +241,24 @@ impl Cli {
         let command = clap::Command::new("trail")
             .version(env!("CARGO_PKG_VERSION"))
             .about("A task tracker that keeps its tasks in Git");
-        Self::augment_args(command).mut_subcommand("task", |task| {
-            task.mut_subcommand("create", |create| {
+        Self::augment_args(command).mut_subcommand(TASK, |task| {
+            task.mut_subcommand(CREATE, |create| {
                 create
-                    .mut_arg("kind", |arg| arg.help(create_kind).value_parser(kind))
-                    .mut_arg("priority", |arg| {
+                    .mut_arg(KIND, |arg| arg.help(create_kind).value_parser(kind))
+                    .mut_arg(PRIORITY, |arg| {
                         arg.help(create_priority).value_parser(priority.clone())
                     })
             })
-            .mut_subcommand("list", |list| {
-                list.mut_arg("status", |arg| arg.value_parser(status.clone()))
+            .mut_subcommand(LIST, |list| {
+                list.mut_arg(STATUS, |arg| arg.value_parser(status.clone()))
             })
-            .mut_subcommand("update", |update| {
+            .mut_subcommand(UPDATE, |update| {
                 update
-                    .mut_arg("status", |arg| arg.value_parser(status))
-                    .mut_arg("priority", |arg| arg.value_parser(priority))
+                    .mut_arg(STATUS, |arg| arg.value_parser(status))
+                    .mut_arg(PRIORITY, |arg| arg.value_parser(priority))
             })
-            .mut_subcommand("complete", |complete| {
-                complete.mut_arg("resolution", |arg| arg.value_parser(resolution))
+            .mut_subcommand(COMPLETE, |complete| {
+                complete.mut_arg(RESOLUTION, |arg| arg.value_parser(resolution))
             })
         })
     }

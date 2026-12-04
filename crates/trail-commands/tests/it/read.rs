@@ -28,6 +28,7 @@ fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
         task_files,
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -188,6 +189,7 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
         (),
         Default::default(),
         Rc::new(()),
+        crate::schema(),
     )
     .unwrap();
     let writing = Arc::new(AtomicBool::new(true));
@@ -203,6 +205,7 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
                 CloneConfig::default(),
                 DuringWrite { writing },
                 Rc::new(ReportsWait(waits)),
+                crate::schema(),
             );
             session
                 .task_list(TaskFilter {
