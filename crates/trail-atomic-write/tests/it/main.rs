@@ -81,6 +81,7 @@ fn a_write_does_not_use_a_temporary_name_that_another_writer_could_hold() {
 #[test]
 fn a_bare_file_name_is_written_in_the_current_directory() {
     let dir = tempfile::tempdir().unwrap();
+    // No other test sees this: nextest runs each test in its own process.
     std::env::set_current_dir(dir.path()).unwrap();
 
     write("file".as_ref(), b"x").unwrap();
