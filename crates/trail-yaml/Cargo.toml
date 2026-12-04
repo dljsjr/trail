@@ -1,0 +1,17 @@
+[package]
+name = "trail-yaml"
+description = "Read YAML 1.2 text into a mapping of JSON values with their lines (storage spec 13.4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "core"
+
+[dependencies]
+serde.workspace = true
+serde-saphyr.workspace = true
+thiserror.workspace = true
+trail-jcs = { path = "../trail-jcs" }
