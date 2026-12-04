@@ -16,6 +16,14 @@ fn key(task: &Value) -> &str {
     task["key"].as_str().unwrap()
 }
 
+fn id(task: &Value) -> &str {
+    task["id"].as_str().unwrap()
+}
+
+fn show(trail: &Trail, task: &Value) -> Value {
+    trail.json(&["task", "show", id(task)])
+}
+
 fn tip(trail: &Trail) -> String {
     trail.git(&["rev-parse", "refs/trail/data"])
 }
@@ -30,8 +38,7 @@ fn create_commits_all_outgoing_relations_with_the_new_task() {
     let trail = board();
     let build = create(&trail, "Build");
     let deploy = create(&trail, "Deploy");
-    let (build_key, deploy_key) = (key(&build), key(&deploy));
-    let blockers = format!("{build_key}, {deploy_key}");
+    let blockers = format!("{}, {}", id(&build), key(&deploy));
     let before = tip(&trail);
 
     let task = trail.json(&[
@@ -44,11 +51,13 @@ fn create_commits_all_outgoing_relations_with_the_new_task() {
         "--blocked-by",
         &blockers,
         "--depends-on",
-        build["id"].as_str().unwrap(),
+        id(&build),
         "--related",
-        deploy_key,
+        key(&deploy),
     ]);
 
+    let [build, deploy] = [&build, &deploy].map(|peer| show(&trail, peer));
+    let (build_key, deploy_key) = (key(&build), key(&deploy));
     let mut sorted = [build_key, deploy_key];
     sorted.sort_unstable();
     assert_eq!(task["blocked_by"], json!(sorted));
@@ -77,10 +86,7 @@ fn create_commits_all_outgoing_relations_with_the_new_task() {
             json!({"related": {"added": deploy_key}}),
         ]
     );
-    assert_eq!(
-        trail.json(&["task", "show", build_key])["blocked_by"],
-        json!([])
-    );
+    assert_eq!(build["blocked_by"], json!([]));
 }
 
 #[test]
