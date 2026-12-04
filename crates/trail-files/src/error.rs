@@ -26,6 +26,8 @@ pub enum Error {
     },
     #[error(transparent)]
     Path(#[from] trail_file_manifest::InvalidTaskPath),
+    #[error("Task files can't be reached through a symbolic link: {0}")]
+    Link(PathBuf),
     #[error("Couldn't read the system clock")]
     Clock(#[from] std::time::SystemTimeError),
 }

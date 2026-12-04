@@ -102,7 +102,7 @@ impl Target {
             if matches!((scope, entry), (Some(wanted), Some(entry)) if wanted != entry.entity) {
                 continue;
             }
-            let current = current_hash(&self.tasks_dir.join(path), entry)?;
+            let current = current_hash(&self.locate(path)?, entry)?;
             if current.is_some_and(|hash| !known_hash(&manifest, path, hash)) {
                 return Ok(ReadCheck::Changed);
             }
@@ -121,10 +121,16 @@ impl Target {
             let entry = manifest
                 .as_ref()
                 .and_then(|manifest| manifest.files.get(path));
-            let file = self.tasks_dir.join(path);
-            let Some(current) = current_hash(&file, entry)? else {
+            let file = self.locate(path)?;
+            if let Some(entry) = entry
+                && entry.matches_stat(&file)?
+            {
+                continue;
+            }
+            let Some(bytes) = read(&file)? else {
                 continue;
             };
+            let current = Hash::of(&bytes);
             if manifest
                 .as_ref()
                 .is_some_and(|manifest| known_hash(manifest, path, current))
@@ -147,14 +153,12 @@ impl Target {
             let base = manifest
                 .as_ref()
                 .and_then(|manifest| file_base(manifest, path));
-            if let Some(bytes) = read(&file)? {
-                changed.push(EditedFile {
-                    relative: path.to_owned(),
-                    entity,
-                    bytes,
-                    base,
-                });
-            }
+            changed.push(EditedFile {
+                relative: path.to_owned(),
+                entity,
+                bytes,
+                base,
+            });
         }
         let recorded_tips = manifest
             .iter()
@@ -235,7 +239,7 @@ impl Target {
         for (path, (hash, content)) in plan.to_write {
             let examined = checked.get(path.as_str()).copied();
             rejected.extend(self.save_unexplained(&old, path.as_str(), [examined, Some(hash)])?);
-            let file = self.tasks_dir.join(path.as_str());
+            let file = self.locate(path.as_str())?;
             trail_atomic_write::write(&file, &content.bytes)?;
             files.insert(
                 path,
@@ -259,7 +263,7 @@ impl Target {
         path: &str,
         accounted: [Option<Hash>; 2],
     ) -> Result<Option<RejectedEdit>, Error> {
-        let Some(bytes) = read(&self.tasks_dir.join(path))? else {
+        let Some(bytes) = read(&self.locate(path)?)? else {
             return Ok(None);
         };
         let current = Hash::of(&bytes);
@@ -282,14 +286,31 @@ impl Target {
         let stem = name.strip_suffix(".md").unwrap_or(name);
         let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         Ok(RejectedEdit {
-            path: self.tasks_dir.join(path),
-            saved: save_new(&self.tasks_dir.join(REJECTED), stem, now_ns, bytes)?,
+            path: self.locate(path)?,
+            saved: save_new(&self.locate(REJECTED)?, stem, now_ns, bytes)?,
             reason,
         })
     }
 
+    /// The file at `path` below the task directory, which is not reached
+    /// through a symbolic link: one could lead outside the directory.
+    fn locate(&self, path: &str) -> Result<PathBuf, Error> {
+        let mut file = self.tasks_dir.clone();
+        for component in path.split('/') {
+            file.push(component);
+            match std::fs::symlink_metadata(&file) {
+                Ok(metadata) if metadata.is_symlink() => return Err(Error::Link(file)),
+                Err(source) if source.kind() != ErrorKind::NotFound => {
+                    return Err(trail_file_manifest::Error::Io { path: file, source }.into());
+                }
+                _ => {}
+            }
+        }
+        Ok(file)
+    }
+
     fn write_ignore_file(&self) -> Result<(), Error> {
-        let file = self.tasks_dir.join(".gitignore");
+        let file = self.locate(".gitignore")?;
         if Hash::of_file(&file)? != Some(Hash::of(IGNORE_FILE)) {
             trail_atomic_write::write(&file, IGNORE_FILE)?;
         }
@@ -306,7 +327,7 @@ impl Target {
         let mut to_write = BTreeMap::new();
         for (path, content) in contents {
             let hash = Hash::of(&content.bytes);
-            let file = self.tasks_dir.join(path);
+            let file = self.locate(path)?;
             let task_path: TaskPath = path.parse()?;
             // A file whose content stays and that was edited after the scan
             // keeps its entry, so the next scan imports the edit.
@@ -342,7 +363,7 @@ impl Target {
     }
 
     fn remove(&self, path: &str) -> Result<(), Error> {
-        let file = self.tasks_dir.join(path);
+        let file = self.locate(path)?;
         match std::fs::remove_file(&file) {
             Err(source) if source.kind() != ErrorKind::NotFound => {
                 Err(Error::Remove { path: file, source })

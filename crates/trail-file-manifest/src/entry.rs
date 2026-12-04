@@ -84,14 +84,17 @@ impl FileEntry {
         }
     }
 
+    /// Whether the size and time of the file at `path` show that it still holds
+    /// what the entry records, which they can't do for a racy entry. A scan
+    /// trusts this; nothing that destroys the file does.
+    pub fn matches_stat(&self, path: &Path) -> Result<bool, Error> {
+        Ok(!self.racy && stat(path)? == Some((self.size, self.mtime_ns)))
+    }
+
     /// The hash of the bytes at `path` now, or `None` if there is no file. The
-    /// file is read only when its size or time differs from the entry's, or
-    /// when the entry is racy.
+    /// file is read only when its size or time doesn't match the entry's.
     pub fn current_hash(&self, path: &Path) -> Result<Option<Hash>, Error> {
-        let Some((size, mtime_ns)) = stat(path)? else {
-            return Ok(None);
-        };
-        if !self.racy && size == self.size && mtime_ns == self.mtime_ns {
+        if self.matches_stat(path)? {
             return Ok(Some(self.hash));
         }
         Hash::of_file(path)

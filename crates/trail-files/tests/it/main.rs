@@ -2,6 +2,7 @@ mod ignore;
 mod layout;
 mod manifest;
 mod messages;
+mod safety;
 mod session;
 mod stop;
 
