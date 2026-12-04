@@ -1,6 +1,142 @@
 # Trail
 
-A task tracker that keeps its tasks in Git.
+Trail is a task tracker for people and coding agents that keeps its tasks in Git. Each task is a Markdown file you can read and edit, and the task data lives in the repository it belongs to.
+
+This repository's home is at <https://git.dougstephen.dev/trail/trail>; other hosts like GitHub are read-only mirrors.
+
+## Why Trail
+
+I track the work in my repositories with coding agents doing most of it, so the tasks have to sit next to the code, in plain files that any agent can read without an integration. The first Trail, written in TypeScript, did that by committing task files to the code branches. It worked, but every status change landed in my commits, and two clones could hand out the same task number before they synced.
+
+This Rust rewrite keeps the files and moves the data out of the code history. Tasks live in a Git ref of their own, `refs/trail/data`, which never touches your branches or your working tree's tracked files. Clones and forks change tasks independently, `trail sync` merges their changes, and two edits to the same value become a visible conflict instead of a lost change.
+
+```text
+$ trail task create -p APP -t "Import crashes on empty files" -k BUG --priority HIGH
+APP-hwec: Import crashes on empty files
+Status:     NOT STARTED
+Priority:   HIGH
+Kind:       BUG
+Project:    APP
+Assignee:   UNASSIGNED (t47aydk7td6sm2cejvn2zq4jvke7vtveava6nnxx3ghvhq0e1f80)
+Reporter:   Ada Lovelace (6ee4snn68nynybv9n1xxe5kbwajg8h235tph4z3290ccwppm0q2g)
+Created:    2026-12-04T20:49:39.925Z
+Updated:    2026-12-04T20:49:39.925Z
+$ git status --short
+```
+
+The task files are ignored and the data sits in its own ref, so `git status` has nothing to report.
+
+## Before you start
+
+- Trail has no release yet. You build it from source, the command set is still small (see [Limits](#limits)), and the stored format may change before the first release.
+- It runs on macOS and Linux, and on WSL with the repository on the Linux file system.
+- It needs a Git repository with SHA-1 object names and the default `files` ref storage. Trail refuses repositories that use SHA-256 or reftable. jj repositories work, colocated with Git or not, as long as jj stores its data in Git (the default).
+- Trail is licensed under the GNU Affero General Public License, version 3 only.
+
+## Install
+
+You need a Rust toolchain; `rustup` installs the version that `rust-toolchain.toml` pins.
+
+```sh
+git clone https://git.dougstephen.dev/git/trail/trail
+cd trail
+cargo install --locked --path crates/trail-cli
+```
+
+This puts a `trail` binary in `~/.cargo/bin`.
+
+## First steps
+
+Set up Trail in a repository, create a project, and file a task:
+
+```text
+$ trail init
+Initialized Trail in /private/tmp/readme-demo.PkZX/app/.git
+$ trail project create APP --name "Example app"
+APP: Example app
+Created:      2026-12-04T20:49:39.893Z
+Updated:      2026-12-04T20:49:39.893Z
+$ trail task create -p APP -t "Import crashes on empty files" -k BUG --priority HIGH
+APP-hwec: Import crashes on empty files
+…
+$ trail task list
+APP-hwec  BUG  NOT STARTED  HIGH  Import crashes on empty files
+```
+
+`APP-hwec` is the task's display key: the project key and the shortest unique prefix of the task's id. Trail records each change under an identity that it creates from your Git `user.name` and `user.email` on your first write. Identities show with their ids; `UNASSIGNED` is a reserved identity that means nobody owns the task.
+
+Trail writes every task as a file under `.trail/tasks/`. A `.gitignore` in that directory makes Git and jj ignore the files, so search tools that honor ignore files skip them too; search `.trail/tasks/` directly or use `trail task list`.
+
+```text
+$ cat .trail/tasks/APP/APP-hwec.md
+---
+title: Import crashes on empty files
+project: APP
+kind: BUG
+assignee: UNASSIGNED
+priority: HIGH
+reporter: Ada Lovelace
+status: NOT STARTED
+created_at: 2026-12-04T20:49:39.925Z
+updated_at: 2026-12-04T20:49:39.925Z
+---
+```
+
+A task's description is the file's body, below the frontmatter. You can edit the file instead of running a command. Change `status: NOT STARTED` to `status: IN PROGRESS`, and the next Trail command imports the edit and records who made it:
+
+```text
+$ trail task list
+APP-hwec  BUG  IN PROGRESS  HIGH  Import crashes on empty files
+$ trail task history APP-hwec
+…
+2026-12-04T20:49:50.475Z  manual_edit  Ada Lovelace (6ee4snn68nynybv9n1xxe5kbwajg8h235tph4z3290ccwppm0q2g)
+  status: IN PROGRESS
+```
+
+If Trail can't import an edit, for example a status that doesn't exist, the command fails and says why, saves your edited file under `.trail/tasks/.rejected/`, and writes the task file again from the stored data.
+
+## Common jobs
+
+### Share tasks with other clones
+
+`trail sync` fetches Trail data from the repository's remotes and merges it. `trail sync --push` also pushes it, as a custom ref (`refs/trail/data`), which the remote host must accept; GitHub does. A fresh clone picks up the existing data on its first sync.
+
+When two clones change the same value without seeing each other's change, the merge keeps both and shows a conflict. Here one clone set the priority to `LOW` and another to `MEDIUM`:
+
+```text
+$ trail sync
+Synced Trail data with Git remote `origin`.
+$ trail task show APP-hwec
+APP-hwec: Import crashes on empty files
+…
+Conflicts:
+  priority
+    Base: HIGH
+    Side 1: LOW
+    Side 2: MEDIUM
+```
+
+The task file shows the same conflict as a block of diff3 markers. Replace the block with the value you want, or run `trail task update APP-hwec --priority LOW`, and the conflict closes.
+
+### Work through a task
+
+`trail task pickup APP-hwec` starts a task and assigns it to you, `trail task update APP-hwec -s "NEEDS REVIEW"` submits it, and `trail task complete APP-hwec --resolution DONE` closes it. Statuses are `NOT STARTED`, `IN PROGRESS`, `NEEDS REVIEW`, and `COMPLETE`; kinds are `TASK`, `BUG`, and `SUBTASK` (with `--parent`); priorities are `LOW`, `MEDIUM`, and `HIGH`; resolutions are `DONE` and `WONTFIX`. `trail <command> --help` lists every option.
+
+### Read tasks from a script
+
+Every command takes `-f json`, which is also the easiest form for an agent to read. A value that doesn't exist has no key, and lists are always present, even when empty.
+
+## Limits
+
+- The commands cover projects, tasks, bugs, subtasks, field changes, history, and sync. Relations (blockers, dependencies) are shown and can be edited in task files, but have no commands yet. There is no search, no moving a task between projects, no renaming a project, and no import from the TypeScript Trail.
+- Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
+- There is no web or terminal board. The task files and `-f json` are the interfaces.
+
+If you want different trade-offs: [git-bug](https://github.com/git-bug/git-bug) also keeps its data in Git refs and merges without conflicts, but it adds no files to the project and has no subtasks, blockers, or review step. [Backlog.md](https://github.com/MrLesk/Backlog.md) keeps tasks as files in your code branches. [Beads](https://github.com/steveyegge/beads) stores its data in Dolt rather than Git.
+
+## Documentation
+
+- [Development](docs/development.md): building, testing, and the conventions of this repository.
 
 ## License
 

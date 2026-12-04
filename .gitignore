@@ -1,1 +1,5 @@
 /target
+
+# Shipped agent guidance; a local AGENTS.override.md stays private.
+!AGENTS.md
+AGENTS.override.md
