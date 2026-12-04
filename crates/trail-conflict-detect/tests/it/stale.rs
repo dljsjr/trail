@@ -99,11 +99,42 @@ fn a_write_that_saw_both_sides_but_not_the_conflict_closes_it() {
 }
 
 #[test]
+fn a_conflict_whose_base_a_side_never_saw_is_closed() {
+    let mut scene = Scene::new();
+    let first = scene.status(2, r#""done""#, &[]);
+    let back = scene.status(3, r#""todo""#, &[first]);
+    let doing = scene.status(3, r#""doing""#, &[first]);
+    let old = scene.merge(&[back], &[doing]).unwrap().remove(0);
+    assert_eq!(conflict_of(std::slice::from_ref(&old)).1, first);
+    let old = scene.add(old, &[back, doing]);
+    // This side reached `todo` without seeing `first`, and neither parent of
+    // the conflict precedes it.
+    let other = scene.status(2, r#""doing""#, &[]);
+    let also_back = scene.status(3, r#""todo""#, &[other]);
+
+    let appended = scene
+        .merge(&[back, doing, old], &[other, also_back])
+        .unwrap();
+
+    let [resolve] = appended.as_slice() else {
+        panic!("{appended:?}");
+    };
+    assert_eq!(resolve.resolves(), [old]);
+}
+
+#[test]
 fn a_conflict_whose_parents_only_became_ordered_among_themselves_stays_open() {
     let mut scene = Scene::new();
     let (a, b, old) = observed(&mut scene);
     // A squash orders the operations by their places in the log.
-    scene.past.0.get_mut(&b).unwrap().insert(a);
+    let log = scene.log();
+    let mut ordered = log
+        .entries()
+        .iter()
+        .map(|entry| entry.record().id())
+        .filter(|id| [a, b].contains(id));
+    let [earlier, later] = [(); 2].map(|()| ordered.next().unwrap());
+    scene.past.0.get_mut(&later).unwrap().insert(earlier);
 
     assert_eq!(scene.merge(&[old], &[b]).unwrap(), []);
 }

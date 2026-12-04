@@ -1,8 +1,10 @@
 //! Heads, base, and simplification (spec 12.4).
 
 use trail_conflict_detect::Error;
-use trail_op::OpKind;
-use trail_payload::{Assignment, Part, Payload, Resolution, Resolve};
+use trail_id::OpId;
+use trail_jcs::Value;
+use trail_op::{EntityType, OpKind, Operation, OperationData, Origin, Subject};
+use trail_payload::{Assignment, Part, Payload, Resolution, Resolve, encode_resolve};
 
 use crate::scene::{Scene, conflict_of, id, payload, sorted};
 
@@ -172,6 +174,104 @@ fn a_causality_that_gives_a_part_no_base_is_an_internal_error() {
                 part: Part::Field(_),
                 ..
             }
+        ),
+        "{error:?}"
+    );
+}
+
+/// The status `value`, as a merge in another clone gave it after it saw
+/// `parents`.
+fn merge_made_status(scene: &mut Scene, value: &str, lamport: u64, parents: &[OpId]) -> OpId {
+    let payload = encode_resolve(&gives_status(scene, value, parents)).unwrap();
+    let record = Operation::new(
+        EntityType::Task,
+        OpKind::Resolve,
+        Subject::Change(scene.entity()),
+        Origin::Merge,
+        OperationData {
+            lamport: lamport.try_into().unwrap(),
+            resolves: Default::default(),
+            ts: (lamport * 1000).try_into().unwrap(),
+            payload,
+        },
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+    scene.add(record, parents)
+}
+
+fn gives_status(scene: &Scene, value: &str, parents: &[OpId]) -> Resolve {
+    Resolve {
+        parents: sorted(parents),
+        resolution: Resolution::Sets {
+            entity: scene.entity(),
+            assignment: Assignment::Field {
+                field: "status".parse().unwrap(),
+                value: Value::String(value.into()),
+            },
+        },
+    }
+}
+
+#[test]
+fn a_write_that_a_merge_made_value_sorts_after_is_given_again() {
+    let mut scene = Scene::new();
+    let doing = scene.status(2, r#""doing""#, &[]);
+    // Another clone's merge set the status after more merge-made operations
+    // than the next writer saw.
+    let again = merge_made_status(&mut scene, "doing", 5, &[doing]);
+    let review = scene.status(3, r#""review""#, &[doing]);
+
+    let appended = scene.merge(&[again], &[review]).unwrap();
+
+    let [resolve] = appended.as_slice() else {
+        panic!("{appended:?}");
+    };
+    assert_eq!(
+        payload(resolve),
+        Payload::Resolve(gives_status(&scene, "review", &[review]))
+    );
+    // After the merge-made value, so that the part shows this one.
+    assert_eq!(resolve.lamport(), 6);
+}
+
+#[test]
+fn a_part_whose_sides_all_went_back_shows_the_base_again() {
+    let mut scene = Scene::new();
+    let done = scene.status(2, r#""done""#, &[]);
+    let doing = scene.status(2, r#""doing""#, &[]);
+    let back = scene.status(3, r#""todo""#, &[doing]);
+    // Only one side has gone back, so the merge gives `done`.
+    let given = scene.merge(&[done], &[doing, back]).unwrap().remove(0);
+    let given = scene.add(given, &[done, back]);
+    let undone = scene.status(3, r#""todo""#, &[done]);
+
+    let appended = scene.merge(&[undone], &[doing, back, given]).unwrap();
+
+    let [resolve] = appended.as_slice() else {
+        panic!("{appended:?}");
+    };
+    assert_eq!(
+        payload(resolve),
+        Payload::Resolve(gives_status(&scene, "todo", &[back, undone]))
+    );
+    assert_eq!(resolve.lamport(), 5);
+}
+
+#[test]
+fn a_merge_made_value_for_a_part_that_nobody_wrote_is_refused() {
+    let mut scene = Scene::new();
+    let create = scene.create;
+    let [one, other] =
+        ["done", "doing"].map(|value| merge_made_status(&mut scene, value, 2, &[create]));
+
+    let error = scene.merge(&[one], &[other]).unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            Error::UnwrittenMergeValue { entity, part: Part::Field(_) } if *entity == scene.entity()
         ),
         "{error:?}"
     );

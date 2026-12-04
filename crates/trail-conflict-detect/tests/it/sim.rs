@@ -30,24 +30,32 @@ pub fn writes() -> impl Strategy<Value = Step> {
     (0..HOSTS, any::<u8>()).prop_map(|(host, choice)| Step::Write { host, choice })
 }
 
+/// A history in which no writer closes a conflict without setting the part
+/// (spec 12.7 rule 4).
+pub fn setting_history(steps: usize) -> impl Strategy<Value = Vec<Step>> {
+    history(steps).prop_map(|steps| {
+        steps
+            .into_iter()
+            .map(|step| match step {
+                Step::Write { host, choice } if choice % 8 == CLOSES => Step::Write {
+                    host,
+                    choice: choice - CLOSES,
+                },
+                step => step,
+            })
+            .collect()
+    })
+}
+
+/// The kind of write that closes a conflict without a value.
+const CLOSES: u8 = 7;
+
 pub fn syncs() -> impl Strategy<Value = Step> {
     (0..HOSTS, 0..HUBS).prop_map(|(host, hub)| Step::Sync { host, hub })
 }
 
 pub fn history(steps: usize) -> impl Strategy<Value = Vec<Step>> {
     proptest::collection::vec(prop_oneof![2 => writes(), 1 => syncs()], 0..steps)
-}
-
-/// What values the writes of a simulation give.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Values {
-    /// Any of a few, so that a write often returns a part to a value that it
-    /// held earlier.
-    Any,
-    /// Values that grow with the part's history, so that no write returns a
-    /// part to a value that it held earlier, while concurrent writes still
-    /// agree or differ.
-    New,
 }
 
 #[derive(Clone)]
@@ -60,7 +68,6 @@ struct Commit {
 
 #[derive(Clone)]
 pub struct Sim {
-    values: Values,
     entity: EntityId,
     records: HashMap<OpId, Record>,
     commits: Vec<Commit>,
@@ -118,7 +125,7 @@ impl Causality for Order<'_> {
 }
 
 impl Sim {
-    pub fn new(values: Values) -> Self {
+    pub fn new() -> Self {
         let scene = Scene::new();
         let create = scene.records[0].clone();
         let first = Commit {
@@ -127,7 +134,6 @@ impl Sim {
             reaches: BTreeSet::from([0]),
         };
         Sim {
-            values,
             entity: scene.entity(),
             records: HashMap::from([(create.id(), create)]),
             commits: vec![first],
@@ -193,9 +199,8 @@ impl Sim {
         let (kind, chosen) = (choice % 8, choice / 16);
         let relation = format!("relation:related:{}", id(7));
         let part = match kind {
-            // A relation is held or not, so it can only return to a value.
-            5 if self.values == Values::Any => relation,
-            0..=2 | 5 => "field:status".to_owned(),
+            0..=2 => "field:status".to_owned(),
+            5 => relation,
             3 => "field:estimate".to_owned(),
             4 => "body".to_owned(),
             6 => "field:severity".to_owned(),
@@ -207,36 +212,22 @@ impl Sim {
                 None => return,
             },
         };
-        let target = Target {
-            entity: self.entity,
-            part: part.parse().unwrap(),
-        };
-        // How often the writer has seen the part set: it only grows.
-        let depth = log
-            .entries()
-            .iter()
-            .filter(|entry| entry.payload().value_for(&target.part).is_some())
-            .count();
-        let text = |values: &[&str]| match self.values {
-            Values::Any => values[usize::from(chosen) % values.len()].to_owned(),
-            Values::New => format!("v{depth}-{}", chosen % 2),
-        };
+        // A few values, so that writes often agree, or return a part to a
+        // value that it held before.
+        let text = |values: &[&str]| values[usize::from(chosen) % values.len()].to_owned();
         let (kind, json) = match kind {
-            _ if part.starts_with("relation:") => {
+            5 => {
                 let kinds = [OpKind::AddRelation, OpKind::RemoveRelation];
                 let json = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(7));
                 (kinds[usize::from(chosen % 2)].clone(), json)
             }
-            0..=2 | 5 => {
+            0..=2 => {
                 let value = text(&["todo", "doing", "done"]);
                 let json = format!(r#"{{"field":"status","value":"{value}"}}"#);
                 (OpKind::SetField, json)
             }
             3 => {
-                let value = match self.values {
-                    Values::Any => ["null", "1", "1.0", "2"][usize::from(chosen % 4)].to_owned(),
-                    Values::New => (depth * 2 + usize::from(chosen % 2)).to_string(),
-                };
+                let value = text(&["null", "1", "1.0", "2"]);
                 let json = format!(r#"{{"field":"estimate","value":{value}}}"#);
                 (OpKind::SetField, json)
             }
@@ -263,18 +254,40 @@ impl Sim {
             entity: self.entity,
             part: part.parse().unwrap(),
         };
+        self.append(host, kind, &target, &json);
+    }
+
+    /// A write of `value` to the status.
+    pub fn set_status(&mut self, host: usize, value: &str) {
+        let target = Target {
+            entity: self.entity,
+            part: "field:status".parse().unwrap(),
+        };
+        let json = format!(r#"{{"field":"status","value":"{value}"}}"#);
+        self.append(host, OpKind::SetField, &target, &json);
+    }
+
+    fn append(&mut self, host: usize, kind: OpKind, target: &Target, json: &str) {
+        let tip = self.tips[host];
+        let log = self.log(&self.commits[tip].ops);
         let lamport = log.entries().last().unwrap().record().lamport() + 1;
-        let resolves = open
+        let resolves = project(&log)
+            .open_conflicts
             .iter()
             .filter(|open| open.targets(&target.part))
             .map(|open| open.id)
             .collect();
-        let operation = operation(Some(self.entity), kind, lamport, &json, resolves);
+        let operation = operation(Some(self.entity), kind, lamport, json, resolves);
         let record = operation.encode().unwrap();
         let mut ops = self.commits[tip].ops.clone();
         ops.insert(record.id());
         self.records.insert(record.id(), record);
         self.tips[host] = self.commit(vec![tip], ops);
+    }
+
+    /// A sync with the first hub.
+    pub fn share(&mut self, host: usize) {
+        self.sync(host, HOSTS);
     }
 
     /// A sync: `host` integrates the tip of `hub` (spec 11.1) and pushes.
@@ -308,6 +321,8 @@ impl Sim {
             united.insert(record.id());
             self.records.insert(record.id(), record);
         }
+        // Every merged log reads back (spec 7.2).
+        self.log(&united);
         self.commit(vec![ours, theirs], united)
     }
 
@@ -352,6 +367,7 @@ impl Sim {
                 let on: Vec<(&Record, PartValue)> = log
                     .entries()
                     .iter()
+                    .filter(|entry| entry.record().operation().origin().source() != Source::Merge)
                     .filter_map(|entry| {
                         let value = entry.payload().value_for(&part)?;
                         Some((entry.record(), value))
