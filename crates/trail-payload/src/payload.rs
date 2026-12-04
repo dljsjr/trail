@@ -9,6 +9,7 @@ use crate::{FieldName, RelationType};
 pub enum Payload {
     Create(Create),
     SetField { field: FieldName, value: Value },
+    UnsetField { field: FieldName },
     SetBody(String),
     AddRelation(Relation),
     RemoveRelation(Relation),
@@ -87,6 +88,7 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Assignment {
     Field { field: FieldName, value: Value },
+    UnsetField(FieldName),
     Body(String),
     Relation { relation: Relation, held: bool },
 }
@@ -94,7 +96,9 @@ pub enum Assignment {
 impl Assignment {
     pub fn part(&self) -> Part {
         match self {
-            Assignment::Field { field, .. } => Part::Field(field.clone()),
+            Assignment::Field { field, .. } | Assignment::UnsetField(field) => {
+                Part::Field(field.clone())
+            }
             Assignment::Body(_) => Part::Body,
             Assignment::Relation { relation, .. } => Part::Relation(relation.clone()),
         }
@@ -105,6 +109,7 @@ impl From<Assignment> for PartValue {
     fn from(assignment: Assignment) -> Self {
         match assignment {
             Assignment::Field { value, .. } => PartValue::Field(value),
+            Assignment::UnsetField(_) => PartValue::Field(Value::Null),
             Assignment::Body(body) => PartValue::Body(body),
             Assignment::Relation { held, .. } => PartValue::Relation(held),
         }
@@ -191,6 +196,7 @@ impl Payload {
             }
             _ => match self.assignment()? {
                 Assignment::Field { field, value } if field == *name => Some(value),
+                Assignment::UnsetField(field) if field == *name => Some(Value::Null),
                 _ => None,
             },
         }
@@ -233,6 +239,7 @@ impl Payload {
                 field: field.clone(),
                 value: value.clone(),
             }),
+            Payload::UnsetField { field } => Some(Assignment::UnsetField(field.clone())),
             Payload::SetBody(body) => Some(Assignment::Body(body.clone())),
             Payload::AddRelation(relation) => Some(Assignment::Relation {
                 relation: relation.clone(),

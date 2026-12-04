@@ -24,6 +24,8 @@ pub enum FieldError {
     Unknown(FieldName),
     #[error("The initial value of field `{0}` is missing")]
     Missing(FieldName),
+    #[error("Field `{0}` can't be unset")]
+    Required(FieldName),
     #[error("Field `{field}` must be {expected}")]
     WrongForm {
         field: FieldName,
@@ -73,6 +75,7 @@ impl Schema {
                 Ok(())
             }
             Payload::SetField { field, value } => self.check_field_value(entity_type, field, value),
+            Payload::UnsetField { field } => check_unset(entity_type, field),
             Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
                 self.check_relation(&relation.relation)
             }
@@ -85,6 +88,7 @@ impl Schema {
                     Assignment::Field { field, value } => {
                         self.check_field_value(entity_type, field, value)
                     }
+                    Assignment::UnsetField(field) => check_unset(entity_type, field),
                     Assignment::Relation { relation, .. } => {
                         self.check_relation(&relation.relation)
                     }
@@ -125,6 +129,14 @@ impl Schema {
                 expected: entry.form,
             })
         }
+    }
+}
+
+fn check_unset(entity_type: EntityType, field: &FieldName) -> Result<(), FieldError> {
+    if known_field(entity_type, field)?.required {
+        Err(FieldError::Required(field.clone()))
+    } else {
+        Ok(())
     }
 }
 

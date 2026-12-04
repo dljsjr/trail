@@ -52,11 +52,11 @@ pub struct ConflictTarget {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Set {
-    /// A `null` value means that the task no longer has the field.
     Field {
         name: FieldName,
         value: FieldValue,
     },
+    UnsetField(FieldName),
     Body(String),
     Relation {
         relation: RelationType,
@@ -151,6 +151,7 @@ impl Reader<'_> {
     fn set(&self, assignment: Assignment) -> Set {
         match assignment {
             Assignment::Field { field, value } => self.field(&field, &value),
+            Assignment::UnsetField(field) => Set::UnsetField(field),
             Assignment::Body(body) => Set::Body(body),
             Assignment::Relation { relation, held } => Set::Relation {
                 peer: task_label(relation.peer, &self.tasks),

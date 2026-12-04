@@ -198,6 +198,7 @@ fn heading(envelope: &Envelope) -> String {
 fn set(set: &Set) -> Vec<String> {
     match set {
         Set::Field { name, value } => member(name.as_str(), field_value(value).as_deref()),
+        Set::UnsetField(field) => member(field.as_str(), None),
         Set::Body(body) => member("body", Some(body.as_str()).filter(|body| !body.is_empty())),
         Set::Relation {
             relation,

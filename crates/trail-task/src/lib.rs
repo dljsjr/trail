@@ -5,7 +5,7 @@ mod edit;
 mod field;
 
 pub use draft::Draft;
-pub use edit::{Changes, Edit, Patch, plan_resolution_change};
+pub use edit::{Changes, Edit, plan_resolution_change};
 pub use field::{FieldValueError, read_field};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

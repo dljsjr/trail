@@ -35,6 +35,7 @@ impl EntityType {
 pub enum OpKind {
     Create,
     SetField,
+    UnsetField,
     SetBody,
     AddRelation,
     RemoveRelation,
@@ -47,6 +48,7 @@ impl OpKind {
         match self {
             OpKind::Create => "create",
             OpKind::SetField => "set_field",
+            OpKind::UnsetField => "unset_field",
             OpKind::SetBody => "set_body",
             OpKind::AddRelation => "add_relation",
             OpKind::RemoveRelation => "remove_relation",
@@ -59,6 +61,7 @@ impl OpKind {
         [
             OpKind::Create,
             OpKind::SetField,
+            OpKind::UnsetField,
             OpKind::SetBody,
             OpKind::AddRelation,
             OpKind::RemoveRelation,

@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize_object};
-use trail_op::CanonicalObject;
+use trail_op::{CanonicalObject, OpKind};
 
 use crate::{
-    Conflict, Create, FieldName, Part, PartValue, Placement, Relation, Resolution, Resolve, Target,
-    payload::ConflictKind,
+    Assignment, Conflict, Create, FieldName, Part, PartValue, Placement, Relation, Resolution,
+    Resolve, Target, payload::ConflictKind,
 };
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
@@ -35,6 +35,28 @@ pub fn encode_set_field(
         ("field", Value::String(field.as_str().into())),
         ("value", value),
     ]))
+}
+
+pub fn encode_unset_field(field: &FieldName) -> Result<CanonicalObject, trail_op::Error> {
+    encode_object(object([("field", Value::String(field.as_str().into()))]))
+}
+
+pub fn encode_assignment(
+    assignment: Assignment,
+) -> Result<(OpKind, CanonicalObject), trail_op::Error> {
+    Ok(match assignment {
+        Assignment::Field { field, value } => (OpKind::SetField, encode_set_field(field, value)?),
+        Assignment::UnsetField(field) => (OpKind::UnsetField, encode_unset_field(&field)?),
+        Assignment::Body(body) => (OpKind::SetBody, encode_set_body(body)?),
+        Assignment::Relation { relation, held } => (
+            if held {
+                OpKind::AddRelation
+            } else {
+                OpKind::RemoveRelation
+            },
+            encode_relation(relation)?,
+        ),
+    })
 }
 
 /// A `conflict` of kind `concurrent` (storage spec 4.9, 12.5): the parts of

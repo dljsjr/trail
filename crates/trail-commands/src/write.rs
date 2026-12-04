@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
-use trail_op::{CanonicalObject, EntityType, OpKind, Record, Timestamp};
+use trail_op::{EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{Schema, fields};
 use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
@@ -46,7 +46,7 @@ impl Change<'_> {
             Self::Edit(entity, assignments) => {
                 let assignments = assignments.into_iter().map(|assignment| {
                     let resolves = open_conflicts_for(entity, &assignment.part()).collect();
-                    let (kind, payload) = encode(assignment)?;
+                    let (kind, payload) = trail_payload::encode_assignment(assignment)?;
                     Ok::<_, trail_op::Error>((kind, payload, resolves))
                 });
                 (Some(&entity.log), assignments.collect::<Result<_, _>>()?)
@@ -77,24 +77,6 @@ pub(crate) fn open_conflicts_for<'a>(
         .iter()
         .filter(move |open| open.targets(part))
         .map(|open| open.id)
-}
-
-fn encode(assignment: Assignment) -> Result<(OpKind, CanonicalObject), trail_op::Error> {
-    Ok(match assignment {
-        Assignment::Field { field, value } => (
-            OpKind::SetField,
-            trail_payload::encode_set_field(field, value)?,
-        ),
-        Assignment::Body(body) => (OpKind::SetBody, trail_payload::encode_set_body(body)?),
-        Assignment::Relation { relation, held } => (
-            if held {
-                OpKind::AddRelation
-            } else {
-                OpKind::RemoveRelation
-            },
-            trail_payload::encode_relation(relation)?,
-        ),
-    })
 }
 
 fn validate(

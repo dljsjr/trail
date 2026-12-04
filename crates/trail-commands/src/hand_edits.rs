@@ -212,17 +212,14 @@ fn compare_file(
     });
     let mut assignments: Vec<_> = plan.assignments.into_iter().chain(replacements).collect();
     if matches!(file_type, FileType::Task)
-        && let Some((field, value)) = trail_task::plan_resolution_change(
+        && let Some(clear) = trail_task::plan_resolution_change(
             schema,
             |key| latest.projection.fields.get(key),
-            assignments.iter().filter_map(|edit| match edit {
-                Assignment::Field { field, value } => Some((field, value)),
-                _ => None,
-            }),
+            &assignments,
         )
         .map_err(trail_hand_edits::EditRefusal::from)?
     {
-        assignments.insert(0, Assignment::Field { field, value });
+        assignments.insert(0, clear);
     }
     Ok(FileEdit {
         file_type,

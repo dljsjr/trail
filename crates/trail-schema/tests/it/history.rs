@@ -7,7 +7,7 @@ use trail_op::{
 use trail_payload::{
     Assignment, Conflict, ConflictPart, Create, Part, Placement, Relation, Resolution, Resolve,
     Target, encode_concurrent_conflict, encode_create, encode_relation, encode_resolve,
-    encode_set_field,
+    encode_set_field, encode_unset_field,
 };
 use trail_schema::{FieldError, LogError, Schema, fields::Form};
 
@@ -223,6 +223,35 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
         schema.read_log(EntityType::Task, create.entity(), [create]),
         Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, expected: trail_schema::fields::Form::Title }, .. }) if field.as_str() == "title"
     ));
+}
+
+#[test]
+fn unsetting_a_required_field_is_corruption() {
+    let schema = Schema::format_1();
+    let task = task();
+    let project = create(EntityType::Project, r#"{"name":"App","key":"APP"}"#);
+    let identity = create(EntityType::Identity, r#"{"name":"Agent"}"#);
+    for (initial, field) in [
+        (&task, "title"),
+        (&task, "priority"),
+        (&task, "status"),
+        (&task, "reporter"),
+        (&project, "name"),
+        (&project, "key"),
+        (&identity, "name"),
+    ] {
+        let unset = change(
+            initial,
+            OpKind::UnsetField,
+            encode_unset_field(&field.parse().unwrap()).unwrap(),
+        );
+        let id = unset.id();
+        assert!(
+            matches!(schema.read_log(initial.entity_type(), initial.entity(), [initial.clone(), unset]),
+                Err(LogError::InvalidOperation { operation, .. }) if operation == id),
+            "{field} is required"
+        );
+    }
 }
 
 #[test]

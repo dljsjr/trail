@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_jcs::Value;
-use trail_payload::FieldName;
+use trail_payload::{Assignment, FieldName};
 use trail_schema::Schema;
 use trail_task::{Changes, Edit, Error};
 
@@ -12,6 +12,13 @@ fn fields(values: &[(&str, &str)]) -> BTreeMap<FieldName, Value> {
         .collect()
 }
 
+fn set(field: &str, value: &str) -> Assignment {
+    Assignment::Field {
+        field: field.parse().unwrap(),
+        value: Value::String(value.into()),
+    }
+}
+
 #[test]
 fn complete_sets_status_and_resolution_together() {
     let schema = Schema::format_1();
@@ -20,8 +27,8 @@ fn complete_sets_status_and_resolution_together() {
     let patch = Edit::Complete(resolution).plan(&schema, &current).unwrap();
 
     assert_eq!(
-        patch.fields.into_iter().collect::<BTreeMap<_, _>>(),
-        fields(&[("status", "COMPLETE"), ("resolution", "WONTFIX")])
+        patch,
+        [set("resolution", "WONTFIX"), set("status", "COMPLETE")]
     );
 }
 
@@ -33,8 +40,11 @@ fn pickup_assigns_the_clone_identity_and_uses_an_open_status() {
     let patch = Edit::Pickup(author).plan(&schema, &current).unwrap();
 
     assert_eq!(
-        patch.fields.into_iter().collect::<BTreeMap<_, _>>(),
-        fields(&[("status", "IN PROGRESS"), ("assignee", &author.to_string())])
+        patch,
+        [
+            set("status", "IN PROGRESS"),
+            set("assignee", &author.to_string())
+        ]
     );
 }
 
@@ -53,11 +63,12 @@ fn reopening_or_changing_to_an_open_status_clears_resolution() {
         ),
     ] {
         let patch = edit.plan(&schema, &current).unwrap();
-        let mut expected = fields(&[("status", status)]);
-        expected.insert("resolution".parse().unwrap(), Value::Null);
         assert_eq!(
-            patch.fields.into_iter().collect::<BTreeMap<_, _>>(),
-            expected
+            patch,
+            [
+                Assignment::UnsetField("resolution".parse().unwrap()),
+                set("status", status)
+            ]
         );
     }
 }
@@ -72,10 +83,7 @@ fn close_by_update_keeps_a_valid_stored_resolution() {
     });
 
     let patch = edit.plan(&schema, &current).unwrap();
-    assert_eq!(
-        patch.fields.into_iter().collect::<BTreeMap<_, _>>(),
-        fields(&[("status", "COMPLETE")])
-    );
+    assert_eq!(patch, [set("status", "COMPLETE")]);
 }
 
 #[test]

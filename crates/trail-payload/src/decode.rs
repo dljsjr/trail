@@ -41,6 +41,12 @@ struct FieldWire {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct UnsetFieldWire {
+    field: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BodyWire {
     body: String,
 }
@@ -115,6 +121,12 @@ pub fn decode(operation: &Operation) -> Result<Payload, Error> {
             Payload::SetField {
                 field: named(&field, "field", "a field name")?,
                 value,
+            }
+        }
+        OpKind::UnsetField => {
+            let UnsetFieldWire { field } = wire(bytes)?;
+            Payload::UnsetField {
+                field: named(&field, "field", "a field name")?,
             }
         }
         OpKind::SetBody => Payload::SetBody(wire::<BodyWire>(bytes)?.body),

@@ -401,6 +401,7 @@ fn reopening_by_hand_or_command_clears_a_conflicted_resolution() {
             .take(2)
             .find(|edit| edit["unset"] == json!(["resolution"]))
             .unwrap();
+        assert_eq!(clear["op"], "unset_field");
         assert_eq!(clear["resolves"], json!([id]));
         assert_eq!(clear["source"], source);
     }

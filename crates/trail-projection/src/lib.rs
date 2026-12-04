@@ -76,7 +76,8 @@ impl Projection {
 
     fn apply(&mut self, assignment: Assignment) {
         match assignment {
-            Assignment::Field {
+            Assignment::UnsetField(field)
+            | Assignment::Field {
                 field,
                 value: Value::Null,
             } => {

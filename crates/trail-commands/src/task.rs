@@ -4,7 +4,7 @@ use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_op::EntityType;
 use trail_payload::Assignment;
 use trail_schema::{TaskResolution, TaskStatus, fields};
-use trail_task::{Changes, Draft, Edit, Patch};
+use trail_task::{Changes, Draft, Edit};
 
 use crate::{
     Error, IdentityConfig, Session, StoreView, TaskFiles, TaskView,
@@ -144,17 +144,9 @@ fn take_task(view: StoreView, id: EntityId) -> TaskView {
 
 fn task_command<'a>(
     previous: &'a Entity,
-    patch: Patch,
+    assignments: Vec<Assignment>,
     message: &'static str,
 ) -> Result<Command<'a>, Error> {
-    let mut assignments: Vec<_> = patch
-        .fields
-        .into_iter()
-        .map(|(field, value)| Assignment::Field { field, value })
-        .collect();
-    if let Some(body) = patch.body {
-        assignments.push(Assignment::Body(body));
-    }
     if assignments.is_empty() {
         return Err(Error::EmptyUpdate);
     }

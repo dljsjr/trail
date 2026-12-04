@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_one_line::Title;
-use trail_payload::FieldName;
+use trail_payload::{Assignment, FieldName};
 use trail_schema::{Schema, TaskPriority, TaskResolution, TaskStatus, fields};
 
 use crate::{Body, Error};
@@ -26,19 +26,13 @@ pub enum Edit {
     Reopen,
 }
 
-#[derive(Debug, Default, PartialEq)]
-pub struct Patch {
-    pub fields: Vec<(FieldName, Value)>,
-    pub body: Option<String>,
-}
-
 impl Edit {
     pub fn plan(
         self,
         schema: &Schema,
         fields: &BTreeMap<FieldName, Value>,
-    ) -> Result<Patch, Error> {
-        let mut patch = Patch::default();
+    ) -> Result<Vec<Assignment>, Error> {
+        let mut patch = Vec::new();
         let (changes, resolution) = match self {
             Self::Update(changes) => (changes, None),
             Self::Pickup(author) => (
@@ -66,27 +60,28 @@ impl Edit {
         };
         if let Some(status) = changes.status {
             if let Some(resolution) = resolution {
-                patch.set_text(fields::RESOLUTION, resolution.as_str());
+                patch.push(set_text(fields::RESOLUTION, resolution.as_str()));
             }
-            patch.set_text(fields::STATUS, status.as_str());
+            patch.push(set_text(fields::STATUS, status.as_str()));
         }
         if let Some(title) = changes.title {
-            patch.set_text(fields::TITLE, title.as_str());
+            patch.push(set_text(fields::TITLE, title.as_str()));
         }
         if let Some(priority) = changes.priority {
-            patch.set_text(fields::PRIORITY, priority.as_str());
+            patch.push(set_text(fields::PRIORITY, priority.as_str()));
         }
         if let Some(assignee) = changes.assignee {
             let value = assignee.map_or(Value::Null, |id| Value::String(id.to_string()));
-            patch.fields.push((fields::ASSIGNEE, value));
+            patch.push(Assignment::Field {
+                field: fields::ASSIGNEE,
+                value,
+            });
         }
-        patch.body = changes.body.map(|body| body.0);
-        if let Some(clear) = plan_resolution_change(
-            schema,
-            |key| fields.get(key),
-            patch.fields.iter().map(|(field, value)| (field, value)),
-        )? {
-            patch.fields.insert(0, clear);
+        if let Some(body) = changes.body {
+            patch.push(Assignment::Body(body.0));
+        }
+        if let Some(clear) = plan_resolution_change(schema, |key| fields.get(key), &patch)? {
+            patch.insert(0, clear);
         }
         Ok(patch)
     }
@@ -97,14 +92,21 @@ impl Edit {
 pub fn plan_resolution_change<'a>(
     schema: &Schema,
     current: impl Fn(&FieldName) -> Option<&'a Value>,
-    changes: impl IntoIterator<Item = (&'a FieldName, &'a Value)>,
-) -> Result<Option<(FieldName, Value)>, Error> {
+    changes: &[Assignment],
+) -> Result<Option<Assignment>, Error> {
     let (mut requested_status, mut requested_resolution) = (None, None);
-    for (field, value) in changes {
-        if field == &fields::STATUS {
-            requested_status = Some(value);
-        } else if field == &fields::RESOLUTION {
-            requested_resolution = Some(value);
+    for change in changes {
+        match change {
+            Assignment::Field { field, value } if field == &fields::STATUS => {
+                requested_status = Some(value)
+            }
+            Assignment::Field { field, value } if field == &fields::RESOLUTION => {
+                requested_resolution = Some(Some(value))
+            }
+            Assignment::UnsetField(field) if field == &fields::RESOLUTION => {
+                requested_resolution = Some(None)
+            }
+            _ => {}
         }
     }
     if requested_status.is_none() && requested_resolution.is_none() {
@@ -124,12 +126,12 @@ pub fn plan_resolution_change<'a>(
         None
     } else {
         requested_resolution
-            .or(resolution)
+            .unwrap_or(resolution)
             .and_then(Value::as_str)
             .and_then(|word| schema.stored_task_resolution(word))
     };
     check_resolution(closed, next_resolution)?;
-    Ok(clear.then_some((fields::RESOLUTION, Value::Null)))
+    Ok(clear.then_some(Assignment::UnsetField(fields::RESOLUTION)))
 }
 
 fn check_resolution(closed: bool, resolution: Option<&TaskResolution>) -> Result<(), Error> {
@@ -141,8 +143,9 @@ fn check_resolution(closed: bool, resolution: Option<&TaskResolution>) -> Result
     }
 }
 
-impl Patch {
-    fn set_text(&mut self, name: FieldName, value: &str) {
-        self.fields.push((name, Value::String(value.into())));
+fn set_text(field: FieldName, value: &str) -> Assignment {
+    Assignment::Field {
+        field,
+        value: Value::String(value.into()),
     }
 }

@@ -252,6 +252,7 @@ pub fn change(change: &Change) -> ChangeObject<'_> {
                 }
                 None => unset.push(name.as_str()),
             },
+            Set::UnsetField(field) => unset.push(field.as_str()),
             Set::Body(body) => {
                 set.insert("body", SetValue::Text(body.clone()));
             }
