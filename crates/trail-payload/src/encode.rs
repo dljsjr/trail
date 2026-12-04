@@ -10,14 +10,12 @@ use crate::{
 };
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
-    let fields = Object::new(
-        create
-            .fields
-            .into_iter()
-            .map(|(field, value)| (field.as_str().to_owned(), value)),
-    )
-    .expect("field names in a map are unique");
-    let mut members = vec![("fields", Value::Object(fields))];
+    let fields: BTreeMap<_, _> = create
+        .fields
+        .into_iter()
+        .map(|(field, value)| (field.as_str().to_owned(), value))
+        .collect();
+    let mut members = vec![("fields", Value::Object(fields.into()))];
     if !create.body.is_empty() {
         members.push(("body", Value::String(create.body)));
     }
@@ -75,7 +73,7 @@ pub fn encode_concurrent_conflict(
             Value::String(ConflictKind::Concurrent.as_str().into()),
         ),
         ("parents", id_set(&conflict.parents)),
-        ("targets", target_set(&[target])),
+        ("targets", target_set(&[target])?),
         (
             "metadata",
             Value::Object(object([("base", Value::String(conflict.base.to_string()))])),
@@ -87,7 +85,7 @@ pub fn encode_concurrent_conflict(
 pub fn encode_resolve(resolve: &Resolve) -> Result<CanonicalObject, trail_op::Error> {
     encode_object(object([
         ("parents", id_set(&resolve.parents)),
-        ("targets", target_set(&resolve.targets)),
+        ("targets", target_set(&resolve.targets)?),
     ]))
 }
 
@@ -99,7 +97,7 @@ fn id_set(ids: &[OpId]) -> Value {
 }
 
 /// Targets as a set, sorted by their canonical bytes.
-fn target_set(targets: &[Target]) -> Value {
+fn target_set(targets: &[Target]) -> Result<Value, trail_jcs::Error> {
     let targets: BTreeMap<Vec<u8>, Value> = targets
         .iter()
         .map(|target| {
@@ -107,11 +105,10 @@ fn target_set(targets: &[Target]) -> Value {
                 ("entity", Value::String(target.entity.to_string())),
                 ("part", Value::String(target.part.to_string())),
             ]);
-            let bytes = canonicalize_object(&target).expect("a target is not deep");
-            (bytes, Value::Object(target))
+            Ok((canonicalize_object(&target)?, Value::Object(target)))
         })
-        .collect();
-    Value::Array(targets.into_values().collect())
+        .collect::<Result<_, trail_jcs::Error>>()?;
+    Ok(Value::Array(targets.into_values().collect()))
 }
 
 pub fn encode_set_body(body: String) -> Result<CanonicalObject, trail_op::Error> {
@@ -138,13 +135,13 @@ impl From<Placement> for Value {
     }
 }
 
+/// An object of `members`, whose names the caller keeps distinct.
 fn object<'a>(members: impl IntoIterator<Item = (&'a str, Value)>) -> Object {
-    Object::new(
-        members
-            .into_iter()
-            .map(|(key, value)| (key.to_owned(), value)),
-    )
-    .expect("payload object keys are unique")
+    let members: BTreeMap<_, _> = members
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect();
+    members.into()
 }
 
 fn encode_object(value: Object) -> Result<CanonicalObject, trail_op::Error> {

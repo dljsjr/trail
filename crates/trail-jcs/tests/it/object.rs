@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use trail_jcs::{Error, Object, Value};
 
 fn members(names: &[&str]) -> Vec<(String, Value)> {
@@ -31,4 +33,14 @@ fn a_member_is_found_by_its_name() {
 
     assert_eq!(object.get("a"), Some(&Value::Bool(true)));
     assert_eq!(object.get("b"), None);
+}
+
+#[test]
+fn an_object_made_from_a_map_holds_its_members_in_utf16_order() {
+    let map: BTreeMap<_, _> = members(&["\u{fb33}", "b", "😂", "a"]).into_iter().collect();
+
+    let object = Object::from(map);
+
+    let names: Vec<_> = object.iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["a", "b", "😂", "\u{fb33}"]);
 }

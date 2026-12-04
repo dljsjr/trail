@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::de::{Deserialize, Deserializer, Error as _};
 
 use crate::{Error, SpecInt};
@@ -74,10 +76,16 @@ impl<'de> Deserialize<'de> for Object {
     }
 }
 
+/// A map's names are unique already.
+impl From<BTreeMap<String, Value>> for Object {
+    fn from(members: BTreeMap<String, Value>) -> Self {
+        Object(in_canonical_order(members))
+    }
+}
+
 impl Object {
     pub fn new(members: impl IntoIterator<Item = (String, Value)>) -> Result<Self, Error> {
-        let mut members: Vec<_> = members.into_iter().collect();
-        members.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+        let members = in_canonical_order(members);
         if let Some(pair) = members.windows(2).find(|pair| pair[0].0 == pair[1].0) {
             return Err(Error::DuplicateMember {
                 name: pair[0].0.clone(),
@@ -93,4 +101,10 @@ impl Object {
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
         self.0.iter().map(|(name, value)| (name.as_str(), value))
     }
+}
+
+fn in_canonical_order(members: impl IntoIterator<Item = (String, Value)>) -> Vec<(String, Value)> {
+    let mut members: Vec<_> = members.into_iter().collect();
+    members.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+    members
 }
