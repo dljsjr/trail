@@ -51,7 +51,9 @@ fn a_session_rejects_a_bad_edit_and_then_works_again() {
     let mut session = session(&fixture, &root);
     let app = "APP".parse().unwrap();
     session.project_create(app_project()).unwrap();
-    let task = session.task_create(&app, None, draft("First")).unwrap();
+    let task = session
+        .task_create(&app, None, draft("First"), Default::default())
+        .unwrap();
     let path = root.join(format!(".trail/tasks/APP/{}.md", task.key));
     assert!(fs::read_to_string(&path).unwrap().contains("title: First"));
     assert!(root.join(".trail/tasks/APP/PROJECT.md").exists());
@@ -59,14 +61,16 @@ fn a_session_rejects_a_bad_edit_and_then_works_again() {
     fs::write(&path, "hand edit\n").unwrap();
 
     let rejected = session
-        .task_create(&app, None, draft("Second"))
+        .task_create(&app, None, draft("Second"), Default::default())
         .unwrap_err();
     let Error::Rejected { edits, .. } = rejected else {
         panic!("expected a rejected edit, not {rejected}");
     };
     assert_eq!(fs::read_to_string(&edits[0].saved).unwrap(), "hand edit\n");
     assert!(fs::read_to_string(&path).unwrap().contains("title: First"));
-    session.task_create(&app, None, draft("Second")).unwrap();
+    session
+        .task_create(&app, None, draft("Second"), Default::default())
+        .unwrap();
 }
 
 #[test]
@@ -76,7 +80,9 @@ fn every_field_of_a_task_and_of_a_project_shows_in_its_file() {
     let mut session = session(&fixture, &root);
     let app = "APP".parse().unwrap();
     let project = session.project_create(app_project()).unwrap();
-    let task = session.task_create(&app, None, draft("First")).unwrap();
+    let task = session
+        .task_create(&app, None, draft("First"), Default::default())
+        .unwrap();
     let identity = task.reporter.id;
     let value = |form| match form {
         Form::Title | Form::Line => Value::String("Words".into()),
@@ -106,7 +112,9 @@ fn every_field_of_a_task_and_of_a_project_shows_in_its_file() {
         );
     }
 
-    session.task_create(&app, None, draft("Second")).unwrap();
+    session
+        .task_create(&app, None, draft("Second"), Default::default())
+        .unwrap();
 
     let task_file = root.join(format!(".trail/tasks/APP/{}.md", task.key));
     let project_file = root.join(".trail/tasks/APP/PROJECT.md");
@@ -135,11 +143,17 @@ fn a_task_file_lists_the_peers_of_each_relation_in_the_order_of_their_labels() {
     let zed_project =
         trail_project::Draft::new("ZED".parse().unwrap(), "Zed".parse().unwrap(), None, None);
     session.project_create(zed_project).unwrap();
-    let task = session.task_create(&app, None, draft("First")).unwrap();
+    let task = session
+        .task_create(&app, None, draft("First"), Default::default())
+        .unwrap();
     // Peers whose labels sort another way than their ids do.
     let (first, last) = loop {
-        let last = session.task_create(&zed, None, draft("Peer")).unwrap();
-        let first = session.task_create(&app, None, draft("Peer")).unwrap();
+        let last = session
+            .task_create(&zed, None, draft("Peer"), Default::default())
+            .unwrap();
+        let first = session
+            .task_create(&app, None, draft("Peer"), Default::default())
+            .unwrap();
         if last.id < first.id {
             break (first, last);
         }
@@ -163,7 +177,9 @@ fn a_task_file_lists_the_peers_of_each_relation_in_the_order_of_their_labels() {
         task.reporter.id,
     );
 
-    session.task_create(&app, None, draft("Second")).unwrap();
+    session
+        .task_create(&app, None, draft("Second"), Default::default())
+        .unwrap();
 
     let text = fs::read_to_string(root.join(format!(".trail/tasks/APP/{}.md", task.key))).unwrap();
     let (first, last) = (first.key, last.key);

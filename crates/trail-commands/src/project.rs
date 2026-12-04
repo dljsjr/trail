@@ -13,7 +13,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             }
             Ok(write::Command {
                 ty: trail_op::EntityType::Project,
-                change: write::Change::Create(draft.create()),
+                change: write::Change::Create(draft.create(), Vec::new()),
                 message: "Create project",
             })
         })?;

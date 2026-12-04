@@ -13,6 +13,7 @@ mod opindex;
 mod projects;
 mod references;
 mod rejection;
+mod relations;
 mod repository;
 mod sharing;
 mod sync;

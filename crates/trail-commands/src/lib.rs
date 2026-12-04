@@ -21,12 +21,14 @@ use trail_views::{Label, State, StoreView};
 mod diagnostics;
 mod hand_edits;
 mod project;
+mod relations;
 mod sync;
 mod task;
 mod write;
 
 pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
+pub use relations::TaskRelations;
 pub use sync::{Integrated, SyncReport};
 pub use task::{Assignee, TaskFilter};
 

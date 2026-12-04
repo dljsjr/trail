@@ -146,6 +146,7 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
                 priority: None,
                 body: None,
             },
+            Default::default(),
         )
         .unwrap();
     let before = repo.open().tip().unwrap().unwrap();

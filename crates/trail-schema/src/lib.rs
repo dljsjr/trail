@@ -116,6 +116,21 @@ impl Schema {
         &self.relation_types
     }
 
+    pub fn blocker_relation(&self) -> &RelationType {
+        let [blocked_by, ..] = &self.relation_types;
+        blocked_by
+    }
+
+    pub fn dependency_relation(&self) -> &RelationType {
+        let [_, depends_on, _] = &self.relation_types;
+        depends_on
+    }
+
+    pub fn related_relation(&self) -> &RelationType {
+        let [.., related] = &self.relation_types;
+        related
+    }
+
     pub fn initial_status(&self) -> &TaskStatus {
         &self.initial_status
     }

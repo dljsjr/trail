@@ -43,6 +43,7 @@ fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
                 priority: None,
                 body: None,
             },
+            Default::default(),
         )
         .unwrap();
     editing.store(true, Ordering::SeqCst);

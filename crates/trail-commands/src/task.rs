@@ -8,7 +8,7 @@ use trail_task::{Changes, Draft, Edit, Parent};
 use trail_views::{Label, State, StoreView, TaskView};
 
 use crate::{
-    Error, IdentityConfig, Session, TaskFiles,
+    Error, IdentityConfig, Session, TaskFiles, TaskRelations,
     project::resolve_project,
     write::{Change, Command, Previous},
 };
@@ -32,6 +32,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         project: &ProjectKey,
         parent: Option<&TaskRef>,
         draft: Draft,
+        relations: TaskRelations,
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
             let project = resolve_project(state, project)?;
@@ -49,7 +50,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             let create = draft.create(schema, project, parent, author)?;
             Ok(Command {
                 ty: EntityType::Task,
-                change: Change::Create(create),
+                change: Change::Create(create, relations.additions(state, schema)?),
                 message: "Create task",
             })
         })?;

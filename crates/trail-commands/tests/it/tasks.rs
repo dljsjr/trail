@@ -35,11 +35,13 @@ fn creates_subtasks_and_shows_identity_and_parent_labels() {
     let repo = GixFixture::new();
     let mut session = session(&repo);
     let app: ProjectKey = "APP".parse().unwrap();
-    let root = session.task_create(&app, None, draft("Parent")).unwrap();
+    let root = session
+        .task_create(&app, None, draft("Parent"), Default::default())
+        .unwrap();
     let parent = root.key.parse().unwrap();
 
     let child = session
-        .task_create(&app, Some(&parent), draft("Child"))
+        .task_create(&app, Some(&parent), draft("Child"), Default::default())
         .unwrap();
 
     assert_eq!(child.project.full(), "APP");
@@ -60,17 +62,25 @@ fn refuses_unknown_projects_and_cross_project_parents() {
     let mut session = session(&repo);
     let app = "APP".parse().unwrap();
     let bug = "BUG".parse().unwrap();
-    let root = session.task_create(&app, None, draft("Parent")).unwrap();
+    let root = session
+        .task_create(&app, None, draft("Parent"), Default::default())
+        .unwrap();
 
     assert!(matches!(
-        session.task_create(&"MISSING".parse().unwrap(), None, draft("Missing")),
+        session.task_create(
+            &"MISSING".parse().unwrap(),
+            None,
+            draft("Missing"),
+            Default::default()
+        ),
         Err(Error::ProjectNotFound(_))
     ));
     assert!(matches!(
         session.task_create(
             &bug,
             Some(&root.key.parse().unwrap()),
-            draft("Wrong project")
+            draft("Wrong project"),
+            Default::default(),
         ),
         Err(Error::Task(trail_task::Error::ParentProject))
     ));
@@ -82,7 +92,12 @@ fn updates_fields_and_body_and_runs_workflow() {
     let repo = GixFixture::new();
     let mut session = session(&repo);
     let initial = session
-        .task_create(&"APP".parse().unwrap(), None, draft("Original"))
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            draft("Original"),
+            Default::default(),
+        )
         .unwrap();
     let reference = initial.key.parse().unwrap();
 
@@ -121,14 +136,23 @@ fn filters_tasks_by_project_exact_status_and_resolved_parent() {
     let mut session = session(&repo);
     let app = "APP".parse().unwrap();
     let bug = "BUG".parse().unwrap();
-    let root = session.task_create(&app, None, draft("Parent")).unwrap();
+    let root = session
+        .task_create(&app, None, draft("Parent"), Default::default())
+        .unwrap();
     let parent = root.key.parse().unwrap();
     let child = session
-        .task_create(&app, Some(&parent), draft("Child"))
+        .task_create(&app, Some(&parent), draft("Child"), Default::default())
         .unwrap();
-    session.task_create(&bug, None, draft("Unrelated")).unwrap();
     session
-        .task_create(&app, Some(&parent), draft("Waiting sibling"))
+        .task_create(&bug, None, draft("Unrelated"), Default::default())
+        .unwrap();
+    session
+        .task_create(
+            &app,
+            Some(&parent),
+            draft("Waiting sibling"),
+            Default::default(),
+        )
         .unwrap();
     session.task_pickup(&child.key.parse().unwrap()).unwrap();
 
@@ -180,7 +204,9 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
     .unwrap();
     let app: ProjectKey = "APP".parse().unwrap();
     first.project_create(project("APP")).unwrap();
-    let by_first = first.task_create(&app, None, draft("First")).unwrap();
+    let by_first = first
+        .task_create(&app, None, draft("First"), Default::default())
+        .unwrap();
     let store = trail_store::Store::open(repo.open()).unwrap();
     let mut second = Session::open(
         store,
@@ -189,7 +215,9 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
         Rc::new(()),
         crate::schema(),
     );
-    let by_second = second.task_create(&app, None, draft("Second")).unwrap();
+    let by_second = second
+        .task_create(&app, None, draft("Second"), Default::default())
+        .unwrap();
 
     let by_first = second.task_show(&by_first.key.parse().unwrap()).unwrap();
 

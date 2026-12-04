@@ -81,6 +81,7 @@ fn task(
             parent,
             priority,
             description,
+            relations,
         } => {
             let draft = Draft {
                 title,
@@ -89,7 +90,7 @@ fn task(
                 body: description,
             };
             format.task(
-                &session.task_create(&project, parent.as_ref(), draft)?,
+                &session.task_create(&project, parent.as_ref(), draft, relations.into())?,
                 session.schema(),
             )
         }

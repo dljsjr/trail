@@ -1,10 +1,10 @@
-use std::{ffi::OsStr, path::PathBuf, sync::Arc};
+use std::{ffi::OsStr, path::PathBuf, str::FromStr, sync::Arc};
 
 use clap::{
     Args, FromArgMatches, Subcommand,
     builder::{PossibleValue, StringValueParser, TypedValueParser},
 };
-use trail_keys::{ProjectKey, TaskRef};
+use trail_keys::{InvalidTaskRef, ProjectKey, TaskRef};
 use trail_layout::RemoteName;
 use trail_one_line::{OneLine, Title};
 use trail_output::Format;
@@ -109,6 +109,8 @@ pub enum TaskCommand {
         /// The task description
         #[arg(long = "desc")]
         description: Option<Body>,
+        #[command(flatten)]
+        relations: RelationArgs,
     },
     /// Show a task
     Show {
@@ -176,6 +178,47 @@ pub enum TaskCommand {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
     },
+}
+
+#[derive(Debug, Args)]
+pub struct RelationArgs {
+    /// Blocking task keys or IDs, separated by commas
+    #[arg(long, value_name = "KEYS")]
+    blocked_by: Option<PeerList>,
+    /// Dependency task keys or IDs, separated by commas
+    #[arg(long, value_name = "KEYS")]
+    depends_on: Option<PeerList>,
+    /// Related task keys or IDs, separated by commas
+    #[arg(long, value_name = "KEYS")]
+    related: Option<PeerList>,
+}
+
+impl From<RelationArgs> for trail_commands::TaskRelations {
+    fn from(args: RelationArgs) -> Self {
+        Self {
+            blocked_by: args.blocked_by.map(|list| list.0),
+            depends_on: args.depends_on.map(|list| list.0),
+            related: args.related.map(|list| list.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PeerList(Vec<TaskRef>);
+
+impl FromStr for PeerList {
+    type Err = InvalidTaskRef;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        if input.is_empty() {
+            return Ok(Self(Vec::new()));
+        }
+        input
+            .split(',')
+            .map(|peer| peer.trim().parse())
+            .collect::<Result<_, _>>()
+            .map(Self)
+    }
 }
 
 impl Cli {

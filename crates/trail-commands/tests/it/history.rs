@@ -99,7 +99,12 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
     let repo = GixFixture::new();
     let mut session = session(&repo);
     let created = session
-        .task_create(&"APP".parse().unwrap(), None, draft("First"))
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            draft("First"),
+            Default::default(),
+        )
         .unwrap();
     let task = created.key.parse().unwrap();
     let updated = session
@@ -166,7 +171,12 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
     let repo = GixFixture::new();
     let mut session = session(&repo);
     let created = session
-        .task_create(&"APP".parse().unwrap(), None, draft("First"))
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            draft("First"),
+            Default::default(),
+        )
         .unwrap();
     let id = created.id;
     let task = created.key.parse().unwrap();
@@ -259,8 +269,12 @@ fn names_the_parts_that_body_and_relation_changes_set() {
     let repo = GixFixture::new();
     let mut session = session(&repo);
     let app: ProjectKey = "APP".parse().unwrap();
-    let peer = session.task_create(&app, None, draft("Peer")).unwrap();
-    let created = session.task_create(&app, None, draft("First")).unwrap();
+    let peer = session
+        .task_create(&app, None, draft("Peer"), Default::default())
+        .unwrap();
+    let created = session
+        .task_create(&app, None, draft("First"), Default::default())
+        .unwrap();
     let relation = format!(r#"{{"peer":"{}","relation":"depends_on"}}"#, peer.id);
     append(
         &repo,
@@ -301,7 +315,12 @@ fn keeps_each_source_as_stored_and_the_log_order_whatever_the_clock_said() {
     let repo = GixFixture::new();
     let mut session = session(&repo);
     let created = session
-        .task_create(&"APP".parse().unwrap(), None, draft("First"))
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            draft("First"),
+            Default::default(),
+        )
         .unwrap();
     let title = r#"{"field":"title","value":"Edited by hand"}"#;
     append(

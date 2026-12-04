@@ -42,7 +42,7 @@ pub(crate) struct Command<'a> {
 }
 
 pub(crate) enum Change<'a> {
-    Create(Create),
+    Create(Create, Vec<Assignment>),
     Edit(Previous<'a>, Vec<Assignment>),
 }
 
@@ -55,24 +55,26 @@ impl Change<'_> {
         origin: NewOrigin,
         ts: Timestamp,
     ) -> Result<EntityId, Error> {
-        let (previous, ops) = match self {
-            Self::Create(create) => (
-                None,
-                vec![(
+        let mut ops = Vec::new();
+        let (previous, assignments) = match self {
+            Self::Create(create, initial) => {
+                ops.push((
                     OpKind::Create,
                     trail_payload::encode_create(create)?,
                     Default::default(),
-                )],
-            ),
-            Self::Edit(previous, assignments) => {
-                let assignments = assignments.into_iter().map(|assignment| {
-                    let resolves = open_conflicts_for(&previous, &assignment.part()).collect();
-                    let (kind, payload) = trail_payload::encode_assignment(assignment)?;
-                    Ok::<_, trail_op::Error>((kind, payload, resolves))
-                });
-                (Some(previous.log), assignments.collect::<Result<_, _>>()?)
+                ));
+                (None, initial)
             }
+            Self::Edit(previous, assignments) => (Some(previous), assignments),
         };
+        for assignment in assignments {
+            let resolves = previous.as_ref().map_or_else(Default::default, |previous| {
+                open_conflicts_for(previous, &assignment.part()).collect()
+            });
+            let (kind, payload) = trail_payload::encode_assignment(assignment)?;
+            ops.push((kind, payload, resolves));
+        }
+        let previous = previous.map(|previous| previous.log);
         let ops = ops
             .into_iter()
             .map(|(kind, payload, resolves)| NewOperation {
@@ -154,7 +156,7 @@ impl Author {
             });
         }
         let user = config.user().map_err(Error::IdentityConfig)?;
-        let id = Change::Create(user.create()).stage(
+        let id = Change::Create(user.create(), Vec::new()).stage(
             txn,
             schema,
             EntityType::Identity,
@@ -322,6 +324,7 @@ mod tests {
         let change = Change::Create(
             trail_project::Draft::new("APP".parse().unwrap(), "App".parse().unwrap(), None, None)
                 .create(),
+            Vec::new(),
         );
         let author = OpId::of(b"missing author").into();
 
@@ -352,16 +355,19 @@ mod tests {
         .unwrap();
         let lock = store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
-        let change = Change::Create(Create {
-            fields: [
-                (fields::KEY, Value::String("APP".into())),
-                (fields::NAME, Value::String("App".into())),
-                (fields::STATUS, Value::String("open".into())),
-            ]
-            .into(),
-            body: String::new(),
-            placement: None,
-        });
+        let change = Change::Create(
+            Create {
+                fields: [
+                    (fields::KEY, Value::String("APP".into())),
+                    (fields::NAME, Value::String("App".into())),
+                    (fields::STATUS, Value::String("open".into())),
+                ]
+                .into(),
+                body: String::new(),
+                placement: None,
+            },
+            Vec::new(),
+        );
 
         let result = change.stage(
             &mut txn,

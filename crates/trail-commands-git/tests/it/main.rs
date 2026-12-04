@@ -44,6 +44,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
                     priority: None,
                     body: None,
                 },
+                Default::default(),
             )
             .unwrap();
         assert_eq!(task.reporter.id, identity);
