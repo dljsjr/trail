@@ -207,12 +207,12 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
     let nobody = known(vec![]);
     let written = |file, entries| written(file, entries, &nobody);
 
-    let expected = [(retained, false), (added, true)].map(|(peer, held)| Assignment::Relation {
+    let expected = [(retained, false), (added, true)].map(|(peer, present)| Assignment::Relation {
         relation: Relation {
             relation: "related".parse().unwrap(),
             peer,
         },
-        held,
+        present,
     });
     assert_eq!(
         trail_hand_edits::compare(

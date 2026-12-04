@@ -61,7 +61,7 @@ pub enum Set {
     Relation {
         relation: RelationType,
         peer: Label,
-        held: bool,
+        present: bool,
     },
     Placement {
         project: Label,
@@ -153,10 +153,10 @@ impl Reader<'_> {
             Assignment::Field { field, value } => self.field(&field, &value),
             Assignment::UnsetField(field) => Set::UnsetField(field),
             Assignment::Body(body) => Set::Body(body),
-            Assignment::Relation { relation, held } => Set::Relation {
+            Assignment::Relation { relation, present } => Set::Relation {
                 peer: task_label(relation.peer, &self.tasks),
                 relation: relation.relation,
-                held,
+                present,
             },
         }
     }

@@ -205,9 +205,9 @@ fn set(set: &Set) -> Vec<String> {
         Set::Relation {
             relation,
             peer,
-            held,
+            present,
         } => {
-            let verb = if *held { "Added" } else { "Removed" };
+            let verb = if *present { "Added" } else { "Removed" };
             vec![format!("{verb} {} {}", relation.as_str(), peer.full())]
         }
         Set::Placement {

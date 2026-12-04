@@ -83,13 +83,13 @@ impl Projection {
             Assignment::Body(body) => self.body = body,
             Assignment::Relation {
                 relation,
-                held: true,
+                present: true,
             } => {
                 self.relations.insert(relation);
             }
             Assignment::Relation {
                 relation,
-                held: false,
+                present: false,
             } => {
                 self.relations.remove(&relation);
             }

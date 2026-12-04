@@ -78,7 +78,7 @@ pub enum Assignment {
     Field { field: FieldName, value: Value },
     UnsetField(FieldName),
     Body(String),
-    Relation { relation: Relation, held: bool },
+    Relation { relation: Relation, present: bool },
 }
 
 impl Assignment {
@@ -99,7 +99,7 @@ impl From<Assignment> for PartValue {
             Assignment::Field { value, .. } => PartValue::Field(Some(value)),
             Assignment::UnsetField(_) => PartValue::Field(None),
             Assignment::Body(body) => PartValue::Body(body),
-            Assignment::Relation { held, .. } => PartValue::Relation(held),
+            Assignment::Relation { present, .. } => PartValue::Relation(present),
         }
     }
 }
@@ -196,8 +196,8 @@ impl Payload {
             Part::Relation(wanted) => match self {
                 Payload::Create(_) => Some(PartValue::Relation(false)),
                 _ => match self.assignment()? {
-                    Assignment::Relation { relation, held } if relation == *wanted => {
-                        Some(PartValue::Relation(held))
+                    Assignment::Relation { relation, present } if relation == *wanted => {
+                        Some(PartValue::Relation(present))
                     }
                     _ => None,
                 },
@@ -217,11 +217,11 @@ impl Payload {
             Payload::SetBody(body) => Some(Assignment::Body(body.clone())),
             Payload::AddRelation(relation) => Some(Assignment::Relation {
                 relation: relation.clone(),
-                held: true,
+                present: true,
             }),
             Payload::RemoveRelation(relation) => Some(Assignment::Relation {
                 relation: relation.clone(),
-                held: false,
+                present: false,
             }),
             Payload::Create(_) | Payload::Conflict(_) | Payload::Resolve(_) => None,
         }

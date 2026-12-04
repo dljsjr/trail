@@ -48,8 +48,8 @@ pub fn encode_assignment(
         Assignment::Field { field, value } => (OpKind::SetField, encode_set_field(field, value)?),
         Assignment::UnsetField(field) => (OpKind::UnsetField, encode_unset_field(&field)?),
         Assignment::Body(body) => (OpKind::SetBody, encode_set_body(body)?),
-        Assignment::Relation { relation, held } => (
-            if held {
+        Assignment::Relation { relation, present } => (
+            if present {
                 OpKind::AddRelation
             } else {
                 OpKind::RemoveRelation

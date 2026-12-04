@@ -258,9 +258,9 @@ pub fn change(change: &Change) -> ChangeObject<'_> {
             Set::Relation {
                 relation,
                 peer,
-                held,
+                present,
             } => {
-                let direction = if *held {
+                let direction = if *present {
                     Direction::Added(peer.full())
                 } else {
                     Direction::Removed(peer.full())

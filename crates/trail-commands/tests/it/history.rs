@@ -281,10 +281,10 @@ fn names_the_parts_that_body_and_relation_changes_set() {
         id: peer.id,
         name: Some(peer.key),
     };
-    let relation = |held| Set::Relation {
+    let relation = |present| Set::Relation {
         relation: "depends_on".parse().unwrap(),
         peer: peer.clone(),
-        held,
+        present,
     };
     let expected = [
         Set::Body(String::new()),

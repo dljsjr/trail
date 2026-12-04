@@ -82,12 +82,12 @@ fn hand_edit() -> Change {
             Set::Relation {
                 relation: "depends_on".parse().unwrap(),
                 peer: task_label("APP-ef01"),
-                held: true,
+                present: true,
             },
             Set::Relation {
                 relation: "related".parse().unwrap(),
                 peer: task_label("APP-gh23"),
-                held: false,
+                present: false,
             },
         ]),
     )

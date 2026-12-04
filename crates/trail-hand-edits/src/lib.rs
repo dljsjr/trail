@@ -241,11 +241,11 @@ fn relation_edits(
     Ok(edited
         .union(&base)
         .filter_map(|relation| {
-            let held = edited.contains(relation);
+            let present = edited.contains(relation);
             let shown = [&base, &tip].map(|written| Shown::Plain(written.contains(relation)));
-            is_edit(&held, shown).then(|| Assignment::Relation {
+            is_edit(&present, shown).then(|| Assignment::Relation {
                 relation: relation.clone(),
-                held,
+                present,
             })
         })
         .collect())

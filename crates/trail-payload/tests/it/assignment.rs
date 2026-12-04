@@ -37,14 +37,14 @@ fn the_operations_that_set_a_part_give_the_assignment_of_spec_4_8() {
         assignment_of(EntityType::Task, OpKind::AddRelation, &relation_json),
         Some(Assignment::Relation {
             relation: relation(),
-            held: true
+            present: true
         })
     );
     assert_eq!(
         assignment_of(EntityType::Task, OpKind::RemoveRelation, &relation_json),
         Some(Assignment::Relation {
             relation: relation(),
-            held: false
+            present: false
         })
     );
 }
@@ -86,7 +86,7 @@ fn an_assignment_names_the_part_that_it_sets() {
         (
             Assignment::Relation {
                 relation: relation(),
-                held: false,
+                present: false,
             },
             format!("relation:related:{}", id(4)),
         ),
