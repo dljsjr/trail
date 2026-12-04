@@ -109,13 +109,14 @@ fn number_like() -> impl Strategy<Value = String> {
     "[+-]?(0[bBoOxX])?[0-9a-fA-F_.:eE+-]{0,6}"
 }
 
-fn task_file_with(title: &str, field: Value, peers: Vec<String>) -> TaskFile {
+fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> TaskFile {
+    let mut fields = vec![(trail_schema::fields::TITLE, string(title))];
+    fields.extend(field.map(|value| (trail_schema::fields::LEGACY_KEY, value)));
     TaskFile {
-        title: string(title),
         project: "APP".to_owned(),
         kind: "TASK".to_owned(),
         parent: None,
-        fields: vec![("legacy_key".parse::<FieldName>().unwrap(), field)],
+        fields,
         created_at: 0_u64.try_into().unwrap(),
         updated_at: 0_u64.try_into().unwrap(),
         relations: vec![("related".parse::<RelationType>().unwrap(), peers)],
@@ -132,7 +133,7 @@ fn read_back(file: &TaskFile) -> ParsedFile {
 #[test]
 fn an_awkward_string_reads_back_unchanged_as_a_title_or_a_field() {
     for text in AWKWARD {
-        let file = read_back(&task_file_with(text, string(text), vec![]));
+        let file = read_back(&task_file_with(text, Some(string(text)), vec![]));
 
         assert_eq!(
             field_of(&file, "title"),
@@ -152,7 +153,7 @@ fn a_reference_that_reads_like_a_number_reads_back_as_a_reference() {
     for reference in ["42", "012", "1e5", "0b101", "0x1f"] {
         let file = read_back(&task_file_with(
             "t",
-            string("f"),
+            Some(string("f")),
             vec![reference.to_owned()],
         ));
 
@@ -185,7 +186,7 @@ fn json_values_read_back_unchanged() {
         Value::Object(Object::new([]).unwrap()),
         object,
     ] {
-        let file = read_back(&task_file_with("t", value.clone(), vec![]));
+        let file = read_back(&task_file_with("t", Some(value.clone()), vec![]));
 
         assert_eq!(field_of(&file, "legacy_key"), Some(&value), "{value:?}");
     }
@@ -193,7 +194,7 @@ fn json_values_read_back_unchanged() {
 
 #[test]
 fn writing_a_task_file_twice_produces_the_same_bytes() {
-    let file = task_file_with("a", string("b"), vec!["x".to_owned(), "y".to_owned()]);
+    let file = task_file_with("a", Some(string("b")), vec!["x".to_owned(), "y".to_owned()]);
 
     assert_eq!(file.write().unwrap(), file.write().unwrap());
 }
@@ -231,7 +232,7 @@ proptest! {
         let long_line = format!("{}{}", markers[base_marker].to_string().repeat(*run), tail);
         let base = format!("\n{long_line}\n");
         text.truncate(count);
-        let mut file = task_file_with("Task", Value::Null, vec![]);
+        let mut file = task_file_with("Task", None, vec![]);
         file.conflicts.push(ConflictBlock::Body { base: base.clone(), sides: text.clone() });
 
         let bytes = file.write().unwrap();
@@ -249,16 +250,18 @@ proptest! {
     #[test]
     fn any_task_file_reads_back_unchanged(
         title in prop_oneof![any::<String>(), number_like()],
-        fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_key", "reporter", "assignee", "resolution"]), value(), 0..5),
+        fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_key", "reporter", "assignee", "resolution"]), value().prop_filter("a present field cannot be null", |v| v != &Value::Null), 0..5),
         peers in prop::collection::btree_set(reference(), 0..4),
         body in "[^\r]*",
     ) {
         let file = TaskFile {
-            title: string(&title),
             project: "APP".to_owned(),
             kind: "TASK".to_owned(),
             parent: Some("APP-k3x9".to_owned()),
-            fields: fields.iter().map(|(k, v)| (k.parse::<FieldName>().unwrap(), v.clone())).collect(),
+            fields: [(trail_schema::fields::TITLE, string(&title))]
+                .into_iter()
+                .chain(fields.iter().map(|(k, v)| (k.parse::<FieldName>().unwrap(), v.clone())))
+                .collect(),
             created_at: 1_u64.try_into().unwrap(),
             updated_at: 2_u64.try_into().unwrap(),
             relations: vec![("depends_on".parse::<RelationType>().unwrap(), peers.iter().cloned().collect())],
@@ -271,8 +274,7 @@ proptest! {
         prop_assert_eq!(&read.body, &body);
         prop_assert_eq!(field_of(&read, "title"), Some(&Value::String(title)));
         for (name, value) in &fields {
-            let expected = (value != &Value::Null).then_some(value);
-            prop_assert_eq!(field_of(&read, name), expected);
+            prop_assert_eq!(field_of(&read, name), Some(value));
         }
         let written = (!peers.is_empty()).then(|| peers.into_iter().collect::<Vec<_>>());
         prop_assert_eq!(peers_of(&read, "depends_on"), written);

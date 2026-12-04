@@ -75,8 +75,8 @@ fn one_block_unites_observations_against_their_own_bases_and_uses_the_newest_bas
         name: "priority".parse().unwrap(),
         values: ConflictSides {
             ids: ids.to_vec(),
-            base: text("B"),
-            sides: vec![text("B"), text("Y"), text("Z")],
+            base: Some(text("B")),
+            sides: ["B", "Y", "Z"].map(|value| Some(text(value))).to_vec(),
         },
     }];
     let records = [
@@ -121,8 +121,8 @@ fn a_conflict_reads_its_named_values_skipping_base_equal_and_duplicate_parents()
             name: "priority".parse().unwrap(),
             values: ConflictSides {
                 ids: vec![id],
-                base: Value::Null,
-                sides: vec![text("HIGH"), text("LOW")]
+                base: None,
+                sides: vec![Some(text("HIGH")), Some(text("LOW"))]
             },
         }]
     );

@@ -25,13 +25,13 @@ fn an_operation_that_sets_a_part_gives_it_a_value() {
             OpKind::SetField,
             r#"{"field":"status","value":"X"}"#,
             "field:status",
-            PartValue::Field(text("X")),
+            PartValue::Field(Some(text("X"))),
         ),
         (
             OpKind::UnsetField,
             r#"{"field":"status"}"#,
             "field:status",
-            PartValue::Field(Value::Null),
+            PartValue::Field(None),
         ),
         (
             OpKind::SetBody,
@@ -71,8 +71,8 @@ fn a_create_gives_every_part_its_initial_value() {
         ),
     );
     for (of, value) in [
-        ("field:title", PartValue::Field(text("T"))),
-        ("field:status", PartValue::Field(Value::Null)),
+        ("field:title", PartValue::Field(Some(text("T")))),
+        ("field:status", PartValue::Field(None)),
         ("body", PartValue::Body(String::new())),
         (&relation, PartValue::Relation(false)),
     ] {

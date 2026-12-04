@@ -61,7 +61,6 @@ fn file_contents(
 fn task_file(task: &TaskView) -> Option<(String, TaskFile)> {
     let project = task.project.as_ref()?;
     let mut fields = task.fields.clone();
-    let title = fields.remove(&fields::TITLE).unwrap_or(Value::Null);
     for (name, label) in [
         (fields::ASSIGNEE, &task.assignee),
         (fields::REPORTER, &task.reporter),
@@ -78,7 +77,6 @@ fn task_file(task: &TaskView) -> Option<(String, TaskFile)> {
             .push(link.peer.full());
     }
     let file = TaskFile {
-        title,
         project: project.full(),
         kind: task.kind.clone()?,
         parent: task.parent.as_ref().map(|parent| parent.full()),

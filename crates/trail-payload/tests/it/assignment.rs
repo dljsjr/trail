@@ -79,10 +79,7 @@ fn the_operations_that_set_no_part_give_none() {
 fn an_assignment_names_the_part_that_it_sets() {
     for (assignment, part) in [
         (
-            Assignment::Field {
-                field: "status".parse().unwrap(),
-                value: Value::Null,
-            },
+            Assignment::UnsetField("status".parse().unwrap()),
             "field:status".to_owned(),
         ),
         (Assignment::Body(String::new()), "body".to_owned()),

@@ -11,7 +11,7 @@ use trail_payload::FieldName;
 pub enum ConflictView {
     Field {
         name: FieldName,
-        values: ConflictSides<Value>,
+        values: ConflictSides<Option<Value>>,
     },
     Body(ConflictSides<String>),
 }

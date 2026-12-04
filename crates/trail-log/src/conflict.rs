@@ -18,7 +18,7 @@ pub struct ObservedConflict {
 pub enum ConflictValues {
     Field {
         name: FieldName,
-        values: Values<Value>,
+        values: Values<Option<Value>>,
     },
     Body(Values<String>),
 }
@@ -26,7 +26,7 @@ pub enum ConflictValues {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Values<T> {
     pub base: T,
-    pub sides: BTreeMap<Vec<u8>, T>,
+    pub sides: BTreeMap<Option<Vec<u8>>, T>,
 }
 
 impl ObservedConflict {
@@ -63,7 +63,7 @@ impl ObservedConflict {
             },
             ConflictPart::Body => {
                 ConflictValues::Body(values(id, base, &parents, Payload::body_value, |body| {
-                    Value::String(body.clone())
+                    Some(Value::String(body.clone()))
                 })?)
             }
         };
@@ -90,7 +90,7 @@ fn values<T>(
     base: &Entry,
     parents: &[&Entry],
     value_of: impl Fn(&Payload) -> Option<T>,
-    json: impl Fn(&T) -> Value,
+    json: impl Fn(&T) -> Option<Value>,
 ) -> Result<Values<T>, Error> {
     let value = |entry: &Entry| {
         value_of(entry.payload()).ok_or_else(|| Error::DoesNotSetConflictPart {
@@ -99,7 +99,11 @@ fn values<T>(
         })
     };
     let bytes = |value: &T| {
-        canonicalize(&json(value)).map_err(|source| Error::ConflictValue { conflict, source })
+        json(value)
+            .as_ref()
+            .map(canonicalize)
+            .transpose()
+            .map_err(|source| Error::ConflictValue { conflict, source })
     };
     let base = value(base)?;
     let base_bytes = bytes(&base)?;

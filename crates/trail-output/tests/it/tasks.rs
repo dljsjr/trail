@@ -69,7 +69,7 @@ fn a_task_in_json_leaves_out_each_single_value_that_it_doesnt_have() {
     task.reporter = None;
     task.created_at = None;
     task.updated_at = None;
-    task.fields = [("resolution".parse().unwrap(), Stored::Null)].into();
+    task.fields.clear();
     task.body = String::new();
 
     assert_eq!(
@@ -238,15 +238,15 @@ APP-ef01  BUG   NOT STARTED  HIGH  A bug"
 
 fn task_with_conflicts() -> trail_commands::TaskView {
     let id = |digit: char| format!("{digit:0<52}").parse().unwrap();
-    let value = |text: &str| FieldValue::Value(Stored::String(text.into()));
+    let value = |text: &str| Some(FieldValue::Value(Stored::String(text.into())));
     let mut task = task();
     task.conflicts = vec![
         ConflictView::Field {
             name: "priority".parse().unwrap(),
             values: ConflictSides {
                 ids: vec![id('a')],
-                base: FieldValue::Value(Stored::Null),
-                sides: vec![value("LOW"), FieldValue::Value(Stored::Null)],
+                base: None,
+                sides: vec![None, value("LOW")],
             },
         },
         ConflictView::Field {
@@ -254,10 +254,10 @@ fn task_with_conflicts() -> trail_commands::TaskView {
             values: ConflictSides {
                 ids: vec![id('b'), id('c')],
                 base: value("x"),
-                sides: vec![FieldValue::Identity(Label {
+                sides: vec![Some(FieldValue::Identity(Label {
                     id: crate::id(USER_ID),
                     name: None,
-                })],
+                }))],
             },
         },
         ConflictView::Body(ConflictSides {
@@ -285,7 +285,7 @@ fn a_task_in_json_shows_each_open_conflict_with_its_sides() {
                 "kind": "concurrent",
                 "part": "field:priority",
                 "ids": [id('a')],
-                "sides": [{"value": "LOW"}, {}],
+                "sides": [{}, {"value": "LOW"}],
             },
             {
                 "kind": "concurrent",

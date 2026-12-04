@@ -77,7 +77,7 @@ fn hand_edit() -> Change {
         Source::ManualEdit,
         Some(user("Test User")),
         Detail::Sets(vec![
-            field("priority", FieldValue::Value(Stored::Null)),
+            Set::UnsetField("resolution".parse().unwrap()),
             Set::Body(String::new()),
             Set::Relation {
                 relation: "depends_on".parse().unwrap(),
@@ -132,7 +132,7 @@ fn changes_in_json_name_what_they_set_as_task_show_names_it() {
                     "depends_on": {"added": "APP-ef01"},
                     "related": {"removed": "APP-gh23"},
                 },
-                "unset": ["priority"],
+                "unset": ["resolution"],
                 "resolves": [],
             },
         ])
@@ -208,7 +208,7 @@ fn changes_in_text_say_when_from_where_and_by_whom_then_what_they_set() {
     Line two
 
 2026-11-30T00:53:20.123Z  manual_edit  Test User ({USER_ID})
-  priority: (none)
+  resolution: (none)
   body: (none)
   Added depends_on APP-ef01
   Removed related APP-gh23"

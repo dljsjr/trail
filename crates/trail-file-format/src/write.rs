@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use trail_jcs::Value;
 use trail_op::{EntityType, Timestamp};
 use trail_payload::{FieldName, RelationType};
-use trail_schema::fields;
 
 use crate::{
     BlockPart, Error,
@@ -17,7 +16,6 @@ use crate::{
 /// that resolve to them (13.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskFile {
-    pub title: Value,
     pub project: String,
     pub kind: String,
     pub parent: Option<String>,
@@ -32,12 +30,7 @@ pub struct TaskFile {
 impl TaskFile {
     pub fn write(&self) -> Result<String, Error> {
         let ty = EntityType::Task;
-        let title = fields::TITLE;
-        let mut lines = vec![(
-            Slot::Title,
-            title.as_str(),
-            Written::Value(self.title.clone()),
-        )];
+        let mut lines: Vec<_> = field_lines(&self.fields, ty).collect();
         lines.extend(
             placement_fields(&self.project, &self.kind, self.parent.as_deref()).map(
                 |(key, text)| {
@@ -46,7 +39,6 @@ impl TaskFile {
                 },
             ),
         );
-        lines.extend(field_lines(&self.fields, ty));
         lines.extend(times(self.created_at, self.updated_at, ty));
         lines.extend(
             self.relations
@@ -85,8 +77,8 @@ impl ProjectFile {
 pub enum ConflictBlock {
     Field {
         name: FieldName,
-        base: Value,
-        sides: Vec<Value>,
+        base: Option<Value>,
+        sides: Vec<Option<Value>>,
     },
     Body {
         base: String,
@@ -163,8 +155,6 @@ fn write_file(
     let mut text = String::from("---\n");
     for item in items.into_values() {
         match item {
-            // A part without a value has no line (spec 13.4).
-            Item::Line(_, Written::Value(Value::Null)) => {}
             Item::Line(key, Written::Value(value)) => text.push_str(&field_line(key, &value)?),
             Item::Line(key, Written::List(items)) => {
                 text.push_str(&format!("{key}:\n"));
@@ -188,9 +178,9 @@ fn write_file(
 fn write_block(block: &ConflictBlock) -> Result<String, Error> {
     match block {
         ConflictBlock::Field { name, base, sides } => {
-            let present = |value: &Value| match value {
-                Value::Null => Ok(String::new()),
-                _ => field_line(name.as_str(), value),
+            let present = |value: &Option<Value>| match value {
+                None => Ok(String::new()),
+                Some(value) => field_line(name.as_str(), value),
             };
             let base = present(base)?;
             let sides = sides.iter().map(present).collect::<Result<Vec<_>, _>>()?;

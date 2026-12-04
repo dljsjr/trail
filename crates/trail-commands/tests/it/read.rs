@@ -71,11 +71,13 @@ impl TaskFiles for BodyBlock {
         let mut contents = FilesByPath::new();
         if let Some(task) = view.tasks.first() {
             let file = trail_file_format::TaskFile {
-                title: trail_jcs::Value::String("Task".into()),
                 project: "APP".into(),
                 kind: "TASK".into(),
                 parent: None,
-                fields: vec![],
+                fields: vec![(
+                    trail_schema::fields::TITLE,
+                    trail_jcs::Value::String("Task".into()),
+                )],
                 created_at: task.created_at.unwrap(),
                 updated_at: task.updated_at.unwrap(),
                 relations: vec![],

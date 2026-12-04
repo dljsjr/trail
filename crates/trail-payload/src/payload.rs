@@ -50,10 +50,10 @@ pub enum Part {
     Relation(Relation),
 }
 
-/// What a part holds (storage spec 4.8). A field without a value holds `null`.
+/// What a part holds (storage spec 4.8). A field may have no value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PartValue {
-    Field(Value),
+    Field(Option<Value>),
     Body(String),
     Relation(bool),
 }
@@ -61,7 +61,7 @@ pub enum PartValue {
 impl PartValue {
     /// The value of a field that holds `value`, or has none.
     pub fn field(value: Option<&Value>) -> Self {
-        PartValue::Field(value.cloned().unwrap_or(Value::Null))
+        PartValue::Field(value.cloned())
     }
 }
 
@@ -96,8 +96,8 @@ impl Assignment {
 impl From<Assignment> for PartValue {
     fn from(assignment: Assignment) -> Self {
         match assignment {
-            Assignment::Field { value, .. } => PartValue::Field(value),
-            Assignment::UnsetField(_) => PartValue::Field(Value::Null),
+            Assignment::Field { value, .. } => PartValue::Field(Some(value)),
+            Assignment::UnsetField(_) => PartValue::Field(None),
             Assignment::Body(body) => PartValue::Body(body),
             Assignment::Relation { held, .. } => PartValue::Relation(held),
         }
@@ -166,16 +166,14 @@ pub struct Resolve {
 }
 
 impl Payload {
-    pub fn field_value(&self, name: &FieldName) -> Option<Value> {
+    /// The value this payload gives the field. The outer option is absent
+    /// when the operation does not set the field at all.
+    pub fn field_value(&self, name: &FieldName) -> Option<Option<Value>> {
         match self {
-            Payload::Create(create) => {
-                Some(create.fields.get(name).cloned().unwrap_or(Value::Null))
-            }
-            _ => match self.assignment()? {
-                Assignment::Field { field, value } if field == *name => Some(value),
-                Assignment::UnsetField(field) if field == *name => Some(Value::Null),
-                _ => None,
-            },
+            Payload::Create(create) => Some(create.fields.get(name).cloned()),
+            Payload::SetField { field, value } if field == name => Some(Some(value.clone())),
+            Payload::UnsetField { field } if field == name => Some(None),
+            _ => None,
         }
     }
 

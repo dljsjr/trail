@@ -437,7 +437,7 @@ impl Sim {
     }
 
     /// The value that the operation `of` gives `part`, as its canonical text.
-    pub fn text_of(&self, of: OpId, part: &Part) -> String {
+    pub fn text_of(&self, of: OpId, part: &Part) -> Option<String> {
         let log = self.log(&self.commits[self.tips[0]].ops);
         let entry = log
             .entries()
@@ -445,12 +445,12 @@ impl Sim {
             .find(|entry| entry.record().id() == of)
             .unwrap();
         let value = match entry.payload().value_for(part).unwrap() {
-            PartValue::Field(value) => value,
+            PartValue::Field(value) => value?,
             PartValue::Body(body) => Value::String(body),
             PartValue::Relation(held) => Value::Bool(held),
         };
         let bytes = canonicalize(&value).unwrap();
-        String::from_utf8(bytes).unwrap()
+        Some(String::from_utf8(bytes).unwrap())
     }
 
     /// The open concurrent conflicts of the converged log on `part`.

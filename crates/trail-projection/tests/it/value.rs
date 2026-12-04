@@ -20,11 +20,11 @@ fn a_projection_gives_each_part_its_value() {
 
     assert_eq!(
         value("field:title"),
-        Some(PartValue::Field(Value::String("First".to_owned())))
+        PartValue::Field(Some(Value::String("First".to_owned())))
     );
-    assert_eq!(value("field:priority"), Some(PartValue::Field(Value::Null)));
-    assert_eq!(value("body"), Some(PartValue::Body("b".to_owned())));
-    assert_eq!(value(&relation), Some(PartValue::Relation(true)));
-    assert_eq!(value(&other), Some(PartValue::Relation(false)));
+    assert_eq!(value("field:priority"), PartValue::Field(None));
+    assert_eq!(value("body"), PartValue::Body("b".to_owned()));
+    assert_eq!(value(&relation), PartValue::Relation(true));
+    assert_eq!(value(&other), PartValue::Relation(false));
     assert!(projection.placement.is_some());
 }

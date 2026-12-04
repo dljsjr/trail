@@ -127,7 +127,7 @@ fn observe(
         }
         // A value that a merge gave can be last in log order, so the part may
         // show another value than the one it merges to.
-        Judgement::Clean(to) if projection.value_for(part).as_ref() != Some(&to.value) => {
+        Judgement::Clean(to) if projection.value_for(part) != to.value => {
             // Only the create sets a part without an assignment. The part can
             // differ from it with no other write only if a merge invented a value.
             let assignment =

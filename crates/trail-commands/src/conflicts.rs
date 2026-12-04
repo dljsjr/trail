@@ -15,7 +15,7 @@ pub use trail_conflict_view::ConflictSides;
 pub enum ConflictView {
     Field {
         name: FieldName,
-        values: ConflictSides<FieldValue>,
+        values: ConflictSides<Option<FieldValue>>,
     },
     Body(ConflictSides<String>),
 }
@@ -41,12 +41,14 @@ pub(crate) fn labeled(
             Stored::Field { name, values } => {
                 let known_identity_field = fields::is_identity_reference(entity_type, &name);
                 let values = values.map(|value| {
-                    if known_identity_field
-                        && let Some(label) = identity_reference(&value, identities)
-                    {
-                        return FieldValue::Identity(label);
-                    }
-                    FieldValue::Value(value)
+                    value.map(|value| {
+                        if known_identity_field
+                            && let Some(label) = identity_reference(&value, identities)
+                        {
+                            return FieldValue::Identity(label);
+                        }
+                        FieldValue::Value(value)
+                    })
                 });
                 ConflictView::Field { name, values }
             }

@@ -21,7 +21,7 @@ fn check(sim: &Sim) -> Result<(), TestCaseError> {
         let open = sim.open_on(&part);
         match judged {
             Judged::Clean { value } => {
-                prop_assert_eq!(projection.value_for(&part), Some(value), "{}", part);
+                prop_assert_eq!(projection.value_for(&part), value, "{}", part);
                 prop_assert_eq!(open, [], "{}", part);
             }
             Judged::Conflicted { heads, base } => {
@@ -45,7 +45,7 @@ fn base_of(open: &ObservedConflict) -> OpId {
 
 /// The sides of the conflicts that are open on `part`, each against its own
 /// base.
-fn open_sides(sim: &Sim, part: &Part) -> BTreeSet<String> {
+fn open_sides(sim: &Sim, part: &Part) -> BTreeSet<Option<String>> {
     let mut sides = BTreeSet::new();
     for open in sim.open_on(part) {
         let base = sim.text_of(base_of(&open), part);
@@ -63,7 +63,7 @@ fn open_sides(sim: &Sim, part: &Part) -> BTreeSet<String> {
 /// closed. Which parts those are, their clean values, and the base of the
 /// observation of all heads follow from the writes alone, which `check`
 /// compares with every order.
-fn conflicted_sides(sim: &Sim) -> BTreeMap<Part, BTreeSet<String>> {
+fn conflicted_sides(sim: &Sim) -> BTreeMap<Part, BTreeSet<Option<String>>> {
     sim.judged()
         .into_iter()
         .filter(|(_, judged)| match judged {
@@ -80,13 +80,13 @@ fn conflicted_sides(sim: &Sim) -> BTreeMap<Part, BTreeSet<String>> {
 /// What a clone shows of each part that some operation set, read from the
 /// converged log alone, with no rule applied to it: the value where no
 /// conflict is open, and otherwise the sides of the open conflicts.
-fn shown(sim: &Sim) -> BTreeMap<Part, Result<PartValue, BTreeSet<String>>> {
+fn shown(sim: &Sim) -> BTreeMap<Part, Result<PartValue, BTreeSet<Option<String>>>> {
     let projection = sim.converged();
     sim.judged()
         .into_keys()
         .map(|part| {
             let shown = if sim.open_on(&part).is_empty() {
-                Ok(projection.value_for(&part).expect("a set part has a value"))
+                Ok(projection.value_for(&part))
             } else {
                 Err(open_sides(sim, &part))
             };
@@ -172,7 +172,9 @@ fn ends_clean(mut sim: Sim, value: &str) {
     assert_eq!(sim.open_on(&status), []);
     assert_eq!(
         shown(&sim)[&status],
-        Ok(PartValue::Field(trail_jcs::Value::String(value.into())))
+        Ok(PartValue::Field(Some(trail_jcs::Value::String(
+            value.into()
+        ))))
     );
 }
 

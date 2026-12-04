@@ -136,7 +136,9 @@ struct Side<'a> {
 fn open_conflict(view: &ConflictView) -> OpenConflict<'_> {
     let part = Part::from(&view.part()).to_string();
     match view {
-        ConflictView::Field { values, .. } => conflict_sides(part, values, shown),
+        ConflictView::Field { values, .. } => {
+            conflict_sides(part, values, |value| value.as_ref().map(shown))
+        }
         ConflictView::Body(values) => conflict_sides(part, values, |body| Some(Shown::Body(body))),
     }
 }
@@ -246,12 +248,9 @@ pub fn change(change: &Change) -> ChangeObject<'_> {
     let mut unset = Vec::new();
     for change in sets {
         match change {
-            Set::Field { name, value } => match shown(value) {
-                Some(value) => {
-                    set.insert(name.as_str(), SetValue::Field(value));
-                }
-                None => unset.push(name.as_str()),
-            },
+            Set::Field { name, value } => {
+                set.insert(name.as_str(), SetValue::Field(shown(value)));
+            }
             Set::UnsetField(field) => unset.push(field.as_str()),
             Set::Body(body) => {
                 set.insert("body", SetValue::Text(body.clone()));
@@ -314,12 +313,10 @@ enum Shown<'a> {
     Body(&'a str),
 }
 
-/// What a field's value shows as, if it is one.
-fn shown(value: &FieldValue) -> Option<Shown<'_>> {
+fn shown(value: &FieldValue) -> Shown<'_> {
     match value {
-        FieldValue::Identity(label) => Some(Shown::Identity(identity(label))),
-        FieldValue::Value(Value::Null) => None,
-        FieldValue::Value(value) => Some(Shown::Stored(convert(value))),
+        FieldValue::Identity(label) => Shown::Identity(identity(label)),
+        FieldValue::Value(value) => Shown::Stored(convert(value)),
     }
 }
 
@@ -356,7 +353,5 @@ pub fn convert(value: &Value) -> Json {
 }
 
 fn stored(fields: &BTreeMap<FieldName, Value>, name: &FieldName) -> Option<Json> {
-    field(fields, name)
-        .filter(|value| !matches!(value, Value::Null))
-        .map(convert)
+    field(fields, name).map(convert)
 }

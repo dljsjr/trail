@@ -106,7 +106,9 @@ pub fn task_show(view: &TaskView, schema: &Schema) -> String {
 
 fn shown_conflict(view: &ConflictView) -> Vec<String> {
     match view {
-        ConflictView::Field { name, values } => sides(name.as_str(), values, field_value),
+        ConflictView::Field { name, values } => sides(name.as_str(), values, |value| {
+            value.as_ref().map(field_value)
+        }),
         ConflictView::Body(values) => sides("Body", values, |value| Some(value.clone())),
     }
 }
@@ -197,7 +199,7 @@ fn heading(envelope: &Envelope) -> String {
 
 fn set(set: &Set) -> Vec<String> {
     match set {
-        Set::Field { name, value } => member(name.as_str(), field_value(value).as_deref()),
+        Set::Field { name, value } => member(name.as_str(), Some(&field_value(value))),
         Set::UnsetField(field) => member(field.as_str(), None),
         Set::Body(body) => member("body", Some(body.as_str()).filter(|body| !body.is_empty())),
         Set::Relation {
@@ -328,11 +330,10 @@ fn table(rows: Vec<Vec<String>>, empty: &str) -> String {
         .join("\n")
 }
 
-fn field_value(value: &FieldValue) -> Option<String> {
+fn field_value(value: &FieldValue) -> String {
     match value {
-        FieldValue::Identity(label) => Some(identity(label)),
-        FieldValue::Value(Value::Null) => None,
-        FieldValue::Value(value) => Some(shown(value)),
+        FieldValue::Identity(label) => identity(label),
+        FieldValue::Value(value) => shown(value),
     }
 }
 

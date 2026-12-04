@@ -64,14 +64,12 @@ pub fn project(log: &Log) -> Projection {
 }
 
 impl Projection {
-    /// The value of `part`; `None` for the placement of an entity that has
-    /// none.
-    pub fn value_for(&self, part: &Part) -> Option<PartValue> {
-        Some(match part {
+    pub fn value_for(&self, part: &Part) -> PartValue {
+        match part {
             Part::Field(field) => PartValue::field(self.fields.get(field)),
             Part::Body => PartValue::Body(self.body.clone()),
             Part::Relation(relation) => PartValue::Relation(self.relations.contains(relation)),
-        })
+        }
     }
 
     fn apply(&mut self, assignment: Assignment) {

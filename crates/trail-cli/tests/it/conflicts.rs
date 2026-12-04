@@ -131,6 +131,43 @@ fn show_and_history_use_the_same_storage_part_for_a_conflict() {
 }
 
 #[test]
+fn an_unset_conflict_side_is_empty_and_shows_first() {
+    let trail = repo();
+    let task = Item::new(&trail, "Conflict with no value");
+    let base = task.record(
+        OpKind::SetField,
+        2,
+        r#"{"field":"legacy_key","value":"OLD-1"}"#,
+        vec![],
+    );
+    let unset = task.record(OpKind::UnsetField, 3, r#"{"field":"legacy_key"}"#, vec![]);
+    let set = task.record(
+        OpKind::SetField,
+        3,
+        r#"{"field":"legacy_key","value":"NEW-1"}"#,
+        vec![],
+    );
+    let conflict = task.conflict_from("field:legacy_key", &[&unset, &set], base.id());
+    append_records(|| trail.backend(), &[base, unset, set, conflict]);
+    refresh_task_files(&trail);
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["conflicts"][0]["base"], "OLD-1");
+    assert_eq!(
+        shown["conflicts"][0]["sides"],
+        json!([{}, {"value": "NEW-1"}])
+    );
+    assert!(read_task_file(&trail, &task).contains(concat!(
+        "<<<<<<< conflict field legacy_key: side 1 of 2\n",
+        "||||||| base\n",
+        "legacy_key: OLD-1\n",
+        "=======\n",
+        "legacy_key: NEW-1\n",
+        ">>>>>>> conflict field legacy_key: side 2 of 2\n",
+    )));
+}
+
+#[test]
 fn setting_a_part_names_all_its_open_conflicts_and_leaves_other_parts_open() {
     let trail = repo();
     let (task, first_id) = priority_conflict(&trail);

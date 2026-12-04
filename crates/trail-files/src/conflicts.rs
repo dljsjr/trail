@@ -5,9 +5,11 @@ use trail_jcs::Value;
 pub(crate) fn conflict_block(conflict: &ConflictView) -> ConflictBlock {
     match conflict {
         ConflictView::Field { name, values } => {
-            let show = |value: &FieldValue| match value {
-                FieldValue::Value(value) => value.clone(),
-                FieldValue::Identity(label) => Value::String(label.full()),
+            let show = |value: &Option<FieldValue>| {
+                value.as_ref().map(|value| match value {
+                    FieldValue::Value(value) => value.clone(),
+                    FieldValue::Identity(label) => Value::String(label.full()),
+                })
             };
             ConflictBlock::Field {
                 name: name.clone(),

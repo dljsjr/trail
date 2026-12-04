@@ -19,11 +19,10 @@ const NOVEMBER_28_NOON: u64 = 1_795_867_200_000;
 
 fn task() -> TaskFile {
     TaskFile {
-        title: text("Import progress indicator"),
         project: "APP".to_owned(),
         kind: "TASK".to_owned(),
         parent: None,
-        fields: vec![],
+        fields: vec![(field("title"), text("Import progress indicator"))],
         created_at: NOVEMBER_27.try_into().unwrap(),
         updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
         relations: vec![],
@@ -41,8 +40,8 @@ fn a_field_conflict_is_written_in_field_order_even_if_the_projected_value_is_abs
         ],
         conflicts: vec![ConflictBlock::Field {
             name: field("priority"),
-            base: text("MEDIUM"),
-            sides: vec![text("HIGH"), Value::Null],
+            base: Some(text("MEDIUM")),
+            sides: vec![Some(text("HIGH")), None],
         }],
         ..task()
     };
@@ -116,6 +115,7 @@ Last
 fn a_task_file_matches_the_spec_example() {
     let file = TaskFile {
         fields: vec![
+            (field("title"), text("Import progress indicator")),
             (field("status"), text("IN PROGRESS")),
             (field("reporter"), text("Doug Stephen")),
             (field("priority"), text("MEDIUM")),
@@ -230,8 +230,8 @@ fn a_project_file_has_conflicted_fields_before_the_times() {
         body: String::new(),
         conflicts: vec![ConflictBlock::Field {
             name: field("name"),
-            base: text("Original name"),
-            sides: vec![text("First name"), text("Second name")],
+            base: Some(text("Original name")),
+            sides: vec![Some(text("First name")), Some(text("Second name"))],
         }],
     };
     let text = file.write().unwrap();
@@ -285,11 +285,9 @@ About the app.
 }
 
 #[test]
-fn a_field_that_repeats_a_fixed_key_is_refused() {
-    let file = TaskFile {
-        fields: vec![(field("title"), text("again"))],
-        ..task()
-    };
+fn a_repeated_field_is_refused() {
+    let mut file = task();
+    file.fields.push((field("title"), text("again")));
 
     assert!(matches!(file.write(), Err(Error::DuplicateKey(key)) if key == "title"));
 }
@@ -389,14 +387,8 @@ fn other_values_are_written_as_one_line_of_canonical_json() {
 
 #[test]
 fn a_part_without_a_value_has_no_line() {
-    let file = TaskFile {
-        title: Value::Null,
-        fields: vec![(field("note"), Value::Null)],
-        ..task()
-    };
+    let text = task().write().unwrap();
 
-    let text = file.write().unwrap();
-
-    assert!(text.starts_with("---\nproject: "), "{text}");
+    assert!(text.starts_with("---\ntitle: "), "{text}");
     assert!(!text.contains("note"), "{text}");
 }
