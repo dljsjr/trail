@@ -1,5 +1,5 @@
-//! The projection of an entity's log (storage spec 7.5, SDD 6.1): a pure
-//! function of the log. Field names and values stay data.
+//! The projection of an entity's log: a pure function of the log. Field names
+//! and values stay data.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +22,7 @@ pub struct Projection {
     pub updated_at: Option<Timestamp>,
 }
 
-/// Applies the entries of `log` in log order (storage spec §7.5).
+/// Applies the entries of `log` in log order.
 pub fn project(log: &Log) -> Projection {
     let mut projection = Projection {
         entity: log.entity(),

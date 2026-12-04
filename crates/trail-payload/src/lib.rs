@@ -1,4 +1,4 @@
-//! The generic payloads of operations (storage spec §4).
+//! The generic payloads of operations.
 
 mod decode;
 mod encode;

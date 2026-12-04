@@ -1,4 +1,5 @@
-//! The parts that a merge examines (spec 12.3).
+//! The parts that a merge examines: those that both sides touched, because a
+//! part that only one side touched can't gain a second head.
 
 use crate::scene::Scene;
 

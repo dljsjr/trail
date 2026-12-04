@@ -3,8 +3,8 @@ use std::str::FromStr;
 
 use trail_name_grammar::{InvalidName, LiteralIdent, Name};
 
-/// Names that task files use for other purposes (storage spec 4.2). The
-/// relation types of format 1 are among them, so a field never equals one.
+/// Names that task files use for other purposes. The relation types of format 1
+/// are among them, so a field never equals one.
 const fn reserved(text: &str) -> bool {
     matches!(
         text.as_bytes(),
@@ -20,7 +20,7 @@ const fn reserved(text: &str) -> bool {
     )
 }
 
-/// The name of a field: a name that is not reserved (storage spec 4.2).
+/// The name of a field: a name that is not reserved.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FieldName(Name);
 
@@ -61,8 +61,7 @@ impl fmt::Display for FieldName {
     }
 }
 
-/// The type of a relation (storage spec 4.2). Types beyond the three of
-/// format 1 are accepted.
+/// The type of a relation. Types beyond the three of format 1 are accepted.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RelationType(Name);
 

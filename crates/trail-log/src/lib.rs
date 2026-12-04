@@ -1,4 +1,4 @@
-//! Log order, validity, and Lamport times (storage spec 7.1 to 7.3).
+//! Log order, validity, and Lamport times.
 
 mod conflict;
 mod entry;

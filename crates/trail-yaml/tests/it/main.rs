@@ -79,7 +79,8 @@ fn scalars_follow_the_core_schema() {
         ("+1", 1.0),
         (".5", 0.5),
         ("1e3", 1000.0),
-        // YAML 1.1's binary numbers: the core schema reads text (SDD 4.6).
+        // YAML 1.1's binary numbers: the library reads a number where the 1.2
+        // core schema reads text.
         ("0b101", 5.0),
     ] {
         assert_eq!(

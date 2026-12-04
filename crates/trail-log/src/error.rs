@@ -1,6 +1,6 @@
 use trail_id::OpId;
 
-/// A log that spec 7.2 requires a reader to reject.
+/// Why a reader must reject a log.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("The history is empty")]

@@ -1,4 +1,4 @@
-//! Heads, base, and simplification (spec 12.4).
+//! Heads, base, and simplification.
 
 use trail_conflict_detect::Error;
 use trail_id::OpId;

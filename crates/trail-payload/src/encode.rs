@@ -57,8 +57,8 @@ pub fn encode_assignment(
     })
 }
 
-/// A `conflict` of kind `concurrent` (storage spec 4.9, 12.5): the parts of
-/// a log that its heads `parents` set differently since `base`.
+/// A `conflict` of kind `concurrent`: the parts of a log that its heads
+/// `parents` set differently since `base`.
 pub fn encode_concurrent_conflict(
     entity: EntityId,
     conflict: &Conflict,
@@ -81,7 +81,6 @@ pub fn encode_concurrent_conflict(
     ]))
 }
 
-/// A `resolve` (storage spec 4.10).
 pub fn encode_resolve(resolve: &Resolve) -> Result<CanonicalObject, trail_op::Error> {
     encode_object(object([
         ("parents", id_set(&resolve.parents)),
@@ -89,8 +88,8 @@ pub fn encode_resolve(resolve: &Resolve) -> Result<CanonicalObject, trail_op::Er
     ]))
 }
 
-/// Ids as a set (storage spec 3.1 rule 3). Their text form sorts as their
-/// canonical bytes do.
+/// Ids as a set: sorted and without duplicates, so that equal sets have equal
+/// bytes. Their text form sorts as their canonical bytes do.
 fn id_set(ids: &[OpId]) -> Value {
     let ids: BTreeSet<String> = ids.iter().map(OpId::to_string).collect();
     Value::Array(ids.into_iter().map(Value::String).collect())

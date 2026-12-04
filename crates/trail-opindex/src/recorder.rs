@@ -10,8 +10,9 @@ use crate::{
 };
 
 /// Records each write in the index file as it moves its ref, without reading
-/// the file (SDD 7.3). Other movements are left to [`crate::OpIndex::moved`],
-/// which reads what they brought from Git.
+/// the file, so that a write never pays for loading the index. Other movements
+/// are left to [`crate::OpIndex::moved`], which reads what they brought from
+/// Git.
 pub struct Recorder {
     file: File,
 }

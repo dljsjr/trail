@@ -1,5 +1,6 @@
-//! The operation index (SDD 7.3): which commits introduced each operation
-//! (storage spec 12.1), and the causal order that follows from them (12.2).
+//! The operation index: which commits introduced each operation, meaning that
+//! their tree holds it and no parent's tree does, and the causal order that
+//! follows from them.
 
 mod file;
 mod graph;

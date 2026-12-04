@@ -1,5 +1,6 @@
-//! Concurrent conflict detection (storage spec 12.3 to 12.6, SDD 6.2): what a
-//! merge appends to the united log of one entity.
+//! Concurrent conflict detection: what a merge appends to the united log of one
+//! entity. Clones that merge the same commits must append the same bytes, so
+//! the result depends only on the logs and on causality.
 
 use std::collections::BTreeSet;
 
@@ -71,8 +72,8 @@ pub fn detect(
     Ok(appended)
 }
 
-/// The parts that the operations `ids` of `merged` touch (spec 4.8): those
-/// they set, and those that their conflicts and resolves name.
+/// The parts that the operations `ids` of `merged` touch: those they set, and
+/// those that their conflicts and resolves name.
 fn touched(merged: &Log, ids: &BTreeSet<OpId>) -> BTreeSet<Part> {
     let mut parts = BTreeSet::new();
     for entry in merged.entries() {
@@ -98,7 +99,9 @@ struct Setting<'a> {
     value: PartValue,
 }
 
-/// The conflict, setter, or closing resolve that spec §§12.5–12.6 require.
+/// The operations that a merge appends for a part that both sides touched: a
+/// conflict if its heads disagree, and where needed a write of its merged value
+/// or a resolve that closes outdated conflicts.
 fn observe(
     merged: &Log,
     projection: &Projection,
@@ -147,7 +150,8 @@ fn observe(
     Ok(conflict.into_iter().chain(update).collect())
 }
 
-/// What spec 12.4 makes of the heads of a part.
+/// The outcome for a part, decided from its heads: the writes of it that no
+/// other write follows.
 enum Judgement<'a, 'log> {
     /// A clean merge to the value that this head gives.
     Clean(&'a Setting<'log>),
@@ -176,7 +180,7 @@ fn judge<'a, 'log>(
     })
 }
 
-/// The conflict of spec 12.5; `None` if the log holds it already.
+/// The conflict between the heads `parents`; `None` if the log holds it already.
 fn concurrent_conflict(
     merged: &Log,
     target: &Target,
@@ -236,8 +240,8 @@ fn ids(entries: &[&Entry]) -> Vec<OpId> {
     entries.iter().map(|entry| entry.record().id()).collect()
 }
 
-/// The heads whose values differ from the base's, one for each such value
-/// (spec 12.4 rule 3).
+/// The heads whose values differ from the base's, one for each such value. A
+/// head with the base's value changed nothing.
 fn sides<'a, 'log>(heads: &[&'a Setting<'log>], base: &Setting) -> Vec<&'a Setting<'log>> {
     let mut sides: Vec<&Setting> = Vec::new();
     // `==` on values is equality of their canonical bytes: an object keeps its
@@ -250,7 +254,7 @@ fn sides<'a, 'log>(heads: &[&'a Setting<'log>], base: &Setting) -> Vec<&'a Setti
     sides
 }
 
-/// The open concurrent conflicts on `target` that are stale (spec 12.6 item 3).
+/// The open concurrent conflicts on `target` that are stale.
 fn stale<'log>(
     merged: &'log Log,
     projection: &Projection,
@@ -305,7 +309,9 @@ fn named(merged: &Log, id: OpId) -> Result<&Entry, Error> {
         })
 }
 
-/// An operation of storage spec 12.6, or `None` if already in the log.
+/// An operation that a merge appends, or `None` if already in the log. It has no
+/// author or nonce, and its times come from what it follows, so that two merges
+/// that observe the same thing append the same bytes.
 fn merge_made(
     merged: &Log,
     kind: OpKind,

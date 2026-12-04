@@ -122,7 +122,7 @@ pub fn body(text: &str) -> NewOperation {
 }
 
 /// A record as a merge appends it: no nonce and no author, so that two merges
-/// that observe the same thing append the same operation (storage spec 12.6).
+/// that observe the same thing append the same operation.
 pub fn merge_made(task: EntityId, lamport: u64, body: &str) -> Record {
     Operation::new(
         TASKS,

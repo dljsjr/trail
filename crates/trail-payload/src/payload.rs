@@ -17,8 +17,8 @@ pub enum Payload {
     Resolve(Resolve),
 }
 
-/// The initial value of every part (storage spec 4.3). A missing body is the
-/// empty body. Which fields a type requires is not checked here.
+/// The initial value of every part. A missing body is the empty body. Which
+/// fields a type requires is not checked here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Create {
     pub fields: BTreeMap<FieldName, Value>,
@@ -26,15 +26,14 @@ pub struct Create {
     pub placement: Option<Placement>,
 }
 
-/// A relation from the entity that holds it to `peer` (storage spec 4.6).
+/// A relation from the entity that holds it to `peer`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Relation {
     pub relation: RelationType,
     pub peer: EntityId,
 }
 
-/// Where a task is (storage spec 5.2). The kind is a string: the schema
-/// is not checked here.
+/// Where a task is. The kind is a string: the schema is not checked here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
     pub kind: String,
@@ -42,7 +41,7 @@ pub struct Placement {
     pub project: EntityId,
 }
 
-/// A part of an entity (storage spec 4.8).
+/// A part of an entity.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
     Field(FieldName),
@@ -50,7 +49,7 @@ pub enum Part {
     Relation(Relation),
 }
 
-/// What a part holds (storage spec 4.8). A field may have no value.
+/// What a part holds. A field may have no value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PartValue {
     Field(Option<Value>),
@@ -72,7 +71,7 @@ pub struct Target {
     pub part: Part,
 }
 
-/// What an operation sets a part to (storage spec 4.8).
+/// What an operation sets a part to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Assignment {
     Field { field: FieldName, value: Value },
@@ -135,7 +134,7 @@ impl TryFrom<String> for ConflictKind {
     }
 }
 
-/// A recorded disagreement (storage spec 4.9). It changes no part.
+/// A recorded disagreement. It changes no part.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conflict {
     pub parents: Vec<OpId>,
@@ -158,7 +157,7 @@ impl From<&ConflictPart> for Part {
     }
 }
 
-/// The payload of a `resolve` (storage spec 4.10).
+/// The payload of a `resolve`. It changes no part.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resolve {
     pub parents: Vec<OpId>,
@@ -205,8 +204,8 @@ impl Payload {
         }
     }
 
-    /// The part this payload sets, and its new value (storage spec 4.8). A
-    /// `create` sets every part. A `conflict` or `resolve` sets none.
+    /// The part this payload sets, and its new value. A `create` sets every
+    /// part. A `conflict` or `resolve` sets none.
     pub fn assignment(&self) -> Option<Assignment> {
         match self {
             Payload::SetField { field, value } => Some(Assignment::Field {

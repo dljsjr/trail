@@ -1,5 +1,4 @@
-//! YAML 1.2 text, read with the core schema into a mapping of JSON values
-//! (storage spec 13.4).
+//! YAML 1.2 text, read with the core schema into a mapping of JSON values.
 
 use std::fmt;
 

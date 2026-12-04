@@ -27,7 +27,8 @@ impl FromStr for Part {
     }
 }
 
-/// The form of storage spec 4.8, which `from_str` reads.
+/// The text form that `from_str` reads: `body`, `field:<name>`, or
+/// `relation:<type>:<peer id>`.
 impl fmt::Display for Part {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

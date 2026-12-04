@@ -1,4 +1,4 @@
-//! Convergence of merges over random histories (spec 12.10, E12).
+//! Convergence of merges over random histories.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,7 @@ use trail_payload::{Part, PartValue};
 
 use crate::sim::{Judged, Seen, Sim, Step, history, setting_history, syncs};
 
-/// Once the clones hold the same commit, every part that spec 12.4 finds in
+/// Once the clones hold the same commit, every part that the merge rule finds in
 /// conflict over the whole history has an open observation of its heads,
 /// unless a writer closed it, and every other part shows the merge rule's
 /// value with no conflict open on it.
@@ -59,8 +59,8 @@ fn open_sides(sim: &Sim, part: &Part) -> BTreeSet<Option<String>> {
     sides
 }
 
-/// The sides of each part that spec 12.4 finds in conflict and that no writer
-/// closed. Which parts those are, their clean values, and the base of the
+/// The sides of each part that the merge rule finds in conflict and that no
+/// writer closed. Which parts those are, their clean values, and the base of the
 /// observation of all heads follow from the writes alone, which `check`
 /// compares with every order.
 fn conflicted_sides(sim: &Sim) -> BTreeMap<Part, BTreeSet<Option<String>>> {
@@ -107,8 +107,8 @@ proptest! {
         check(&sim)?;
     }
 
-    /// Spec 12.10 rule 2: the same writes merged in any order show the same
-    /// conflicted parts, sides, and values.
+    /// The same writes merged in any order show the same conflicted parts,
+    /// sides, and values.
     #[test]
     fn the_same_writes_merged_in_any_order_give_the_same_conflicts(
         shared in history(32),
@@ -133,9 +133,10 @@ proptest! {
         }
     }
 
-    /// Spec 12.10 rule 2 read from the logs alone, with no rule applied to
-    /// compare them. A writer's close without a value can leave an older
-    /// observation open in one order only, so these histories have none.
+    /// The clones show the same state in any order, as read from the logs alone
+    /// with no merge rule applied to compare them. A writer's close without a
+    /// value can leave an older observation open in one order only, so these
+    /// histories have none.
     #[test]
     fn the_same_values_merged_in_any_order_show_the_same_state(
         shared in setting_history(32),

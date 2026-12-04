@@ -6,8 +6,9 @@ use trail_payload::{Payload, decode};
 
 use crate::{Entry, Error, ObservedConflict};
 
-/// The operations of one entity in log order, `(lamport, id)` (storage spec
-/// 7.1), and valid by spec 7.2.
+/// The operations of one entity in log order, `(lamport, id)`, which doesn't
+/// depend on the order in which they arrived. The history is valid: it has one
+/// `create`, first, and every operation belongs to the entity.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Log {
     entity: EntityId,
@@ -17,8 +18,8 @@ pub struct Log {
 }
 
 impl Log {
-    /// Orders `records` and checks them (storage spec 7.2). `entity_type` is
-    /// the type of the tree directory that holds the log.
+    /// Orders `records` and checks them. `entity_type` is the type of the tree
+    /// directory that holds the log.
     pub fn new(
         entity_type: EntityType,
         records: impl IntoIterator<Item = Record>,

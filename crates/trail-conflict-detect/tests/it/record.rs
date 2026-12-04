@@ -1,4 +1,4 @@
-//! The bytes of the operations that a merge appends (spec 12.5, 12.6).
+//! The bytes of the operations that a merge appends.
 
 use crate::scene::Scene;
 

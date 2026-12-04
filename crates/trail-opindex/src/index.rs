@@ -23,15 +23,14 @@ pub struct OpIndex {
 /// The causal order within the histories of the two tips of a merge.
 pub struct History<'a> {
     graph: &'a Graph,
-    /// Only the commits that the two tips reach count (storage spec 12.2).
+    /// Only the commits that the two tips reach count.
     within: Vec<bool>,
 }
 
 impl OpIndex {
     /// Reads the index file at `path` and adds what the local refs hold that
     /// it lacks. A file that isn't a consistent history of those refs is
-    /// built again from them (SDD 7.3). `report` hears of a file that can't
-    /// be saved.
+    /// built again from them. `report` hears of a file that can't be saved.
     pub fn load(
         path: PathBuf,
         report: impl Fn(&SaveError) + 'static,
@@ -185,8 +184,7 @@ impl OpIndex {
     }
 }
 
-/// The operations that `commit` holds and none of its parents does (storage
-/// spec 12.1).
+/// The operations that `commit` holds and none of its parents does.
 fn introduced(store: &Store, commit: ObjectId, parents: &[ObjectId]) -> Result<Vec<OpId>, Error> {
     let added = |parent| -> Result<Vec<OpId>, Error> {
         let mut ids = Vec::new();

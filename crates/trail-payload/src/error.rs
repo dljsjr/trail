@@ -1,5 +1,6 @@
-/// A payload of a kind and version this reader supports that is not valid
-/// (storage spec 4.1, 15.2 rule 5).
+/// A payload of a kind and version this reader supports that is not valid. A
+/// writer never adds to a version that exists, so this is damage and not data
+/// from a newer Trail.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("The change data is missing key `{0}`")]

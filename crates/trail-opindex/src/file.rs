@@ -8,7 +8,6 @@ use trail_object_id::ObjectId;
 
 const HEADER: &str = "trail-opindex 1\n";
 
-/// One record of the index (SDD 7.3).
 pub(crate) enum Entry {
     Commit {
         id: ObjectId,
@@ -33,7 +32,7 @@ pub(crate) struct File {
     path: PathBuf,
     report: Box<dyn Fn(&SaveError)>,
     /// Set once the file couldn't be saved: the index goes on without it, and
-    /// says so once (SDD 7).
+    /// says so once.
     failed: bool,
 }
 

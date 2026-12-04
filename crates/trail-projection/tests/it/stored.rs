@@ -13,9 +13,8 @@ fn record(text: String) -> Record {
     Record::parse(text.as_bytes()).expect("a stored record is canonical")
 }
 
-/// Records written as storage spec appendix A.1 and A.2 show them: canonical
-/// bytes of a create, a field change, a merge-made conflict, and a
-/// `manual_edit` that resolves it.
+/// Records as they are stored: canonical bytes of a create, a field change, a
+/// merge-made conflict, and a `manual_edit` that resolves it.
 #[test]
 fn a_log_of_stored_records_projects_to_the_state_the_last_operation_leaves() {
     let (author, project_id) = (id(1), id(2));

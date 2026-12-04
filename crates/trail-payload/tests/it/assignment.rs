@@ -16,7 +16,7 @@ fn relation() -> Relation {
 }
 
 #[test]
-fn the_operations_that_set_a_part_give_the_assignment_of_spec_4_8() {
+fn each_operation_that_sets_a_part_gives_its_assignment() {
     let relation_json = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(4));
     assert_eq!(
         assignment_of(

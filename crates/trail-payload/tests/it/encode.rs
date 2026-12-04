@@ -95,7 +95,7 @@ fn ascending(ns: [u8; 2]) -> [u8; 2] {
 }
 
 #[test]
-fn a_concurrent_conflict_is_written_as_in_spec_a_2_with_its_parents_as_a_set() {
+fn a_concurrent_conflict_is_written_in_canonical_form_with_its_parents_as_a_set() {
     let [first, second] = ascending([3, 4]);
 
     let conflict = Conflict {

@@ -1,4 +1,4 @@
-//! Closing stale observations (spec 12.6 item 3).
+//! Closing stale observations: open conflicts that later writes moved past.
 
 use trail_id::OpId;
 use trail_op::Record;

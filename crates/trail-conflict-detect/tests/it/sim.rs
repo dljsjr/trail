@@ -1,5 +1,5 @@
-//! Clones of one entity's history that write and sync in any order, as spec
-//! 11 and 12 say, with causality taken from their commits (spec 12.1, 12.2).
+//! Clones of one entity's history that write and sync in any order, with
+//! causality taken from the commits that introduced each operation.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -30,8 +30,7 @@ pub fn writes() -> impl Strategy<Value = Step> {
     (0..HOSTS, any::<u8>()).prop_map(|(host, choice)| Step::Write { host, choice })
 }
 
-/// A history in which no writer closes a conflict without setting the part
-/// (spec 12.7 rule 4).
+/// A history in which no writer closes a conflict without setting the part.
 pub fn setting_history(steps: usize) -> impl Strategy<Value = Vec<Step>> {
     history(steps).prop_map(|steps| {
         steps
@@ -87,7 +86,8 @@ pub struct Seen {
     pub stale_closings: usize,
 }
 
-/// The causal order of spec 12.2 within the histories of two tips.
+/// The causal order within the histories of two tips: `a` precedes `b` if,
+/// wherever `b` was introduced, `a` was already there.
 struct Order<'a> {
     sim: &'a Sim,
     reachable: BTreeSet<usize>,
@@ -191,8 +191,8 @@ impl Sim {
         new
     }
 
-    /// A write that names the open conflicts on the part it sets (spec 12.7
-    /// rule 1), or closes those of one part without a value (rule 4).
+    /// A write that names the open conflicts on the part it sets, or closes
+    /// those of one part without a value.
     fn write(&mut self, host: usize, choice: u8) {
         let tip = self.tips[host];
         let log = self.log(&self.commits[tip].ops);
@@ -294,7 +294,7 @@ impl Sim {
         self.sync(host, HOSTS);
     }
 
-    /// A sync: `host` integrates the tip of `hub` (spec 11.1) and pushes.
+    /// A sync: `host` integrates the tip of `hub` and pushes.
     fn sync(&mut self, host: usize, hub: usize) {
         let (ours, theirs) = (self.tips[host], self.tips[hub]);
         let new = if self.commits[ours].reaches.contains(&theirs) {
@@ -325,7 +325,7 @@ impl Sim {
             united.insert(record.id());
             self.records.insert(record.id(), record);
         }
-        // Every merged log reads back (spec 7.2).
+        // Every merged log reads back.
         self.log(&united);
         self.commit(vec![ours, theirs], united)
     }
@@ -352,8 +352,8 @@ impl Sim {
         project(&self.log(&self.commits[self.tips[0]].ops))
     }
 
-    /// What spec 12.4 says of each part that some operation sets, worked out
-    /// from the whole converged history.
+    /// What the merge rule says of each part that some operation sets, worked
+    /// out from the whole converged history.
     pub fn judged(&self) -> BTreeMap<Part, Judged> {
         let tip = self.tips[0];
         let log = self.log(&self.commits[tip].ops);
@@ -415,7 +415,7 @@ impl Sim {
     }
 
     /// Whether a writer closed the observation of `heads` without setting
-    /// the part (spec 12.7 rule 4).
+    /// the part.
     pub fn closed_by_a_writer(&self, heads: &BTreeSet<OpId>) -> bool {
         let log = self.log(&self.commits[self.tips[0]].ops);
         let observed: BTreeSet<OpId> = log
