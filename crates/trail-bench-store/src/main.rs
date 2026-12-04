@@ -93,13 +93,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
     let key = "BENCH".parse()?;
     let checked = trail_repository::open(path)?;
     let schema = Arc::new(Schema::format_1());
-    let mut session = trail_commands_git::init(
-        checked,
-        Default::default(),
-        (),
-        Rc::new(()),
-        Arc::clone(&schema),
-    )?;
+    let mut session = trail_commands_git::init(checked, (), Rc::new(()), Arc::clone(&schema))?;
     let project = session.project_create(trail_project::Draft::new(
         key,
         "Benchmark board".parse()?,
@@ -115,12 +109,12 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
     let mut probe = None;
     {
         let lock = store.lock(|_| {})?;
-        let mut txn = lock.txn(EntityType::Task)?;
+        let mut txn = lock.txn()?;
         for task in 1..=count.get() {
             let row = &rows[rng.sample(rows.len())];
             let (ops, deferred_body) =
                 task_history(session.schema(), project.id, author, task, row)?;
-            let records = txn.append(None, ops)?;
+            let records = txn.append(EntityType::Task, None, ops)?;
             let log = Log::new(EntityType::Task, records.iter().cloned())?;
             if let Some(body) = deferred_body {
                 probe = Some((log.entity(), body));

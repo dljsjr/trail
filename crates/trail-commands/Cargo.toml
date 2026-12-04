@@ -17,6 +17,7 @@ thiserror.workspace = true
 
 trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }
+trail-object-id = { path = "../trail-object-id" }
 trail-entity = { path = "../trail-entity" }
 trail-hand-edits = { path = "../trail-hand-edits" }
 trail-history = { path = "../trail-history" }

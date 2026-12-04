@@ -74,7 +74,7 @@ fn an_additional_literal_mapping_to_another_remotes_tracking_ref_is_unsafe() {
             "config",
             "--add",
             "remote.fork.fetch",
-            "+refs/trail/config:refs/trail-remotes/fork-2/config",
+            "+refs/trail/data:refs/trail-remotes/fork-2/data",
         ],
     );
     let repo = checked(&local);

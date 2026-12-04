@@ -21,14 +21,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
     if std::env::var_os(CHILD).is_some() {
         let path = Path::new(".");
         let schema = Arc::new(Schema::format_1());
-        let mut session = init(
-            checked(path),
-            Default::default(),
-            (),
-            Rc::new(()),
-            Arc::clone(&schema),
-        )
-        .unwrap();
+        let mut session = init(checked(path), (), Rc::new(()), Arc::clone(&schema)).unwrap();
         assert!(
             trail_git_config::identity(&checked(path))
                 .unwrap()
@@ -87,15 +80,15 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
     );
     assert_eq!(
         fixture
-            .git(&path, &["rev-list", "--count", "refs/trail/identities"])
+            .git(&path, &["rev-list", "--count", "refs/trail/data"])
             .stdout,
-        b"1\n"
+        b"3\n"
     );
     assert_eq!(
         fixture
             .git(
                 &path,
-                &["show", "-s", "--format=%an <%ae>", "refs/trail/tasks"]
+                &["show", "-s", "--format=%an <%ae>", "refs/trail/data"]
             )
             .stdout,
         b"Integration Author <author@example.com>\n"

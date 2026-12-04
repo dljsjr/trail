@@ -3,11 +3,10 @@ use std::{
     fmt,
 };
 
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
 
 use crate::prefix::unique_prefixes;
-use crate::{ProjectKey, TaskRef};
+use crate::{MIN_KEY_LENGTH, ProjectKey, TaskRef};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolveError {
@@ -46,16 +45,11 @@ pub struct TaskKeyEntry<'a> {
 
 pub struct DisplayKeys<'a> {
     tasks: &'a [TaskKeyEntry<'a>],
-    min_key_length: MinKeyLength,
 }
 
 impl<'a> DisplayKeys<'a> {
-    /// Takes the minimum key length from the already parsed store config.
-    pub fn new(tasks: &'a [TaskKeyEntry<'a>], min_key_length: MinKeyLength) -> Self {
-        Self {
-            tasks,
-            min_key_length,
-        }
+    pub fn new(tasks: &'a [TaskKeyEntry<'a>]) -> Self {
+        Self { tasks }
     }
 
     pub fn resolve_task(&self, reference: &TaskRef) -> Result<EntityId, ResolveError> {
@@ -69,12 +63,7 @@ impl<'a> DisplayKeys<'a> {
             .map_err(|_| ResolveError::NotFound(input.to_owned()))?;
         let (project, prefix) = reference.parts();
         let project = project.ok_or_else(|| ResolveError::NotFound(input.to_owned()))?;
-        self.resolve_prefix(
-            reference.as_str(),
-            Some(project),
-            prefix,
-            usize::from(self.min_key_length.get()),
-        )
+        self.resolve_prefix(reference.as_str(), Some(project), prefix, MIN_KEY_LENGTH)
     }
 
     fn resolve_prefix(
@@ -123,7 +112,7 @@ impl<'a> DisplayKeys<'a> {
             }
         }
         for (project, group) in projects {
-            for (id, shortest) in unique_prefixes(&group, self.min_key_length) {
+            for (id, shortest) in unique_prefixes(&group) {
                 let encoded = id.to_string();
                 let key = (shortest.len()..encoded.len())
                     .map(|length| format!("{project}-{}", &encoded[..length]))

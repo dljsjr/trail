@@ -3,7 +3,7 @@ mod push;
 
 use std::{fs, path::Path};
 
-use trail_config::{ConfigMatch, PushPermit, compare};
+use trail_config::{Config, PushPermit, compare};
 use trail_fsync::Durability;
 use trail_git_config::{ConfiguredRemote, GitConfig};
 use trail_layout::RemoteName;
@@ -151,11 +151,14 @@ fn install_hook(hooks: &Path, name: &str, body: &str) {
 }
 
 fn permit(name: &RemoteName) -> PushPermit {
-    let ConfigMatch::Empty(permit) = compare(name, Some([1; 20].into()), None, false).unwrap()
-    else {
-        panic!("an empty remote should permit a push");
-    };
-    permit
+    compare(
+        name,
+        Config {
+            store: "00000000000000000000000000".parse().unwrap(),
+        },
+        None,
+    )
+    .unwrap()
 }
 
 fn remote(repo: &Checked, name: &RemoteName) -> Result<ConfiguredRemote, trail_git_config::Error> {

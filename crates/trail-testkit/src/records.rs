@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Guard, Swap, TREE_MODE};
 use trail_id::EntityId;
-use trail_layout::{StoreRef, entity_path};
+use trail_layout::entity_path;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 use trail_store::{Snapshot, Store};
@@ -18,15 +18,14 @@ const META: CommitMeta<'static> = CommitMeta {
 /// checks that a writer makes, as a merge or a newer version of Trail would.
 /// `open` gives a backend of the repository that holds the store.
 pub fn append_records(open: impl Fn() -> Git, records: &[Record]) {
-    let ty = records[0].entity_type();
     let store = Store::open(open()).unwrap();
     let backend = open();
     let guard = backend.lock(|_| {}).unwrap();
-    let snapshot = store.snapshot(ty).unwrap();
+    let snapshot = store.snapshot().unwrap();
     let mut logs = Logs::new();
     extend(&mut logs, &snapshot, records.to_vec());
-    let parents = snapshot.tip().into_iter().collect();
-    move_to_commit(&backend, &guard, ty, snapshot.tip(), &logs, parents);
+    let tip = snapshot.tip();
+    move_to_commit(&backend, &guard, tip, &logs, vec![tip]);
 }
 
 /// Appends a record that this Trail may not be able to parse. The fixture's
@@ -40,8 +39,8 @@ pub fn append_unchecked_record(
     let store = Store::open(open()).unwrap();
     let backend = open();
     let guard = backend.lock(|_| {}).unwrap();
-    let snapshot = store.snapshot(ty).unwrap();
-    let stored = snapshot.log(entity).unwrap().unwrap();
+    let snapshot = store.snapshot().unwrap();
+    let stored = snapshot.log(ty, entity).unwrap().unwrap();
     let log = trail_prolly::Log::build(stored.records).unwrap();
     let [trail_prolly::Entry::Chunk { name, bytes }] = log.entries() else {
         panic!("the fixture must hold a single history part");
@@ -56,60 +55,57 @@ pub fn append_unchecked_record(
     let leaf = write_log(&backend, &guard, &entries);
     let path = entity_path(ty, entity);
     let path = path.each_ref().map(String::as_bytes);
-    let tip = snapshot.tip().unwrap();
+    let tip = snapshot.tip();
     let root = backend.commit(tip).unwrap().tree;
     let tree = graft(&backend, &guard, Some(root), &path, leaf);
-    commit_tree(&backend, &guard, ty, Some(tip), tree, vec![tip]);
+    commit_tree(&backend, &guard, tip, tree, vec![tip]);
 }
 
 /// Writes `records` at a chosen location, even if they belong elsewhere.
 pub fn replace_log(backend: &Git, ty: EntityType, entity: EntityId, records: Vec<Record>) {
     let guard = backend.lock(|_| {}).unwrap();
-    let tip = backend.tip(StoreRef::Entity(ty)).unwrap();
+    let tip = backend.tip().unwrap().unwrap();
     move_to_commit(
         backend,
         &guard,
-        ty,
         tip,
-        &Logs::from([(entity, records)]),
-        tip.into_iter().collect(),
+        &Logs::from([((ty, entity), records)]),
+        vec![tip],
     );
 }
 
-/// Merges the commit `other` into the entity ref of `ty` as a merge does: a
+/// Merges the commit `other` into the data ref: a
 /// commit with the parents tip and `other`, whose logs are the union of both
 /// and of `appended` (storage spec 11.1, 12.6). Returns it.
-pub fn merge_commit(
-    open: impl Fn() -> Git,
-    ty: EntityType,
-    other: ObjectId,
-    appended: &[Record],
-) -> ObjectId {
+pub fn merge_commit(open: impl Fn() -> Git, other: ObjectId, appended: &[Record]) -> ObjectId {
     let store = Store::open(open()).unwrap();
     let backend = open();
     let guard = backend.lock(|_| {}).unwrap();
-    let ours = store.snapshot(ty).unwrap();
-    let tip = ours.tip().expect("a merge has a local tip");
+    let ours = store.snapshot().unwrap();
+    let tip = ours.tip();
     let mut logs = Logs::new();
-    let theirs = store.snapshot_at(ty, Some(other)).unwrap();
-    for log in theirs.logs().unwrap() {
-        extend(&mut logs, &ours, log.records);
+    let theirs = store.snapshot_at(other).unwrap();
+    for ty in EntityType::ALL {
+        for log in theirs.logs(ty).unwrap() {
+            extend(&mut logs, &ours, log.records);
+        }
     }
     extend(&mut logs, &ours, appended.to_vec());
-    move_to_commit(&backend, &guard, ty, Some(tip), &logs, vec![tip, other])
+    move_to_commit(&backend, &guard, tip, &logs, vec![tip, other])
 }
 
 /// The new records of each log that a commit changes.
-type Logs = BTreeMap<EntityId, Vec<Record>>;
+type Logs = BTreeMap<(EntityType, EntityId), Vec<Record>>;
 
 /// Adds `records` to the logs that `logs` holds, each starting from what `ours`
 /// holds of it.
 fn extend(logs: &mut Logs, ours: &Snapshot<'_>, records: Vec<Record>) {
     for record in records {
         let entity = record.entity();
-        logs.entry(entity)
+        let ty = record.entity_type();
+        logs.entry((ty, entity))
             .or_insert_with(|| {
-                ours.log(entity)
+                ours.log(ty, entity)
                     .unwrap()
                     .map_or_else(Vec::new, |stored| stored.records)
             })
@@ -121,37 +117,32 @@ fn extend(logs: &mut Logs, ours: &Snapshot<'_>, records: Vec<Record>) {
 fn move_to_commit(
     backend: &Git,
     guard: &Guard,
-    ty: EntityType,
-    old: Option<ObjectId>,
+    old: ObjectId,
     logs: &Logs,
     parents: Vec<ObjectId>,
 ) -> ObjectId {
-    let mut root = old.map(|tip| backend.commit(tip).unwrap().tree);
-    for (entity, records) in logs {
+    let mut root = backend.commit(old).unwrap().tree;
+    for (&(ty, entity), records) in logs {
         let log = trail_prolly::Log::build(records.clone()).unwrap();
         let log_tree = write_log(backend, guard, log.entries());
-        let path = entity_path(ty, *entity);
+        let path = entity_path(ty, entity);
         let path = path.each_ref().map(String::as_bytes);
-        root = Some(graft(backend, guard, root, &path, log_tree));
+        root = graft(backend, guard, Some(root), &path, log_tree);
     }
-    let tree = root.expect("a commit changes at least one log");
-    commit_tree(backend, guard, ty, old, tree, parents)
+    commit_tree(backend, guard, old, root, parents)
 }
 
 fn commit_tree(
     backend: &Git,
     guard: &Guard,
-    ty: EntityType,
-    old: Option<ObjectId>,
+    old: ObjectId,
     tree: ObjectId,
     parents: Vec<ObjectId>,
 ) -> ObjectId {
     let new = backend
         .write_commit(guard, Commit { tree, parents }, &META)
         .unwrap();
-    let swap = backend
-        .compare_and_swap(guard, StoreRef::Entity(ty), old, new)
-        .unwrap();
+    let swap = backend.compare_and_swap(guard, Some(old), new).unwrap();
     assert_eq!(swap, Swap::Moved);
     new
 }

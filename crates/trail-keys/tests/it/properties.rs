@@ -7,17 +7,14 @@ use crate::id;
 
 type TaskSpec = (String, usize, Vec<(usize, usize, usize)>);
 
-fn tasks_and_minimum() -> impl Strategy<Value = (Vec<TaskSpec>, u8)> {
-    (
-        prop::collection::vec(
-            (
-                "[01ab]{0,6}",
-                0usize..3,
-                prop::collection::vec((0usize..3, 0usize..12, 1usize..13), 0..3),
-            ),
-            1..12,
+fn tasks() -> impl Strategy<Value = Vec<TaskSpec>> {
+    prop::collection::vec(
+        (
+            "[01ab]{0,6}",
+            0usize..3,
+            prop::collection::vec((0usize..3, 0usize..12, 1usize..13), 0..3),
         ),
-        1u8..6,
+        1..12,
     )
 }
 
@@ -25,7 +22,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
 
     #[test]
-    fn every_display_key_is_unique_and_resolves_to_its_task((specs, min_key_length) in tasks_and_minimum()) {
+    fn every_display_key_is_unique_and_resolves_to_its_task(specs in tasks()) {
         let projects: [ProjectKey; 2] = ["AA".parse().unwrap(), "BB".parse().unwrap()];
         let mut seen_ids = BTreeSet::new();
         let specs: Vec<_> = specs
@@ -48,7 +45,7 @@ proptest! {
                 legacy_keys,
             })
             .collect();
-        let display = DisplayKeys::new(&tasks, min_key_length.try_into().unwrap());
+        let display = DisplayKeys::new(&tasks);
 
         let keys = display.display_keys();
 

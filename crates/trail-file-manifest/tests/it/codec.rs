@@ -54,14 +54,17 @@ fn saving_is_deterministic_and_starts_with_the_header() {
 #[test]
 fn an_absent_value_is_left_out() {
     let nothing = Manifest {
-        tips: Default::default(),
+        tip: [0xaa; 20].into(),
         intended: Default::default(),
         files: Default::default(),
     };
 
     let (_, text) = saved(&nothing);
 
-    assert_eq!(text, "trail-file-manifest 1\n{\"tips\":{},\"files\":[]}\n");
+    assert_eq!(
+        text,
+        "trail-file-manifest 1\n{\"tip\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"files\":[]}\n"
+    );
 }
 
 #[test]
@@ -74,9 +77,9 @@ fn bytes_that_are_not_a_manifest_give_no_manifest() {
         b"garbage",
         b"trail-file-manifest\n{}\n",
         b"trail-file-manifest x\n{}\n",
-        b"trail-file-manifest 0\n{\"tips\":{},\"files\":[]}\n",
-        b"trail-file-manifest 1\n{\"tips\":{}}\n",
-        b"trail-file-manifest 1\n{\"tips\":{},\"files\":[]",
+        b"trail-file-manifest 0\n{\"tip\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"files\":[]}\n",
+        b"trail-file-manifest 1\n{\"tip\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}\n",
+        b"trail-file-manifest 1\n{\"tip\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"files\":[]",
     ] {
         fs::write(file.path(), bytes).unwrap();
 
@@ -87,9 +90,8 @@ fn bytes_that_are_not_a_manifest_give_no_manifest() {
 #[test]
 fn an_unknown_member_or_a_duplicate_one_gives_no_manifest() {
     for (from, to) in [
-        ("{\"tips\"", "{\"extra\":0,\"tips\""),
+        ("{\"tip\"", "{\"extra\":0,\"tip\""),
         ("\"racy\":true", "\"racy\":true,\"extra\":0"),
-        ("\"tasks\":", "\"extra\":0,\"tasks\":"),
         ("\"racy\":true", "\"racy\":true,\"racy\":true"),
         ("APP/PROJECT.md", "APP/APP-abcd.md"),
     ] {
@@ -99,12 +101,12 @@ fn an_unknown_member_or_a_duplicate_one_gives_no_manifest() {
 
 #[test]
 fn a_value_of_the_wrong_form_gives_no_manifest() {
-    let tasks = format!("\"tasks\":\"{}\"", "a".repeat(40));
+    let tasks = format!("\"tip\":\"{}\"", "a".repeat(40));
     let hash = manifest().files["APP/APP-abcd.md"].hash.to_string();
     let entity = crate::id("b").to_string();
     for (from, to) in [
-        (tasks.as_str(), "\"tasks\":\"not a Git object ID\""),
-        (tasks.as_str(), "\"tasks\":null,\"tasks\":null"),
+        (tasks.as_str(), "\"tip\":\"not a Git object ID\""),
+        (tasks.as_str(), "\"tip\":null,\"tip\":null"),
         (hash.as_str(), "xyz"),
         (entity.as_str(), "xyz"),
         ("\"size\":3", "\"size\":-3"),

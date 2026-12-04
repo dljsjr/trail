@@ -96,17 +96,15 @@ fn push_rejected(
     remote: &trail_layout::RemoteName,
     report: &trail_transport::PushReport,
 ) -> Option<Advice> {
-    use trail_transport::{PushRef, Rejection};
+    use trail_transport::{PushStatus, Rejection};
 
-    let moved = report.refs.iter().any(|status| {
-        matches!(
-            status,
-            PushRef::Refused {
-                kind: Rejection::RemoteMoved,
-                ..
-            }
-        )
-    });
+    let moved = matches!(
+        report.status,
+        PushStatus::Refused {
+            kind: Rejection::RemoteMoved,
+            ..
+        }
+    );
     if moved {
         hint(format!(
             "Git remote `{remote}` changed. Run `trail sync {remote} --push` to bring in its changes and share yours."
@@ -182,7 +180,7 @@ fn gc_guard(error: &trail_gc_guard::Error) -> Option<Advice> {
             "Your change may have been saved. Once `git gc` finishes, check whether it's there with `trail task show` or `trail project show` before you run the command again. The `git gc` process file is {}.",
             path.display()
         )),
-        trail_gc_guard::Error::Lost { .. } => hint("Run the command again."),
+        trail_gc_guard::Error::Lost => hint("Run the command again."),
         trail_gc_guard::Error::Backend(error) => backend(error),
         trail_gc_guard::Error::GcPid { .. } => None,
     }
@@ -407,9 +405,7 @@ mod tests {
 
     #[test]
     fn a_lost_write_says_to_run_the_command_again() {
-        let given = store(trail_store::Error::Guard(trail_gc_guard::Error::Lost {
-            name: trail_layout::StoreRef::Config,
-        }));
+        let given = store(trail_store::Error::Guard(trail_gc_guard::Error::Lost {}));
 
         assert_eq!(given, hint("Run the command again."));
     }
@@ -417,7 +413,6 @@ mod tests {
     #[test]
     fn a_ref_that_moved_during_the_write_says_to_run_the_command_again() {
         let given = store(trail_store::Error::RefMoved {
-            name: trail_layout::StoreRef::Config,
             expected: None,
             actual: None,
         });

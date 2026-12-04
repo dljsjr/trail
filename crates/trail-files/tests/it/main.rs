@@ -13,7 +13,6 @@ use trail_commands::{CheckedFile, EditedFile, FileRefusal, RejectedEdit, TaskFil
 use trail_file_manifest::{Manifest, ManifestFile};
 use trail_files::TaskDirectory;
 use trail_id::EntityId;
-use trail_layout::Tips;
 use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_testkit::Fixture;
 use trail_views::{Label, ProjectView, StoreView, TaskView};
@@ -83,12 +82,7 @@ pub fn store_view(tasks: Vec<TaskView>, projects: Vec<ProjectView>) -> StoreView
     StoreView {
         tasks,
         projects,
-        min_key_length: Default::default(),
-        tips: Tips {
-            identities: None,
-            tasks: Some([0x11; 20].into()),
-            projects: None,
-        },
+        tip: [0x11; 20].into(),
     }
 }
 

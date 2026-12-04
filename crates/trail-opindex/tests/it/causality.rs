@@ -14,7 +14,7 @@ pub fn order(
     a: &Record,
     b: &Record,
 ) -> [bool; 2] {
-    let causality = index.causality(&history.store, TASKS, tips).unwrap();
+    let causality = index.causality(&history.store, tips).unwrap();
     [
         causality.precedes(a, b).unwrap(),
         causality.precedes(b, a).unwrap(),
@@ -73,7 +73,7 @@ fn two_lines_of_writes_are_concurrent_until_a_write_on_their_merge() {
         );
     }
 
-    merge_commit(|| open(&history.repository), TASKS, left_tip, &[]);
+    merge_commit(|| open(&history.repository), left_tip, &[]);
     let after = history.change(task, &["after"]).remove(0);
 
     // The merge introduced neither side's change again.
@@ -130,14 +130,12 @@ fn an_operation_that_two_merges_appended_follows_only_what_precedes_both() {
     // One merge on the longer side, and one that never saw the last write.
     let first = merge_commit(
         || open(&f.history.repository),
-        TASKS,
         f.left_tip,
         std::slice::from_ref(&both),
     );
     f.history.reset(f.left_tip);
     let second = merge_commit(
         || open(&f.history.repository),
-        TASKS,
         f.right_tip,
         std::slice::from_ref(&both),
     );
@@ -172,7 +170,7 @@ fn squash(f: &Forked) -> Id {
 #[test]
 fn a_squash_merged_back_into_its_original_keeps_the_original_order() {
     let f = forked();
-    let original = merge_commit(|| open(&f.history.repository), TASKS, f.left_tip, &[]);
+    let original = merge_commit(|| open(&f.history.repository), f.left_tip, &[]);
     let squashed = squash(&f);
     let mut index = f.history.index();
 
@@ -242,9 +240,7 @@ fn asking_about_an_operation_of_neither_history_is_an_error() {
         &f.right,
     );
 
-    let causality = index
-        .causality(&f.history.store, TASKS, [f.right_tip; 2])
-        .unwrap();
+    let causality = index.causality(&f.history.store, [f.right_tip; 2]).unwrap();
 
     assert_eq!(
         causality.precedes(&f.right, &f.left),

@@ -9,10 +9,9 @@ use std::{
 };
 
 use trail_backend_gix::{CommitMeta, Git};
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
-use trail_layout::Tips;
+use trail_object_id::ObjectId;
 use trail_op::Timestamp;
 use trail_recovery::{Classified, Recover, Recovery};
 use trail_schema::Schema;
@@ -176,14 +175,14 @@ pub struct EditedFile {
     pub relative: String,
     pub entity: EntityId,
     pub bytes: Vec<u8>,
-    /// The tips whose file the edit started from, if Trail knows.
-    pub base: Option<Tips>,
+    /// The tip whose file the edit started from, if Trail knows.
+    pub base: Option<ObjectId>,
 }
 
 pub struct HandEdits {
     pub directory: PathBuf,
-    /// The tips that the task files were written from, if any were.
-    pub recorded_tips: Option<Tips>,
+    /// The tip that the task files were written from, if any were.
+    pub recorded_tip: Option<ObjectId>,
     pub changed: Vec<EditedFile>,
 }
 
@@ -262,22 +261,16 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         backend: Git,
         clone_config: C,
         task_files: R,
-        minimum: MinKeyLength,
         diagnostics: Rc<dyn Diagnostics>,
         schema: Arc<Schema>,
+        mut observer: Box<dyn RefObserver>,
     ) -> Result<Self, Error> {
         let user = clone_config.user().map_err(Error::IdentityConfig)?;
         let now = now()?;
         let meta = commit_meta(user.name(), user.email(), now, "Initialize Trail");
         let progress = |message: &dyn Display| diagnostics.progress(message);
-        let store = Store::init(backend, minimum, &meta, progress, &mut ())?;
-        Ok(Self::open(
-            store,
-            clone_config,
-            task_files,
-            diagnostics,
-            schema,
-        ))
+        let store = Store::init(backend, &meta, progress, observer.as_mut())?;
+        Ok(Self::open(store, clone_config, task_files, diagnostics, schema).observing(observer))
     }
 
     pub fn open(

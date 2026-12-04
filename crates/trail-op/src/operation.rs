@@ -6,7 +6,7 @@ use trail_nonce::Nonce;
 
 use crate::{CanonicalObject, Error, Timestamp};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntityType {
     Task,
     Project,

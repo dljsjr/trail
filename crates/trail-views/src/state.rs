@@ -1,11 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_config::MinKeyLength;
 use trail_entity::{Identity, Project, Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
-use trail_layout::Tips;
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store};
@@ -16,56 +15,31 @@ pub struct State {
     identities: BTreeMap<EntityId, Read<Identity>>,
     projects: BTreeMap<EntityId, Read<Project>>,
     tasks: BTreeMap<EntityId, Read<Task>>,
-    minimum: MinKeyLength,
-    tips: Tips,
+    tip: ObjectId,
 }
 
 impl State {
     pub fn read(store: &Store, schema: &Schema) -> Result<Self, Error> {
-        let identities = store.snapshot(EntityType::Identity)?;
-        let projects = store.snapshot(EntityType::Project)?;
-        let tasks = store.snapshot(EntityType::Task)?;
-        Self::from_snapshots(store, schema, identities, projects, tasks)
+        Self::read_at(store, schema, store.tip()?)
     }
 
-    pub fn read_at(store: &Store, schema: &Schema, tips: &Tips) -> Result<Self, Error> {
-        let identities = store.snapshot_at(EntityType::Identity, tips.identities)?;
-        let projects = store.snapshot_at(EntityType::Project, tips.projects)?;
-        let tasks = store.snapshot_at(EntityType::Task, tips.tasks)?;
-        Self::from_snapshots(store, schema, identities, projects, tasks)
-    }
-
-    /// Whether the store still has every commit that `recorded` names.
-    pub fn has_commits(store: &Store, recorded: &Tips) -> Result<bool, Error> {
-        for commit in [recorded.identities, recorded.projects, recorded.tasks]
-            .into_iter()
-            .flatten()
-        {
-            if !store.has_commit(commit)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    fn from_snapshots(
-        store: &Store,
-        schema: &Schema,
-        identities: Snapshot<'_>,
-        projects: Snapshot<'_>,
-        tasks: Snapshot<'_>,
-    ) -> Result<Self, Error> {
-        let tips = Tips {
-            identities: identities.tip(),
-            tasks: tasks.tip(),
-            projects: projects.tip(),
-        };
+    pub fn read_at(store: &Store, schema: &Schema, tip: ObjectId) -> Result<Self, Error> {
+        let snapshot = store.snapshot_at(tip)?;
         Ok(Self {
-            identities: load(schema, &identities, trail_entity::identity)?,
-            projects: load(schema, &projects, trail_entity::project)?,
-            tasks: load(schema, &tasks, trail_entity::task)?,
-            minimum: store.config().min_key_length,
-            tips,
+            identities: load(
+                schema,
+                &snapshot,
+                EntityType::Identity,
+                trail_entity::identity,
+            )?,
+            projects: load(
+                schema,
+                &snapshot,
+                EntityType::Project,
+                trail_entity::project,
+            )?,
+            tasks: load(schema, &snapshot, EntityType::Task, trail_entity::task)?,
+            tip,
         })
     }
 
@@ -85,12 +59,8 @@ impl State {
         self.tasks.get(&id)
     }
 
-    pub fn tips(&self) -> &Tips {
-        &self.tips
-    }
-
-    pub fn min_key_length(&self) -> MinKeyLength {
-        self.minimum
+    pub fn tip(&self) -> ObjectId {
+        self.tip
     }
 
     /// The key of the project `id`, if this repository has the project.
@@ -110,7 +80,7 @@ impl State {
     }
 
     pub fn task_keys(&self) -> BTreeMap<EntityId, String> {
-        DisplayKeys::new(&self.key_entries(), self.min_key_length()).display_keys()
+        DisplayKeys::new(&self.key_entries()).display_keys()
     }
 
     pub fn project_label(&self, id: EntityId) -> Label {
@@ -136,8 +106,7 @@ impl State {
         Ok(StoreView {
             tasks,
             projects,
-            min_key_length: self.minimum,
-            tips: self.tips,
+            tip: self.tip,
         })
     }
 
@@ -157,7 +126,7 @@ impl State {
                 aliases: Vec::new(),
             }])
             .collect();
-        Identities::new(known, self.minimum)
+        Identities::new(known)
     }
 
     /// The label of each identity that doesn't need its full id.
@@ -231,10 +200,11 @@ fn labels_in_order(ids: &BTreeSet<EntityId>, names: &BTreeMap<EntityId, String>)
 fn load<T>(
     schema: &Schema,
     snapshot: &Snapshot<'_>,
+    ty: EntityType,
     read: impl Fn(&Schema, EntityId, Vec<Record>) -> Result<Read<T>, trail_entity::Error>,
 ) -> Result<BTreeMap<EntityId, Read<T>>, Error> {
     snapshot
-        .logs()?
+        .logs(ty)?
         .into_iter()
         .map(|stored| Ok((stored.entity, read(schema, stored.entity, stored.records)?)))
         .collect()

@@ -5,7 +5,7 @@ use std::{
 
 use trail_backend_gix::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
-use trail_layout::{StoreRef, entity_path};
+use trail_layout::entity_path;
 use trail_nonce::Nonce;
 use trail_object_id::ObjectId;
 use trail_op::{
@@ -27,8 +27,7 @@ pub struct Locked<'a> {
 pub struct Txn<'a, 'store> {
     locked: &'a Locked<'store>,
     snapshot: Snapshot<'store>,
-    entity_type: EntityType,
-    pending: BTreeMap<EntityId, Pending>,
+    pending: BTreeMap<(EntityType, EntityId), Pending>,
 }
 
 struct Pending {
@@ -75,8 +74,7 @@ impl NewOrigin {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Receipt {
-    pub name: StoreRef,
-    pub old: Option<ObjectId>,
+    pub old: ObjectId,
     pub new: ObjectId,
 }
 
@@ -89,17 +87,15 @@ impl Store {
 }
 
 impl<'store> Locked<'store> {
-    /// The store that is locked.
     pub fn store(&self) -> &'store Store {
         self.store
     }
 
-    pub fn txn(&self, ty: EntityType) -> Result<Txn<'_, 'store>, Error> {
-        let snapshot = self.store.snapshot(ty)?;
+    pub fn txn(&self) -> Result<Txn<'_, 'store>, Error> {
+        let snapshot = self.store.snapshot()?;
         Ok(Txn {
             locked: self,
             snapshot,
-            entity_type: ty,
             pending: BTreeMap::new(),
         })
     }
@@ -110,18 +106,18 @@ impl Txn<'_, '_> {
     /// Validate the returned records against payload and domain rules before commit.
     pub fn append(
         &mut self,
+        ty: EntityType,
         entity: Option<EntityId>,
         ops: Vec<NewOperation>,
     ) -> Result<&[Record], Error> {
         let mut ops = ops.into_iter();
         let first = ops.next().ok_or(Error::EmptyAppend)?;
-        let staged = entity.and_then(|id| self.pending.get(&id));
+        let staged = entity.and_then(|id| self.pending.get(&(ty, id)));
         let (existing, tail) = match (entity, staged) {
             (Some(id), None) => {
-                let tree = *self
+                let tree = self
                     .snapshot
-                    .locations
-                    .get(&id)
+                    .location(ty, id)
                     .ok_or(Error::MissingEntity(id))?;
                 (
                     Some(tree),
@@ -140,7 +136,7 @@ impl Txn<'_, '_> {
             let lamport = SpecInt::try_from(last + 1)?;
             last = lamport.get();
             let operation = Operation::new(
-                self.entity_type,
+                ty,
                 op.kind,
                 target.map_or(Subject::Create, Subject::Change),
                 op.origin.with_nonce(Nonce::generate()),
@@ -165,11 +161,11 @@ impl Txn<'_, '_> {
             records.push(stage(Some(id), op)?);
         }
         if entity.is_none()
-            && (self.pending.contains_key(&id) || self.snapshot.locations.contains_key(&id))
+            && (self.pending.contains_key(&(ty, id)) || self.snapshot.location(ty, id).is_some())
         {
             return Err(Error::EntityExists(id));
         }
-        let pending = self.pending.entry(id).or_insert_with(|| Pending {
+        let pending = self.pending.entry((ty, id)).or_insert_with(|| Pending {
             existing,
             tail,
             records: Vec::new(),
@@ -188,14 +184,14 @@ impl Txn<'_, '_> {
             return Err(Error::EmptyTransaction);
         }
         let mut edits = TreeEdits::new();
-        for (&entity, pending) in &self.pending {
+        for (&(ty, entity), pending) in &self.pending {
             let append = trail_prolly::append(pending.tail.as_ref(), &pending.records)?;
-            let entity_path = entity_path(self.entity_type, entity);
+            let entity_path = entity_path(ty, entity);
             let target = edits.descend(entity_path.each_ref().map(String::as_bytes));
             if let Some(graft) = append.graft_root_under {
                 target.graft(
                     graft.iter().map(|name| name.as_str().as_bytes()),
-                    pending.existing.expect("only existing logs are grafted"),
+                    pending.existing.ok_or(Error::MissingEntity(entity))?,
                 );
             }
             for chunk in append.chunks {
@@ -209,16 +205,15 @@ impl Txn<'_, '_> {
         let lock = &self.locked.lock;
         let guard = &lock.guard;
         let old = self.snapshot.tip;
-        let tree = edits.write(backend, guard, self.snapshot.root)?;
+        let tree = edits.write(backend, guard, Some(self.snapshot.root))?;
         let new = backend.write_commit(
             guard,
             Commit {
                 tree,
-                parents: old.into_iter().collect(),
+                parents: vec![old],
             },
             meta,
         )?;
-        let name = StoreRef::Entity(self.entity_type);
         let appended: Vec<Record> = self
             .pending
             .into_values()
@@ -227,7 +222,7 @@ impl Txn<'_, '_> {
         let movement = Movement::Write {
             appended: &appended,
         };
-        move_ref(backend, lock, name, old, new, movement, observer)?;
-        Ok(Receipt { name, old, new })
+        move_ref(backend, lock, Some(old), new, movement, observer)?;
+        Ok(Receipt { old, new })
     }
 }

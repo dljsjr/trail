@@ -4,21 +4,21 @@
 
 mod detector;
 
-use std::path::PathBuf;
+use std::{fmt::Display, path::PathBuf};
 
-use trail_backend_gix::TrackingTips;
-use trail_layout::{RemoteName, StoreRef};
-use trail_op::EntityType;
+use trail_backend_gix::Git;
+use trail_layout::RemoteName;
+use trail_object_id::ObjectId;
 use trail_opindex::SaveError;
 use trail_schema::Schema;
-use trail_store::{Integration, Locked, MergeAuthor, RefObserver};
+use trail_store::{Integration, Locked, MergeAuthor, RefObserver, Store};
 
 use detector::Detector;
 
 /// A remote and the copy of its refs that a fetch made.
 pub struct SyncSource {
     pub remote: RemoteName,
-    pub tracking: TrackingTips,
+    pub tracking: Option<ObjectId>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -32,8 +32,28 @@ pub enum Error<E> {
     Author(E),
 }
 
-/// A type comes after the types whose entities it names.
-const ORDER: [EntityType; 3] = [EntityType::Identity, EntityType::Project, EntityType::Task];
+pub fn open_or_join<E>(
+    backend: Git,
+    source: &SyncSource,
+    schema: &Schema,
+    index_path: PathBuf,
+    report: impl Fn(&SaveError) + Clone + 'static,
+    waiting: impl Fn(&dyn Display),
+) -> Result<(Store, bool), Error<E>> {
+    let mut detector = Detector::new(schema, index_path, report);
+    let (store, joined) = Store::open_or_join(
+        backend,
+        &source.remote,
+        source.tracking,
+        waiting,
+        &mut (),
+        &mut detector,
+    )?;
+    if joined {
+        detector.index(&store)?;
+    }
+    Ok((store, joined))
+}
 
 /// Takes each of `sources` into the store of `lock`, in order, and returns how
 /// many ref movements that made. `author` is asked only when a merge needs a
@@ -52,22 +72,20 @@ pub fn integrate<E>(
     let mut signature = None;
     let mut changed_refs = 0;
     for source in sources {
-        for ty in ORDER {
-            let tip = source.tracking.tip(StoreRef::Entity(ty));
-            let receipt = match lock.integrate(ty, tip, &mut detector, observer)? {
-                Integration::Unchanged => continue,
-                Integration::Adopted(receipt) | Integration::FastForwarded(receipt) => receipt,
-                Integration::Diverged(merge) => {
-                    let signature = match &signature {
-                        Some(signature) => signature,
-                        None => signature.insert(author().map_err(Error::Author)?),
-                    };
-                    merge.commit(signature, observer)?
-                }
-            };
-            detector.index(store)?.moved(store, ty, receipt.new)?;
-            changed_refs += 1;
-        }
+        let Some(tip) = source.tracking else { continue };
+        let receipt = match lock.integrate(tip, &mut detector, observer)? {
+            Integration::Unchanged => continue,
+            Integration::FastForwarded(receipt) => receipt,
+            Integration::Diverged(merge) => {
+                let signature = match &signature {
+                    Some(signature) => signature,
+                    None => signature.insert(author().map_err(Error::Author)?),
+                };
+                merge.commit(signature, observer)?
+            }
+        };
+        detector.index(store)?.moved(store, receipt.new)?;
+        changed_refs += 1;
     }
     Ok(changed_refs)
 }

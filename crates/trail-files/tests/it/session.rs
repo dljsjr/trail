@@ -37,7 +37,6 @@ fn session(fixture: &Fixture, root: &std::path::Path) -> GitSession<TaskDirector
     let task_files = TaskDirectory::for_working_tree(&checked);
     trail_commands_git::init(
         checked,
-        Default::default(),
         task_files,
         std::rc::Rc::new(()),
         std::sync::Arc::new(trail_schema::Schema::format_1()),
@@ -191,7 +190,7 @@ fn append(
     let checked = trail_repository::open(root).unwrap();
     let store = Store::open(Git::open(&checked, Durability::Off).unwrap()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(ty).unwrap();
+    let mut txn = lock.txn().unwrap();
     let operations = changes
         .into_iter()
         .map(|(kind, payload)| NewOperation {
@@ -202,7 +201,7 @@ fn append(
             resolves: Default::default(),
         })
         .collect();
-    txn.append(Some(entity), operations).unwrap();
+    txn.append(ty, Some(entity), operations).unwrap();
     let meta = CommitMeta {
         name: "Test User",
         email: "test@example.com",

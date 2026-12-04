@@ -1,9 +1,9 @@
 use std::fmt::Display;
 
-use trail_backend_gix::{CommitMeta, Git, Guard, Swap, TrackingTips};
-use trail_config::{Config, ConfigMatch, MinKeyLength, compare};
+use trail_backend_gix::{CommitMeta, Git, Guard, Swap};
+use trail_config::{PushPermit, compare};
 use trail_id::EntityId;
-use trail_layout::{RemoteName, StoreRef};
+use trail_layout::{DATA_REF, RemoteName};
 use trail_object_id::ObjectId;
 use trail_op::{OpKind, Record};
 use trail_recovery::{Classified, Recover, Recovery};
@@ -22,7 +22,6 @@ pub use transaction::{Locked, NewOperation, NewOrigin, Receipt, Txn};
 
 pub struct Store {
     backend: Git,
-    config: Config,
 }
 
 /// How a store ref moved (SDD 5.1).
@@ -37,24 +36,11 @@ pub enum Movement<'a> {
 }
 
 pub trait RefObserver {
-    fn moved(
-        &mut self,
-        name: StoreRef,
-        old: Option<ObjectId>,
-        new: ObjectId,
-        movement: Movement<'_>,
-    );
+    fn moved(&mut self, old: Option<ObjectId>, new: ObjectId, movement: Movement<'_>);
 }
 
 impl RefObserver for () {
-    fn moved(
-        &mut self,
-        _name: StoreRef,
-        _old: Option<ObjectId>,
-        _new: ObjectId,
-        _movement: Movement<'_>,
-    ) {
-    }
+    fn moved(&mut self, _old: Option<ObjectId>, _new: ObjectId, _movement: Movement<'_>) {}
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -88,19 +74,10 @@ pub enum Error {
         .0.escape_debug()
     )]
     TrackingRefName(String),
-    #[error(
-        "Trail data is damaged: Git ref `{config}` is missing, but {}",
-        existing(*first, rest),
-        config = StoreRef::Config
-    )]
-    OrphanedRefs {
-        first: StoreRef,
-        rest: Vec<StoreRef>,
-    },
-    #[error("Trail data is damaged: the settings commit {0} has a parent")]
-    ConfigParents(ObjectId),
-    #[error("Trail data is damaged: settings commit {commit} holds files other than config.json")]
+    #[error("Trail data is damaged: commit {commit} doesn't have a regular config.json file")]
     ConfigTree { commit: ObjectId },
+    #[error("Can't combine Trail histories with different config.json files")]
+    MergeConfig,
     #[error("Trail data is damaged: config.json in commit {commit} isn't valid")]
     ConfigBytes {
         commit: ObjectId,
@@ -183,9 +160,8 @@ pub enum Error {
     MixedNode(ObjectId),
     #[error(transparent)]
     Backend(#[from] trail_backend_gix::Error),
-    #[error("Something else changed Git ref `{name}` while Trail was writing to it")]
+    #[error("Something else changed Git ref `{DATA_REF}` while Trail was writing to it")]
     RefMoved {
-        name: StoreRef,
         expected: Option<ObjectId>,
         actual: Option<ObjectId>,
     },
@@ -214,9 +190,8 @@ impl Recover for Error {
             | Self::AlreadyInitialized
             | Self::TrackedStore { .. }
             | Self::TrackingRefName(_)
-            | Self::OrphanedRefs { .. }
-            | Self::ConfigParents(_)
             | Self::ConfigTree { .. }
+            | Self::MergeConfig
             | Self::ConfigBytes { .. }
             | Self::Layout { .. }
             | Self::EmptyTree(_)
@@ -238,12 +213,6 @@ fn article(word: &str) -> &'static str {
     } else {
         "A"
     }
-}
-
-/// The refs that exist, as an English list with its verb.
-fn existing(first: StoreRef, rest: &[StoreRef]) -> String {
-    let verb = if rest.is_empty() { "exists" } else { "exist" };
-    format!("{} {verb}", list(&first, rest))
 }
 
 impl From<trail_prolly::Error> for Error {
@@ -279,90 +248,78 @@ fn list<T: Display>(first: &T, rest: &[T]) -> String {
 
 impl Store {
     pub fn open(backend: Git) -> Result<Self, Error> {
-        let config = shared::read(&backend)?;
-        Ok(Self { backend, config })
+        let Some(tip) = backend.tip()? else {
+            shared::refuse_unjoined_data(&backend)?;
+            return Err(Error::MissingConfig);
+        };
+        shared::read_at(&backend, tip)?;
+        Ok(Self { backend })
     }
 
     pub fn init(
         backend: Git,
-        min_key_length: MinKeyLength,
         meta: &CommitMeta<'_>,
         waiting: impl Fn(&dyn Display),
         observer: &mut dyn RefObserver,
     ) -> Result<Self, Error> {
-        let config = {
+        {
             let lock = HeldLock::acquire(&backend, waiting)?;
-            shared::create(&backend, &lock, min_key_length, meta, observer)?
-        };
-        Ok(Self { backend, config })
+            shared::create(&backend, &lock, meta, observer)?;
+        }
+        Ok(Self { backend })
     }
 
     pub fn open_or_join(
         backend: Git,
         remote: &RemoteName,
-        tracking: &TrackingTips,
+        tracking: Option<ObjectId>,
         waiting: impl Fn(&dyn Display),
         observer: &mut dyn RefObserver,
+        merge: &mut impl MergeObserver,
     ) -> Result<(Self, bool), Error> {
-        let name = StoreRef::Config;
-        if let Some(id) = backend.tip(name)? {
-            let config = shared::read_at(&backend, id)?;
-            return Ok((Self { backend, config }, false));
+        if backend.tip()?.is_some() {
+            return Self::open(backend).map(|store| (store, false));
         }
-        let (config, joined) = {
-            let lock = HeldLock::acquire(&backend, waiting)?;
-            let local = backend.tip(name)?;
-            if local.is_none() {
-                shared::refuse_orphaned_refs(&backend)?;
-            }
-            match compare_config(remote, local, tracking)? {
-                ConfigMatch::Join(id) => {
-                    let config = shared::read_at(&backend, id)?;
-                    move_ref(&backend, &lock, name, None, id, Movement::Moved, observer)?;
-                    (config, true)
+        let store = Self { backend };
+        let joined = {
+            let backend = &store.backend;
+            let lock = HeldLock::acquire(backend, waiting)?;
+            match backend.tip()? {
+                Some(tip) => {
+                    shared::read_at(backend, tip)?;
+                    false
                 }
-                ConfigMatch::Same(_) | ConfigMatch::Empty(_) => {
-                    let id = local.expect("the comparison found a local config");
-                    (shared::read_at(&backend, id)?, false)
+                None => {
+                    let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
+                    shared::read_at(backend, id)?;
+                    integration::check_brought(&store, None, id, merge)?;
+                    move_ref(backend, &lock, None, id, Movement::Moved, observer)?;
+                    true
                 }
-                ConfigMatch::NoStore => return Err(Error::NoSyncStore(remote.clone())),
             }
         };
-        Ok((Self { backend, config }, joined))
+        Ok((store, joined))
     }
 
     pub fn compare_config(
         &self,
         remote: &RemoteName,
-        tracking: &TrackingTips,
-    ) -> Result<ConfigMatch, Error> {
-        compare_config(remote, self.tip(StoreRef::Config)?, tracking)
+        tracking: Option<ObjectId>,
+    ) -> Result<PushPermit, Error> {
+        let backend = &self.backend;
+        let local = shared::read_at(backend, self.tip()?)?;
+        let tracking = tracking
+            .map(|id| shared::read_at(backend, id))
+            .transpose()?;
+        compare(remote, local, tracking).map_err(|source| Error::ConfigMismatch {
+            remote: remote.clone(),
+            source,
+        })
     }
 
-    pub fn config(&self) -> Config {
-        self.config
+    pub fn tip(&self) -> Result<ObjectId, Error> {
+        self.backend.tip()?.ok_or(Error::MissingConfig)
     }
-
-    pub fn tip(&self, name: StoreRef) -> Result<Option<ObjectId>, Error> {
-        self.backend.tip(name).map_err(Error::from)
-    }
-}
-
-fn compare_config(
-    remote: &RemoteName,
-    local: Option<ObjectId>,
-    tracking: &TrackingTips,
-) -> Result<ConfigMatch, Error> {
-    compare(
-        remote,
-        local,
-        tracking.tip(StoreRef::Config),
-        tracking.has_non_config_refs(),
-    )
-    .map_err(|source| Error::ConfigMismatch {
-        remote: remote.clone(),
-        source,
-    })
 }
 
 /// Reports a wait to the user.
@@ -390,20 +347,18 @@ impl<'a> HeldLock<'a> {
 fn move_ref<'a>(
     backend: &Git,
     lock: &HeldLock<'a>,
-    name: StoreRef,
     old: Option<ObjectId>,
     new: ObjectId,
     movement: Movement<'_>,
     observer: &mut dyn RefObserver,
 ) -> Result<(), Error> {
-    match backend.compare_and_swap(&lock.guard, name, old, new)? {
+    match backend.compare_and_swap(&lock.guard, old, new)? {
         Swap::Moved => {
-            trail_gc_guard::confirm(backend, &lock.guard, name, new, &lock.waiting)?;
-            observer.moved(name, old, new, movement);
+            trail_gc_guard::confirm(backend, &lock.guard, new, &lock.waiting)?;
+            observer.moved(old, new, movement);
             Ok(())
         }
         Swap::Stale { actual } => Err(Error::RefMoved {
-            name,
             expected: old,
             actual,
         }),

@@ -2,7 +2,6 @@ use std::fs;
 use std::time::{Duration, SystemTime};
 
 use trail_file_manifest::{Hash, TaskPath};
-use trail_layout::Tips;
 
 use crate::{Checkout, id, modified, project, set_modified, store_view, task};
 
@@ -13,20 +12,12 @@ fn the_manifest_holds_the_tips_and_each_written_file() {
         vec![task("APP-abcd", "abcd", "First")],
         vec![project("APP", "p")],
     );
-    view.tips.identities = Some([0x22; 20].into());
-    view.tips.projects = Some([0x33; 20].into());
+    view.tip = [0x33; 20].into();
 
     checkout.write(&view);
 
     let record = checkout.manifest().unwrap();
-    assert_eq!(
-        record.tips,
-        Tips {
-            identities: Some([0x22; 20].into()),
-            tasks: Some([0x11; 20].into()),
-            projects: Some([0x33; 20].into()),
-        }
-    );
+    assert_eq!(record.tip, [0x33; 20].into());
     assert!(record.intended.is_empty());
     let files: Vec<_> = record.files.keys().map(TaskPath::as_str).collect();
     assert_eq!(files, ["APP/APP-abcd.md", "APP/PROJECT.md"]);
@@ -125,11 +116,8 @@ fn a_tip_that_moved_without_changing_a_file_is_recorded() {
     let mut view = store_view(vec![task("APP-abcd", "abcd", "First")], vec![]);
     checkout.write(&view);
 
-    view.tips.identities = Some([0x44; 20].into());
+    view.tip = [0x44; 20].into();
     checkout.write(&view);
 
-    assert_eq!(
-        checkout.manifest().unwrap().tips.identities,
-        Some([0x44; 20].into())
-    );
+    assert_eq!(checkout.manifest().unwrap().tip, [0x44; 20].into());
 }

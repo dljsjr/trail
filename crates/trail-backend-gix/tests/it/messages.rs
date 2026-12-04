@@ -4,7 +4,7 @@ use gix::objs::Kind;
 use trail_backend_gix::Error;
 use trail_backend_gix::Git;
 use trail_fsync::Durability;
-use trail_layout::StoreRef;
+use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
 use trail_recovery::{Recover, Recovery};
 use trail_testkit::Fixture;
@@ -23,10 +23,10 @@ fn each_error_names_what_trail_could_not_do_with_git() {
         ),
         (
             Error::ReadRef {
-                name: StoreRef::Config.to_string(),
+                name: DATA_REF.to_owned(),
                 source: "bad".into(),
             },
-            "Couldn't read Git ref `refs/trail/config`".to_owned(),
+            "Couldn't read Git ref `refs/trail/data`".to_owned(),
         ),
         (
             Error::ObjectStore {
@@ -44,8 +44,8 @@ fn each_error_names_what_trail_could_not_do_with_git() {
             format!("Trail data is damaged: couldn't read Git tree {id} after saving your change"),
         ),
         (
-            Error::SymbolicRef(StoreRef::Config.to_string()),
-            "Trail data is damaged: Git ref `refs/trail/config` points to another ref instead of a commit"
+            Error::SymbolicRef(DATA_REF.to_owned()),
+            "Trail data is damaged: Git ref `refs/trail/data` points to another ref instead of a commit"
                 .to_owned(),
         ),
         (
@@ -75,11 +75,8 @@ fn each_error_names_what_trail_could_not_do_with_git() {
             "Couldn't read the Git refs under `refs/trail-remotes/`".to_owned(),
         ),
         (
-            Error::MoveRef {
-                name: StoreRef::Config,
-                source: gix::Error::from_error(io::Error::other("bad")),
-            },
-            "Couldn't update Git ref `refs/trail/config`".to_owned(),
+            Error::MoveRef( gix::Error::from_error(io::Error::other("bad")),),
+            "Couldn't update Git ref `refs/trail/data`".to_owned(),
         ),
         (
             Error::Mode(0o100755),

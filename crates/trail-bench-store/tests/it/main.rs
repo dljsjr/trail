@@ -119,7 +119,7 @@ fn leaves_the_finished_store_configured_with_durability_on() {
 fn task_logs(repo: &Path) -> Vec<StoredLog> {
     let checked = trail_repository::open(repo).unwrap();
     let store = Store::open(Git::open(&checked, Durability::Off).unwrap()).unwrap();
-    store.snapshot(EntityType::Task).unwrap().logs().unwrap()
+    store.snapshot().unwrap().logs(EntityType::Task).unwrap()
 }
 
 #[test]

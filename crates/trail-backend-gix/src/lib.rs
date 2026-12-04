@@ -4,7 +4,7 @@ mod read_back;
 mod records;
 mod refs;
 
-pub use records::{BLOB_MODE, Commit, CommitMeta, Entry, Swap, TREE_MODE, TrackingTips};
+pub use records::{BLOB_MODE, Commit, CommitMeta, Entry, Swap, TREE_MODE};
 
 use std::{
     cell::RefCell,
@@ -14,12 +14,10 @@ use std::{
     path::PathBuf,
 };
 
-use gix::error::ResultExt;
 use gix::objs::{CommitRefIter, Kind, Write, WriteTo, commit::ref_iter::Token};
 use trail_fsync::{Durability, Syncer};
-use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
+use trail_layout::{DATA_REF, RemoteName, TRACKING_ROOT};
 use trail_object_id::ObjectId;
-use trail_op::EntityType;
 use trail_recovery::{Recover, Recovery};
 use trail_repository::Checked;
 
@@ -74,12 +72,8 @@ pub enum Error {
     },
     #[error("Trail data is damaged: Git ref `{}` points to another ref instead of a commit", .0.escape_debug())]
     SymbolicRef(String),
-    #[error("Couldn't update Git ref `{name}`")]
-    MoveRef {
-        name: StoreRef,
-        #[source]
-        source: gix::Error,
-    },
+    #[error("Couldn't update Git ref `{DATA_REF}`")]
+    MoveRef(#[source] gix::Error),
     #[error("Couldn't open the Git object store: {path}")]
     ObjectStore {
         path: PathBuf,
@@ -134,7 +128,7 @@ impl Recover for Error {
             | Self::TrackingRefs(_)
             | Self::ReadRef { .. }
             | Self::SymbolicRef(_)
-            | Self::MoveRef { .. }
+            | Self::MoveRef(_)
             | Self::ObjectStore { .. }
             | Self::FindObject { .. }
             | Self::ReadObject { .. }
@@ -255,44 +249,22 @@ impl Git {
         let refs = self.repo.references().map_err(Error::TrackingRefs)?;
         refs.prefixed(TRACKING_ROOT.as_bytes())
             .map_err(Error::TrackingRefs)?
-            .map(|reference| {
-                reference
-                    .map(|reference| reference.name().as_bstr().to_string())
-                    .map_err(Error::TrackingRefs)
+            .filter_map(|reference| match reference {
+                Ok(reference) if reference.name().as_bstr().ends_with(b"/data") => {
+                    Some(Ok(reference.name().as_bstr().to_string()))
+                }
+                Ok(_) => None,
+                Err(error) => Some(Err(Error::TrackingRefs(error))),
             })
             .collect()
     }
 
-    pub fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips, Error> {
-        let prefix = remote.tracking_prefix();
-        let packed = self
-            .repo
-            .refs
-            .open_packed_buffer()
-            .map_err(Error::TrackingRefs)?;
-        let refs = self
-            .repo
-            .refs
-            .iter_prefixed_packed(
-                prefix.as_bytes().try_into().map_err(Error::TrackingRefs)?,
-                packed.as_ref(),
-            )
-            .or_error()
-            .map_err(Error::TrackingRefs)?;
-        let mut tips = Vec::new();
-        for reference in refs {
-            let reference = reference.map_err(Error::TrackingRefs)?;
-            let name = reference.name.as_ref();
-            if let Some(id) = refs::tip(&self.repo, name)? {
-                let suffix = name.as_bstr().strip_prefix(prefix.as_bytes()).unwrap();
-                tips.push((suffix.to_vec(), id));
-            }
-        }
-        Ok(tips.into_iter().collect())
+    pub fn tracking_tip(&self, remote: &RemoteName) -> Result<Option<ObjectId>, Error> {
+        refs::tip(&self.repo, &remote.tracking_ref())
     }
 
-    pub fn tip(&self, name: StoreRef) -> Result<Option<ObjectId>, Error> {
-        refs::tip(&self.repo, name.as_str().try_into().unwrap())
+    pub fn tip(&self) -> Result<Option<ObjectId>, Error> {
+        refs::tip(&self.repo, DATA_REF)
     }
 
     /// Whether the repository holds a Git object of this ID. An error means
@@ -401,13 +373,12 @@ impl Git {
     pub fn compare_and_swap(
         &self,
         guard: &Guard,
-        name: StoreRef,
         expected: Option<ObjectId>,
         new: ObjectId,
     ) -> Result<Swap, Error> {
         let syncer = self.syncer();
         self.sync_objects(guard, &syncer)?;
-        refs::swap(&self.repo, name, expected, new, &syncer)
+        refs::swap(&self.repo, expected, new, &syncer)
     }
 
     pub fn gc_pid(&self) -> PathBuf {
@@ -442,17 +413,6 @@ impl Git {
             pending.extend(parents.into_iter().filter(|&parent| seen.insert(parent)));
         }
         Ok(false)
-    }
-
-    pub fn entity_tips(&self) -> Result<Vec<(StoreRef, ObjectId)>, Error> {
-        let mut tips = Vec::new();
-        for ty in EntityType::ALL {
-            let name = StoreRef::Entity(ty);
-            if let Some(id) = self.tip(name)? {
-                tips.push((name, id));
-            }
-        }
-        Ok(tips)
     }
 }
 

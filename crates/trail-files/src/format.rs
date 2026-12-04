@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use trail_commands::{FileContents, FilesByPath};
-use trail_config::MinKeyLength;
 use trail_file_format::{ConflictBlock, ProjectFile, TaskFile};
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -24,7 +23,7 @@ pub(crate) fn format_contents(view: &StoreView) -> Result<FilesByPath, Error> {
             .push((project.id, project_file(project)));
     }
     for (key, projects) in by_key {
-        let file_names = project_file_names(&projects, view.min_key_length);
+        let file_names = project_file_names(&projects);
         for (id, file) in projects {
             files.insert(
                 format!("{key}/{}", file_names[&id]),
@@ -103,15 +102,12 @@ fn present<const N: usize>(fields: [(FieldName, Option<Value>); N]) -> Vec<(Fiel
 }
 
 /// `PROJECT.md`, or `PROJECT-<prefix>.md` when other projects share the key.
-fn project_file_names(
-    projects: &[(EntityId, ProjectFile)],
-    minimum: MinKeyLength,
-) -> BTreeMap<EntityId, String> {
+fn project_file_names(projects: &[(EntityId, ProjectFile)]) -> BTreeMap<EntityId, String> {
     if let [(id, _)] = projects {
         return BTreeMap::from([(*id, "PROJECT.md".to_owned())]);
     }
     let ids: Vec<_> = projects.iter().map(|(id, _)| *id).collect();
-    unique_prefixes(&ids, minimum)
+    unique_prefixes(&ids)
         .into_iter()
         .map(|(id, prefix)| (id, format!("PROJECT-{prefix}.md")))
         .collect()

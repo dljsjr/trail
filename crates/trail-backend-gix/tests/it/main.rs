@@ -4,9 +4,8 @@ mod messages;
 use std::path::Path;
 
 use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Swap};
-use trail_layout::StoreRef;
+use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
-use trail_op::EntityType;
 use trail_testkit::Fixture;
 
 const META: CommitMeta<'static> = CommitMeta {
@@ -15,7 +14,6 @@ const META: CommitMeta<'static> = CommitMeta {
     seconds: 100,
     message: "Test write\n",
 };
-const TASKS: StoreRef = StoreRef::Entity(EntityType::Task);
 
 fn exercise_cas(backend: &Git) -> ObjectId {
     let guard = backend.lock(|_| {}).unwrap();
@@ -36,18 +34,14 @@ fn exercise_cas(backend: &Git) -> ObjectId {
     };
     let first = backend.write_commit(&guard, commit.clone(), &META).unwrap();
     assert_eq!(backend.commit(first).unwrap(), commit);
-    assert_eq!(backend.tip(TASKS).unwrap(), None);
+    assert_eq!(backend.tip().unwrap(), None);
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, TASKS, None, first)
-            .unwrap(),
+        backend.compare_and_swap(&guard, None, first).unwrap(),
         Swap::Moved
     );
-    assert_eq!(backend.tip(TASKS).unwrap(), Some(first));
+    assert_eq!(backend.tip().unwrap(), Some(first));
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, TASKS, None, first)
-            .unwrap(),
+        backend.compare_and_swap(&guard, None, first).unwrap(),
         Swap::Stale {
             actual: Some(first)
         }
@@ -59,29 +53,27 @@ fn exercise_cas(backend: &Git) -> ObjectId {
     };
     let second = backend.write_commit(&guard, commit, &META).unwrap();
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, TASKS, None, second)
-            .unwrap(),
+        backend.compare_and_swap(&guard, None, second).unwrap(),
         Swap::Stale {
             actual: Some(first)
         }
     );
     assert_eq!(
         backend
-            .compare_and_swap(&guard, TASKS, Some(first), second)
+            .compare_and_swap(&guard, Some(first), second)
             .unwrap(),
         Swap::Moved
     );
     assert_eq!(
         backend
-            .compare_and_swap(&guard, TASKS, Some(first), first)
+            .compare_and_swap(&guard, Some(first), first)
             .unwrap(),
         Swap::Stale {
             actual: Some(second)
         }
     );
-    assert_eq!(backend.tip(TASKS).unwrap(), Some(second));
-    assert_eq!(backend.entity_tips().unwrap(), [(TASKS, second)]);
+    assert_eq!(backend.tip().unwrap(), Some(second));
+
     second
 }
 
@@ -94,7 +86,7 @@ fn git_reads_objects_and_moves_only_the_expected_ref() {
     let backend = open(&repo);
     let tip = exercise_cas(&backend);
     assert_eq!(
-        fixture.git(&repo, &["rev-parse", TASKS.as_str()]).stdout,
+        fixture.git(&repo, &["rev-parse", DATA_REF]).stdout,
         format!("{tip}\n").as_bytes()
     );
     assert_eq!(refs_except_trail(&fixture, &repo), refs_before);
@@ -106,7 +98,7 @@ fn git_reads_objects_and_moves_only_the_expected_ref() {
                     "show",
                     "-s",
                     "--format=%an <%ae> / %cn <%ce> / %at / %s",
-                    TASKS.as_str()
+                    DATA_REF
                 ]
             )
             .stdout,
@@ -159,47 +151,49 @@ fn a_linked_worktree_waits_for_the_lock_of_its_common_directory() {
 }
 
 #[test]
-fn tracking_tips_use_the_selected_remote_and_read_loose_and_packed_refs() {
+fn tracking_tip_reads_only_the_named_remotes_data_ref() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
     let backend = open(&repo);
     let old = exercise_cas(&backend);
-    for name in [
-        "refs/trail-remotes/fork/config",
-        "refs/trail-remotes/fork/tasks",
-        "refs/trail-remotes/fork-2/projects",
-    ] {
-        fixture.git(&repo, &["update-ref", name, &old.to_string()]);
-    }
-    fixture.git(&repo, &["pack-refs", "--all"]);
+    let fork = "fork".parse().unwrap();
     fixture.git(
         &repo,
-        &["update-ref", "refs/trail-remotes/fork/tasks", "HEAD"],
+        &[
+            "update-ref",
+            "refs/trail-remotes/fork/tasks",
+            &old.to_string(),
+        ],
+    );
+    fixture.git(
+        &repo,
+        &[
+            "update-ref",
+            "refs/trail-remotes/other/data",
+            &old.to_string(),
+        ],
+    );
+    assert_eq!(backend.tracking_tip(&fork).unwrap(), None);
+    fixture.git(
+        &repo,
+        &[
+            "update-ref",
+            "refs/trail-remotes/fork/data",
+            &old.to_string(),
+        ],
+    );
+    fixture.git(&repo, &["pack-refs", "--all"]);
+    assert_eq!(backend.tracking_tip(&fork).unwrap(), Some(old));
+    fixture.git(
+        &repo,
+        &["update-ref", "refs/trail-remotes/fork/data", "HEAD"],
     );
     let head = fixture.git(&repo, &["rev-parse", "HEAD"]);
     let head = std::str::from_utf8(&head.stdout).unwrap().trim();
-
-    let tips = backend.tracking_tips(&"fork".parse().unwrap()).unwrap();
-
-    assert_eq!(tips.tip(StoreRef::Config), Some(old));
-    assert_eq!(tips.tip(TASKS).unwrap().to_string(), head);
-    assert_eq!(tips.tip(StoreRef::Entity(EntityType::Project)), None);
-    assert!(tips.has_non_config_refs());
-}
-
-#[test]
-fn a_tracking_namespace_with_only_an_unrecognized_ref_is_not_empty() {
-    let fixture = Fixture::new();
-    let repo = fixture.git_repo("repo");
-    fixture.git(
-        &repo,
-        &["update-ref", "refs/trail-remotes/fork/future/data", "HEAD"],
+    assert_eq!(
+        backend.tracking_tip(&fork).unwrap().unwrap().to_string(),
+        head
     );
-
-    let tips = open(&repo).tracking_tips(&"fork".parse().unwrap()).unwrap();
-
-    assert!(tips.has_non_config_refs());
-    assert_eq!(tips.tip(StoreRef::Config), None);
 }
 
 #[test]
@@ -209,28 +203,24 @@ fn reads_loose_before_a_fresh_packed_ref_snapshot() {
     let backend = open(&repo);
     let old = exercise_cas(&backend);
     fixture.git(&repo, &["pack-refs", "--all"]);
-    assert_eq!(backend.tip(TASKS).unwrap(), Some(old));
+    assert_eq!(backend.tip().unwrap(), Some(old));
 
     let head = fixture.git(&repo, &["rev-parse", "HEAD"]);
     let head = std::str::from_utf8(&head.stdout).unwrap().trim();
-    fixture.git(&repo, &["update-ref", TASKS.as_str(), head]);
-    let new = backend.tip(TASKS).unwrap().unwrap();
+    fixture.git(&repo, &["update-ref", DATA_REF, head]);
+    let new = backend.tip().unwrap().unwrap();
     assert_ne!(new, old);
     assert_eq!(new.to_string(), head);
 
     fixture.git(&repo, &["pack-refs", "--all"]);
-    assert_eq!(backend.tip(TASKS).unwrap(), Some(new));
+    assert_eq!(backend.tip().unwrap(), Some(new));
     let guard = backend.lock(|_| {}).unwrap();
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, TASKS, Some(old), old)
-            .unwrap(),
+        backend.compare_and_swap(&guard, Some(old), old).unwrap(),
         Swap::Stale { actual: Some(new) }
     );
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, TASKS, Some(new), old)
-            .unwrap(),
+        backend.compare_and_swap(&guard, Some(new), old).unwrap(),
         Swap::Moved
     );
 }
@@ -264,14 +254,14 @@ fn does_not_follow_a_symbolic_store_ref() {
     let repo = fixture.git_repo("repo");
     let backend = open(&repo);
     let new = exercise_cas(&backend);
-    fixture.git(&repo, &["symbolic-ref", TASKS.as_str(), "refs/heads/main"]);
+    fixture.git(&repo, &["symbolic-ref", DATA_REF, "refs/heads/main"]);
     let before = refs_except_trail(&fixture, &repo);
     let guard = backend.lock(|_| {}).unwrap();
-    assert!(backend.tip(TASKS).is_err());
-    assert!(backend.compare_and_swap(&guard, TASKS, None, new).is_err());
+    assert!(backend.tip().is_err());
+    assert!(backend.compare_and_swap(&guard, None, new).is_err());
     assert_eq!(refs_except_trail(&fixture, &repo), before);
     assert_eq!(
-        fixture.git(&repo, &["symbolic-ref", TASKS.as_str()]).stdout,
+        fixture.git(&repo, &["symbolic-ref", DATA_REF]).stdout,
         b"refs/heads/main\n"
     );
 }

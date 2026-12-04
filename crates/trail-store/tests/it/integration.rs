@@ -1,7 +1,6 @@
 use trail_backend_gix::{Git, Swap};
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
-use trail_layout::{StoreRef, entity_path};
+use trail_layout::{DATA_REF, entity_path};
 use trail_object_id::ObjectId;
 use trail_op::{
     CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
@@ -19,30 +18,6 @@ use crate::{
 };
 
 const TY: EntityType = EntityType::Task;
-const REF: StoreRef = StoreRef::Entity(TY);
-
-#[test]
-fn adopts_an_existing_tracking_commit_without_rebuilding_it() {
-    let fixture = Fixture::new();
-    let path = fixture.git_repo("repo");
-    let store = initialized(open_git(&path));
-    let (remote, _) = write(&store, None, create());
-    fixture.git(&path, &["update-ref", "-d", REF.as_str()]);
-    let lock = store.lock(|_| {}).unwrap();
-    let mut moved = Observer(Vec::new());
-
-    let result = lock
-        .integrate(TY, Some(remote), &mut (), &mut moved)
-        .unwrap();
-
-    let Integration::Adopted(receipt) = result else {
-        panic!("expected adoption, got {result:?}");
-    };
-    assert_eq!(receipt.old, None);
-    assert_eq!(receipt.new, remote);
-    assert_eq!(store.tip(REF).unwrap(), Some(remote));
-    assert_eq!(moved.0, [(REF, None, remote, None)]);
-}
 
 #[test]
 fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
@@ -55,17 +30,15 @@ fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
     let lock = store.lock(|_| {}).unwrap();
     let mut moved = Observer(Vec::new());
 
-    let result = lock
-        .integrate(TY, Some(remote), &mut (), &mut moved)
-        .unwrap();
+    let result = lock.integrate(remote, &mut (), &mut moved).unwrap();
 
     let Integration::FastForwarded(receipt) = result else {
         panic!("expected fast-forward, got {result:?}");
     };
-    assert_eq!(receipt.old, Some(old));
+    assert_eq!(receipt.old, old);
     assert_eq!(receipt.new, remote);
-    assert_eq!(store.tip(REF).unwrap(), Some(remote));
-    assert_eq!(moved.0, [(REF, Some(old), remote, None)]);
+    assert_eq!(store.tip().unwrap(), remote);
+    assert_eq!(moved.0, [(Some(old), remote, None)]);
 }
 
 #[test]
@@ -93,7 +66,7 @@ fn a_fast_forward_reads_no_history_below_where_the_refs_part() {
     let lock = store.lock(|_| {}).unwrap();
 
     let result = lock
-        .integrate(TY, Some(remote), &mut (), &mut Observer(Vec::new()))
+        .integrate(remote, &mut (), &mut Observer(Vec::new()))
         .unwrap();
 
     assert!(
@@ -124,8 +97,11 @@ fn with_a_damaged_log(backend: &Git, parent: Option<ObjectId>) -> ObjectId {
         backend.tree(backend.commit(parent).unwrap().tree).unwrap()
     });
     let mut shards = types
-        .pop()
-        .map_or_else(Vec::new, |task| backend.tree(task.id).unwrap());
+        .iter()
+        .position(|entry| entry.name == b"task")
+        .map_or_else(Vec::new, |position| {
+            backend.tree(types.remove(position).id).unwrap()
+        });
     // The ids of the parent's tasks are random, so the damaged one gets a first
     // shard that none of them uses.
     let letter = "zyxwvtsrqp"
@@ -139,9 +115,8 @@ fn with_a_damaged_log(backend: &Git, parent: Option<ObjectId>) -> ObjectId {
         vec![directory(&letter, vec![directory(&entity, vec![chunk])])],
     ));
     shards.sort_by(|a, b| a.name.cmp(&b.name));
-    let root = backend
-        .write_tree(&guard, vec![directory("task", shards)])
-        .unwrap();
+    types.push(directory("task", shards));
+    let root = backend.write_tree(&guard, types).unwrap();
     let commit = trail_backend_gix::Commit {
         tree: root,
         parents: parent.into_iter().collect(),
@@ -150,32 +125,21 @@ fn with_a_damaged_log(backend: &Git, parent: Option<ObjectId>) -> ObjectId {
 }
 
 #[test]
-fn a_commit_with_a_damaged_log_is_not_adopted_or_fast_forwarded_to() {
+fn a_commit_with_a_damaged_log_is_not_fast_forwarded_to() {
     let repo = GixFixture::new();
     let backend = repo.open();
     let store = initialized(repo.open());
-    let adopted = with_a_damaged_log(&backend, None);
-    let (local, _) = {
-        let lock = store.lock(|_| {}).unwrap();
-        let result = lock.integrate(TY, Some(adopted), &mut (), &mut Observer(Vec::new()));
-        assert!(
-            matches!(result, Err(trail_store::Error::InvalidLog { .. })),
-            "{result:?}"
-        );
-        assert_eq!(store.tip(REF).unwrap(), None);
-        drop(lock);
-        write(&store, None, create())
-    };
+    let (local, _) = write(&store, None, create());
     let ahead = with_a_damaged_log(&backend, Some(local));
     let lock = store.lock(|_| {}).unwrap();
 
-    let result = lock.integrate(TY, Some(ahead), &mut (), &mut Observer(Vec::new()));
+    let result = lock.integrate(ahead, &mut (), &mut Observer(Vec::new()));
 
     assert!(
         matches!(result, Err(trail_store::Error::InvalidLog { .. })),
         "{result:?}"
     );
-    assert_eq!(store.tip(REF).unwrap(), Some(local));
+    assert_eq!(store.tip().unwrap(), local);
 }
 
 #[test]
@@ -188,17 +152,17 @@ fn a_merge_does_not_bring_in_a_damaged_log_that_only_the_remote_holds() {
     let (local, _) = write(&store, None, create());
     let lock = store.lock(|_| {}).unwrap();
 
-    let result = lock.integrate(TY, Some(remote), &mut (), &mut Observer(Vec::new()));
+    let result = lock.integrate(remote, &mut (), &mut Observer(Vec::new()));
 
     assert!(
         matches!(result, Err(trail_store::Error::InvalidLog { .. })),
         "{result:?}"
     );
-    assert_eq!(store.tip(REF).unwrap(), Some(local));
+    assert_eq!(store.tip().unwrap(), local);
 }
 
 #[test]
-fn absent_equal_or_older_tracking_tips_leave_the_local_ref_alone() {
+fn equal_or_older_tracking_tips_leave_the_local_ref_alone() {
     let repo = GixFixture::new();
     let store = initialized(repo.open());
     let (older, task) = write(&store, None, create());
@@ -206,10 +170,10 @@ fn absent_equal_or_older_tracking_tips_leave_the_local_ref_alone() {
     let lock = store.lock(|_| {}).unwrap();
     let mut moved = Observer(Vec::new());
 
-    for tracking in [None, Some(local), Some(older)] {
-        let result = lock.integrate(TY, tracking, &mut (), &mut moved).unwrap();
+    for tracking in [local, older] {
+        let result = lock.integrate(tracking, &mut (), &mut moved).unwrap();
         assert!(matches!(result, Integration::Unchanged), "{result:?}");
-        assert_eq!(store.tip(REF).unwrap(), Some(local));
+        assert_eq!(store.tip().unwrap(), local);
     }
     assert!(moved.0.is_empty());
 }
@@ -245,7 +209,7 @@ fn a_merge_reuses_a_chunk_even_when_it_has_no_index_tree() {
     File::open(&file).unwrap().set_modified(timestamp).unwrap();
     let lock = store.lock(|_| {}).unwrap();
 
-    let integrated = lock.integrate(TY, Some(remote), &mut (), &mut ()).unwrap();
+    let integrated = lock.integrate(remote, &mut (), &mut ()).unwrap();
     let receipt = commit(integrated, &mut ());
 
     let merged = fixture
@@ -271,15 +235,15 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
     let id = task.entity();
     let base = {
         let lock = store.lock(|_| {}).unwrap();
-        let mut txn = lock.txn(TY).unwrap();
-        txn.append(Some(id), vec![body(&"x".repeat(65_536)); 130])
+        let mut txn = lock.txn().unwrap();
+        txn.append(TY, Some(id), vec![body(&"x".repeat(65_536)); 130])
             .unwrap();
         txn.commit(&META, &mut ()).unwrap().new
     };
     let (remote, _) = write(&store, Some(id), body("remote"));
     reset(&backend, remote, base);
     write(&store, Some(id), body("local"));
-    let objects = fixture.git(&path, &["ls-tree", "-rt", REF.as_str()]).stdout;
+    let objects = fixture.git(&path, &["ls-tree", "-rt", DATA_REF]).stdout;
     let objects = std::str::from_utf8(&objects).unwrap();
     let timestamp = UNIX_EPOCH + Duration::from_secs(123);
     let old_objects = ["tree", "blob"].map(|kind| {
@@ -299,7 +263,7 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
     });
     let lock = store.lock(|_| {}).unwrap();
 
-    let integrated = lock.integrate(TY, Some(remote), &mut (), &mut ()).unwrap();
+    let integrated = lock.integrate(remote, &mut (), &mut ()).unwrap();
     commit(integrated, &mut ());
 
     for object in old_objects {
@@ -327,20 +291,18 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     let mut moved = Observer(Vec::new());
     let lock = store.lock(|_| {}).unwrap();
 
-    let integrated = lock
-        .integrate(TY, Some(remote), &mut (), &mut moved)
-        .unwrap();
-    assert_eq!(store.tip(REF).unwrap(), Some(local));
+    let integrated = lock.integrate(remote, &mut (), &mut moved).unwrap();
+    assert_eq!(store.tip().unwrap(), local);
     assert!(moved.0.is_empty());
 
     let receipt = commit(integrated, &mut moved);
     assert_eq!(store.parents(receipt.new).unwrap(), [local, remote]);
-    assert_eq!(store.tip(REF).unwrap(), Some(receipt.new));
-    assert_eq!(moved.0, [(REF, Some(local), receipt.new, None)]);
-    let snapshot = store.snapshot(TY).unwrap();
+    assert_eq!(store.tip().unwrap(), receipt.new);
+    assert_eq!(moved.0, [(Some(local), receipt.new, None)]);
+    let snapshot = store.snapshot().unwrap();
     let mut records = [task, ours, theirs];
     records.sort_by_key(|record| (record.lamport(), record.id()));
-    assert_eq!(snapshot.log(id).unwrap().unwrap().records, records);
+    assert_eq!(snapshot.log(TY, id).unwrap().unwrap().records, records);
     for (tip, only) in [(remote, remote_only), (local, local_only)] {
         let entity = only.entity();
         assert_eq!(
@@ -363,11 +325,11 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
     let lock = store.lock(|_| {}).unwrap();
 
     let integrated = lock
-        .integrate(TY, Some(remote), &mut NoTwoSidedLogs, &mut ())
+        .integrate(remote, &mut NoTwoSidedLogs, &mut ())
         .unwrap();
     commit(integrated, &mut ());
 
-    let merged = store.tip(REF).unwrap().unwrap();
+    let merged = store.tip().unwrap();
     for (commit, id) in [(remote, first.entity()), (local, second.entity())] {
         assert_eq!(
             log_tree(&backend, merged, id),
@@ -391,21 +353,36 @@ fn independent_histories_keep_both_sides_without_a_common_parent() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
     let store = initialized(open_git(&path));
+    let root = store.tip().unwrap();
     let (remote, theirs) = write(&store, None, create());
-    fixture.git(&path, &["update-ref", "-d", REF.as_str()]);
+    let backend = open_git(&path);
+    let other_root = {
+        let guard = backend.lock(|_| {}).unwrap();
+        let root = backend.commit(root).unwrap();
+        backend
+            .write_commit(
+                &guard,
+                root,
+                &trail_backend_gix::CommitMeta {
+                    message: "A second root with the same config",
+                    ..META
+                },
+            )
+            .unwrap()
+    };
+    reset(&backend, remote, other_root);
     let (local, ours) = write(&store, None, create());
-    assert!(store.parents(remote).unwrap().is_empty());
-    assert!(store.parents(local).unwrap().is_empty());
+    assert_eq!(backend.merge_base(local, remote).unwrap(), None);
     let lock = store.lock(|_| {}).unwrap();
 
-    let integrated = lock.integrate(TY, Some(remote), &mut (), &mut ()).unwrap();
+    let integrated = lock.integrate(remote, &mut (), &mut ()).unwrap();
 
     let receipt = commit(integrated, &mut ());
     assert_eq!(store.parents(receipt.new).unwrap(), [local, remote]);
-    let snapshot = store.snapshot(TY).unwrap();
+    let snapshot = store.snapshot().unwrap();
     for task in [ours, theirs] {
         assert_eq!(
-            snapshot.log(task.entity()).unwrap().unwrap().records,
+            snapshot.log(TY, task.entity()).unwrap().unwrap().records,
             [task]
         );
     }
@@ -430,15 +407,13 @@ fn a_merge_passes_the_two_sides_to_the_observer_and_keeps_its_records() {
     };
     let locked = store.lock(|_| {}).unwrap();
 
-    let integrated = locked
-        .integrate(TY, Some(remote), &mut observer, &mut ())
-        .unwrap();
+    let integrated = locked.integrate(remote, &mut observer, &mut ()).unwrap();
     commit(integrated, &mut ());
 
     let records = store
-        .snapshot(TY)
+        .snapshot()
         .unwrap()
-        .logs()
+        .logs(TY)
         .unwrap()
         .pop()
         .unwrap()
@@ -475,14 +450,14 @@ fn an_observer_refusal_leaves_the_ref_and_object_store_unchanged() {
     let lock = store.lock(|_| {}).unwrap();
     let mut observer = RefuseSecond(0);
 
-    let result = lock.integrate(TY, Some(remote), &mut observer, &mut ());
+    let result = lock.integrate(remote, &mut observer, &mut ());
 
     let Err(trail_store::Error::MergeObserver { source, .. }) = result else {
         panic!("the observer's refusal should stop the whole ref: {result:?}");
     };
     assert_eq!(observer.0, 2);
     assert_eq!(source.to_string(), "Refused by test observer");
-    assert_eq!(store.tip(REF).unwrap(), Some(local));
+    assert_eq!(store.tip().unwrap(), local);
     assert_eq!(objects(), before);
 }
 
@@ -513,13 +488,13 @@ fn the_brought_log_of_an_item_changed_on_both_sides_is_judged_before_it_is_combi
     let (local, _) = write(&store, Some(id), body("local"));
     let lock = store.lock(|_| {}).unwrap();
 
-    let result = lock.integrate(TY, Some(remote), &mut RefuseBrought, &mut ());
+    let result = lock.integrate(remote, &mut RefuseBrought, &mut ());
 
     let Err(trail_store::Error::BroughtLog { entity, .. }) = result else {
         panic!("the brought log should be refused: {result:?}");
     };
     assert_eq!(entity, id);
-    assert_eq!(store.tip(REF).unwrap(), Some(local));
+    assert_eq!(store.tip().unwrap(), local);
 }
 
 struct RefuseSecond(usize);
@@ -614,9 +589,7 @@ fn author() -> MergeAuthor {
 fn reset(backend: &Git, old: ObjectId, tip: ObjectId) {
     let lock = backend.lock(|_| {}).unwrap();
     assert_eq!(
-        backend
-            .compare_and_swap(&lock, REF, Some(old), tip)
-            .unwrap(),
+        backend.compare_and_swap(&lock, Some(old), tip).unwrap(),
         Swap::Moved
     );
 }
@@ -629,13 +602,13 @@ fn body(text: &str) -> NewOperation {
 }
 
 fn initialized(backend: Git) -> Store {
-    Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap()
+    Store::init(backend, &META, |_| {}, &mut ()).unwrap()
 }
 
 fn write(store: &Store, entity: Option<EntityId>, op: NewOperation) -> (ObjectId, Record) {
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(TY).unwrap();
-    let record = txn.append(entity, vec![op]).unwrap()[0].clone();
+    let mut txn = lock.txn().unwrap();
+    let record = txn.append(TY, entity, vec![op]).unwrap()[0].clone();
     (txn.commit(&META, &mut ()).unwrap().new, record)
 }
 

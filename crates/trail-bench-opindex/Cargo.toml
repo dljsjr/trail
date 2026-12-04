@@ -14,13 +14,11 @@ layer = "none"
 trail-object-id = { path = "../trail-object-id" }
 
 trail-backend-gix = { path = "../trail-backend-gix" }
-trail-config = { path = "../trail-config" }
 trail-conflict-detect = { path = "../trail-conflict-detect" }
 trail-repository = { path = "../trail-repository" }
 trail-fsync = { path = "../trail-fsync" }
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
-trail-layout = { path = "../trail-layout" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }

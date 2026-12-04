@@ -1,13 +1,12 @@
 use std::cell::RefCell;
 
-use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap, TrackingTips};
-use trail_config::{Config, ConfigMismatch};
-use trail_layout::StoreRef;
+use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap};
+use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
 use trail_store::{Error, Store};
 use trail_testkit::{Fixture, GixFixture};
 
-use crate::{GOOD_CONFIG, META, Observer, open_git, raw_ref};
+use crate::{GOOD_CONFIG, META, Observer, open_git};
 
 #[test]
 fn joining_adopts_the_exact_validated_config_commit() {
@@ -15,43 +14,21 @@ fn joining_adopts_the_exact_validated_config_commit() {
     let backend = repo.open();
     let tip = candidate(&backend, GOOD_CONFIG);
     let mut observer = Observer(Vec::new());
-    let tracking = tracking_config(tip);
+    let tracking = Some(tip);
 
     let (store, joined) = Store::open_or_join(
         backend,
         &"fork".parse().unwrap(),
-        &tracking,
+        tracking,
         |_| {},
         &mut observer,
+        &mut (),
     )
     .unwrap();
 
     assert!(joined);
-    assert_eq!(store.tip(StoreRef::Config).unwrap(), Some(tip));
-    assert_eq!(store.config(), Config::parse(GOOD_CONFIG).unwrap());
-    assert_eq!(observer.0, [(StoreRef::Config, None, tip, None)]);
-}
-
-#[test]
-fn joining_refuses_to_claim_a_local_ref_without_its_config() {
-    let repo = GixFixture::new();
-    let backend = repo.open();
-    let tip = candidate(&backend, GOOD_CONFIG);
-    let name = StoreRef::Entity(trail_op::EntityType::Task);
-    let old = raw_ref(&backend, name, b"existing data", BLOB_MODE, false, vec![]);
-    let tracking = tracking_config(tip);
-
-    let result = Store::open_or_join(
-        repo.open(),
-        &"fork".parse().unwrap(),
-        &tracking,
-        |_| {},
-        &mut (),
-    );
-
-    assert!(matches!(result, Err(Error::OrphanedRefs { first, .. }) if first == name));
-    assert_eq!(backend.tip(name).unwrap(), Some(old));
-    assert_eq!(backend.tip(StoreRef::Config).unwrap(), None);
+    assert_eq!(store.tip().unwrap(), tip);
+    assert_eq!(observer.0, [(None, tip, None)]);
 }
 
 #[test]
@@ -62,31 +39,33 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
         .unwrap()
         .replace("\"format\":1", "\"format\":2");
     let tip = candidate(&backend, bytes.as_bytes());
-    let tracking = tracking_config(tip);
+    let tracking = Some(tip);
 
     let result = Store::open_or_join(
         repo.open(),
         &"fork".parse().unwrap(),
-        &tracking,
+        tracking,
         |_| {},
+        &mut (),
         &mut (),
     );
 
     assert!(matches!(result, Err(Error::NewerConfig(2))));
-    assert_eq!(backend.tip(StoreRef::Config).unwrap(), None);
+    assert_eq!(backend.tip().unwrap(), None);
 }
 
 #[test]
 fn neither_side_holding_trail_data_names_the_requested_remote() {
     let repo = GixFixture::new();
     let backend = repo.open();
-    let tracking = std::iter::empty().collect();
+    let tracking = None;
 
     let result = Store::open_or_join(
         repo.open(),
         &"fork".parse().unwrap(),
-        &tracking,
+        tracking,
         |_| {},
+        &mut (),
         &mut (),
     );
 
@@ -97,7 +76,7 @@ fn neither_side_holding_trail_data_names_the_requested_remote() {
         error.to_string(),
         "Neither this repository nor Git remote `fork` has Trail data"
     );
-    assert_eq!(backend.tip(StoreRef::Config).unwrap(), None);
+    assert_eq!(backend.tip().unwrap(), None);
 }
 
 #[test]
@@ -109,7 +88,7 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
         let remote = candidate(&other, GOOD_CONFIG);
         let different = std::str::from_utf8(GOOD_CONFIG)
             .unwrap()
-            .replace("min_key_length\":4", "min_key_length\":5");
+            .replace("00000000000000000000000000", "10000000000000000000000000");
         let first = if same {
             remote
         } else {
@@ -118,43 +97,30 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
         let waiting = RefCell::new(Some(other.lock(|_| {}).unwrap()));
         let backend = open_git(&repo);
         let name = "fork".parse().unwrap();
-        let tracking = tracking_config(remote);
+        let tracking = Some(remote);
         let mut observer = Observer(Vec::new());
 
         let result = Store::open_or_join(
             backend,
             &name,
-            &tracking,
+            tracking,
             |_| {
                 let guard = waiting.borrow_mut().take().unwrap();
                 assert_eq!(
-                    other
-                        .compare_and_swap(&guard, StoreRef::Config, None, first)
-                        .unwrap(),
+                    other.compare_and_swap(&guard, None, first).unwrap(),
                     Swap::Moved
                 );
             },
             &mut observer,
+            &mut (),
         );
 
         assert!(observer.0.is_empty());
-        assert_eq!(other.tip(StoreRef::Config).unwrap(), Some(first));
-        if same {
-            assert!(!result.unwrap().1);
-        } else {
-            assert!(matches!(
-                result,
-                Err(Error::ConfigMismatch {
-                    source: ConfigMismatch::ForeignStore,
-                    ..
-                })
-            ));
-        }
+        assert_eq!(other.tip().unwrap(), Some(first));
+        let (store, joined) = result.unwrap();
+        assert!(!joined);
+        assert_eq!(store.compare_config(&name, Some(remote)).is_ok(), same);
     }
-}
-
-fn tracking_config(id: ObjectId) -> TrackingTips {
-    [(b"config".to_vec(), id)].into_iter().collect()
 }
 
 fn candidate(backend: &Git, bytes: &[u8]) -> ObjectId {
@@ -188,12 +154,12 @@ fn candidate(backend: &Git, bytes: &[u8]) -> ObjectId {
 fn git_joins_in_the_state_that_open_refuses() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
-    Store::init(open_git(&path), Default::default(), &META, |_| {}, &mut ()).unwrap();
-    let config = open_git(&path).tip(StoreRef::Config).unwrap().unwrap();
-    let local = StoreRef::Config.as_str();
+    Store::init(open_git(&path), &META, |_| {}, &mut ()).unwrap();
+    let config = open_git(&path).tip().unwrap().unwrap();
+    let local = DATA_REF;
     fixture.git(
         &path,
-        &["update-ref", "refs/trail-remotes/origin/config", local],
+        &["update-ref", "refs/trail-remotes/origin/data", local],
     );
     fixture.git(&path, &["update-ref", "-d", local]);
     let origin = "origin".parse().unwrap();
@@ -201,11 +167,11 @@ fn git_joins_in_the_state_that_open_refuses() {
         Store::open(open_git(&path)),
         Err(Error::TrackedStore { .. })
     ));
-    let tracking = open_git(&path).tracking_tips(&origin).unwrap();
+    let tracking = open_git(&path).tracking_tip(&origin).unwrap();
 
     let (_, joined) =
-        Store::open_or_join(open_git(&path), &origin, &tracking, |_| {}, &mut ()).unwrap();
+        Store::open_or_join(open_git(&path), &origin, tracking, |_| {}, &mut (), &mut ()).unwrap();
 
     assert!(joined);
-    assert_eq!(open_git(&path).tip(StoreRef::Config).unwrap(), Some(config));
+    assert_eq!(open_git(&path).tip().unwrap(), Some(config));
 }

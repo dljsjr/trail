@@ -10,7 +10,7 @@ use trail_payload::{Assignment, Relation};
 use trail_schema::Schema;
 
 pub fn known(identities: Vec<IdentityNames<'_>>) -> Identities<'_> {
-    Identities::new(identities, Default::default())
+    Identities::new(identities)
 }
 
 /// `file` as written from a state that has the tasks `tasks` and knows
@@ -22,7 +22,7 @@ pub fn written<'a>(
 ) -> Written<'a> {
     Written {
         file: file.clone(),
-        tasks: DisplayKeys::new(tasks, Default::default()),
+        tasks: DisplayKeys::new(tasks),
         identities,
     }
 }

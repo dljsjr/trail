@@ -3,8 +3,8 @@
 
 use std::iter;
 
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
+use trail_keys::MIN_KEY_LENGTH;
 
 /// What an identity can be called.
 pub struct IdentityNames<'a> {
@@ -16,7 +16,6 @@ pub struct IdentityNames<'a> {
 /// The identities that a spelling can refer to.
 pub struct Identities<'a> {
     known: Vec<IdentityNames<'a>>,
-    minimum: MinKeyLength,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -26,8 +25,8 @@ pub enum Unresolved {
 }
 
 impl<'a> Identities<'a> {
-    pub fn new(known: Vec<IdentityNames<'a>>, minimum: MinKeyLength) -> Self {
-        Self { known, minimum }
+    pub fn new(known: Vec<IdentityNames<'a>>) -> Self {
+        Self { known }
     }
 
     /// The identity that `spelling` refers to (spec 13.4). A full id is that
@@ -64,7 +63,7 @@ impl<'a> Identities<'a> {
     pub fn label(&self, id: EntityId) -> Option<String> {
         let name = self.known.iter().find(|identity| identity.id == id)?.name?;
         let encoded = id.to_string();
-        let prefixed = (usize::from(self.minimum.get())..=encoded.len())
+        let prefixed = (MIN_KEY_LENGTH..=encoded.len())
             .map(|length| format!("{name} ({})", &encoded[..length]));
         iter::once(name.to_owned())
             .chain(prefixed)

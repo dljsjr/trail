@@ -27,7 +27,7 @@ fn append(
     (kind, payload): (OpKind, CanonicalObject),
 ) -> EntityId {
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(ty).unwrap();
+    let mut txn = lock.txn().unwrap();
     let operation = NewOperation {
         kind,
         payload,
@@ -35,7 +35,7 @@ fn append(
         ts: 1_u64.try_into().unwrap(),
         resolves: Default::default(),
     };
-    let entity = txn.append(entity, vec![operation]).unwrap()[0].entity();
+    let entity = txn.append(ty, entity, vec![operation]).unwrap()[0].entity();
     txn.commit(&META, &mut ()).unwrap();
     entity
 }
@@ -61,7 +61,7 @@ fn task(store: &Store, schema: &Schema, project: EntityId) -> EntityId {
 #[test]
 fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), Default::default(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
     let schema = Schema::format_1();
     let (app, zed) = (project(&store, "APP"), project(&store, "ZED"));
     let subject = task(&store, &schema, app);

@@ -29,9 +29,9 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -233,7 +233,7 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
 fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: &[(OpKind, &str)]) {
     let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(EntityType::Task).unwrap();
+    let mut txn = lock.txn().unwrap();
     let author = task.reporter.id;
     let origin = match source {
         Source::Command => NewOrigin::Command(author),
@@ -250,7 +250,7 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
             resolves: Default::default(),
         })
         .collect();
-    txn.append(Some(task.id), ops).unwrap();
+    txn.append(EntityType::Task, Some(task.id), ops).unwrap();
     txn.commit(&META, &mut ()).unwrap();
 }
 

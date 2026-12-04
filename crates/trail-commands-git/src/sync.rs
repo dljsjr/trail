@@ -3,11 +3,10 @@ use std::{fmt::Display, rc::Rc, sync::Arc};
 use trail_commands::{Diagnostics, Session, SyncReport, TaskFiles};
 use trail_git_config::{GitConfig, SyncRemotes};
 use trail_integration::SyncSource;
-use trail_layout::{RemoteName, StoreRef};
+use trail_layout::RemoteName;
 use trail_repository::Checked;
 use trail_schema::Schema;
-use trail_store::Store;
-use trail_transport::PushRef;
+use trail_transport::PushStatus;
 
 use crate::{Error, Git, GitClone, index_path, read_settings, recorder};
 
@@ -49,24 +48,30 @@ pub fn sync<R: TaskFiles>(
     let source = |name: &RemoteName| -> Result<SyncSource, Error> {
         Ok(SyncSource {
             remote: name.clone(),
-            tracking: backend.tracking_tips(name)?,
+            tracking: backend.tracking_tip(name)?,
         })
     };
     let sources = fetch.iter().map(source).collect::<Result<Vec<_>, _>>()?;
     let destination = push.as_ref().map(source).transpose()?;
     // A repository without Trail data joins the first remote that has some.
-    let joining = match sources
-        .iter()
-        .find(|source| source.tracking.tip(StoreRef::Config).is_some())
-    {
-        Some(source) => source.remote.clone(),
-        None => first,
+    let fallback = SyncSource {
+        remote: first,
+        tracking: None,
     };
-    let tracking = backend.tracking_tips(&joining)?;
+    let joining = sources
+        .iter()
+        .find(|source| source.tracking.is_some())
+        .unwrap_or(&fallback);
     let progress = |message: &dyn Display| diagnostics.progress(message);
-    let (store, joined) = Store::open_or_join(backend, &joining, &tracking, progress, &mut ())?;
-    let observer = recorder(&checked, &diagnostics);
+    let report = {
+        let diagnostics = Rc::clone(&diagnostics);
+        move |error: &trail_opindex::SaveError| diagnostics.warn(error)
+    };
     let index = index_path(&checked);
+    let (store, joined) =
+        trail_integration::open_or_join(backend, joining, &schema, index.clone(), report, progress)
+            .map_err(trail_commands::Error::from)?;
+    let observer = recorder(&checked, &diagnostics);
     let clone = GitClone {
         checked,
         config: Rc::clone(&config),
@@ -79,23 +84,15 @@ pub fn sync<R: TaskFiles>(
     if let Some(permit) = integrated.push {
         let remote = permit.remote().clone();
         let report = trail_transport::push(&config, permit)?;
-        if report
-            .refs
-            .iter()
-            .any(|status| matches!(status, PushRef::Refused { .. }))
-        {
+        if matches!(report.status, PushStatus::Refused { .. }) {
             return Err(Error::PushRejected { remote, report });
         }
-        pushed = report
-            .refs
-            .iter()
-            .filter(|status| matches!(status, PushRef::Updated(_)))
-            .count();
+        pushed = usize::from(report.status == PushStatus::Updated);
     }
     Ok(SyncReport {
         fetched: fetch,
         joined,
-        integrated: integrated.changed_refs,
+        integrated: usize::from(joined) + integrated.changed_refs,
         pushed_to: push,
         pushed,
     })

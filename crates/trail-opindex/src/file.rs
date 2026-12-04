@@ -5,7 +5,6 @@ use std::{fmt::Write as _, fs, io, io::Write as _, path::PathBuf};
 
 use trail_id::OpId;
 use trail_object_id::ObjectId;
-use trail_op::EntityType;
 
 const HEADER: &str = "trail-opindex 1\n";
 
@@ -19,10 +18,7 @@ pub(crate) enum Entry {
         operation: OpId,
         commit: ObjectId,
     },
-    Tip {
-        ty: EntityType,
-        commit: ObjectId,
-    },
+    Tip(ObjectId),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -118,8 +114,8 @@ fn block(entries: &[Entry]) -> String {
             Entry::Introduced { operation, commit } => {
                 writeln!(lines, "I {operation} {commit}").expect("writing to a string");
             }
-            Entry::Tip { ty, commit } => {
-                writeln!(lines, "T {} {commit}", ty.as_str()).expect("writing to a string");
+            Entry::Tip(commit) => {
+                lines.push_str(&format!("T {commit}\n"));
             }
         }
     }
@@ -168,10 +164,7 @@ fn entry(line: &str) -> Option<Entry> {
             operation: first.parse().ok()?,
             commit: words.next()?.parse().ok()?,
         },
-        "T" => Entry::Tip {
-            ty: EntityType::from_name(first)?,
-            commit: words.next()?.parse().ok()?,
-        },
+        "T" => Entry::Tip(first.parse().ok()?),
         _ => return None,
     };
     words.next().is_none().then_some(entry)

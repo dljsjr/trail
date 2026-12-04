@@ -5,7 +5,7 @@ use trail_fsync::Durability;
 use trail_id::{EntityId, OpId};
 use trail_integration::{Error, SyncSource, integrate};
 use trail_jcs::Value;
-use trail_layout::{RemoteName, StoreRef};
+use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{Part, encode_create, encode_set_field};
@@ -36,14 +36,7 @@ impl Histories {
     fn new() -> Self {
         let fixture = Fixture::new();
         let repository = fixture.git_repo("repo");
-        let store = Store::init(
-            backend(&repository),
-            Default::default(),
-            &META,
-            |_| {},
-            &mut (),
-        )
-        .unwrap();
+        let store = Store::init(backend(&repository), &META, |_| {}, &mut ()).unwrap();
         let draft = trail_task::Draft {
             title: "Task".parse().unwrap(),
             kind: None,
@@ -75,10 +68,10 @@ impl Histories {
     fn reset(&self, to: ObjectId) {
         let backend = backend(&self.repository);
         let guard = backend.lock(|_| {}).unwrap();
-        let name = StoreRef::Entity(TASKS);
-        let old = backend.tip(name).unwrap();
+
+        let old = backend.tip().unwrap();
         assert_eq!(
-            backend.compare_and_swap(&guard, name, old, to).unwrap(),
+            backend.compare_and_swap(&guard, old, to).unwrap(),
             Swap::Moved
         );
     }
@@ -90,13 +83,13 @@ impl Histories {
         author: impl FnMut() -> Result<MergeAuthor, E>,
     ) -> Result<usize, Error<E>> {
         let remote: RemoteName = "origin".parse().unwrap();
-        let tracking = format!("{}tasks", remote.tracking_prefix());
+        let tracking = remote.tracking_ref();
         self.fixture.git(
             &self.repository,
             &["update-ref", &tracking, &theirs.to_string()],
         );
         let source = SyncSource {
-            tracking: backend(&self.repository).tracking_tips(&remote).unwrap(),
+            tracking: backend(&self.repository).tracking_tip(&remote).unwrap(),
             remote,
         };
         let lock = self.store.lock(|_| {}).unwrap();
@@ -112,7 +105,7 @@ impl Histories {
     }
 
     fn tip(&self) -> ObjectId {
-        self.store.tip(StoreRef::Entity(TASKS)).unwrap().unwrap()
+        self.store.tip().unwrap()
     }
 }
 
@@ -141,7 +134,7 @@ fn write(
     (kind, payload): (OpKind, CanonicalObject),
 ) -> (ObjectId, EntityId) {
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(TASKS).unwrap();
+    let mut txn = lock.txn().unwrap();
     let operation = NewOperation {
         kind,
         payload,
@@ -149,7 +142,7 @@ fn write(
         ts: 100_u64.try_into().unwrap(),
         resolves: Default::default(),
     };
-    let entity = txn.append(entity, vec![operation]).unwrap()[0].entity();
+    let entity = txn.append(TASKS, entity, vec![operation]).unwrap()[0].entity();
     (txn.commit(&META, &mut ()).unwrap().new, entity)
 }
 
@@ -169,8 +162,8 @@ fn histories_that_diverged_are_merged_with_the_conflict_that_they_make() {
         .unwrap();
 
     assert_eq!((changed, asked), (1, 1));
-    let stored = histories.store.snapshot(TASKS).unwrap();
-    let records = stored.log(histories.task).unwrap().unwrap().records;
+    let stored = histories.store.snapshot().unwrap();
+    let records = stored.log(TASKS, histories.task).unwrap().unwrap().records;
     let log = Schema::format_1()
         .read_log(TASKS, histories.task, records)
         .unwrap();

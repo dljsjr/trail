@@ -2,7 +2,6 @@ use std::{path::Path, rc::Rc, sync::Arc};
 
 use trail_commands::Diagnostics;
 use trail_commands_git::GitSession;
-use trail_config::MinKeyLength;
 use trail_files::TaskDirectory;
 use trail_output::Format;
 use trail_repository::Checked;
@@ -31,13 +30,7 @@ pub fn run(
         Command::Init => {
             let (checked, task_files) = prepare(&directory)?;
             let repository = checked.common_dir().to_owned();
-            trail_commands_git::init(
-                checked,
-                MinKeyLength::default(),
-                task_files,
-                diagnostics,
-                schema,
-            )?;
+            trail_commands_git::init(checked, task_files, diagnostics, schema)?;
             Ok(format.initialized(&repository)?)
         }
         Command::Sync { remote, push } => {

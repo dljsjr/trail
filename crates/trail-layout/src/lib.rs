@@ -2,21 +2,13 @@ use std::{fmt, str::FromStr};
 
 use trail_id::EntityId;
 use trail_name_grammar::TypeName;
-use trail_object_id::ObjectId;
 use trail_op::{EntityType, NewerData};
 
 pub const STORE_REF_PREFIX: &str = "refs/trail/";
+pub const DATA_REF: &str = "refs/trail/data";
 
 /// Where fetches put the refs of remotes (storage spec 9.6).
 pub const TRACKING_ROOT: &str = "refs/trail-remotes/";
-
-/// The commit at each entity ref, if the ref exists.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Tips {
-    pub identities: Option<ObjectId>,
-    pub tasks: Option<ObjectId>,
-    pub projects: Option<ObjectId>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RemoteName(String);
@@ -30,13 +22,14 @@ impl RemoteName {
         format!("{TRACKING_ROOT}{self}/")
     }
 
-    /// The remote whose copy of a ref the tracking ref `name`, a name under
-    /// [`TRACKING_ROOT`], is.
+    pub fn tracking_ref(&self) -> String {
+        format!("{}data", self.tracking_prefix())
+    }
+
     pub fn of_tracking_ref(name: &str) -> Result<Self, RemoteNameError> {
         name.strip_prefix(TRACKING_ROOT)
-            .and_then(|rest| rest.split_once('/'))
+            .and_then(|name| name.strip_suffix("/data"))
             .ok_or(RemoteNameError)?
-            .0
             .parse()
     }
 }
@@ -71,29 +64,6 @@ impl fmt::Display for RemoteName {
 )]
 pub struct RemoteNameError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StoreRef {
-    Config,
-    Entity(EntityType),
-}
-
-impl StoreRef {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Config => "refs/trail/config",
-            Self::Entity(EntityType::Task) => "refs/trail/tasks",
-            Self::Entity(EntityType::Project) => "refs/trail/projects",
-            Self::Entity(EntityType::Identity) => "refs/trail/identities",
-        }
-    }
-}
-
-impl fmt::Display for StoreRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 pub fn entity_path(entity_type: EntityType, id: EntityId) -> [String; 4] {
     let id = id.to_string();
     [
@@ -104,16 +74,12 @@ pub fn entity_path(entity_type: EntityType, id: EntityId) -> [String; 4] {
     ]
 }
 
-pub fn type_directory(expected: EntityType, name: &[u8]) -> Result<(), Error> {
+pub fn type_directory(name: &[u8]) -> Result<EntityType, Error> {
     let name = String::from_utf8_lossy(name);
     let ty: TypeName = name
         .parse()
         .map_err(|_| Error::TypeDirectory(name.into_owned()))?;
-    match EntityType::from_name(ty.as_str()) {
-        Some(known) if known == expected => Ok(()),
-        Some(known) => Err(Error::WrongType(known)),
-        None => Err(NewerData.into()),
-    }
+    EntityType::from_name(ty.as_str()).ok_or_else(|| NewerData.into())
 }
 
 pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityId, Error> {
@@ -132,8 +98,6 @@ pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityI
 pub enum Error {
     #[error("Unexpected directory `{}`", .0.escape_debug())]
     TypeDirectory(String),
-    #[error("The `{}` directory is on the wrong Git ref", .0.as_str())]
-    WrongType(EntityType),
     #[error(transparent)]
     NewerDirectory(#[from] NewerData),
     #[error("`{}` isn't an item directory, or it's in the wrong place", .0.escape_debug())]

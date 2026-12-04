@@ -1,7 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
 use trail_commands::Session;
-use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_store::{Movement, RefObserver};
@@ -10,14 +9,16 @@ use trail_testkit::GixFixture;
 use crate::{CloneConfig, project};
 
 #[derive(Clone, Default)]
-struct Writes(Rc<RefCell<Vec<(StoreRef, usize)>>>);
+struct Writes(Rc<RefCell<Vec<Vec<EntityType>>>>);
 
 impl RefObserver for Writes {
-    fn moved(&mut self, name: StoreRef, _: Option<ObjectId>, _: ObjectId, movement: Movement<'_>) {
+    fn moved(&mut self, _: Option<ObjectId>, _: ObjectId, movement: Movement<'_>) {
         let Movement::Write { appended } = movement else {
             panic!("a command only writes: {movement:?}");
         };
-        self.0.borrow_mut().push((name, appended.len()));
+        self.0
+            .borrow_mut()
+            .push(appended.iter().map(|record| record.entity_type()).collect());
     }
 }
 
@@ -29,21 +30,18 @@ fn the_observer_hears_of_every_write_of_a_command() {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap()
     .observing(Box::new(writes.clone()));
 
-    // The first write also creates the author's identity, in its own commit.
+    // The first write records its new author along with the project.
     session.project_create(project("APP")).unwrap();
 
-    assert_eq!(
-        *writes.0.borrow(),
-        [
-            (StoreRef::Entity(EntityType::Identity), 1),
-            (StoreRef::Entity(EntityType::Project), 1),
-        ]
-    );
+    let mut writes = writes.0.borrow_mut();
+    assert_eq!(writes.len(), 1);
+    writes[0].sort();
+    assert_eq!(writes[0], [EntityType::Project, EntityType::Identity]);
 }

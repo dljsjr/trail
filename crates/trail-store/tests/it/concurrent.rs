@@ -7,7 +7,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use trail_config::MinKeyLength;
 use trail_op::{EntityType, OpKind, Record};
 use trail_store::Store;
 use trail_testkit::Fixture;
@@ -62,9 +61,12 @@ fn run_writer() -> bool {
     let mut acknowledged = String::new();
     for _ in 0..WRITES {
         let locked = store.lock(|_| fs::write(&ready, []).unwrap()).unwrap();
-        let mut txn = locked.txn(EntityType::Task).unwrap();
+        let mut txn = locked.txn().unwrap();
         let change = operation(OpKind::SetBody, br#"{"body":"Written by a contender"}"#);
-        let id = txn.append(Some(entity), vec![change]).unwrap()[0].id();
+        let id = txn
+            .append(EntityType::Task, Some(entity), vec![change])
+            .unwrap()[0]
+            .id();
         txn.commit(&META, &mut ()).unwrap();
         acknowledged.push_str(&id.to_string());
         acknowledged.push('\n');
@@ -75,18 +77,11 @@ fn run_writer() -> bool {
 
 fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
     fixture.git(primary, &["config", "--local", "trail.durability", "on"]);
-    let store = Store::init(
-        open_git(primary),
-        MinKeyLength::default(),
-        &META,
-        |_| {},
-        &mut (),
-    )
-    .unwrap();
+    let store = Store::init(open_git(primary), &META, |_| {}, &mut ()).unwrap();
     let entity = {
         let locked = store.lock(|_| unreachable!()).unwrap();
-        let mut txn = locked.txn(EntityType::Task).unwrap();
-        let entity = txn.append(None, vec![create()]).unwrap()[0].entity();
+        let mut txn = locked.txn().unwrap();
+        let entity = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
         txn.commit(&META, &mut ()).unwrap();
         entity
     };
@@ -161,8 +156,8 @@ fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
 
     for path in [primary, other] {
         let store = Store::open(open_git(path)).unwrap();
-        let snapshot = store.snapshot(EntityType::Task).unwrap();
-        let log = snapshot.log(entity).unwrap().unwrap();
+        let snapshot = store.snapshot().unwrap();
+        let log = snapshot.log(EntityType::Task, entity).unwrap().unwrap();
         assert_eq!(log.records.len(), 1 + WRITERS * WRITES);
         assert_eq!(
             log.records[1..]

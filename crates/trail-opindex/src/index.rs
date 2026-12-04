@@ -2,9 +2,8 @@ use std::{collections::HashSet, path::PathBuf};
 
 use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::OpId;
-use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, Record};
+use trail_op::Record;
 use trail_store::Store;
 
 use crate::{
@@ -16,8 +15,7 @@ use crate::{
 /// The index of a clone, loaded.
 pub struct OpIndex {
     graph: Graph,
-    /// The commit that each entity ref was last indexed at.
-    tips: Vec<(EntityType, ObjectId)>,
+    tip: Option<(ObjectId, usize)>,
     unsaved: Vec<Entry>,
     file: File,
 }
@@ -41,12 +39,12 @@ impl OpIndex {
     ) -> Result<Self, Error> {
         let mut index = Self {
             graph: Graph::new(),
-            tips: Vec::new(),
+            tip: None,
             unsaved: Vec::new(),
             file: File::new(path, report),
         };
         let consistent = match index.file.read() {
-            Some(entries) => index.replay(entries) && index.advance_to_refs(store)?,
+            Some(entries) => index.replay(entries) && index.advance(store, store.tip()?)?,
             None => false,
         };
         if consistent {
@@ -59,8 +57,8 @@ impl OpIndex {
 
     /// Takes in what moved the ref of `ty` to `tip`: a fast-forward, an
     /// adoption, or a merge.
-    pub fn moved(&mut self, store: &Store, ty: EntityType, tip: ObjectId) -> Result<(), Error> {
-        if self.advance(store, ty, tip)? {
+    pub fn moved(&mut self, store: &Store, tip: ObjectId) -> Result<(), Error> {
+        if self.advance(store, tip)? {
             self.save();
         } else {
             self.rebuild(store)?;
@@ -71,13 +69,9 @@ impl OpIndex {
     pub fn causality(
         &mut self,
         store: &Store,
-        ty: EntityType,
-        tips: [ObjectId; 2],
+        [left, right]: [ObjectId; 2],
     ) -> Result<History<'_>, Error> {
-        let tips = [
-            self.walk(store, ty, tips[0])?,
-            self.walk(store, ty, tips[1])?,
-        ];
+        let tips = [self.walk(store, left)?, self.walk(store, right)?];
         self.save();
         Ok(History {
             within: self.graph.reachable(&tips),
@@ -105,59 +99,35 @@ impl OpIndex {
                 commit.inspect(|&commit| self.graph.introduce(operation, commit));
                 commit.is_some()
             }
-            Entry::Tip { ty, commit } => self.follows(ty, commit),
+            Entry::Tip(commit) => self
+                .graph
+                .position(commit)
+                .is_some_and(|position| self.follows(commit, position)),
         })
     }
 
-    /// Records that the ref of `ty` was at `commit`. Whether that is a commit
-    /// the index holds that descends from where the ref was before.
-    fn follows(&mut self, ty: EntityType, commit: ObjectId) -> bool {
-        let Some(position) = self.graph.position(commit) else {
-            return false;
-        };
-        let before = self.tips.iter().position(|&(of, _)| of == ty);
-        let descends = before.is_none_or(|before| {
-            let before = self
-                .graph
-                .position(self.tips[before].1)
-                .expect("a held tip");
+    fn follows(&mut self, commit: ObjectId, position: usize) -> bool {
+        let before = self.tip.replace((commit, position));
+        before.is_none_or(|(_, before)| {
             before == position || self.graph.is_proper_ancestor(before, position)
-        });
-        match before {
-            Some(before) => self.tips[before].1 = commit,
-            None => self.tips.push((ty, commit)),
-        }
-        descends
+        })
     }
 
-    /// Walks the ref of `ty` to `tip`. Whether the ref only moved forward.
-    fn advance(&mut self, store: &Store, ty: EntityType, tip: ObjectId) -> Result<bool, Error> {
-        self.walk(store, ty, tip)?;
-        if self.tips.contains(&(ty, tip)) {
+    fn advance(&mut self, store: &Store, tip: ObjectId) -> Result<bool, Error> {
+        if self.tip.is_some_and(|(before, _)| before == tip) {
             return Ok(true);
         }
-        self.unsaved.push(Entry::Tip { ty, commit: tip });
-        Ok(self.follows(ty, tip))
-    }
-
-    fn advance_to_refs(&mut self, store: &Store) -> Result<bool, Error> {
-        for ty in EntityType::ALL {
-            if let Some(tip) = store.tip(StoreRef::Entity(ty))?
-                && !self.advance(store, ty, tip)?
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let position = self.walk(store, tip)?;
+        self.unsaved.push(Entry::Tip(tip));
+        Ok(self.follows(tip, position))
     }
 
     /// Builds the index again from the local refs and replaces the file.
     fn rebuild(&mut self, store: &Store) -> Result<(), Error> {
         self.graph = Graph::new();
-        self.tips.clear();
+        self.tip = None;
         self.unsaved.clear();
-        let forward = self.advance_to_refs(store)?;
-        assert!(forward, "a new index has no tip that a ref could leave");
+        self.advance(store, store.tip()?)?;
         self.file.replace(&std::mem::take(&mut self.unsaved));
         Ok(())
     }
@@ -170,7 +140,7 @@ impl OpIndex {
 
     /// Adds `tip` and every commit before it that the index lacks, and returns
     /// where `tip` is.
-    fn walk(&mut self, store: &Store, ty: EntityType, tip: ObjectId) -> Result<usize, Error> {
+    fn walk(&mut self, store: &Store, tip: ObjectId) -> Result<usize, Error> {
         let mut pending = vec![tip];
         while let Some(&commit) = pending.last() {
             if self.graph.position(commit).is_some() {
@@ -185,7 +155,7 @@ impl OpIndex {
                     .filter(|&&parent| self.graph.position(parent).is_none()),
             );
             if pending.len() == before {
-                let introduced = introduced(store, ty, commit, &parents)?;
+                let introduced = introduced(store, commit, &parents)?;
                 let position = self.graph.add(commit, &parents);
                 self.unsaved.push(Entry::Commit {
                     id: commit,
@@ -207,15 +177,10 @@ impl OpIndex {
 
 /// The operations that `commit` holds and none of its parents does (storage
 /// spec 12.1).
-fn introduced(
-    store: &Store,
-    ty: EntityType,
-    commit: ObjectId,
-    parents: &[ObjectId],
-) -> Result<Vec<OpId>, Error> {
+fn introduced(store: &Store, commit: ObjectId, parents: &[ObjectId]) -> Result<Vec<OpId>, Error> {
     let added = |parent| -> Result<Vec<OpId>, Error> {
         let mut ids = Vec::new();
-        for (entity, records) in store.added(ty, parent, commit)? {
+        for (ty, entity, records) in store.added(parent, commit)? {
             for record in records {
                 trail_log::check_record_location(ty, entity, &record).map_err(|source| {
                     Error::Location {

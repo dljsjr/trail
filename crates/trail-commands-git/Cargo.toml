@@ -17,7 +17,6 @@ trail-transport = { path = "../trail-transport" }
 thiserror.workspace = true
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands = { path = "../trail-commands" }
-trail-config = { path = "../trail-config" }
 trail-fsync = { path = "../trail-fsync" }
 trail-git-config = { path = "../trail-git-config" }
 trail-id = { path = "../trail-id" }

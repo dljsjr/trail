@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::Record;
 use trail_store::{Movement, RefObserver};
@@ -27,14 +26,8 @@ impl Recorder {
 }
 
 impl RefObserver for Recorder {
-    fn moved(
-        &mut self,
-        name: StoreRef,
-        old: Option<ObjectId>,
-        new: ObjectId,
-        movement: Movement<'_>,
-    ) {
-        let (StoreRef::Entity(ty), Movement::Write { appended }) = (name, movement) else {
+    fn moved(&mut self, old: Option<ObjectId>, new: ObjectId, movement: Movement<'_>) {
+        let Movement::Write { appended } = movement else {
             return;
         };
         let commit = Entry::Commit {
@@ -48,7 +41,7 @@ impl RefObserver for Recorder {
                 operation,
                 commit: new,
             });
-        let tip = Entry::Tip { ty, commit: new };
+        let tip = Entry::Tip(new);
         let entries: Vec<_> = [commit]
             .into_iter()
             .chain(introduced)

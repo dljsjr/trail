@@ -8,8 +8,6 @@ use std::{
     time::Duration,
 };
 
-use trail_config::MinKeyLength;
-use trail_layout::StoreRef;
 use trail_op::{EntityType, OpKind};
 use trail_store::{Error, NewOperation, NewOrigin, Receipt, Store};
 use trail_testkit::Fixture;
@@ -49,14 +47,7 @@ fn survives_git_gc_prune_now(durability: &'static str) {
         let fixture = Fixture::new();
         let repo = fixture.git_repo("repo");
         fixture.git(&repo, &["config", "trail.durability", durability]);
-        let store = Store::init(
-            open_git(&repo),
-            MinKeyLength::default(),
-            &META,
-            |_| {},
-            &mut (),
-        )
-        .unwrap();
+        let store = Store::init(open_git(&repo), &META, |_| {}, &mut ()).unwrap();
         let gc = fixture.frozen_gc(&repo);
         let notices = RefCell::new(Vec::new());
 
@@ -66,8 +57,8 @@ fn survives_git_gc_prune_now(durability: &'static str) {
                 gc.release();
             })
             .unwrap();
-        let mut txn = locked.txn(EntityType::Task).unwrap();
-        let task = txn.append(None, vec![create()]).unwrap()[0].entity();
+        let mut txn = locked.txn().unwrap();
+        let task = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
         let commit = txn.commit(&META, &mut ()).unwrap().new;
 
         assert_eq!(
@@ -82,9 +73,9 @@ fn survives_git_gc_prune_now(durability: &'static str) {
         gc.finish();
         fixture.git(&repo, &["fsck", "--connectivity-only", "--no-progress"]);
         let reopened = Store::open(open_git(&repo)).unwrap();
-        let snapshot = reopened.snapshot(EntityType::Task).unwrap();
-        assert_eq!(snapshot.tip(), Some(commit));
-        let log = snapshot.log(task).unwrap();
+        let snapshot = reopened.snapshot().unwrap();
+        assert_eq!(snapshot.tip(), commit);
+        let log = snapshot.log(EntityType::Task, task).unwrap();
         assert_eq!(log.unwrap().records.len(), 1);
     });
 }
@@ -104,8 +95,8 @@ fn write_beside_a_gc(
         meanwhile();
         fs::remove_file(&gc_pid).unwrap();
     })?;
-    let mut txn = locked.txn(EntityType::Task)?;
-    txn.append(None, vec![create()])?;
+    let mut txn = locked.txn()?;
+    txn.append(EntityType::Task, None, vec![create()])?;
     txn.commit(&META, observer)
 }
 
@@ -125,18 +116,11 @@ fn rev_parse(fixture: &Fixture, repo: &Path, revision: &str) -> String {
 
 fn initialized(fixture: &Fixture) -> (PathBuf, Store) {
     let repo = fixture.git_repo("repo");
-    let store = Store::init(
-        open_git(&repo),
-        MinKeyLength::default(),
-        &META,
-        |_| {},
-        &mut (),
-    )
-    .unwrap();
+    let store = Store::init(open_git(&repo), &META, |_| {}, &mut ()).unwrap();
     (repo, store)
 }
 
-const TASKS: &str = "refs/trail/tasks";
+const TASKS: &str = "refs/trail/data";
 
 #[test]
 fn a_write_that_the_ref_no_longer_holds_is_reported_as_lost() {
@@ -154,7 +138,7 @@ fn a_write_that_the_ref_no_longer_holds_is_reported_as_lost() {
 
     assert_eq!(
         error.to_string(),
-        "Your change was lost because something else moved Git ref `refs/trail/tasks` while Trail was saving it"
+        "Your change was lost because something else moved Git ref `refs/trail/data` while Trail was saving it"
     );
     assert!(observed.0.is_empty());
 }
@@ -177,7 +161,7 @@ fn a_write_that_something_else_built_on_is_not_lost() {
     .unwrap();
 
     assert_eq!(observed.0.len(), 1);
-    assert_ne!(store.tip(receipt.name).unwrap(), Some(receipt.new));
+    assert_ne!(store.tip().unwrap(), receipt.new);
 }
 
 #[test]
@@ -200,8 +184,8 @@ fn a_write_stops_waiting_when_the_gc_process_dies() {
                 sleeper.wait().unwrap();
             })
             .unwrap();
-        let mut txn = locked.txn(EntityType::Task).unwrap();
-        txn.append(None, vec![create()]).unwrap();
+        let mut txn = locked.txn().unwrap();
+        txn.append(EntityType::Task, None, vec![create()]).unwrap();
         txn.commit(&META, &mut ()).unwrap();
     });
 }
@@ -217,8 +201,8 @@ fn each_ref_that_moves_under_one_lock_is_confirmed() {
     let locked = store
         .lock(|_: &dyn Display| {
             // As prune would, delete the commit that the ref now names.
-            let name = StoreRef::Entity(moving.get());
-            let id = rev_parse(&fixture, &repo, name.as_str());
+
+            let id = rev_parse(&fixture, &repo, trail_layout::DATA_REF);
             fs::remove_file(repo.join(".git/objects").join(&id[..2]).join(&id[2..])).unwrap();
             fs::remove_file(&gc_pid).unwrap();
         })
@@ -229,8 +213,8 @@ fn each_ref_that_moves_under_one_lock_is_confirmed() {
     ] {
         moving.set(ty);
         fs::write(&gc_pid, &gc).unwrap();
-        let mut txn = locked.txn(ty).unwrap();
-        txn.append(None, vec![operation]).unwrap();
+        let mut txn = locked.txn().unwrap();
+        txn.append(ty, None, vec![operation]).unwrap();
         txn.commit(&META, &mut ()).unwrap();
     }
 
@@ -258,7 +242,6 @@ fn setting_up_waits_for_a_gc_as_every_other_ref_movement_does() {
 
     Store::init(
         open_git(&repo),
-        MinKeyLength::default(),
         &META,
         |_: &dyn Display| {
             waited.set(true);

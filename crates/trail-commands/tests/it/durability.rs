@@ -5,7 +5,6 @@ use trail_commands::{Error, IdentityConfig, Session, TaskFiles, TaskFilesError};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
-use trail_layout::StoreRef;
 use trail_op::{EntityType, OpKind};
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::Draft;
@@ -14,9 +13,6 @@ use trail_views::StoreView;
 
 use crate::{BoxError, CloneConfig, Failure, project};
 
-const PROJECTS: StoreRef = StoreRef::Entity(EntityType::Project);
-const IDENTITIES: StoreRef = StoreRef::Entity(EntityType::Identity);
-const TASKS: StoreRef = StoreRef::Entity(EntityType::Task);
 const META: CommitMeta<'static> = CommitMeta {
     name: "Fixture",
     email: "fixture@example.com",
@@ -40,12 +36,12 @@ impl IdentityConfig for RecordingConfig<'_> {
     }
 
     fn set_identity(&self, id: EntityId) -> Result<(), BoxError> {
-        assert_eq!(self.repo.open().tip(PROJECTS).unwrap(), None);
+        assert_eq!(logs(self.repo, EntityType::Project), 1);
         let records = Store::open(self.repo.open())
             .unwrap()
-            .snapshot(EntityType::Identity)
+            .snapshot()
             .unwrap()
-            .logs()
+            .logs(EntityType::Identity)
             .unwrap();
         let [entity] = records.as_slice() else {
             panic!("expected one committed identity");
@@ -75,25 +71,23 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
         repo.open(),
         config,
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
-    assert_eq!(repo.open().tip(IDENTITIES).unwrap(), None);
+    assert_eq!(logs(&repo, EntityType::Identity), 0);
 
     let project_id = session.project_create(project("APP")).unwrap().id;
     let identity = saved.borrow()[0];
-    let identity_tip = repo.open().tip(IDENTITIES).unwrap();
-    assert!(identity_tip.is_some());
     session.project_create(project("DOCS")).unwrap();
 
     assert_eq!(*saved.borrow(), vec![identity]);
-    assert_eq!(repo.open().tip(IDENTITIES).unwrap(), identity_tip);
+    assert_eq!(logs(&repo, EntityType::Identity), 1);
     let store = Store::open(repo.open()).unwrap();
-    let projects = store.snapshot(EntityType::Project).unwrap();
+    let projects = store.snapshot().unwrap();
     let first = projects
-        .logs()
+        .logs(EntityType::Project)
         .unwrap()
         .into_iter()
         .find(|log| log.entity == project_id)
@@ -103,7 +97,7 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
 }
 
 #[test]
-fn a_config_write_failure_leaves_only_the_identity_committed() {
+fn a_config_write_failure_leaves_the_project_and_its_author_committed() {
     let repo = GixFixture::new();
     let saved = Rc::new(RefCell::new(Vec::new()));
     let config = RecordingConfig {
@@ -115,17 +109,17 @@ fn a_config_write_failure_leaves_only_the_identity_committed() {
         repo.open(),
         config,
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
 
     let error = session.project_create(project("APP")).unwrap_err();
 
     assert!(matches!(error, Error::SaveIdentity(_)));
-    assert!(repo.open().tip(IDENTITIES).unwrap().is_some());
-    assert_eq!(repo.open().tip(PROJECTS).unwrap(), None);
+    assert_eq!(logs(&repo, EntityType::Identity), 1);
+    assert_eq!(logs(&repo, EntityType::Project), 1);
     assert!(saved.borrow().is_empty());
 }
 
@@ -136,9 +130,9 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -154,20 +148,20 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
             },
         )
         .unwrap();
-    let before = repo.open().tip(TASKS).unwrap().unwrap();
+    let before = repo.open().tip().unwrap().unwrap();
     let resolution = session.schema().parse_task_resolution("WONTFIX").unwrap();
 
     session
         .task_complete(&task.id.to_string().parse().unwrap(), resolution)
         .unwrap();
 
-    let after = repo.open().tip(TASKS).unwrap().unwrap();
+    let after = repo.open().tip().unwrap().unwrap();
     assert_eq!(repo.open().commit(after).unwrap().parents, vec![before]);
     let store = Store::open(repo.open()).unwrap();
     let records = store
-        .snapshot(EntityType::Task)
+        .snapshot()
         .unwrap()
-        .logs()
+        .logs(EntityType::Task)
         .unwrap()
         .pop()
         .unwrap()
@@ -189,9 +183,9 @@ fn reads_valid_references_to_missing_entities() {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     let missing: EntityId = format!("{:0<52}", "a1").parse().unwrap();
@@ -226,9 +220,10 @@ fn reads_valid_references_to_missing_entities() {
     .unwrap();
     let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(EntityType::Task).unwrap();
+    let mut txn = lock.txn().unwrap();
     let task = txn
         .append(
+            EntityType::Task,
             None,
             vec![NewOperation {
                 kind: OpKind::Create,
@@ -291,19 +286,29 @@ fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
         repo.open(),
         CloneConfig::default(),
         UnreadableFiles,
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
 
     let error = session.project_create(project("APP")).unwrap_err();
 
     assert!(matches!(error, Error::CheckTaskFiles(_)));
-    assert_eq!(repo.open().tip(IDENTITIES).unwrap(), None);
-    assert_eq!(repo.open().tip(PROJECTS).unwrap(), None);
+    assert_eq!(logs(&repo, EntityType::Identity), 0);
+    assert_eq!(logs(&repo, EntityType::Project), 0);
     assert!(matches!(
         session.task_list(Default::default()),
         Err(Error::CheckTaskFiles(_))
     ));
+}
+
+fn logs(repo: &GixFixture, ty: EntityType) -> usize {
+    Store::open(repo.open())
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .logs(ty)
+        .unwrap()
+        .len()
 }

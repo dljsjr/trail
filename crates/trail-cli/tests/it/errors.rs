@@ -160,7 +160,7 @@ fn a_repository_without_trail_data_says_how_to_set_it_up() {
 #[test]
 fn fetched_trail_data_that_was_never_joined_names_the_sync_that_joins_it() {
     let trail = Trail::default();
-    let fetched = ["update-ref", "refs/trail-remotes/origin/config", "HEAD"];
+    let fetched = ["update-ref", "refs/trail-remotes/origin/data", "HEAD"];
     trail.git(&fetched);
 
     for args in [&["task", "list"][..], &["init"]] {
@@ -178,8 +178,8 @@ fn fetched_trail_data_that_was_never_joined_names_the_sync_that_joins_it() {
 #[test]
 fn fetched_trail_data_of_several_remotes_asks_which_one_to_join() {
     let trail = Trail::default();
-    trail.git(&["update-ref", "refs/trail-remotes/origin/config", "HEAD"]);
-    trail.git(&["update-ref", "refs/trail-remotes/fork/config", "HEAD"]);
+    trail.git(&["update-ref", "refs/trail-remotes/origin/data", "HEAD"]);
+    trail.git(&["update-ref", "refs/trail-remotes/fork/data", "HEAD"]);
 
     for args in [&["task", "list"][..], &["init"]] {
         let run = trail.run(args);
@@ -195,14 +195,14 @@ fn fetched_trail_data_of_several_remotes_asks_which_one_to_join() {
 #[test]
 fn a_fetched_ref_of_no_remote_trail_can_sync_with_says_how_to_delete_it() {
     let trail = Trail::default();
-    trail.git(&["update-ref", "refs/trail-remotes/@mirror/config", "HEAD"]);
+    trail.git(&["update-ref", "refs/trail-remotes/@mirror/data", "HEAD"]);
 
     let run = trail.run(&["task", "list"]);
 
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        "Error: Trail isn't set up in this repository, and Git ref `refs/trail-remotes/@mirror/config` isn't from a remote that Trail can sync with\nHint: Delete it with `git update-ref -d refs/trail-remotes/@mirror/config`.\n"
+        "Error: Trail isn't set up in this repository, and Git ref `refs/trail-remotes/@mirror/data` isn't from a remote that Trail can sync with\nHint: Delete it with `git update-ref -d refs/trail-remotes/@mirror/data`.\n"
     );
 }
 
@@ -323,7 +323,7 @@ fn git_configuration_cannot_select_the_reserved_identity_as_author() {
     trail.ok(&["project", "create", "APP", "--name", "App"]);
     let task = trail.json(&["task", "create", "-p", "APP", "-t", "Test"]);
     let key = task["key"].as_str().unwrap();
-    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
     trail.git(&[
         "config",
         "trail.identity",
@@ -346,7 +346,7 @@ fn git_configuration_cannot_select_the_reserved_identity_as_author() {
         "{}",
         run.stderr
     );
-    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
 }
 
 #[test]
@@ -528,8 +528,7 @@ fn argument_help_is_one_short_line() {
 #[test]
 fn several_causes_print_as_a_numbered_list_under_caused_by() {
     let trail = Trail::initialized();
-    let commit = trail
-        .replace_config(r#"{"format":1,"min_key_length":99,"store":"00000000000000000000000000"}"#);
+    let commit = trail.replace_config(r#"{"format":1,"store":"short"}"#);
 
     let run = trail.run(&["project", "list"]);
 
@@ -537,7 +536,7 @@ fn several_causes_print_as_a_numbered_list_under_caused_by() {
     assert_eq!(
         run.stderr,
         format!(
-            "Error: Trail data is damaged: config.json in commit {commit} isn't valid\nCaused by:\n1: Key `min_key_length` in config.json isn't valid\n2: The minimum key length must be a whole number from 1 to 12\n"
+            "Error: Trail data is damaged: config.json in commit {commit} isn't valid\nCaused by:\n1: Key `store` in config.json isn't valid\n2: The value has 5 characters instead of 26\n"
         )
     );
 }
@@ -578,9 +577,9 @@ fn a_complete_history_in_the_wrong_directory_is_damaged() {
     let wrong = "0".repeat(52).parse().unwrap();
     let store = Store::open(trail.backend()).unwrap();
     let records = store
-        .snapshot(EntityType::Task)
+        .snapshot()
         .unwrap()
-        .log(entity)
+        .log(EntityType::Task, entity)
         .unwrap()
         .unwrap()
         .records;
@@ -616,7 +615,7 @@ fn a_log_from_a_newer_trail_stops_reads_and_writes() {
         entity,
         record.as_bytes(),
     );
-    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
     for args in [
         &["task", "show", key.as_str()][..],
         &["task", "update", key.as_str(), "--title", "Other"],
@@ -628,14 +627,14 @@ fn a_log_from_a_newer_trail_stops_reads_and_writes() {
             run.stderr,
             "Error: Trail data was written by a newer version of Trail\nHint: Update Trail.\n"
         );
-        assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+        assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
     }
 }
 
 #[test]
 fn a_config_from_a_newer_trail_says_so_and_not_that_data_is_damaged() {
     let trail = Trail::initialized();
-    trail.replace_config(r#"{"format":2,"min_key_length":4,"store":"00000000000000000000000000"}"#);
+    trail.replace_config(r#"{"format":2,"store":"00000000000000000000000000"}"#);
 
     let run = trail.run(&["project", "list"]);
 

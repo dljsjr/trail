@@ -40,7 +40,7 @@ fn assert_write_order(mode: Durability, flush: Option<Method>) {
     let common = path.join(".git");
     let objects = common.join("objects");
     let ref_directory = common.join("refs/trail");
-    let ref_file = ref_directory.join("config");
+    let ref_file = ref_directory.join("data");
     let lock_file = ref_file.with_extension("lock");
     let (backend, observed) = observe(&path, mode);
     let guard = backend.lock(|_| unreachable!()).unwrap();
@@ -67,9 +67,7 @@ fn assert_write_order(mode: Durability, flush: Option<Method>) {
         .unwrap();
 
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, StoreRef::Config, None, commit)
-            .unwrap(),
+        backend.compare_and_swap(&guard, None, commit).unwrap(),
         Swap::Moved
     );
 
@@ -118,9 +116,7 @@ fn read_back_writes_a_deleted_object_again_and_makes_it_durable() {
             parents: vec![],
         };
         let commit = backend.write_commit(&guard, commit, &META).unwrap();
-        backend
-            .compare_and_swap(&guard, StoreRef::Config, None, commit)
-            .unwrap();
+        backend.compare_and_swap(&guard, None, commit).unwrap();
         let hex = blob.to_string();
         let directory = objects.join(&hex[..2]);
         let file = directory.join(&hex[2..]);
@@ -269,17 +265,14 @@ fn fast_forward_adoption_flushes_only_the_ref() {
             &META,
         )
         .unwrap();
-    let name = StoreRef::Entity(trail_op::EntityType::Task);
     assert_eq!(
-        backend.compare_and_swap(&guard, name, None, base).unwrap(),
+        backend.compare_and_swap(&guard, None, base).unwrap(),
         Swap::Moved
     );
     observed.borrow_mut().clear();
 
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, name, Some(base), next)
-            .unwrap(),
+        backend.compare_and_swap(&guard, Some(base), next).unwrap(),
         Swap::Moved
     );
 
@@ -287,8 +280,8 @@ fn fast_forward_adoption_flushes_only_the_ref() {
     assert_eq!(
         *observed.borrow(),
         [
-            (directory.join("tasks.lock"), Some(FULL)),
-            (directory.join("tasks"), None),
+            (directory.join("data.lock"), Some(FULL)),
+            (directory.join("data"), None),
             (directory, Some(FULL)),
         ]
     );
@@ -299,14 +292,13 @@ fn a_compare_and_swap_to_the_current_tip_needs_no_ref_flush() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
     let (backend, observed) = observe(&path, Durability::On);
-    let name = StoreRef::Entity(trail_op::EntityType::Task);
-    fixture.git(&path, &["update-ref", name.as_str(), "HEAD"]);
+    fixture.git(&path, &["update-ref", DATA_REF, "HEAD"]);
     let guard = backend.lock(|_| unreachable!()).unwrap();
-    let current = backend.tip(name).unwrap();
+    let current = backend.tip().unwrap();
 
     assert_eq!(
         backend
-            .compare_and_swap(&guard, name, current, current.unwrap())
+            .compare_and_swap(&guard, current, current.unwrap())
             .unwrap(),
         Swap::Moved
     );
@@ -335,12 +327,12 @@ fn a_failed_object_sync_does_not_move_the_ref() {
     let commit_file = path.join(".git/objects").join(&hex[..2]).join(&hex[2..]);
     fs::remove_file(&commit_file).unwrap();
 
-    let result = backend.compare_and_swap(&guard, StoreRef::Config, None, id);
+    let result = backend.compare_and_swap(&guard, None, id);
 
     assert!(
         matches!(result, Err(Error::Durability(trail_fsync::Error::Sync { path, .. })) if path == commit_file)
     );
-    assert_eq!(backend.tip(StoreRef::Config).unwrap(), None);
+    assert_eq!(backend.tip().unwrap(), None);
     assert!(
         observed
             .borrow()

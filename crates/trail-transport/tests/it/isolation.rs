@@ -2,7 +2,7 @@ use std::{fs, path::Path};
 
 use trail_fsync::Durability;
 use trail_testkit::Fixture;
-use trail_transport::{PushRef, fetch};
+use trail_transport::{PushStatus, fetch};
 
 use crate::{checked, git_stdout, push_to, remote};
 
@@ -21,7 +21,7 @@ fn fetch_uses_the_checked_repo_when_a_relative_git_dir_named_it() {
     let local = f.git_repo("local");
     f.bare_repo("upstream");
     f.git(&local, &["remote", "add", "origin", "../upstream"]);
-    f.git(&local, &["push", "origin", "HEAD:refs/trail/config"]);
+    f.git(&local, &["push", "origin", "HEAD:refs/trail/data"]);
     let below = local.join("a");
     fs::create_dir(&below).unwrap();
 
@@ -48,7 +48,7 @@ fn fetch_uses_the_checked_repo_when_a_relative_git_dir_named_it() {
     ];
     assert_eq!(
         git_stdout(&f, &local, &tracking),
-        "refs/trail-remotes/origin/config"
+        "refs/trail-remotes/origin/data"
     );
 }
 
@@ -74,10 +74,14 @@ fn round_trip(jj_mode: Option<&str>) {
     let url = upstream.to_str().unwrap();
     f.git(&seed, &["push", url, "HEAD:refs/heads/main"]);
     f.git(&upstream, &["symbolic-ref", "HEAD", "refs/heads/main"]);
-    let code = git_stdout(&f, &seed, &["rev-parse", "HEAD"]);
     f.git(&seed, &["commit", "--allow-empty", "-m", "Trail config"]);
     let config = git_stdout(&f, &seed, &["rev-parse", "HEAD"]);
-    f.git(&seed, &["push", url, "HEAD:refs/trail/config"]);
+    f.git(&seed, &["push", url, "HEAD:refs/trail/data"]);
+    f.git(
+        &seed,
+        &["commit", "--allow-empty", "-m", "Advance Trail data"],
+    );
+    let code = git_stdout(&f, &seed, &["rev-parse", "HEAD"]);
     if let Some(mode) = jj_mode {
         f.jj(f.root(), &["git", "clone", mode, url, "local"]);
     } else {
@@ -87,6 +91,17 @@ fn round_trip(jj_mode: Option<&str>) {
     let repo = checked(&local);
     let origin = remote(&repo, &"origin".parse().unwrap()).unwrap();
     let git_dir = origin.git_dir().to_str().unwrap();
+    f.git(
+        &local,
+        &[
+            "--git-dir",
+            git_dir,
+            "fetch",
+            seed.to_str().unwrap(),
+            &code,
+            "--no-write-fetch-head",
+        ],
+    );
     fs::write(
         origin.git_dir().join("FETCH_HEAD"),
         b"Existing FETCH_HEAD\n",
@@ -105,26 +120,21 @@ fn round_trip(jj_mode: Option<&str>) {
                 "--git-dir",
                 git_dir,
                 "rev-parse",
-                "refs/trail-remotes/origin/config"
+                "refs/trail-remotes/origin/data"
             ]
         ),
         config
     );
-    for (name, oid) in [("refs/trail/config", &config), ("refs/trail/tasks", &code)] {
-        f.git(&local, &["--git-dir", git_dir, "update-ref", name, oid]);
-    }
+    f.git(
+        &local,
+        &["--git-dir", git_dir, "update-ref", "refs/trail/data", &code],
+    );
 
     let report = push_to(&repo, "origin").unwrap();
 
+    assert_eq!(report.status, PushStatus::Updated);
     assert_eq!(
-        report.refs,
-        [
-            PushRef::UpToDate(b"refs/trail/config".to_vec()),
-            PushRef::Updated(b"refs/trail/tasks".to_vec()),
-        ]
-    );
-    assert_eq!(
-        git_stdout(&f, &upstream, &["rev-parse", "refs/trail/tasks"]),
+        git_stdout(&f, &upstream, &["rev-parse", "refs/trail/data"]),
         code
     );
     assert_eq!(snapshot(&f, &local, git_dir, jj_mode.is_some()), before);

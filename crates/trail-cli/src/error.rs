@@ -1,8 +1,9 @@
 use std::{error::Error as StdError, io, iter};
 
 use trail_commands::RejectedEdit;
+use trail_layout::DATA_REF;
 use trail_recovery::{Recover, Recovery};
-use trail_transport::{GitExit, PushRef};
+use trail_transport::{GitExit, PushStatus};
 
 use crate::advice::{Advice, advice, rejection_advice, warning_advice};
 
@@ -45,13 +46,13 @@ impl Error {
             return report;
         }
         let errors = chain(self);
-        let (git_causes, accepted) = self.git_details(&errors[1..]);
+        let git_causes = self.git_details(&errors[1..]);
         let causes = errors[1..]
             .iter()
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        block(&self.to_string(), &causes, &accepted, advice(self))
+        block(&self.to_string(), &causes, &[], advice(self))
     }
 
     fn rejected(&self) -> Option<(&[RejectedEdit], bool)> {
@@ -69,20 +70,11 @@ impl Error {
         }
     }
 
-    fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> (Vec<String>, Vec<String>) {
+    fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> Vec<String> {
         let mut causes = Vec::new();
-        let mut accepted = Vec::new();
         if let Error::Git(trail_commands_git::Error::PushRejected { report, .. }) = self {
-            for status in &report.refs {
-                match status {
-                    PushRef::Updated(name) => {
-                        accepted.push(format!("Shared Git ref {}.", git_ref(name)))
-                    }
-                    PushRef::Refused { name, reason, .. } => {
-                        causes.push(format!("Git ref {}: {reason}", git_ref(name)))
-                    }
-                    PushRef::UpToDate(_) => {}
-                }
+            if let PushStatus::Refused { reason, .. } = &report.status {
+                causes.push(format!("Git ref `{DATA_REF}`: {reason}"));
             }
             causes.extend(git_lines(&report.stderr).filter(|line| line.starts_with("remote:")));
         }
@@ -92,7 +84,7 @@ impl Error {
         {
             causes.extend(git_lines(&diagnostic.stderr));
         }
-        (causes, accepted)
+        causes
     }
 }
 
@@ -191,10 +183,6 @@ fn git_lines(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
         let text = text.trim_end();
         (!text.is_empty()).then(|| text.to_owned())
     })
-}
-
-fn git_ref(bytes: &[u8]) -> String {
-    format!("`{}`", String::from_utf8_lossy(bytes).replace('`', "\\`"))
 }
 
 #[cfg(test)]

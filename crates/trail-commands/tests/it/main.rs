@@ -63,9 +63,9 @@ fn the_session_uses_the_schema_given_by_the_caller() {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         schema.clone(),
+        Box::new(()),
     )
     .unwrap();
 
@@ -98,9 +98,9 @@ fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
         repo.open(),
         CloneConfig::default(),
         &mut task_files,
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -136,9 +136,9 @@ fn a_file_that_changed_during_a_write_fails_the_command_whose_change_is_saved() 
         repo.open(),
         CloneConfig::default(),
         ChangedDuringWrite,
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
 
@@ -156,13 +156,15 @@ fn a_file_that_changed_during_a_write_fails_the_command_whose_change_is_saved() 
         edits[0].reason,
         trail_commands::FileRefusal::LateEdit
     ));
-    assert!(
-        repo.open()
-            .tip(trail_layout::StoreRef::Entity(
-                trail_op::EntityType::Project
-            ))
+    let store = trail_store::Store::open(repo.open()).unwrap();
+    assert_eq!(
+        store
+            .snapshot()
             .unwrap()
-            .is_some()
+            .logs(trail_op::EntityType::Project)
+            .unwrap()
+            .len(),
+        1
     );
 }
 
@@ -174,9 +176,9 @@ fn creates_a_project_and_writes_its_file_in_a_new_store() {
         repo.open(),
         CloneConfig::default(),
         &mut task_files,
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
 
@@ -187,6 +189,5 @@ fn creates_a_project_and_writes_its_file_in_a_new_store() {
     assert_eq!(project.created_at, project.updated_at);
     assert_eq!(task_files.0.len(), 1);
     assert_eq!(task_files.0[0].projects[0].id, project.id);
-    assert!(task_files.0[0].tips.projects.is_some());
-    assert!(task_files.0[0].tips.identities.is_some());
+    assert_eq!(Some(task_files.0[0].tip), repo.open().tip().unwrap());
 }

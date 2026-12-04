@@ -87,7 +87,7 @@ impl Trail {
         run.stdout
     }
 
-    /// Points `refs/trail/config` at a new commit whose config.json holds
+    /// Points `refs/trail/data` at a new commit whose config.json holds
     /// `json` and a line feed, and returns the commit ID.
     pub fn replace_config(&self, json: &str) -> String {
         let file = self.fixture.root().join("config.json");
@@ -95,7 +95,7 @@ impl Trail {
         let blob = self.git(&["hash-object", "-w", file.to_str().unwrap()]);
         let tree = self.git_with_input(&["mktree"], &format!("100644 blob {blob}\tconfig.json\n"));
         let commit = self.git(&["commit-tree", &tree, "-m", "config"]);
-        self.git(&["update-ref", "refs/trail/config", &commit]);
+        self.git(&["update-ref", "refs/trail/data", &commit]);
         commit
     }
 

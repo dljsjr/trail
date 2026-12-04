@@ -1,10 +1,9 @@
 use std::{path::PathBuf, rc::Rc};
 
-use trail_config::{ConfigMatch, PushPermit};
+use trail_config::PushPermit;
 use trail_integration::SyncSource;
-use trail_layout::{RemoteName, StoreRef};
-use trail_op::EntityType;
-use trail_store::{MergeAuthor, Store};
+use trail_layout::RemoteName;
+use trail_store::MergeAuthor;
 
 use crate::{Error, IdentityConfig, Session, TaskFiles, now};
 
@@ -37,10 +36,13 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let diagnostics = Rc::clone(&self.diagnostics);
         let (mut session, permit) = self.lock_with(|store, _| {
             for source in sources {
-                compare(store, source)?;
+                store.compare_config(&source.remote, source.tracking)?;
             }
             destination
-                .map(|destination| Ok::<_, Error>((destination, compare(store, destination)?)))
+                .map(|destination| {
+                    let permit = store.compare_config(&destination.remote, destination.tracking)?;
+                    Ok::<_, Error>((destination.tracking, permit))
+                })
                 .transpose()
         })?;
         let changed_refs = trail_integration::integrate(
@@ -55,14 +57,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let store = session.store;
         session.finish()?;
         let push = match permit {
-            Some((destination, (permit, empty))) => {
-                let mut lacks = empty;
-                for ty in EntityType::ALL {
-                    let name = StoreRef::Entity(ty);
-                    lacks |= store.tip(name)? != destination.tracking.tip(name);
-                }
-                lacks.then_some(permit)
-            }
+            Some((tracking, permit)) => (Some(store.tip()?) != tracking).then_some(permit),
             None => None,
         };
         Ok(Integrated { changed_refs, push })
@@ -77,17 +72,4 @@ fn merge_author(config: &impl IdentityConfig) -> Result<MergeAuthor, Error> {
         email: git.email().to_owned(),
         seconds: now()?.seconds(),
     })
-}
-
-/// The permission to push to a source that holds this repository's data or
-/// none, and whether it holds none.
-fn compare(store: &Store, source: &SyncSource) -> Result<(PushPermit, bool), Error> {
-    match store.compare_config(&source.remote, &source.tracking)? {
-        ConfigMatch::Same(permit) => Ok((permit, false)),
-        ConfigMatch::Empty(permit) => Ok((permit, true)),
-        ConfigMatch::Join(_) | ConfigMatch::NoStore => {
-            // Another tool removed the config after this session was opened.
-            Err(trail_store::Error::MissingConfig.into())
-        }
-    }
 }

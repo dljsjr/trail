@@ -23,10 +23,9 @@ impl Store {
     /// Only the trees and history parts that differ are read.
     pub fn added(
         &self,
-        ty: EntityType,
         old: Option<ObjectId>,
         new: ObjectId,
-    ) -> Result<Vec<(EntityId, Vec<Record>)>, Error> {
+    ) -> Result<Vec<(EntityType, EntityId, Vec<Record>)>, Error> {
         let tree = |id| {
             self.backend
                 .commit(id)
@@ -35,10 +34,10 @@ impl Store {
         };
         let old = old.map(tree).transpose()?;
         let mut records = Vec::new();
-        for log in changed_logs(&self.backend, ty, old, tree(new)?)? {
+        for log in changed_logs(&self.backend, old, tree(new)?)? {
             let added = stored_log::added(&self.backend, &log)?;
             if !added.is_empty() {
-                records.push((log.entity, added));
+                records.push((log.ty, log.entity, added));
             }
         }
         Ok(records)

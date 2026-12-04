@@ -11,12 +11,10 @@ use std::{
 };
 
 use trail_backend_gix::{CommitMeta, Git};
-use trail_config::MinKeyLength;
 use trail_conflict_detect::Causality;
 use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_layout::StoreRef;
 use trail_log::Log;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record};
@@ -76,7 +74,7 @@ fn measure(repository: &Path, tasks: usize, writes: usize, busy: usize) -> Resul
         write(&store, busy_task, change(busy + number)?, &mut ())?;
     }
     let after = tip(&store)?;
-    let (moved, time) = timed(|| index.moved(&store, TASKS, after));
+    let (moved, time) = timed(|| index.moved(&store, after));
     moved?;
     println!(
         "walk of new writes to the busy task: {} for {NEW_WRITES} commits",
@@ -87,11 +85,10 @@ fn measure(repository: &Path, tasks: usize, writes: usize, busy: usize) -> Resul
     let appended = busy_records(&store, busy_task)?;
     let last = &appended[appended.len() - 1..];
     let movement = Movement::Write { appended: last };
-    let (_, time) =
-        timed(|| recorder.moved(StoreRef::Entity(TASKS), Some(before), after, movement));
+    let (_, time) = timed(|| recorder.moved(Some(before), after, movement));
     println!("recording one write: {}", milliseconds(time));
 
-    let (history, time) = timed(|| index.causality(&store, TASKS, [after, before]));
+    let (history, time) = timed(|| index.causality(&store, [after, before]));
     let history = history?;
     let held = &appended[..appended.len() - NEW_WRITES];
     let pairs = 1_000;
@@ -131,19 +128,11 @@ fn init(repository: &Path) -> Result<Store> {
     }
     let checked = trail_repository::open(repository)?;
     let backend = Git::open(&checked, Durability::Off)?;
-    Ok(Store::init(
-        backend,
-        MinKeyLength::default(),
-        &META,
-        |_| {},
-        &mut (),
-    )?)
+    Ok(Store::init(backend, &META, |_| {}, &mut ())?)
 }
 
 fn tip(store: &Store) -> Result<ObjectId> {
-    store
-        .tip(StoreRef::Entity(TASKS))?
-        .ok_or_else(|| "the history has no task".into())
+    Ok(store.tip()?)
 }
 
 fn operation(kind: OpKind, payload: CanonicalObject) -> Result<NewOperation> {
@@ -158,14 +147,14 @@ fn operation(kind: OpKind, payload: CanonicalObject) -> Result<NewOperation> {
 
 fn create_tasks(store: &Store, tasks: usize) -> Result<Vec<EntityId>> {
     let lock = store.lock(|_| {})?;
-    let mut txn = lock.txn(TASKS)?;
+    let mut txn = lock.txn()?;
     let ids = (0..tasks)
         .map(|number| {
             let create = format!(
                 r#"{{"fields":{{"title":"Task {number}"}},"placement":{{"kind":"TASK","project":"{AUTHOR}"}}}}"#
             );
             let create = operation(OpKind::Create, CanonicalObject::from_bytes(create.as_bytes())?)?;
-            Ok(txn.append(None, vec![create])?[0].entity())
+            Ok(txn.append(TASKS, None, vec![create])?[0].entity())
         })
         .collect::<Result<_>>()?;
     txn.commit(&META, &mut ())?;
@@ -197,16 +186,16 @@ fn write(
     observer: &mut dyn RefObserver,
 ) -> Result<()> {
     let lock = store.lock(|_| {})?;
-    let mut txn = lock.txn(TASKS)?;
-    txn.append(Some(task), vec![change])?;
+    let mut txn = lock.txn()?;
+    txn.append(TASKS, Some(task), vec![change])?;
     txn.commit(&META, observer)?;
     Ok(())
 }
 
 fn busy_records(store: &Store, task: EntityId) -> Result<Vec<Record>> {
     let log = store
-        .snapshot(TASKS)?
-        .log(task)?
+        .snapshot()?
+        .log(TASKS, task)?
         .ok_or("the busy task has no history")?;
     Ok(Log::at(TASKS, log.entity, log.records)?
         .entries()

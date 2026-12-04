@@ -1792,7 +1792,6 @@ dependencies = [
  "trail-layout",
  "trail-lock",
  "trail-object-id",
- "trail-op",
  "trail-recovery",
  "trail-repository",
  "trail-testkit",
@@ -1813,12 +1812,10 @@ name = "trail-bench-opindex"
 version = "0.0.0"
 dependencies = [
  "trail-backend-gix",
- "trail-config",
  "trail-conflict-detect",
  "trail-fsync",
  "trail-id",
  "trail-jcs",
- "trail-layout",
  "trail-log",
  "trail-object-id",
  "trail-op",
@@ -1861,7 +1858,6 @@ dependencies = [
  "trail-backend-gix",
  "trail-commands",
  "trail-commands-git",
- "trail-config",
  "trail-file-format",
  "trail-file-manifest",
  "trail-files",
@@ -1928,7 +1924,6 @@ dependencies = [
  "thiserror",
  "trail-backend-gix",
  "trail-commands",
- "trail-config",
  "trail-fsync",
  "trail-git-config",
  "trail-id",
@@ -1956,7 +1951,6 @@ dependencies = [
  "trail-jcs",
  "trail-layout",
  "trail-nonce",
- "trail-object-id",
 ]
 
 [[package]]
@@ -2035,7 +2029,6 @@ dependencies = [
  "thiserror",
  "trail-atomic-write",
  "trail-id",
- "trail-layout",
  "trail-object-id",
  "trail-recovery",
 ]
@@ -2050,14 +2043,13 @@ dependencies = [
  "trail-backend-gix",
  "trail-commands",
  "trail-commands-git",
- "trail-config",
  "trail-file-format",
  "trail-file-manifest",
  "trail-fsync",
  "trail-id",
  "trail-jcs",
  "trail-keys",
- "trail-layout",
+ "trail-object-id",
  "trail-op",
  "trail-payload",
  "trail-project",
@@ -2162,8 +2154,8 @@ name = "trail-identity-labels"
 version = "0.0.0"
 dependencies = [
  "proptest",
- "trail-config",
  "trail-id",
+ "trail-keys",
 ]
 
 [[package]]
@@ -2207,7 +2199,6 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
- "trail-config",
  "trail-id",
 ]
 
@@ -2218,7 +2209,6 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-name-grammar",
- "trail-object-id",
  "trail-op",
 ]
 
@@ -2482,15 +2472,14 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-backend-gix",
- "trail-config",
  "trail-conflict-view",
  "trail-entity",
  "trail-id",
  "trail-identity-labels",
  "trail-jcs",
  "trail-keys",
- "trail-layout",
  "trail-log",
+ "trail-object-id",
  "trail-one-line",
  "trail-op",
  "trail-payload",

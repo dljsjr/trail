@@ -10,15 +10,12 @@ mod transaction;
 use std::path::Path;
 
 use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Swap};
-use trail_config::MinKeyLength;
-use trail_layout::StoreRef;
+use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
-use trail_op::EntityType;
 use trail_store::{Error, Movement, RefObserver, Store};
 use trail_testkit::{Fixture, GixFixture};
 
-const GOOD_CONFIG: &[u8] =
-    b"{\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n";
+const GOOD_CONFIG: &[u8] = b"{\"format\":1,\"store\":\"00000000000000000000000000\"}\n";
 
 const META: CommitMeta<'static> = CommitMeta {
     name: "Store Writer",
@@ -29,21 +26,15 @@ const META: CommitMeta<'static> = CommitMeta {
 
 /// Each movement, with the number of records of a write.
 #[derive(Default)]
-struct Observer(Vec<(StoreRef, Option<ObjectId>, ObjectId, Option<usize>)>);
+struct Observer(Vec<(Option<ObjectId>, ObjectId, Option<usize>)>);
 
 impl RefObserver for Observer {
-    fn moved(
-        &mut self,
-        name: StoreRef,
-        old: Option<ObjectId>,
-        new: ObjectId,
-        movement: Movement<'_>,
-    ) {
+    fn moved(&mut self, old: Option<ObjectId>, new: ObjectId, movement: Movement<'_>) {
         let written = match movement {
             Movement::Write { appended } => Some(appended.len()),
             Movement::Moved => None,
         };
-        self.0.push((name, old, new, written));
+        self.0.push((old, new, written));
     }
 }
 
@@ -63,26 +54,28 @@ fn open_git(path: &Path) -> Git {
 fn creates_only_the_immutable_config_ref(fresh: impl Fn() -> Git) {
     assert!(matches!(Store::open(fresh()), Err(Error::MissingConfig)));
     let mut observed = Observer(Vec::new());
-    let store = Store::init(
-        fresh(),
-        MinKeyLength::default(),
-        &META,
-        |_| {},
-        &mut observed,
-    )
-    .unwrap();
-    let config = store.config();
-    assert_eq!(config.min_key_length.get(), 4);
-    let tip = store.tip(StoreRef::Config).unwrap().unwrap();
-    assert_eq!(observed.0, [(StoreRef::Config, None, tip, None)]);
-    for ty in [EntityType::Task, EntityType::Project, EntityType::Identity] {
-        assert_eq!(store.tip(StoreRef::Entity(ty)).unwrap(), None);
-    }
+    let store = Store::init(fresh(), &META, |_| {}, &mut observed).unwrap();
+    let tip = store.tip().unwrap();
+    assert_eq!(observed.0, [(None, tip, Some(0))]);
+}
+
+#[test]
+fn init_writes_only_the_data_ref_with_config_at_its_root() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    Store::init(open_git(&repo), &META, |_| {}, &mut ()).unwrap();
+
+    let refs = fixture.git(
+        &repo,
+        &["for-each-ref", "--format=%(refname)", "refs/trail/"],
+    );
+    assert_eq!(refs.stdout, b"refs/trail/data\n");
+    let root = fixture.git(&repo, &["ls-tree", "--name-only", "refs/trail/data"]);
+    assert_eq!(root.stdout, b"config.json\n");
 }
 
 fn raw_ref(
     backend: &Git,
-    name: StoreRef,
     bytes: &[u8],
     mode: u16,
     extra: bool,
@@ -96,43 +89,17 @@ fn raw_ref(
         id,
     }];
     if extra {
-        entries.push(Entry {
-            name: b"extra".to_vec(),
-            mode,
-            id,
-        });
+        entries[0].name = b"extra".to_vec();
     }
     let tree = backend.write_tree(&guard, entries).unwrap();
     let commit = backend
         .write_commit(&guard, Commit { tree, parents }, &META)
         .unwrap();
     assert_eq!(
-        backend
-            .compare_and_swap(&guard, name, None, commit)
-            .unwrap(),
+        backend.compare_and_swap(&guard, None, commit).unwrap(),
         Swap::Moved
     );
     commit
-}
-
-fn refuses_to_claim_orphaned_entity_refs(backend: Git) {
-    let name = StoreRef::Entity(EntityType::Task);
-    raw_ref(&backend, name, b"content", BLOB_MODE, false, vec![]);
-    let err = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ())
-        .err()
-        .unwrap();
-    assert!(
-        matches!(err, Error::OrphanedRefs { first, ref rest } if first == name && rest.is_empty()),
-        "{err}"
-    );
-}
-
-#[test]
-fn git_refuses_to_claim_orphaned_entity_refs() {
-    let fixture = Fixture::new();
-    let repo = fixture.git_repo("repo");
-    refuses_to_claim_orphaned_entity_refs(open_git(&repo));
-    assert_eq!(open_git(&repo).tip(StoreRef::Config).unwrap(), None);
 }
 
 fn refuses_invalid_config_commits(fresh: impl Fn() -> Git) {
@@ -142,10 +109,14 @@ fn refuses_invalid_config_commits(fresh: impl Fn() -> Git) {
         (good, 0o100664, false),
         (good, BLOB_MODE, true),
         (&good[..good.len() - 1], BLOB_MODE, false),
-        (&b"{\"extra\":true,\"format\":1,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n"[..], BLOB_MODE, false),
+        (
+            &b"{\"extra\":true,\"format\":1,\"store\":\"00000000000000000000000000\"}\n"[..],
+            BLOB_MODE,
+            false,
+        ),
     ] {
         let backend = fresh();
-        raw_ref(&backend, StoreRef::Config, bytes, mode, extra, vec![]);
+        raw_ref(&backend, bytes, mode, extra, vec![]);
         let error = Store::open(backend).err().unwrap();
         if mode != BLOB_MODE || extra {
             assert!(matches!(error, Error::ConfigTree { .. }), "{error}");
@@ -153,24 +124,6 @@ fn refuses_invalid_config_commits(fresh: impl Fn() -> Git) {
             assert!(matches!(error, Error::ConfigBytes { .. }), "{error}");
         }
     }
-    let backend = fresh();
-    let parent = raw_ref(
-        &backend,
-        StoreRef::Entity(EntityType::Task),
-        good,
-        BLOB_MODE,
-        false,
-        vec![],
-    );
-    raw_ref(
-        &backend,
-        StoreRef::Config,
-        good,
-        BLOB_MODE,
-        false,
-        vec![parent],
-    );
-    assert!(matches!(Store::open(backend), Err(Error::ConfigParents(_))));
 }
 
 #[test]
@@ -179,8 +132,7 @@ fn a_config_from_a_newer_trail_is_newer_data_not_damage() {
     let backend = repo.open();
     raw_ref(
         &backend,
-        StoreRef::Config,
-        b"{\"format\":2,\"min_key_length\":4,\"store\":\"00000000000000000000000000\"}\n",
+        b"{\"format\":2,\"store\":\"00000000000000000000000000\"}\n",
         BLOB_MODE,
         false,
         vec![],
@@ -204,23 +156,10 @@ fn git_refuses_invalid_config_commits() {
 }
 
 fn refuses_reinitialization(backend: Git) -> ObjectId {
-    let tip = raw_ref(
-        &backend,
-        StoreRef::Config,
-        GOOD_CONFIG,
-        BLOB_MODE,
-        false,
-        vec![],
-    );
+    let tip = raw_ref(&backend, GOOD_CONFIG, BLOB_MODE, false, vec![]);
     let mut observer = Observer(Vec::new());
     assert!(matches!(
-        Store::init(
-            backend,
-            12.try_into().unwrap(),
-            &META,
-            |_| {},
-            &mut observer
-        ),
+        Store::init(backend, &META, |_| {}, &mut observer),
         Err(Error::AlreadyInitialized)
     ));
     assert!(observer.0.is_empty());
@@ -233,8 +172,7 @@ fn git_refuses_to_reinitialize_the_store() {
     let path = fixture.bare_repo("repo");
     let tip = refuses_reinitialization(open_git(&path));
     let store = Store::open(open_git(&path)).unwrap();
-    assert_eq!(store.tip(StoreRef::Config).unwrap(), Some(tip));
-    assert_eq!(store.config().encode(), GOOD_CONFIG);
+    assert_eq!(store.tip().unwrap(), tip);
 }
 
 /// What `init` and `open` each say about a repository with these refs.
@@ -248,25 +186,18 @@ fn refusals_beside(refs: &[&str], packed: bool) -> [Option<Error>; 2] {
         fixture.git(&path, &["pack-refs", "--all"]);
     }
     let mut observer = Observer(Vec::new());
-    let init = Store::init(
-        open_git(&path),
-        MinKeyLength::default(),
-        &META,
-        |_| {},
-        &mut observer,
-    )
-    .err();
+    let init = Store::init(open_git(&path), &META, |_| {}, &mut observer).err();
     assert!(observer.0.is_empty());
-    assert_eq!(open_git(&path).tip(StoreRef::Config).unwrap(), None);
+    assert_eq!(open_git(&path).tip().unwrap(), None);
     [init, Store::open(open_git(&path)).err()]
 }
 
 #[test]
 fn git_names_every_remote_whose_unjoined_data_stops_open_and_init() {
     let refs = [
-        "refs/trail-remotes/upstream/config",
+        "refs/trail-remotes/upstream/data",
         "refs/trail-remotes/upstream/tasks",
-        "refs/trail-remotes/fork/tasks",
+        "refs/trail-remotes/fork/data",
     ];
     for packed in [false, true] {
         for error in refusals_beside(&refs[..2], packed) {
@@ -289,8 +220,8 @@ fn git_names_every_remote_whose_unjoined_data_stops_open_and_init() {
 #[test]
 fn git_names_a_remote_it_can_sync_with_beside_a_ref_that_names_none() {
     let refs = [
-        "refs/trail-remotes/@mirror/config",
-        "refs/trail-remotes/origin/config",
+        "refs/trail-remotes/@mirror/data",
+        "refs/trail-remotes/origin/data",
     ];
 
     for error in refusals_beside(&refs, false) {
@@ -304,7 +235,7 @@ fn git_names_a_remote_it_can_sync_with_beside_a_ref_that_names_none() {
 
 #[test]
 fn git_refuses_a_tracking_ref_that_names_no_remote_trail_can_sync_with() {
-    let name = "refs/trail-remotes/@mirror/config";
+    let name = "refs/trail-remotes/@mirror/data";
 
     for error in refusals_beside(&[name], false) {
         assert!(
@@ -331,7 +262,7 @@ fn git_initializes_only_config() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
     creates_only_the_immutable_config_ref(|| open_git(&repo));
-    let refname = StoreRef::Config.as_str();
+    let refname = DATA_REF;
     assert_eq!(
         fixture
             .git(&repo, &["ls-tree", refname, "--name-only"])
@@ -342,6 +273,4 @@ fn git_initializes_only_config() {
         fixture.git(&repo, &["rev-list", "--count", refname]).stdout,
         b"1\n"
     );
-    let config = Store::open(open_git(&repo)).unwrap().config();
-    assert_eq!(config.min_key_length.get(), 4);
 }

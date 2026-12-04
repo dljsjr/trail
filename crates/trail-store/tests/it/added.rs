@@ -1,7 +1,6 @@
 use trail_backend_gix::{BLOB_MODE, Git, Swap, TREE_MODE};
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
-use trail_layout::{StoreRef, entity_path};
+use trail_layout::entity_path;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record};
 use trail_store::{NewOperation, NewOrigin, Store};
@@ -15,7 +14,7 @@ const TASKS: EntityType = EntityType::Task;
 const ZERO: &str = "0000000000000000000000000000000000000000000000000000";
 
 fn store(repo: &GixFixture) -> Store {
-    Store::init(repo.open(), MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap()
+    Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap()
 }
 
 fn operation(kind: OpKind, payload: &str) -> NewOperation {
@@ -48,16 +47,18 @@ fn commit(
     commands: Vec<(Option<EntityId>, Vec<NewOperation>)>,
 ) -> (ObjectId, Vec<Record>) {
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(TASKS).unwrap();
+    let mut txn = lock.txn().unwrap();
     let mut appended = Vec::new();
     for (entity, operations) in commands {
-        appended.extend_from_slice(txn.append(entity, operations).unwrap());
+        appended.extend_from_slice(txn.append(TASKS, entity, operations).unwrap());
     }
     (txn.commit(&META, &mut ()).unwrap().new, appended)
 }
 
-fn sorted(mut logs: Vec<(EntityId, Vec<Record>)>) -> Vec<(EntityId, Vec<Record>)> {
-    logs.sort_by_key(|(entity, _)| *entity);
+fn sorted(
+    mut logs: Vec<(EntityType, EntityId, Vec<Record>)>,
+) -> Vec<(EntityType, EntityId, Vec<Record>)> {
+    logs.sort_by_key(|(_, entity, _)| *entity);
     logs
 }
 
@@ -69,22 +70,22 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
     let entity = created[0].entity();
     let (second, appended) = commit(&store, vec![(Some(entity), vec![body("a"), body("b")])]);
 
-    assert!(store.parents(first).unwrap().is_empty());
+    assert_eq!(store.parents(first).unwrap().len(), 1);
     assert_eq!(store.parents(second).unwrap(), [first]);
     assert_eq!(
-        sorted(store.added(TASKS, None, first).unwrap()),
+        sorted(store.added(None, first).unwrap()),
         sorted(
             created
                 .into_iter()
-                .map(|record| (record.entity(), vec![record]))
+                .map(|record| (TASKS, record.entity(), vec![record]))
                 .collect()
         )
     );
     assert_eq!(
-        store.added(TASKS, Some(first), second).unwrap(),
-        [(entity, appended)]
+        store.added(Some(first), second).unwrap(),
+        [(TASKS, entity, appended)]
     );
-    assert_eq!(store.added(TASKS, Some(second), second).unwrap(), []);
+    assert_eq!(store.added(Some(second), second).unwrap(), []);
 }
 
 #[test]
@@ -96,15 +97,15 @@ fn a_newer_record_stops_store_reads_and_appends_without_reporting_damage() {
     let record =
         format!(r#"{{"entity":"{entity}","lamport":2,"op":"teleport","type":"task","v":2}}"#);
     trail_testkit::append_unchecked_record(|| repo.open(), TASKS, entity, record.as_bytes());
-    let snapshot = store.snapshot(TASKS).unwrap();
-    let tip = snapshot.tip().unwrap();
+    let snapshot = store.snapshot().unwrap();
+    let tip = snapshot.tip();
     let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(TASKS).unwrap();
+    let mut txn = lock.txn().unwrap();
 
     for error in [
-        snapshot.log(entity).unwrap_err(),
-        store.added(TASKS, Some(before), tip).unwrap_err(),
-        txn.append(Some(entity), vec![body("new body")])
+        snapshot.log(TASKS, entity).unwrap_err(),
+        store.added(Some(before), tip).unwrap_err(),
+        txn.append(TASKS, Some(entity), vec![body("new body")])
             .unwrap_err(),
     ] {
         assert_eq!(
@@ -125,26 +126,24 @@ fn a_merge_adds_to_each_parent_what_the_other_one_brought() {
     reset(&backend, base);
     let (right, right_appended) = commit(&store, vec![(Some(task), vec![body("right")])]);
 
-    let merge = merge_commit(|| repo.open(), TASKS, left, &[]);
+    let merge = merge_commit(|| repo.open(), left, &[]);
 
     assert_eq!(store.parents(merge).unwrap(), [right, left]);
     assert_eq!(
-        store.added(TASKS, Some(right), merge).unwrap(),
-        [(task, left_appended)]
+        store.added(Some(right), merge).unwrap(),
+        [(TASKS, task, left_appended)]
     );
     assert_eq!(
-        store.added(TASKS, Some(left), merge).unwrap(),
-        [(task, right_appended)]
+        store.added(Some(left), merge).unwrap(),
+        [(TASKS, task, right_appended)]
     );
 }
 
 fn reset(repository: &Git, commit: GitId) {
     let guard = repository.lock(|_| {}).unwrap();
-    let name = StoreRef::Entity(TASKS);
-    let old = repository.tip(name).unwrap();
-    let swap = repository
-        .compare_and_swap(&guard, name, old, commit)
-        .unwrap();
+
+    let old = repository.tip().unwrap();
+    let swap = repository.compare_and_swap(&guard, old, commit).unwrap();
     assert_eq!(swap, Swap::Moved);
 }
 
@@ -173,9 +172,9 @@ fn a_commit_to_a_long_log_reads_only_the_history_parts_that_changed() {
     assert!(reopened.blob(unchanged).is_err());
     let store = Store::open(reopened).unwrap();
 
-    let added = store.added(TASKS, Some(old), new).unwrap();
+    let added = store.added(Some(old), new).unwrap();
 
-    assert_eq!(added, [(entity, appended)]);
+    assert_eq!(added, [(TASKS, entity, appended)]);
 }
 
 fn first_chunk(backend: &Git, commit: GitId, entity: EntityId) -> GitId {

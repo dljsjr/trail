@@ -1,15 +1,13 @@
 use std::path::Path;
 
 use trail_backend_gix::Git;
-use trail_config::MinKeyLength;
-use trail_layout::StoreRef;
+use trail_layout::DATA_REF;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record};
 use trail_store::{Error, NewOperation, NewOrigin, Store};
 use trail_testkit::{Fixture, GixFixture};
 
 use crate::{META, Observer, open_git};
 
-const TASKS: StoreRef = StoreRef::Entity(EntityType::Task);
 const ZERO: &str = "0000000000000000000000000000000000000000000000000000";
 
 pub(super) fn create() -> NewOperation {
@@ -32,49 +30,56 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
 #[test]
 fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
-    let mut txn = locked.txn(EntityType::Task).unwrap();
+    let mut txn = locked.txn().unwrap();
     let change = operation(OpKind::SetBody, br#"{"body":"append"}"#);
-    let first = txn.append(None, vec![create(), change.clone()]).unwrap();
+    let first = txn
+        .append(EntityType::Task, None, vec![create(), change.clone()])
+        .unwrap();
     let entity = first[0].entity();
     assert_eq!(
         first.iter().map(Record::lamport).collect::<Vec<_>>(),
         [1, 2]
     );
     assert_eq!(first[1].entity(), entity);
-    let next = txn.append(Some(entity), vec![change]).unwrap();
+    let next = txn
+        .append(EntityType::Task, Some(entity), vec![change])
+        .unwrap();
     assert_eq!(next[0].lamport(), 3);
     assert_ne!(
-        txn.append(None, vec![create()]).unwrap()[0].entity(),
+        txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity(),
         entity
     );
 }
 
 fn append(backend: Git) {
-    let store = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
-    let before = store.snapshot(EntityType::Task).unwrap();
-    let mut stale = locked.txn(EntityType::Task).unwrap();
-    stale.append(None, vec![create()]).unwrap();
+    let before = store.snapshot().unwrap();
+    let mut stale = locked.txn().unwrap();
+    stale
+        .append(EntityType::Task, None, vec![create()])
+        .unwrap();
 
     let mut observed = Observer(Vec::new());
-    let mut txn = locked.txn(EntityType::Task).unwrap();
-    let first = txn.append(None, vec![create()]).unwrap()[0].clone();
-    let second = txn.append(None, vec![create()]).unwrap()[0].clone();
+    let mut txn = locked.txn().unwrap();
+    let first = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].clone();
+    let second = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].clone();
     let first_commit = txn.commit(&META, &mut observed).unwrap();
     let error = stale.commit(&META, &mut observed).unwrap_err();
     assert!(
-        matches!(error, Error::RefMoved { name, expected: None, actual: Some(tip) } if name == TASKS && tip == first_commit.new),
+        matches!(error, Error::RefMoved { expected: Some(base), actual: Some(tip) } if base == before.tip() && tip == first_commit.new),
         "{error}"
     );
-    assert_eq!(store.tip(TASKS).unwrap(), Some(first_commit.new));
-    assert!(before.logs().unwrap().is_empty());
+    assert_eq!(store.tip().unwrap(), first_commit.new);
+    assert!(before.logs(EntityType::Task).unwrap().is_empty());
 
-    let old = store.snapshot(EntityType::Task).unwrap();
-    let mut txn = locked.txn(EntityType::Task).unwrap();
+    let old = store.snapshot().unwrap();
+    let mut txn = locked.txn().unwrap();
     let updates = txn
         .append(
+            EntityType::Task,
             Some(first.entity()),
             vec![
                 operation(OpKind::SetBody, br#"{"body":"First"}"#),
@@ -88,47 +93,63 @@ fn append(backend: Git) {
         [2, 3]
     );
     let next = txn.commit(&META, &mut observed).unwrap();
-    assert_eq!(next.old, Some(first_commit.new));
-    assert_eq!(next.name, TASKS);
+    assert_eq!(next.old, first_commit.new);
     assert_eq!(
         observed.0,
         [
-            (TASKS, None, first_commit.new, Some(2)),
-            (TASKS, Some(first_commit.new), next.new, Some(2))
+            (Some(before.tip()), first_commit.new, Some(2)),
+            (Some(first_commit.new), next.new, Some(2))
         ]
     );
-    let current = store.snapshot(EntityType::Task).unwrap();
-    assert_eq!(current.tip(), Some(next.new));
+    let current = store.snapshot().unwrap();
+    assert_eq!(current.tip(), next.new);
     let mut records = vec![first.clone()];
     records.extend(updates);
     assert_eq!(
-        current.log(first.entity()).unwrap().unwrap().records,
+        current
+            .log(EntityType::Task, first.entity())
+            .unwrap()
+            .unwrap()
+            .records,
         records
     );
-    assert_eq!(old.log(first.entity()).unwrap().unwrap().records, [first]);
     assert_eq!(
-        current.log(second.entity()).unwrap().unwrap().records,
+        old.log(EntityType::Task, first.entity())
+            .unwrap()
+            .unwrap()
+            .records,
+        [first]
+    );
+    assert_eq!(
+        current
+            .log(EntityType::Task, second.entity())
+            .unwrap()
+            .unwrap()
+            .records,
         [second]
     );
 }
 
 fn grows_an_index(backend: Git) {
-    let store = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
     let payload = format!(r#"{{"body":"{}"}}"#, "a".repeat(65_536));
     let update = operation(OpKind::SetBody, payload.as_bytes());
-    let mut txn = locked.txn(EntityType::Task).unwrap();
+    let mut txn = locked.txn().unwrap();
     let mut ops = vec![create()];
     ops.extend(vec![update.clone(); 30]);
-    let mut expected = txn.append(None, ops).unwrap().to_vec();
+    let mut expected = txn.append(EntityType::Task, None, ops).unwrap().to_vec();
     let entity = expected[0].entity();
     txn.commit(&META, &mut ()).unwrap();
 
-    let mut txn = locked.txn(EntityType::Task).unwrap();
-    expected.extend_from_slice(txn.append(Some(entity), vec![update; 101]).unwrap());
+    let mut txn = locked.txn().unwrap();
+    expected.extend_from_slice(
+        txn.append(EntityType::Task, Some(entity), vec![update; 101])
+            .unwrap(),
+    );
     txn.commit(&META, &mut ()).unwrap();
-    let snap = store.snapshot(EntityType::Task).unwrap();
-    let log = snap.log(entity).unwrap().unwrap();
+    let snap = store.snapshot().unwrap();
+    let log = snap.log(EntityType::Task, entity).unwrap().unwrap();
     assert_eq!(log.records, expected);
 }
 
@@ -140,34 +161,44 @@ fn git_grafts_the_old_root_when_the_log_grows_an_index() {
 }
 
 fn refuses_invalid_appends(backend: Git) {
-    let store = Store::init(backend, MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
     let locked = store.lock(|_| {}).unwrap();
     let body = operation(OpKind::SetBody, br#"{"body":"change"}"#);
 
-    let mut txn = locked.txn(EntityType::Task).unwrap();
-    assert!(matches!(txn.append(None, vec![]), Err(Error::EmptyAppend)));
+    let mut txn = locked.txn().unwrap();
+    assert!(matches!(
+        txn.append(EntityType::Task, None, vec![]),
+        Err(Error::EmptyAppend)
+    ));
     assert!(matches!(
         txn.commit(&META, &mut ()),
         Err(Error::EmptyTransaction)
     ));
-    let mut txn = locked.txn(EntityType::Task).unwrap();
+    let mut txn = locked.txn().unwrap();
     assert!(matches!(
-        txn.append(None, vec![body.clone()]),
+        txn.append(EntityType::Task, None, vec![body.clone()]),
         Err(Error::ChangeWithoutItem(_))
     ));
     assert!(matches!(
-        txn.append(Some(ZERO.parse().unwrap()), vec![body]),
+        txn.append(EntityType::Task, Some(ZERO.parse().unwrap()), vec![body]),
         Err(Error::MissingEntity(_))
     ));
     assert!(matches!(
-        txn.append(None, vec![create(), create()]),
+        txn.append(EntityType::Task, None, vec![create(), create()]),
         Err(Error::CreateOnExistingItem(_))
     ));
     assert!(matches!(
         txn.commit(&META, &mut ()),
         Err(Error::EmptyTransaction)
     ));
-    assert_eq!(store.tip(TASKS).unwrap(), None);
+    assert!(
+        store
+            .snapshot()
+            .unwrap()
+            .logs(EntityType::Task)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -186,9 +217,9 @@ fn git_appends_multiple_entities_in_one_commit_and_refuses_a_stale_plan() {
     append(open_git(&path));
     assert_eq!(
         fixture
-            .git(&path, &["rev-list", "--count", TASKS.as_str()])
+            .git(&path, &["rev-list", "--count", DATA_REF])
             .stdout,
-        b"2\n"
+        b"3\n"
     );
     assert_eq!(fixture.git(&path, &["status", "--porcelain"]).stdout, b"");
     assert_eq!(refs_except_trail(&fixture, &path), refs);
@@ -205,9 +236,9 @@ fn git_worktree_writes_the_common_refs_without_reflogs() {
     let store = Store::open(open_git(&path)).unwrap();
     assert_eq!(
         store
-            .snapshot(EntityType::Task)
+            .snapshot()
             .unwrap()
-            .logs()
+            .logs(EntityType::Task)
             .unwrap()
             .len(),
         2

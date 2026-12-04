@@ -32,7 +32,7 @@ proptest! {
                 aliases: aliases.iter().map(String::as_str).collect(),
             })
             .collect();
-        let identities = Identities::new(known, Default::default());
+        let identities = Identities::new(known);
 
         for id in ids {
             let written: String = identities.label(id).unwrap_or_else(|| id.to_string());

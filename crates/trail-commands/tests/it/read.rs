@@ -21,15 +21,15 @@ fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
     let editing = Arc::new(AtomicBool::new(false));
     let task_files = BodyBlock {
         editing: editing.clone(),
-        tips: None,
+        tip: None,
     };
     let mut session = Session::init(
         repo.open(),
         CloneConfig::default(),
         task_files,
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -60,7 +60,7 @@ fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
 
 struct BodyBlock {
     editing: Arc<AtomicBool>,
-    tips: Option<trail_layout::Tips>,
+    tip: Option<trail_object_id::ObjectId>,
 }
 
 impl TaskFiles for BodyBlock {
@@ -114,12 +114,12 @@ impl TaskFiles for BodyBlock {
             .into_bytes();
         Ok(Some(HandEdits {
             directory: "tasks".into(),
-            recorded_tips: None,
+            recorded_tip: None,
             changed: vec![trail_commands::EditedFile {
                 relative: relative.clone(),
                 entity: contents.entity,
                 bytes,
-                base: self.tips,
+                base: self.tip,
             }],
         }))
     }
@@ -129,7 +129,7 @@ impl TaskFiles for BodyBlock {
         view: &StoreView,
         checked: Vec<CheckedFile>,
     ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
-        self.tips = Some(view.tips);
+        self.tip = Some(view.tip);
         Ok(checked
             .into_iter()
             .filter_map(|checked| {
@@ -190,9 +190,9 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     let writing = Arc::new(AtomicBool::new(true));

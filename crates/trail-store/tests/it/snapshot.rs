@@ -1,23 +1,12 @@
 use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap, TREE_MODE};
-use trail_layout::StoreRef;
 use trail_op::{EntityType, Record};
 use trail_prolly::ChunkName;
 use trail_store::{Error, Store};
 use trail_testkit::Fixture;
 
-use crate::{GOOD_CONFIG, META, open_git, raw_ref};
-
-const TASKS: StoreRef = StoreRef::Entity(EntityType::Task);
+use crate::{GOOD_CONFIG, META, open_git};
 
 fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Store {
-    raw_ref(
-        &backend,
-        StoreRef::Config,
-        GOOD_CONFIG,
-        BLOB_MODE,
-        false,
-        vec![],
-    );
     {
         let lock = backend.lock(|_| {}).unwrap();
         let entries = chunk.map(|record| {
@@ -45,6 +34,14 @@ fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Sto
                 )
                 .unwrap();
         }
+        let mut entries = backend.tree(tree).unwrap();
+        entries.push(Entry {
+            name: b"config.json".to_vec(),
+            mode: BLOB_MODE,
+            id: backend.write_blob(&lock, GOOD_CONFIG).unwrap(),
+        });
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        let tree = backend.write_tree(&lock, entries).unwrap();
         let commit = backend
             .write_commit(
                 &lock,
@@ -56,9 +53,7 @@ fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Sto
             )
             .unwrap();
         assert_eq!(
-            backend
-                .compare_and_swap(&lock, TASKS, None, commit)
-                .unwrap(),
+            backend.compare_and_swap(&lock, None, commit).unwrap(),
             Swap::Moved
         );
     }
@@ -80,7 +75,6 @@ fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
         (&["task", first, second], "tree mode"),
         (&["task", "bad", second, &id_text], "layout"),
         (&["not-a-type", first, second, &id_text], "layout"),
-        (&["project", first, second, &id_text], "layout"),
         (&["task", first, second, &id_text], "chunk mode"),
         (&["task", first, second], "empty"),
         (&["task", first, second, &id_text], "prolly"),
@@ -94,8 +88,8 @@ fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
         let chunk = (!matches!(expected, "empty" | "prolly")).then_some(&record);
         let store = stored(fresh(), path, mode, chunk);
         let err = store
-            .snapshot(EntityType::Task)
-            .and_then(|snap| snap.logs())
+            .snapshot()
+            .and_then(|snap| snap.logs(EntityType::Task))
             .unwrap_err();
         let actual = match &err {
             Error::TreeMode { .. } => "tree mode",
@@ -122,7 +116,7 @@ fn git_stops_at_a_well_formed_unknown_type_directory() {
         None,
     );
 
-    let Err(error) = store.snapshot(EntityType::Task) else {
+    let Err(error) = store.snapshot() else {
         panic!("the unknown type directory must stop the read");
     };
     assert_eq!(

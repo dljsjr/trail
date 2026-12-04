@@ -1,12 +1,11 @@
 use std::{cell::RefCell, fs, rc::Rc};
 
-use trail_layout::StoreRef;
 use trail_opindex::{Recorder, SaveError};
 use trail_store::{Movement, RefObserver};
 use trail_testkit::merge_commit;
 
 use crate::causality::order;
-use crate::support::{History, TASKS, body, create, merge_made, open};
+use crate::support::{History, body, create, merge_made, open};
 
 fn recorder(history: &History) -> Recorder {
     Recorder::new(history.index_path(), |error: &SaveError| panic!("{error}"))
@@ -24,6 +23,7 @@ fn records(index: &str) -> Vec<&str> {
 #[test]
 fn what_writes_record_is_what_a_walk_of_them_finds() {
     let history = History::new();
+    history.index();
     let mut recorder = recorder(&history);
     let task = history.write(None, &[create()], &mut recorder)[0].entity();
     history.write(Some(task), &[body("a"), body("b")], &mut recorder);
@@ -76,7 +76,7 @@ fn a_movement_that_is_not_a_write_records_nothing() {
     history.create();
     let tip = history.tip();
 
-    recorder(&history).moved(StoreRef::Entity(TASKS), None, tip, Movement::Moved);
+    recorder(&history).moved(None, tip, Movement::Moved);
 
     assert!(!history.index_path().exists());
 }
@@ -118,13 +118,11 @@ fn what_a_merge_appended_is_introduced_by_the_merge_commit() {
 
     let merge = merge_commit(
         || open(&history.repository),
-        TASKS,
         left,
         std::slice::from_ref(&appended),
     );
-    let name = StoreRef::Entity(TASKS);
-    recorder(&history).moved(name, Some(right), merge, Movement::Moved);
-    index.moved(&history.store, TASKS, merge).unwrap();
+    recorder(&history).moved(Some(right), merge, Movement::Moved);
+    index.moved(&history.store, merge).unwrap();
 
     let file = fs::read_to_string(history.index_path()).unwrap();
     let introduction = format!("I {} {merge}", appended.id());

@@ -20,7 +20,6 @@ thiserror.workspace = true
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands = { path = "../trail-commands" }
 trail-commands-git = { path = "../trail-commands-git" }
-trail-config = { path = "../trail-config" }
 trail-repository = { path = "../trail-repository" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }

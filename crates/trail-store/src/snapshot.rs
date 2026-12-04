@@ -1,20 +1,21 @@
 use std::collections::BTreeMap;
 
 use trail_backend_gix::{Entry, Git, TREE_MODE};
+use trail_config::FILE_NAME;
 use trail_id::EntityId;
-use trail_layout::{StoreRef, parse_entity_directory, type_directory};
+use trail_layout::{parse_entity_directory, type_directory};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 
-use crate::{Error, Store, stored_log};
+use crate::{Error, Store, shared, stored_log};
 
-type Locations = BTreeMap<EntityId, ObjectId>;
+type Locations = BTreeMap<EntityType, BTreeMap<EntityId, ObjectId>>;
 
 pub struct Snapshot<'a> {
     pub(crate) backend: &'a Git,
-    pub(crate) tip: Option<ObjectId>,
-    pub(crate) root: Option<ObjectId>,
-    pub(crate) locations: Locations,
+    pub(crate) tip: ObjectId,
+    pub(crate) root: ObjectId,
+    locations: Locations,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -24,84 +25,98 @@ pub struct StoredLog {
 }
 
 impl Store {
-    pub fn snapshot(&self, ty: EntityType) -> Result<Snapshot<'_>, Error> {
-        let tip = self.tip(StoreRef::Entity(ty))?;
-        self.snapshot_at(ty, tip)
+    pub fn snapshot(&self) -> Result<Snapshot<'_>, Error> {
+        self.snapshot_at(self.tip()?)
     }
 
-    pub fn snapshot_at(
-        &self,
-        ty: EntityType,
-        tip: Option<ObjectId>,
-    ) -> Result<Snapshot<'_>, Error> {
-        let root = tip
-            .map(|id| self.backend.commit(id).map(|value| value.tree))
-            .transpose()?;
-        let locations = match root {
-            Some(root) => locations(&self.backend, ty, root)?,
-            None => BTreeMap::new(),
-        };
-        Ok(Snapshot {
-            backend: &self.backend,
+    pub fn snapshot_at(&self, tip: ObjectId) -> Result<Snapshot<'_>, Error> {
+        Snapshot::read(&self.backend, tip)
+    }
+}
+
+impl<'a> Snapshot<'a> {
+    pub(crate) fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
+        let root = backend.commit(tip)?.tree;
+        let entries = entries(backend, root)?;
+        shared::read_config(backend, tip, &entries)?;
+        let mut locations = Locations::new();
+        for log in changed_types(backend, None, root, entries)? {
+            locations
+                .entry(log.ty)
+                .or_default()
+                .insert(log.entity, log.new);
+        }
+        Ok(Self {
+            backend,
             tip,
             root,
             locations,
         })
     }
-}
 
-impl Snapshot<'_> {
-    pub fn tip(&self) -> Option<ObjectId> {
+    pub fn tip(&self) -> ObjectId {
         self.tip
     }
 
-    pub fn log(&self, entity: EntityId) -> Result<Option<StoredLog>, Error> {
-        self.locations
-            .get(&entity)
-            .map(|&tree| stored_log::read(self.backend, entity, tree))
+    pub(crate) fn location(&self, ty: EntityType, entity: EntityId) -> Option<ObjectId> {
+        self.locations.get(&ty)?.get(&entity).copied()
+    }
+
+    pub fn log(&self, ty: EntityType, entity: EntityId) -> Result<Option<StoredLog>, Error> {
+        self.location(ty, entity)
+            .map(|tree| stored_log::read(self.backend, entity, tree))
             .transpose()
     }
 
-    pub fn logs(&self) -> Result<Vec<StoredLog>, Error> {
+    pub fn logs(&self, ty: EntityType) -> Result<Vec<StoredLog>, Error> {
         self.locations
-            .iter()
+            .get(&ty)
+            .into_iter()
+            .flatten()
             .map(|(&id, &tree)| stored_log::read(self.backend, id, tree))
             .collect()
     }
 }
 
-fn locations(backend: &Git, expected: EntityType, root: ObjectId) -> Result<Locations, Error> {
-    Ok(changed_logs(backend, expected, None, root)?
-        .into_iter()
-        .map(|log| (log.entity, log.new))
-        .collect())
-}
-
-/// A log whose tree in one ref tree isn't the one in another.
 pub(crate) struct ChangedLog {
+    pub ty: EntityType,
     pub entity: EntityId,
     pub old: Option<ObjectId>,
     pub new: ObjectId,
 }
 
-/// The logs of the ref tree `new` that differ from those of `old`, or all of
-/// them without `old`. Subtrees that both hold are not read.
 pub(crate) fn changed_logs(
     backend: &Git,
-    expected: EntityType,
     old: Option<ObjectId>,
     new: ObjectId,
 ) -> Result<Vec<ChangedLog>, Error> {
-    let mut logs = Vec::new();
     if old == Some(new) {
-        return Ok(logs);
+        return Ok(Vec::new());
     }
-    for ty in changed_directories(backend, old, new)? {
-        type_directory(expected, &ty.name).map_err(|source| match source {
+    changed_types(backend, old, new, entries(backend, new)?)
+}
+
+fn changed_types(
+    backend: &Git,
+    old: Option<ObjectId>,
+    new: ObjectId,
+    entries: Vec<Entry>,
+) -> Result<Vec<ChangedLog>, Error> {
+    let before = old
+        .map(|root| self::entries(backend, root))
+        .transpose()?
+        .unwrap_or_default();
+    let mut logs = Vec::new();
+    for root_entry in entries.into_iter().filter(|entry| entry.name != FILE_NAME) {
+        require_directory(new, &root_entry)?;
+        let ty = type_directory(&root_entry.name).map_err(|source| match source {
             trail_layout::Error::NewerDirectory(newer) => newer.into(),
             source => Error::Layout { tree: new, source },
         })?;
-        for c0 in changed_directories(backend, ty.old, ty.new)? {
+        let Some(ty_dir) = difference(&before, root_entry) else {
+            continue;
+        };
+        for c0 in changed_directories(backend, ty_dir.old, ty_dir.new)? {
             for c1 in changed_directories(backend, c0.old, c0.new)? {
                 for leaf in changed_directories(backend, c1.old, c1.new)? {
                     let entity = parse_entity_directory([&c0.name, &c1.name], &leaf.name).map_err(
@@ -111,6 +126,7 @@ pub(crate) fn changed_logs(
                         },
                     )?;
                     logs.push(ChangedLog {
+                        ty,
                         entity,
                         old: leaf.old,
                         new: leaf.new,
@@ -122,12 +138,23 @@ pub(crate) fn changed_logs(
     Ok(logs)
 }
 
-/// A directory that a tree holds differently from the tree it is compared
-/// with, which holds `old` under the same name.
 struct ChangedDirectory {
     name: Vec<u8>,
     old: Option<ObjectId>,
     new: ObjectId,
+}
+
+fn difference(before: &[Entry], entry: Entry) -> Option<ChangedDirectory> {
+    let old = before
+        .binary_search_by(|other| other.name.cmp(&entry.name))
+        .ok()
+        .and_then(|position| before.get(position))
+        .map(|entry| entry.id);
+    (old != Some(entry.id)).then_some(ChangedDirectory {
+        name: entry.name,
+        old,
+        new: entry.id,
+    })
 }
 
 fn changed_directories(
@@ -141,36 +168,37 @@ fn changed_directories(
         .unwrap_or_default();
     Ok(directories(backend, new)?
         .into_iter()
-        .filter_map(|entry| {
-            let old = before
-                .binary_search_by(|other| other.name.cmp(&entry.name))
-                .ok()
-                .map(|position| before[position].id);
-            (old != Some(entry.id)).then_some(ChangedDirectory {
-                name: entry.name,
-                old,
-                new: entry.id,
-            })
-        })
+        .filter_map(|entry| difference(&before, entry))
         .collect())
 }
 
-pub(crate) fn directories(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
+fn require_directory(tree: ObjectId, entry: &Entry) -> Result<(), Error> {
+    if entry.mode == TREE_MODE {
+        Ok(())
+    } else {
+        Err(Error::TreeMode {
+            tree,
+            entry: String::from_utf8_lossy(&entry.name).into(),
+            mode: entry.mode,
+        })
+    }
+}
+
+fn entries(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
     let entries = backend.tree(tree)?;
     if entries.is_empty() {
         return Err(Error::EmptyTree(tree));
     }
-    for entry in &entries {
-        if entry.mode != TREE_MODE {
-            return Err(Error::TreeMode {
-                tree,
-                entry: String::from_utf8_lossy(&entry.name).into(),
-                mode: entry.mode,
-            });
-        }
-    }
     if entries.windows(2).any(|pair| pair[0].name >= pair[1].name) {
         return Err(Error::TreeOrder(tree));
+    }
+    Ok(entries)
+}
+
+pub(crate) fn directories(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
+    let entries = entries(backend, tree)?;
+    for entry in &entries {
+        require_directory(tree, entry)?;
     }
     Ok(entries)
 }

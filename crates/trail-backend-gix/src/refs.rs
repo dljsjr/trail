@@ -10,12 +10,23 @@ use gix::{
     },
 };
 use trail_fsync::Syncer;
-use trail_layout::StoreRef;
+use trail_layout::{DATA_REF, STORE_REF_PREFIX};
 use trail_object_id::ObjectId;
 
 use crate::{Error, object_id, raw};
 
-pub(crate) fn tip(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<ObjectId>, Error> {
+fn full_name(name: &str) -> Result<&FullNameRef, Error> {
+    name.try_into().map_err(|source| Error::ReadRef {
+        name: name.to_owned(),
+        source: Box::new(source),
+    })
+}
+
+pub(crate) fn tip(repo: &gix::Repository, name: &str) -> Result<Option<ObjectId>, Error> {
+    tip_of(repo, full_name(name)?)
+}
+
+fn tip_of(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<ObjectId>, Error> {
     let relative =
         gix::path::from_byte_slice(name.as_bstr()).map_err(|source| read_error(name, source))?;
     let path = repo.common_dir().join(relative);
@@ -55,13 +66,12 @@ pub(crate) fn tip(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<O
 
 pub(crate) fn swap(
     repo: &gix::Repository,
-    name: StoreRef,
     expected: Option<ObjectId>,
     new: ObjectId,
     syncer: &Syncer<'_>,
 ) -> Result<Swap, Error> {
     const LAST_ATTEMPT: usize = 20;
-    let full_name: &FullNameRef = name.as_str().try_into().unwrap();
+    let full_name = full_name(DATA_REF)?;
     let edit = RefEdit {
         name: full_name.to_owned(),
         deref: false,
@@ -78,23 +88,22 @@ pub(crate) fn swap(
         },
     };
     let common = repo.common_dir();
-    let path = common.join(name.as_str());
-    let directory = path.parent().expect("store refs have a parent directory");
+    let path = common.join(DATA_REF);
+    let directory = common.join(STORE_REF_PREFIX.trim_end_matches('/'));
     let lock_path = path.with_added_extension("lock");
-    let move_error = |source| Error::MoveRef { name, source };
-    for attempt in 1.. {
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
         let mut new_parents = Vec::new();
-        for dir in directory.ancestors().take_while(|dir| *dir != common) {
-            if dir
-                .try_exists()
-                .map_err(|source| read_error(full_name, source))?
+        for (dir, parent) in directory.ancestors().zip(directory.ancestors().skip(1)) {
+            if dir == common
+                || dir
+                    .try_exists()
+                    .map_err(|source| read_error(full_name, source))?
             {
                 break;
             }
-            new_parents.push(
-                dir.parent()
-                    .expect("a ref directory is below the common directory"),
-            );
+            new_parents.push(parent);
         }
         match repo
             .refs
@@ -103,7 +112,7 @@ pub(crate) fn swap(
         {
             Ok(prepared) => {
                 // The packed-refs snapshot used by prepare may predate a git pack-refs.
-                let actual = tip(repo, full_name)?;
+                let actual = tip_of(repo, full_name)?;
                 if actual != expected {
                     return Ok(Swap::Stale { actual });
                 }
@@ -114,12 +123,12 @@ pub(crate) fn swap(
                 syncer.flush(&lock_path)?;
                 syncer
                     .rename(&path, || prepared.commit(None))
-                    .map_err(move_error)?;
+                    .map_err(Error::MoveRef)?;
                 // gix may create the ref's directory while preparing the update.
                 for parent in new_parents {
                     syncer.write_out_directory(parent)?;
                 }
-                syncer.flush(directory)?;
+                syncer.flush(&directory)?;
                 return Ok(Swap::Moved);
             }
             Err(source) => {
@@ -127,25 +136,24 @@ pub(crate) fn swap(
                 let mismatch =
                     source.is_conflict() || (expected.is_some() && source.is_not_found());
                 if mismatch {
-                    let actual = tip(repo, full_name)?;
+                    let actual = tip_of(repo, full_name)?;
                     if actual != expected {
                         return Ok(Swap::Stale { actual });
                     }
                 }
                 if attempt == LAST_ATTEMPT || !(mismatch || source.is_retryable()) {
-                    return Err(move_error(source));
+                    return Err(Error::MoveRef(source));
                 }
                 if mismatch
                     && let Err(source) = repo.refs.force_refresh_packed_buffer()
                     && !source.is_not_found()
                 {
-                    return Err(move_error(source));
+                    return Err(Error::MoveRef(source));
                 }
                 thread::sleep(Duration::from_millis(5));
             }
         }
     }
-    unreachable!()
 }
 
 fn read_error(name: &FullNameRef, source: impl std::error::Error + Send + Sync + 'static) -> Error {
@@ -158,7 +166,6 @@ fn read_error(name: &FullNameRef, source: impl std::error::Error + Send + Sync +
 #[cfg(test)]
 mod tests {
     use super::*;
-    use trail_op::EntityType;
     use trail_testkit::Fixture;
 
     #[test]
@@ -167,31 +174,29 @@ mod tests {
         let path = fixture.git_repo("repo");
         let mut repo = gix::open(&path).unwrap();
         repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
-        let name = StoreRef::Entity(EntityType::Task);
+        let name = DATA_REF;
         let expected = object_id(repo.head_id().unwrap().detach()).unwrap();
         fixture.git(&path, &["pack-refs", "--all"]);
         let file = repo.refs.packed_refs_path();
         let original_time = fs::metadata(&file).unwrap().modified().unwrap();
         let packed = repo.refs.cached_packed_buffer().unwrap().unwrap();
-        assert!(packed.try_find(name.as_str()).unwrap().is_none());
+        assert!(packed.try_find(name).unwrap().is_none());
 
-        fixture.git(&path, &["update-ref", name.as_str(), "HEAD"]);
+        fixture.git(&path, &["update-ref", name, "HEAD"]);
         fixture.git(&path, &["pack-refs", "--all"]);
         fs::File::open(file)
             .unwrap()
             .set_modified(original_time)
             .unwrap();
         let packed = repo.refs.cached_packed_buffer().unwrap().unwrap();
-        assert!(packed.try_find(name.as_str()).unwrap().is_none());
-        let full_name = name.as_str().try_into().unwrap();
-        assert_eq!(tip(&repo, full_name).unwrap(), Some(expected));
+        assert!(packed.try_find(name).unwrap().is_none());
+        assert_eq!(tip(&repo, name).unwrap(), Some(expected));
 
         fixture.git(&path, &["commit", "--allow-empty", "-m", "Next commit"]);
         let new = object_id(repo.head_id().unwrap().detach()).unwrap();
         assert_eq!(
             swap(
                 &repo,
-                name,
                 Some(expected),
                 new,
                 &Syncer::new(trail_fsync::Durability::On)
@@ -199,6 +204,6 @@ mod tests {
             .unwrap(),
             Swap::Moved
         );
-        assert_eq!(tip(&repo, full_name).unwrap(), Some(new));
+        assert_eq!(tip(&repo, name).unwrap(), Some(new));
     }
 }

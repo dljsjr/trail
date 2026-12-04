@@ -82,17 +82,18 @@ fn the_first_import_without_a_local_identity_records_both_writes_in_the_index() 
     let edited = &history[1];
     assert_eq!(edited["author"]["id"], identity);
     assert_eq!(edited["source"], "manual_edit");
-    let tasks_tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
-    let identities_tip = trail.git(&["rev-parse", "refs/trail/identities"]);
+    let tasks_tip = trail.git(&["rev-parse", "refs/trail/data"]);
     let index = fs::read_to_string(trail.dir.join(".git/trail/opindex")).unwrap();
     assert!(
         index
             .lines()
             .any(|line| line == format!("I {} {tasks_tip}", edited["id"].as_str().unwrap()))
     );
-    let identity_line = format!("T identity {identities_tip}");
-    let task_line = format!("T task {tasks_tip}");
-    assert!(index.find(&identity_line).unwrap() < index.find(&task_line).unwrap());
+    assert!(
+        index
+            .lines()
+            .any(|line| line == format!("I {identity} {tasks_tip}"))
+    );
 }
 
 #[test]
@@ -132,12 +133,12 @@ fn show_of_a_clean_task_does_not_import_an_edit_to_another_task() {
         .unwrap()
         .replace("title: First", "title: Edited");
     fs::write(&path, text).unwrap();
-    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
 
     let shown = trail.json(&["task", "show", other]);
 
     assert_eq!(shown["title"], "Second");
-    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
     assert_eq!(trail.json(&["task", "show", &key])["title"], "Edited");
 }
 
@@ -161,7 +162,7 @@ fn a_project_show_imports_a_project_file_edit() {
 fn a_hand_edit_cannot_unset_the_required_task_fields() {
     let (trail, key, path) = task_file("First");
     let original = fs::read_to_string(&path).unwrap();
-    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
     for field in ["title", "status", "priority", "reporter", "assignee"] {
         let prefix = format!("{field}: ");
         let line = original
@@ -184,7 +185,7 @@ fn a_hand_edit_cannot_unset_the_required_task_fields() {
             refused.stderr
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
-        assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+        assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
     }
 }
 
@@ -465,8 +466,14 @@ fn a_task_file_that_cites_a_task_whose_key_grew_is_written_again() {
     let template = trail.json(&["task", "show", &key]);
     let template = template["id"].as_str().unwrap().parse().unwrap();
     let store = trail_store::Store::open(trail.backend()).unwrap();
-    let tasks = store.snapshot(EntityType::Task).unwrap();
-    let [peer, twin] = colliding(&tasks.log(template).unwrap().unwrap().records[0]);
+    let tasks = store.snapshot().unwrap();
+    let [peer, twin] = colliding(
+        &tasks
+            .log(EntityType::Task, template)
+            .unwrap()
+            .unwrap()
+            .records[0],
+    );
     append_records(|| trail.backend(), std::slice::from_ref(&peer));
     let peer = peer.entity().to_string();
     let short = trail.json(&["task", "show", &peer])["key"]
@@ -511,8 +518,14 @@ fn a_rejected_edit_of_a_file_whose_key_grew_says_where_the_task_file_is_now() {
     let template = trail.json(&["task", "show", &key]);
     let template = template["id"].as_str().unwrap().parse().unwrap();
     let store = trail_store::Store::open(trail.backend()).unwrap();
-    let tasks = store.snapshot(EntityType::Task).unwrap();
-    let [first, twin] = colliding(&tasks.log(template).unwrap().unwrap().records[0]);
+    let tasks = store.snapshot().unwrap();
+    let [first, twin] = colliding(
+        &tasks
+            .log(EntityType::Task, template)
+            .unwrap()
+            .unwrap()
+            .records[0],
+    );
     append_records(|| trail.backend(), std::slice::from_ref(&first));
     trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
     let first = first.entity().to_string();

@@ -130,7 +130,7 @@ fn sync_rejects_a_remote_change_to_an_unknown_field_before_moving_refs() {
             ours.ok(&["task", "update", &key, "--priority", "HIGH"]);
         }
         let bad = append_unknown_task_field(&theirs, &key);
-        theirs.git(&["push", "origin", "refs/trail/tasks:refs/trail/tasks"]);
+        theirs.git(&["push", "origin", "refs/trail/data:refs/trail/data"]);
         let before = store_refs(&ours, &ours.dir);
 
         let result = ours.run(&["sync"]);
@@ -409,8 +409,8 @@ fn a_foreign_store_refusal_precedes_even_the_hand_edit_import() {
     assert_eq!(fs::read_to_string(file).unwrap(), edited);
     assert!(
         local
-            .git(&["show-ref", "refs/trail-remotes/fork/config"])
-            .contains("refs/trail-remotes/fork/config")
+            .git(&["show-ref", "refs/trail-remotes/fork/data"])
+            .contains("refs/trail-remotes/fork/data")
     );
 }
 
@@ -435,34 +435,32 @@ fn init_then_sync_publishes_config_even_when_there_are_no_tasks_to_push() {
 }
 
 #[test]
-fn a_remote_with_trail_refs_but_no_config_cannot_be_joined_or_overwritten() {
+fn legacy_refs_on_either_side_are_ignored_and_not_published() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     new_task(&local, "Local");
-    local.git(&["push", "origin", "refs/trail/tasks"]);
-    let remote_before = store_refs(&local, &upstream);
-    let local_before = store_refs(&local, &local.dir);
+    local.git(&["push", "origin", "HEAD:refs/trail/tasks"]);
+    local.git(&["update-ref", "refs/trail/projects", "HEAD"]);
+    let old = store_refs(&local, &upstream);
     let fresh = Trail::default();
     fresh.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
 
-    for trail in [&local, &fresh] {
-        let result = trail.run(&["sync", "--push"]);
-        assert_eq!(result.code, 1, "{}", result.stderr);
-        assert!(result.stdout.is_empty());
-        assert!(
-            result
-                .stderr
-                .contains("holds Trail data without Git ref `refs/trail/config`"),
-            "{}",
-            result.stderr
-        );
-    }
-
-    assert_eq!(store_refs(&local, &upstream), remote_before);
-    assert_eq!(store_refs(&local, &local.dir), local_before);
+    let unjoined = fresh.run(&["sync"]);
+    assert_eq!(unjoined.code, 1);
+    assert!(
+        unjoined
+            .stderr
+            .contains("Neither this repository nor Git remote `origin` has Trail data")
+    );
     assert!(store_refs(&fresh, &fresh.dir).is_empty());
-}
 
+    assert_eq!(local.json(&["sync", "--push"])["pushed"], 1);
+    let published = store_refs(&local, &upstream);
+    assert!(!String::from_utf8_lossy(&published).contains("refs/trail/projects"));
+    assert!(published.ends_with(&old));
+    assert_eq!(fresh.json(&["sync"])["joined"], true);
+    assert_eq!(fresh.json(&["task", "list"]).as_array().unwrap().len(), 1);
+}
 #[test]
 fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
     let local = Trail::initialized();
@@ -473,11 +471,11 @@ fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
     assert_eq!(store_refs(&local, &upstream), before);
     local
         .fixture
-        .git(&upstream, &["update-ref", "-d", "refs/trail/tasks"]);
+        .git(&upstream, &["update-ref", "-d", "refs/trail/data"]);
     local.git(&[
         "update-ref",
-        "refs/trail-remotes/origin/tasks",
-        "refs/trail/tasks",
+        "refs/trail-remotes/origin/data",
+        "refs/trail/data",
     ]);
 
     let report = local.json(&["sync", "--push"]);
@@ -542,7 +540,7 @@ fn a_failed_index_save_warns_once_even_when_sync_imports_and_integrates() {
 }
 
 #[test]
-fn adoption_and_fast_forward_record_tips_in_dependency_order() {
+fn adoption_and_fast_forward_record_the_store_tip() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
@@ -558,28 +556,20 @@ fn adoption_and_fast_forward_record_tips_in_dependency_order() {
         .lines()
         .filter_map(|line| line.strip_prefix("T "))
         .collect();
-    assert_eq!(
-        tips.iter()
-            .map(|line| line.split_whitespace().next().unwrap())
-            .collect::<Vec<_>>(),
-        ["identity", "project", "task"]
-    );
+    let tip = local.git(&["rev-parse", "refs/trail/data"]);
+    assert_eq!(tips, [&tip]);
     local.ok(&["task", "update", &task, "--priority", "HIGH"]);
     local.ok(&["sync", "--push"]);
-    let expected = local.git(&["rev-parse", "refs/trail/tasks"]);
+    let expected = local.git(&["rev-parse", "refs/trail/data"]);
 
     fresh.ok(&["sync", "--push"]);
 
     let index = fs::read_to_string(index).unwrap();
-    assert!(
-        index
-            .lines()
-            .any(|line| line == format!("T task {expected}"))
-    );
+    assert!(index.lines().any(|line| line == format!("T {expected}")));
 }
 
 #[test]
-fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
+fn a_rejected_push_reports_the_race_and_does_not_retry() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
@@ -588,17 +578,16 @@ fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
     rival.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
     rival.ok(&["sync", "--push"]);
     rival.ok(&["task", "update", &task, "--desc", "Rival change"]);
-    rival.git(&["push", "origin", "refs/trail/tasks:refs/race/tasks"]);
-    let rival_tip = rival.git(&["rev-parse", "refs/trail/tasks"]);
+    rival.git(&["push", "origin", "refs/trail/data:refs/race/tasks"]);
+    let rival_tip = rival.git(&["rev-parse", "refs/trail/data"]);
     local.ok(&["task", "update", &task, "--priority", "HIGH"]);
     local.ok(&["project", "create", "EXTRA", "--name", "Extra"]);
-    let project_tip = local.git(&["rev-parse", "refs/trail/projects"]);
     let calls = local.fixture.root().join("calls");
     let hook = local.fixture.root().join("receive");
     executable(
         &hook,
         &format!(
-            "printf 'push\\n' >> '{}'\ngit --git-dir=\"$1\" update-ref refs/trail/tasks {rival_tip}\nexec git receive-pack \"$@\"",
+            "printf 'push\\n' >> '{}'\ngit --git-dir=\"$1\" update-ref refs/trail/data {rival_tip}\nexec git receive-pack \"$@\"",
             calls.display()
         ),
     );
@@ -607,10 +596,6 @@ fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
         "remote.origin.receivepack",
         hook.to_str().unwrap(),
     ]);
-    executable(
-        &upstream.join("hooks/pre-receive"),
-        "echo 'Accepted the project update' >&2",
-    );
 
     let result = local.run(&["-f", "json", "sync", "--push"]);
 
@@ -619,22 +604,15 @@ fn a_partly_rejected_push_reports_what_shared_and_does_not_retry() {
     assert_eq!(
         result.stderr,
         concat!(
-            "Error: Git remote `origin` didn't accept all Trail changes\n",
-            "Caused by:\n",
-            "1: Git ref `refs/trail/tasks`: [rejected] (fetch first)\n",
-            "2: remote: Accepted the project update\n",
-            "Shared Git ref `refs/trail/projects`.\n",
+            "Error: Git remote `origin` didn't accept the Trail changes\n",
+            "Caused by: Git ref `refs/trail/data`: [rejected] (fetch first)\n",
             "Hint: Git remote `origin` changed. Run `trail sync origin --push` to bring in its changes and share yours.\n",
         )
     );
     assert_eq!(fs::read_to_string(calls).unwrap(), "push\n");
     let after = String::from_utf8(store_refs(&local, &upstream)).unwrap();
     assert!(
-        after.contains(&format!("refs/trail/tasks {rival_tip}")),
-        "{after}"
-    );
-    assert!(
-        after.contains(&format!("refs/trail/projects {project_tip}")),
+        after.contains(&format!("refs/trail/data {rival_tip}")),
         "{after}"
     );
 }
@@ -680,7 +658,7 @@ fn a_remote_hook_refusal_keeps_the_servers_reason_instead_of_a_retry_hint() {
     assert!(
         result
             .stderr
-            .contains("Git ref `refs/trail/config`: [remote rejected] (pre-receive hook declined)"),
+            .contains("Git ref `refs/trail/data`: [remote rejected] (pre-receive hook declined)"),
         "{}",
         result.stderr
     );
@@ -703,7 +681,7 @@ fn a_fast_forward_cant_bring_a_history_of_the_wrong_type() {
     theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
     theirs.ok(&["sync"]);
     let store = trail_store::Store::open(theirs.backend()).unwrap();
-    let mut logs = store.snapshot(EntityType::Project).unwrap().logs().unwrap();
+    let mut logs = store.snapshot().unwrap().logs(EntityType::Project).unwrap();
     let log = logs.pop().unwrap();
     let create = log.records[0].id();
     trail_testkit::replace_log(&theirs.backend(), EntityType::Task, log.entity, log.records);
@@ -711,7 +689,7 @@ fn a_fast_forward_cant_bring_a_history_of_the_wrong_type() {
         "push",
         "--quiet",
         "origin",
-        "refs/trail/tasks:refs/trail/tasks",
+        "refs/trail/data:refs/trail/data",
     ]);
     let before = store_refs(&ours, &ours.dir);
 
@@ -759,7 +737,7 @@ fn a_merge_cant_bring_a_change_written_for_another_item() {
         "push",
         "--quiet",
         "origin",
-        "refs/trail/tasks:refs/trail/tasks",
+        "refs/trail/data:refs/trail/data",
     ]);
     let before = store_refs(&ours, &ours.dir);
 
@@ -801,7 +779,7 @@ fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
         "push",
         "--quiet",
         "origin",
-        "refs/trail/tasks:refs/trail/tasks",
+        "refs/trail/data:refs/trail/data",
     ]);
     let local_before = store_refs(&ours, &ours.dir);
     let remote_before = store_refs(&ours, &upstream);
@@ -843,7 +821,7 @@ fn sync_records_and_indexes_the_conflict_found_in_a_two_sided_merge() {
         .find(|change| change["op"] == "conflict")
         .unwrap();
     assert_eq!(conflict["source"], "merge");
-    let tip = ours.git(&["rev-parse", "refs/trail/tasks"]);
+    let tip = ours.git(&["rev-parse", "refs/trail/data"]);
     let id = conflict["id"].as_str().unwrap();
     let index = fs::read_to_string(ours.dir.join(".git/trail/opindex")).unwrap();
     assert!(index.lines().any(|line| line == format!("I {id} {tip}")));

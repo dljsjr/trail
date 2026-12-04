@@ -174,7 +174,7 @@ fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> 
 }
 
 pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {
-    Ok(DisplayKeys::new(&state.key_entries(), state.min_key_length()).resolve_task(reference)?)
+    Ok(DisplayKeys::new(&state.key_entries()).resolve_task(reference)?)
 }
 
 fn take_task(view: StoreView, id: EntityId) -> Result<TaskView, Error> {

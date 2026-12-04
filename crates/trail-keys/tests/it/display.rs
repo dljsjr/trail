@@ -15,7 +15,7 @@ fn keys_ten_thousand_tasks_quickly() {
             legacy_keys: &[],
         })
         .collect();
-    let display = DisplayKeys::new(&tasks, 4.try_into().unwrap());
+    let display = DisplayKeys::new(&tasks);
 
     let start = Instant::now();
     let keys = display.display_keys();
@@ -32,7 +32,7 @@ fn keys_ten_thousand_tasks_quickly() {
 fn skips_every_prefix_another_tasks_legacy_keys_reserve() {
     let project = "APP".parse().unwrap();
     let first = TaskKeyEntry {
-        legacy_keys: &["APP-abc".to_owned()],
+        legacy_keys: &["APP-abcd".to_owned()],
         ..task("abcdx1", &project)
     };
     let first_id = first.id;
@@ -41,16 +41,16 @@ fn skips_every_prefix_another_tasks_legacy_keys_reserve() {
         TaskKeyEntry {
             id: id("b"),
             project_key: None,
-            legacy_keys: &["APP-abc".to_owned(), "APP-abcd".to_owned()],
+            legacy_keys: &["APP-abcd".to_owned(), "APP-abcdx".to_owned()],
         },
     ];
     assert_eq!(
-        DisplayKeys::new(&tasks[..1], 3.try_into().unwrap()).display_keys()[&first_id],
-        "APP-abc"
+        DisplayKeys::new(&tasks[..1]).display_keys()[&first_id],
+        "APP-abcd"
     );
     assert_eq!(
-        DisplayKeys::new(&tasks, 3.try_into().unwrap()).display_keys()[&first_id],
-        "APP-abcdx"
+        DisplayKeys::new(&tasks).display_keys()[&first_id],
+        "APP-abcdx1"
     );
 }
 
@@ -64,7 +64,7 @@ fn shows_the_full_id_when_the_project_is_missing() {
     let task = tasks[0].id;
 
     assert_eq!(
-        DisplayKeys::new(&tasks, 3.try_into().unwrap()).display_keys()[&task],
+        DisplayKeys::new(&tasks).display_keys()[&task],
         task.to_string()
     );
 }
@@ -91,12 +91,12 @@ fn shows_the_shortest_unique_prefix_among_tasks_with_the_same_project_key() {
     let first = tasks[0].id;
 
     assert_eq!(
-        DisplayKeys::new(&tasks[..1], 3.try_into().unwrap()).display_keys()[&first],
-        "APP-abc"
+        DisplayKeys::new(&tasks[..1]).display_keys()[&first],
+        "APP-abcd"
     );
-    let keys = DisplayKeys::new(&tasks, 3.try_into().unwrap()).display_keys();
+    let keys = DisplayKeys::new(&tasks).display_keys();
     assert_eq!(keys[&first], "APP-abcdx1");
-    assert_eq!(keys[&tasks[1].id], "APP-q00");
+    assert_eq!(keys[&tasks[1].id], "APP-q000");
     assert_eq!(keys[&tasks[2].id], "APP-abcdx2");
-    assert_eq!(keys[&tasks[3].id], "BUG-abc");
+    assert_eq!(keys[&tasks[3].id], "BUG-abcd");
 }

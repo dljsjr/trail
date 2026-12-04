@@ -16,7 +16,7 @@ fn named<'a>(prefix: &str, name: &'a str, aliases: &[&'a str]) -> IdentityNames<
 }
 
 fn identities(known: Vec<IdentityNames<'_>>) -> Identities<'_> {
-    Identities::new(known, Default::default())
+    Identities::new(known)
 }
 
 #[test]

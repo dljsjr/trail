@@ -14,5 +14,4 @@ layer = "storage"
 thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-name-grammar = { path = "../trail-name-grammar" }
-trail-object-id = { path = "../trail-object-id" }
 trail-op = { path = "../trail-op" }

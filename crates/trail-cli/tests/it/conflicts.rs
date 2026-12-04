@@ -247,8 +247,8 @@ fn resolve_priority(task: &Item, id: OpId, value: &str) -> Record {
 
 fn records(trail: &Trail, ty: EntityType, id: EntityId) -> Vec<Record> {
     let store = trail_store::Store::open(trail.backend()).unwrap();
-    let snapshot = store.snapshot(ty).unwrap();
-    snapshot.log(id).unwrap().unwrap().records
+    let snapshot = store.snapshot().unwrap();
+    snapshot.log(ty, id).unwrap().unwrap().records
 }
 
 fn replace_block(text: &str, label: &str, plain: &str) -> String {
@@ -750,7 +750,7 @@ fn a_hand_edit_inside_a_body_conflict_is_rejected_without_writing_a_change() {
     let edited = written.replace("\nBody side one\n", "\nChanged inside the block\n");
     assert_ne!(edited, written);
     std::fs::write(&path, &edited).unwrap();
-    let before = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
 
     let run = trail.run(&["task", "show", &task.key]);
 
@@ -763,7 +763,7 @@ fn a_hand_edit_inside_a_body_conflict_is_rejected_without_writing_a_change() {
     let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
     assert_eq!(std::fs::read_to_string(saved).unwrap(), edited);
     assert_eq!(std::fs::read_to_string(path).unwrap(), written);
-    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), before);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
 }
 
 #[test]

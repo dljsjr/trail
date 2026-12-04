@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use gix::{bstr::ByteSlice, refspec::RefSpec};
-use trail_layout::{RemoteName, STORE_REF_PREFIX};
+use trail_layout::{DATA_REF, RemoteName};
 
 use crate::Error;
 
@@ -31,7 +31,7 @@ impl ConfiguredRemote {
         for spec in &self.fetch_refspecs {
             let spec = spec.to_ref();
             if let (Some(source), Some(destination)) = (spec.source(), spec.destination())
-                && sources_trail_refs(source)
+                && sources_data_ref(source)
                 && !destination.starts_with(prefix.as_bytes())
             {
                 return Err(Error::PushTrackingRefspec {
@@ -82,10 +82,12 @@ pub(crate) fn remote(
     })
 }
 
-fn sources_trail_refs(source: &[u8]) -> bool {
-    let trail = STORE_REF_PREFIX.as_bytes();
+fn sources_data_ref(source: &[u8]) -> bool {
+    let reference = DATA_REF.as_bytes();
     match source.find_byte(b'*') {
-        Some(star) => source[..star].starts_with(trail) || trail.starts_with(&source[..star]),
-        None => source.starts_with(trail),
+        Some(star) => reference
+            .strip_prefix(&source[..star])
+            .is_some_and(|rest| rest.ends_with(&source[star + 1..])),
+        None => source == reference,
     }
 }

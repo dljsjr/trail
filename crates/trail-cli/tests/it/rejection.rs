@@ -281,7 +281,7 @@ fn a_manifest_that_names_a_missing_commit_is_not_used() {
     let (key, path) = new_task(&trail, "First");
     let manifest = manifest_file(&trail);
     let mut recorded = manifest.load().unwrap().unwrap();
-    recorded.tips.tasks = Some([0xff; 20].into());
+    recorded.tip = [0xff; 20].into();
     manifest.save(&recorded).unwrap();
     let edited = replace(&path, "title: First", "title: Unexplained");
 
@@ -296,10 +296,7 @@ fn a_manifest_that_names_a_missing_commit_is_not_used() {
     );
     let [saved] = saved_copies(&trail).try_into().unwrap();
     assert_eq!(fs::read_to_string(saved).unwrap(), edited);
-    assert_ne!(
-        manifest.load().unwrap().unwrap().tips.tasks,
-        Some([0xff; 20].into())
-    );
+    assert_ne!(manifest.load().unwrap().unwrap().tip, [0xff; 20].into());
     trail.ok(&["task", "update", &key, "--priority", "HIGH"]);
 }
 
@@ -313,7 +310,7 @@ fn a_recorded_commit_that_is_damaged_stops_the_command() {
     let directory = trail.dir.join(".git/objects/ee");
     fs::create_dir_all(&directory).unwrap();
     fs::write(directory.join(&damaged[2..]), "not an object").unwrap();
-    recorded.tips.tasks = Some(damaged.parse().unwrap());
+    recorded.tip = damaged.parse().unwrap();
     manifest.save(&recorded).unwrap();
     let edited = replace(&path, "title: First", "title: Unexplained");
 
@@ -323,10 +320,7 @@ fn a_recorded_commit_that_is_damaged_stops_the_command() {
     assert!(run.stderr.contains(&damaged), "{}", run.stderr);
     assert_eq!(saved_copies(&trail), Vec::<PathBuf>::new());
     assert_eq!(fs::read_to_string(&path).unwrap(), edited);
-    assert_eq!(
-        manifest.load().unwrap().unwrap().tips.tasks,
-        recorded.tips.tasks
-    );
+    assert_eq!(manifest.load().unwrap().unwrap().tip, recorded.tip);
 }
 
 #[test]

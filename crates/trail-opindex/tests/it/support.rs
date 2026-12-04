@@ -3,9 +3,7 @@
 use std::path::PathBuf;
 
 use trail_backend_gix::{CommitMeta, Git, Swap};
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
-use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::{
     CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
@@ -35,14 +33,7 @@ impl History {
     pub fn new() -> Self {
         let fixture = Fixture::new();
         let repository = fixture.git_repo("repo");
-        let store = Store::init(
-            open(&repository),
-            MinKeyLength::default(),
-            &META,
-            |_| {},
-            &mut (),
-        )
-        .unwrap();
+        let store = Store::init(open(&repository), &META, |_| {}, &mut ()).unwrap();
         Self {
             fixture,
             repository,
@@ -59,7 +50,7 @@ impl History {
     }
 
     pub fn tip(&self) -> Id {
-        self.store.tip(StoreRef::Entity(TASKS)).unwrap().unwrap()
+        self.store.tip().unwrap()
     }
 
     /// Creates a task in a commit of its own.
@@ -80,8 +71,8 @@ impl History {
         observer: &mut dyn RefObserver,
     ) -> Vec<Record> {
         let lock = self.store.lock(|_| {}).unwrap();
-        let mut txn = lock.txn(TASKS).unwrap();
-        let records = txn.append(task, changes.to_vec()).unwrap().to_vec();
+        let mut txn = lock.txn().unwrap();
+        let records = txn.append(TASKS, task, changes.to_vec()).unwrap().to_vec();
         txn.commit(&META, observer).unwrap();
         records
     }
@@ -90,9 +81,9 @@ impl History {
     pub fn reset(&self, commit: Id) {
         let backend = open(&self.repository);
         let guard = backend.lock(|_| {}).unwrap();
-        let name = StoreRef::Entity(TASKS);
-        let old = backend.tip(name).unwrap();
-        let swap = backend.compare_and_swap(&guard, name, old, commit).unwrap();
+
+        let old = backend.tip().unwrap();
+        let swap = backend.compare_and_swap(&guard, old, commit).unwrap();
         assert_eq!(swap, Swap::Moved);
     }
 }

@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
 
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
-use trail_layout::Tips;
+use trail_object_id::ObjectId;
 use trail_one_line::{OneLine, Title};
 use trail_op::Timestamp;
 use trail_payload::RelationType;
@@ -79,6 +78,5 @@ pub struct ProjectView {
 pub struct StoreView {
     pub tasks: Vec<TaskView>,
     pub projects: Vec<ProjectView>,
-    pub min_key_length: MinKeyLength,
-    pub tips: Tips,
+    pub tip: ObjectId,
 }

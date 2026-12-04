@@ -1,6 +1,6 @@
 mod push;
 
-pub use push::{PushRef, PushReport, Rejection, push};
+pub use push::{PushReport, PushStatus, Rejection, push};
 
 use std::{
     fmt, io,
@@ -45,6 +45,10 @@ pub enum Error {
     },
     #[error("`git push` reported an unexpected ref status: {}", String::from_utf8_lossy(.0).escape_debug())]
     UnexpectedPushStatus(Vec<u8>),
+    #[error("`git push` didn't report a status for Trail data")]
+    MissingPushStatus,
+    #[error("`git push` reported more than one status for Trail data")]
+    ExtraPushStatus,
 }
 
 impl Recover for Error {
@@ -56,7 +60,9 @@ impl Recover for Error {
             | Self::Remote(_)
             | Self::PushSpawn { .. }
             | Self::PushFailed { .. }
-            | Self::UnexpectedPushStatus(_) => None,
+            | Self::UnexpectedPushStatus(_)
+            | Self::MissingPushStatus
+            | Self::ExtraPushStatus => None,
         }
     }
 }

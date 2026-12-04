@@ -6,7 +6,6 @@ pub use sync::sync;
 use trail_commands::{Diagnostics, IdentityConfig, Session, TaskFiles};
 
 use trail_backend_gix::Git;
-use trail_config::MinKeyLength;
 use trail_fsync::Durability;
 use trail_git_config::{GitConfig, Settings};
 use trail_id::EntityId;
@@ -25,7 +24,7 @@ pub enum Error {
     GitConfig(#[from] trail_git_config::Error),
     #[error(transparent)]
     Transport(#[from] trail_transport::Error),
-    #[error("Git remote `{remote}` didn't accept all Trail changes")]
+    #[error("Git remote `{remote}` didn't accept the Trail changes")]
     PushRejected {
         remote: trail_layout::RemoteName,
         report: trail_transport::PushReport,
@@ -97,15 +96,20 @@ pub fn open<R: TaskFiles>(
 
 pub fn init<R: TaskFiles>(
     checked: Checked,
-    minimum: MinKeyLength,
     task_files: R,
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
 ) -> Result<GitSession<R>, Error> {
     let recorder = recorder(&checked, &diagnostics);
     let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
-    let session = Session::init(backend, clone, task_files, minimum, diagnostics, schema)?;
-    Ok(session.observing(recorder))
+    Ok(Session::init(
+        backend,
+        clone,
+        task_files,
+        diagnostics,
+        schema,
+        recorder,
+    )?)
 }
 
 fn recorder(checked: &Checked, diagnostics: &Rc<dyn Diagnostics>) -> Box<Recorder> {

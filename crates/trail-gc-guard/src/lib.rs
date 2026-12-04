@@ -15,7 +15,7 @@ use rustix::{
     process::{Pid, test_kill_process},
 };
 use trail_backend_gix::{Git, Guard};
-use trail_layout::StoreRef;
+use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
 use trail_recovery::{Recover, Recovery};
 
@@ -29,9 +29,9 @@ pub enum Error {
     #[error(transparent)]
     Backend(#[from] trail_backend_gix::Error),
     #[error(
-        "Your change was lost because something else moved Git ref `{name}` while Trail was saving it"
+        "Your change was lost because something else moved Git ref `{DATA_REF}` while Trail was saving it"
     )]
-    Lost { name: StoreRef },
+    Lost,
     #[error("Couldn't confirm your change")]
     StillRunning {
         path: PathBuf,
@@ -50,7 +50,7 @@ impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
             Self::Backend(error) => error.recovery(),
-            Self::Lost { .. } | Self::StillRunning { .. } | Self::GcPid { .. } => None,
+            Self::Lost | Self::StillRunning { .. } | Self::GcPid { .. } => None,
         }
     }
 }
@@ -105,21 +105,16 @@ impl Display for Gc {
 pub fn confirm(
     backend: &Git,
     guard: &Guard,
-    name: StoreRef,
     new: ObjectId,
     waiting: &dyn Fn(&dyn Display),
 ) -> Result<(), Error> {
     wait(&backend.gc_pid(), LIMIT, waiting)?;
     backend.read_back(guard, new)?;
-    let held = match backend.tip(name)? {
+    let held = match backend.tip()? {
         Some(tip) => backend.is_ancestor(new, tip)?,
         None => false,
     };
-    if held {
-        Ok(())
-    } else {
-        Err(Error::Lost { name })
-    }
+    if held { Ok(()) } else { Err(Error::Lost) }
 }
 
 /// Waits while the gc that holds `path` now still does. A gc that takes the
@@ -324,9 +319,7 @@ mod tests {
     #[test]
     fn a_failed_confirmation_has_the_class_of_the_backend_error_behind_it() {
         let bug = Error::from(trail_backend_gix::Error::Mode(0o100755));
-        let lost = Error::Lost {
-            name: StoreRef::Config,
-        };
+        let lost = Error::Lost;
 
         assert_eq!(bug.recovery(), Some(Recovery::Bug));
         assert_eq!(lost.recovery(), None);

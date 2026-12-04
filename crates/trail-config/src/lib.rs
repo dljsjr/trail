@@ -1,8 +1,7 @@
 use serde::{Deserialize, de::IgnoredAny};
-use trail_jcs::{Number, Object, Value, canonicalize_object, parse_canonical};
+use trail_jcs::{Value, parse_canonical};
 use trail_layout::RemoteName;
 use trail_nonce::Nonce;
-use trail_object_id::ObjectId;
 
 const FORMAT: u64 = 1;
 pub const FILE_NAME: &[u8] = b"config.json";
@@ -16,75 +15,23 @@ impl PushPermit {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum ConfigMatch {
-    Same(PushPermit),
-    /// The remote has no Trail refs. A push of local data must include its config.
-    Empty(PushPermit),
-    /// Validate this tracking config commit before adopting it locally.
-    Join(ObjectId),
-    NoStore,
-}
-
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum ConfigMismatch {
-    #[error("The Git remote holds different Trail data")]
-    ForeignStore,
-    #[error("The Git remote holds Trail data without Git ref `refs/trail/config`")]
-    MissingRemoteConfig,
-}
+#[error("The Git remote holds different Trail data")]
+pub struct ConfigMismatch;
 
 pub fn compare(
     remote: &RemoteName,
-    local: Option<ObjectId>,
-    tracking: Option<ObjectId>,
-    has_non_config_refs: bool,
-) -> Result<ConfigMatch, ConfigMismatch> {
-    match (local, tracking) {
-        (Some(local), Some(tracking)) if local == tracking => {
-            Ok(ConfigMatch::Same(PushPermit(remote.clone())))
-        }
-        (Some(_), Some(_)) => Err(ConfigMismatch::ForeignStore),
-        (None, Some(tracking)) => Ok(ConfigMatch::Join(tracking)),
-        (_, None) if has_non_config_refs => Err(ConfigMismatch::MissingRemoteConfig),
-        (Some(_), None) => Ok(ConfigMatch::Empty(PushPermit(remote.clone()))),
-        (None, None) => Ok(ConfigMatch::NoStore),
+    local: Config,
+    tracking: Option<Config>,
+) -> Result<PushPermit, ConfigMismatch> {
+    if tracking.is_some_and(|tracking| local != tracking) {
+        return Err(ConfigMismatch);
     }
+    Ok(PushPermit(remote.clone()))
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MinKeyLength(u8);
-
-impl MinKeyLength {
-    pub fn get(self) -> u8 {
-        self.0
-    }
-}
-
-impl Default for MinKeyLength {
-    fn default() -> Self {
-        Self(4)
-    }
-}
-
-impl TryFrom<u8> for MinKeyLength {
-    type Error = KeyLengthError;
-
-    fn try_from(value: u8) -> Result<Self, Self::Error> {
-        (1..=12)
-            .contains(&value)
-            .then_some(Self(value))
-            .ok_or(KeyLengthError)
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("The minimum key length must be a whole number from 1 to 12")]
-pub struct KeyLengthError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
-    pub min_key_length: MinKeyLength,
     pub store: Nonce,
 }
 
@@ -93,25 +40,12 @@ pub struct Config {
 struct Wire {
     #[serde(rename = "format")]
     _format: IgnoredAny,
-    min_key_length: u64,
     store: String,
 }
 
 impl Config {
     pub fn encode(self) -> Vec<u8> {
-        let integer = |n| Value::Number(Number::from_safe_integer(n).unwrap());
-        let object = Object::new([
-            ("format".to_owned(), integer(FORMAT)),
-            (
-                "min_key_length".to_owned(),
-                integer(self.min_key_length.get().into()),
-            ),
-            ("store".to_owned(), Value::String(self.store.to_string())),
-        ])
-        .expect("config member names are distinct");
-        let mut bytes = canonicalize_object(&object).expect("config has no nested objects");
-        bytes.push(b'\n');
-        bytes
+        format!("{{\"format\":{FORMAT},\"store\":\"{}\"}}\n", self.store).into_bytes()
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
@@ -128,10 +62,7 @@ impl Config {
             _ => return Err(Error::Member("format")),
         }
         let wire = serde_json::from_slice::<Wire>(json).map_err(trail_jcs::Error::Decode)?;
-        let min_key_length =
-            MinKeyLength::try_from(u8::try_from(wire.min_key_length).map_err(|_| KeyLengthError)?)?;
         Ok(Self {
-            min_key_length,
             store: wire.store.parse()?,
         })
     }
@@ -151,6 +82,4 @@ pub enum Error {
     Member(&'static str),
     #[error("Key `store` in config.json isn't valid")]
     Nonce(#[from] trail_nonce::ParseNonceError),
-    #[error("Key `min_key_length` in config.json isn't valid")]
-    KeyLength(#[from] KeyLengthError),
 }

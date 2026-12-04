@@ -8,8 +8,8 @@ fn every_write_is_recorded_in_the_index_of_the_repository() {
     trail.ok(&["task", "create", "-p", "APP", "-t", "First"]);
 
     let index = std::fs::read_to_string(trail.dir.join(".git/trail/opindex")).unwrap();
-    for name in ["tasks", "projects", "identities"] {
-        let tip = trail.git(&["rev-parse", &format!("refs/trail/{name}")]);
+    for name in trail.git(&["rev-list", "refs/trail/data"]).lines() {
+        let tip = name;
         assert!(
             index
                 .lines()
@@ -23,6 +23,7 @@ fn every_write_is_recorded_in_the_index_of_the_repository() {
 fn an_index_that_cannot_be_saved_is_a_warning_and_the_write_goes_on() {
     let trail = Trail::initialized();
     let index = trail.dir.join(".git/trail/opindex");
+    std::fs::remove_file(&index).unwrap();
     std::fs::create_dir_all(&index).unwrap();
 
     let run = trail.run(&["project", "create", "APP", "--name", "App"]);

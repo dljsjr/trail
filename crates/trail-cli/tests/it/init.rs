@@ -43,7 +43,14 @@ fn the_first_change_records_the_new_identity_in_a_plain_commit_message() {
 
     let log = trail
         .fixture
-        .git(&trail.dir, &["log", "--format=%s", "refs/trail/identities"]);
+        .git(&trail.dir, &["log", "--format=%s", "refs/trail/data"]);
 
-    assert_eq!(String::from_utf8(log.stdout).unwrap(), "Create identity\n");
+    assert_eq!(
+        String::from_utf8(log.stdout).unwrap(),
+        "Create project\nInitialize Trail\n"
+    );
+    assert_eq!(
+        trail.git(&["ls-tree", "--name-only", "refs/trail/data"]),
+        "config.json\nidentity\nproject"
+    );
 }

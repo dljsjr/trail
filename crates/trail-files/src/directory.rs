@@ -9,7 +9,7 @@ use trail_commands::{
 };
 use trail_file_manifest::{FileEntry, Hash, Intended, Manifest, ManifestFile, TaskPath};
 use trail_id::EntityId;
-use trail_layout::Tips;
+use trail_object_id::ObjectId;
 use trail_repository::Checked;
 use trail_views::StoreView;
 
@@ -160,7 +160,7 @@ impl Target {
                 .filter(|manifest| {
                     manifest.files.contains_key(path) && !manifest.intended.contains_key(path)
                 })
-                .map(|manifest| manifest.tips);
+                .map(|manifest| manifest.tip);
             changed.push(EditedFile {
                 relative: path.to_owned(),
                 entity,
@@ -170,7 +170,7 @@ impl Target {
         }
         Ok(HandEdits {
             directory: self.tasks_dir.clone(),
-            recorded_tips: manifest.map(|manifest| manifest.tips),
+            recorded_tip: manifest.map(|manifest| manifest.tip),
             changed,
         })
     }
@@ -185,10 +185,10 @@ impl Target {
         checked: Vec<CheckedFile>,
     ) -> Result<Vec<RejectedEdit>, Error> {
         let contents = format_contents(view)?;
-        let tips = view.tips;
+        let tip = view.tip;
         let previous = self.manifest.load()?;
         let first_write = previous.is_none();
-        let old = previous.unwrap_or_else(empty_manifest);
+        let old = previous.unwrap_or_else(|| empty_manifest(tip));
         let mut rejected = Vec::new();
         let mut examined = BTreeMap::new();
         let mut owners = BTreeMap::new();
@@ -210,7 +210,7 @@ impl Target {
         if !first_write
             && plan.to_write.is_empty()
             && plan.removed.is_empty()
-            && tips == old.tips
+            && tip == old.tip
             && old.intended.is_empty()
         {
             return Ok(rejected);
@@ -255,7 +255,7 @@ impl Target {
             );
         }
         self.manifest.save(&Manifest {
-            tips,
+            tip,
             intended: BTreeMap::new(),
             files,
         })?;
@@ -482,9 +482,9 @@ struct Plan<'a> {
     removed: BTreeSet<&'a str>,
 }
 
-fn empty_manifest() -> Manifest {
+fn empty_manifest(tip: ObjectId) -> Manifest {
     Manifest {
-        tips: Tips::default(),
+        tip,
         intended: BTreeMap::new(),
         files: BTreeMap::new(),
     }

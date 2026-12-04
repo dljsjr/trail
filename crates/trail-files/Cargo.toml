@@ -12,11 +12,10 @@ layer = "domain"
 
 [dependencies]
 trail-views = { path = "../trail-views" }
-trail-layout = { path = "../trail-layout" }
+trail-object-id = { path = "../trail-object-id" }
 thiserror.workspace = true
 trail-atomic-write = { path = "../trail-atomic-write" }
 trail-commands = { path = "../trail-commands" }
-trail-config = { path = "../trail-config" }
 trail-repository = { path = "../trail-repository" }
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }

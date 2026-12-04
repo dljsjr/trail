@@ -3,7 +3,7 @@ use std::fs;
 use trail_opindex::{Recorder, SaveError};
 use trail_testkit::merge_commit;
 
-use crate::support::{History, TASKS, body, open};
+use crate::support::{History, body, open};
 
 fn read(history: &History) -> String {
     fs::read_to_string(history.index_path()).unwrap()
@@ -93,13 +93,13 @@ fn a_movement_of_a_ref_is_walked_and_saved_as_it_happens() {
     // Adopted: the index has never seen the ref.
     let mut index = history.index();
     let task = history.create().entity();
-    index.moved(&history.store, TASKS, history.tip()).unwrap();
+    index.moved(&history.store, history.tip()).unwrap();
     // Moved forward by two commits at once.
     history.change(task, &["a"]);
     let between = history.tip().to_string();
     history.change(task, &["b"]);
 
-    index.moved(&history.store, TASKS, history.tip()).unwrap();
+    index.moved(&history.store, history.tip()).unwrap();
 
     let saved = read(&history);
     assert!(lines_about(&saved, &between) > 0, "{saved}");
@@ -118,7 +118,7 @@ fn a_movement_that_leaves_the_indexed_commit_behind_rebuilds_the_index() {
     history.reset(base);
     history.change(task, &["kept"]);
 
-    index.moved(&history.store, TASKS, history.tip()).unwrap();
+    index.moved(&history.store, history.tip()).unwrap();
 
     assert_eq!(lines_about(&read(&history), &abandoned), 0);
     assert_eq!(read(&history), rebuilt(&history));
@@ -134,7 +134,7 @@ fn a_clean_merge_introduces_nothing() {
     history.reset(base);
     history.change(task, &["right"]);
 
-    let merge = merge_commit(|| open(&history.repository), TASKS, left, &[]);
+    let merge = merge_commit(|| open(&history.repository), left, &[]);
     history.index();
 
     let introductions = read(&history)

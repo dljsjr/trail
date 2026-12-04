@@ -8,7 +8,6 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use trail_id::EntityId;
-use trail_layout::Tips;
 use trail_object_id::ObjectId;
 
 use crate::{FileEntry, Hash, Intended, Manifest, TaskPath};
@@ -55,21 +54,10 @@ impl<'de, T: FromStr<Err: Display>> Deserialize<'de> for Text<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredManifest {
-    tips: StoredTips,
+    tip: Text<ObjectId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     intended: Vec<StoredIntended>,
     files: Vec<StoredFile>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredTips {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    identities: Option<Text<ObjectId>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tasks: Option<Text<ObjectId>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    projects: Option<Text<ObjectId>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -93,7 +81,7 @@ struct StoredFile {
 
 pub(crate) fn encode(manifest: &Manifest) -> Result<Vec<u8>, serde_json::Error> {
     let stored = StoredManifest {
-        tips: stored_tips(&manifest.tips),
+        tip: Text(manifest.tip),
         intended: manifest
             .intended
             .iter()
@@ -166,7 +154,7 @@ fn read(stored: StoredManifest) -> Option<Manifest> {
         (file.path.0, entry)
     }))?;
     Some(Manifest {
-        tips: tips(stored.tips),
+        tip: stored.tip.0,
         intended,
         files,
     })
@@ -180,20 +168,4 @@ fn by_path<T>(items: impl Iterator<Item = (TaskPath, T)>) -> Option<BTreeMap<Tas
         }
     }
     Some(files)
-}
-
-fn stored_tips(tips: &Tips) -> StoredTips {
-    StoredTips {
-        identities: tips.identities.map(Text),
-        tasks: tips.tasks.map(Text),
-        projects: tips.projects.map(Text),
-    }
-}
-
-fn tips(stored: StoredTips) -> Tips {
-    Tips {
-        identities: stored.identities.map(|tip| tip.0),
-        tasks: stored.tasks.map(|tip| tip.0),
-        projects: stored.projects.map(|tip| tip.0),
-    }
 }

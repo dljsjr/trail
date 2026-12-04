@@ -147,8 +147,13 @@ fn task_create_prints_the_new_task_in_json_with_every_option_applied() {
         json!({"id": assignee.to_string(), "name": "UNASSIGNED"})
     );
     let store = trail_store::Store::open(trail.backend()).unwrap();
-    let identities = store.snapshot(trail_op::EntityType::Identity).unwrap();
-    assert!(identities.log(assignee).unwrap().is_none());
+    let identities = store.snapshot().unwrap();
+    assert!(
+        identities
+            .log(trail_op::EntityType::Identity, assignee)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(task["reporter"]["name"], "Test User");
     assert!(task["key"].as_str().unwrap().starts_with("APP-"));
 }

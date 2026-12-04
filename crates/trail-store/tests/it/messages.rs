@@ -1,7 +1,6 @@
 use trail_id::{EntityId, OpId};
-use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, OpKind};
+use trail_op::OpKind;
 use trail_recovery::{Recover, Recovery};
 use trail_store::Error;
 
@@ -45,32 +44,8 @@ fn each_error_says_what_is_wrong_with_the_setup() {
             "Trail isn't set up in this repository, but Git remotes `fork` and `origin` have Trail data",
         ),
         (
-            Error::TrackingRefName("refs/trail-remotes/@mirror/config".to_owned()),
-            "Trail isn't set up in this repository, and Git ref `refs/trail-remotes/@mirror/config` isn't from a remote that Trail can sync with",
-        ),
-        (
-            Error::OrphanedRefs {
-                first: StoreRef::Entity(EntityType::Task),
-                rest: vec![],
-            },
-            "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks` exists",
-        ),
-        (
-            Error::OrphanedRefs {
-                first: StoreRef::Entity(EntityType::Task),
-                rest: vec![StoreRef::Entity(EntityType::Project)],
-            },
-            "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks` and `refs/trail/projects` exist",
-        ),
-        (
-            Error::OrphanedRefs {
-                first: StoreRef::Entity(EntityType::Task),
-                rest: vec![
-                    StoreRef::Entity(EntityType::Project),
-                    StoreRef::Entity(EntityType::Identity),
-                ],
-            },
-            "Trail data is damaged: Git ref `refs/trail/config` is missing, but `refs/trail/tasks`, `refs/trail/projects`, and `refs/trail/identities` exist",
+            Error::TrackingRefName("refs/trail-remotes/@mirror/data".to_owned()),
+            "Trail isn't set up in this repository, and Git ref `refs/trail-remotes/@mirror/data` isn't from a remote that Trail can sync with",
         ),
     ];
     for (error, message) in cases {
@@ -82,13 +57,9 @@ fn each_error_says_what_is_wrong_with_the_setup() {
 fn each_error_about_damaged_data_starts_with_that_fact() {
     let cases = [
         (
-            Error::ConfigParents(git_id()),
-            format!("Trail data is damaged: the settings commit {GIT_ID} has a parent"),
-        ),
-        (
             Error::ConfigTree { commit: git_id() },
             format!(
-                "Trail data is damaged: settings commit {GIT_ID} holds files other than config.json"
+                "Trail data is damaged: commit {GIT_ID} doesn't have a regular config.json file"
             ),
         ),
         (
@@ -199,11 +170,10 @@ fn each_error_about_a_write_says_what_cannot_be_written() {
         ),
         (
             Error::RefMoved {
-                name: StoreRef::Config,
                 expected: None,
                 actual: None,
             },
-            "Something else changed Git ref `refs/trail/config` while Trail was writing to it"
+            "Something else changed Git ref `refs/trail/data` while Trail was writing to it"
                 .to_owned(),
         ),
     ];

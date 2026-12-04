@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 
-use trail_config::MinKeyLength;
 use trail_id::EntityId;
 
-/// For each id, its shortest prefix that has at least `minimum` symbols and is
+use crate::MIN_KEY_LENGTH;
+
+/// For each id, its shortest prefix that has at least `MIN_KEY_LENGTH` symbols and is
 /// the prefix of no other id in `ids` (storage spec 2.6, 13.1, 13.4).
-pub fn unique_prefixes(ids: &[EntityId], minimum: MinKeyLength) -> BTreeMap<EntityId, String> {
+pub fn unique_prefixes(ids: &[EntityId]) -> BTreeMap<EntityId, String> {
     let mut sorted: Vec<(EntityId, String)> = ids.iter().map(|id| (*id, id.to_string())).collect();
     sorted.sort_unstable();
+    sorted.dedup_by_key(|(id, _)| *id);
     let shared_with = |index: Option<usize>, encoded: &str| {
         index
             .and_then(|index| sorted.get(index))
@@ -19,7 +21,7 @@ pub fn unique_prefixes(ids: &[EntityId], minimum: MinKeyLength) -> BTreeMap<Enti
         .map(|(index, (id, encoded))| {
             let shared = shared_with(index.checked_sub(1), encoded)
                 .max(shared_with(Some(index + 1), encoded));
-            let length = usize::from(minimum.get()).max(shared + 1);
+            let length = MIN_KEY_LENGTH.max(shared + 1);
             (*id, encoded[..length].to_owned())
         })
         .collect()

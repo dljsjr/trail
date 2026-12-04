@@ -11,8 +11,6 @@ use trail_views::{State, StoreView};
 
 use crate::{Error, IdentityConfig, Session, TaskFiles, commit_meta, hand_edits, now};
 
-const CREATE_IDENTITY: &str = "Create identity";
-
 /// What a change to a task or a project builds on.
 pub(crate) struct Previous<'a> {
     pub log: &'a Log,
@@ -85,7 +83,7 @@ impl Change<'_> {
                 resolves,
             })
             .collect();
-        let staged = txn.append(previous.map(Log::entity), ops)?;
+        let staged = txn.append(ty, previous.map(Log::entity), ops)?;
         validate(schema, ty, previous, staged)
     }
 }
@@ -121,19 +119,19 @@ fn validate(
     Ok(entity)
 }
 
-struct Author<'a, 'store> {
+struct Author {
     id: EntityId,
     name: String,
     email: String,
-    pending: Option<Txn<'a, 'store>>,
+    created: bool,
 }
 
-impl<'a, 'store> Author<'a, 'store> {
+impl Author {
     fn load(
         config: &impl IdentityConfig,
         schema: &Schema,
         state: &State,
-        lock: &'a Locked<'store>,
+        txn: &mut Txn<'_, '_>,
         ts: Timestamp,
     ) -> Result<Self, Error> {
         if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
@@ -148,13 +146,12 @@ impl<'a, 'store> Author<'a, 'store> {
                     .email
                     .as_ref()
                     .map_or_else(String::new, |email| email.as_str().to_owned()),
-                pending: None,
+                created: false,
             });
         }
         let user = config.user().map_err(Error::IdentityConfig)?;
-        let mut txn = lock.txn(EntityType::Identity)?;
         let id = Change::Create(user.create()).stage(
-            &mut txn,
+            txn,
             schema,
             EntityType::Identity,
             NewOrigin::CreateIdentity,
@@ -164,30 +161,22 @@ impl<'a, 'store> Author<'a, 'store> {
             id,
             name: user.name().into(),
             email: user.email().into(),
-            pending: Some(txn),
+            created: true,
         })
     }
 
-    fn commit_identity(
-        &mut self,
-        config: &impl IdentityConfig,
-        observer: &mut dyn RefObserver,
-        ts: Timestamp,
-    ) -> Result<(), Error> {
-        if let Some(pending) = self.pending.take() {
-            self.commit(pending, observer, ts, CREATE_IDENTITY)?;
-            config.set_identity(self.id).map_err(Error::SaveIdentity)?;
-        }
-        Ok(())
-    }
     fn commit(
         &self,
         txn: Txn<'_, '_>,
+        config: &impl IdentityConfig,
         observer: &mut dyn RefObserver,
         ts: Timestamp,
         message: &str,
     ) -> Result<(), Error> {
         txn.commit(&commit_meta(&self.name, &self.email, ts, message), observer)?;
+        if self.created {
+            config.set_identity(self.id).map_err(Error::SaveIdentity)?;
+        }
         Ok(())
     }
 }
@@ -219,8 +208,8 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             return Ok(());
         }
         let ts = now()?;
-        let mut author = Author::load(self.config, self.schema, &self.state, &self.lock, ts)?;
-        let mut txns = Vec::new();
+        let mut txn = self.lock.txn()?;
+        let author = Author::load(self.config, self.schema, &self.state, &mut txn, ts)?;
         let projects = edits.projects.into_iter().map(|(id, edits)| {
             let read = self.state.project(id).ok_or(Error::Unlisted(id))?;
             Ok::<_, Error>(Change::Edit(read.into(), edits))
@@ -236,10 +225,6 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             ),
             (EntityType::Task, tasks.collect::<Result<Vec<_>, _>>()?),
         ] {
-            if changes.is_empty() {
-                continue;
-            }
-            let mut txn = self.lock.txn(ty)?;
             for change in changes {
                 change.stage(
                     &mut txn,
@@ -249,12 +234,8 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     ts,
                 )?;
             }
-            txns.push(txn);
         }
-        author.commit_identity(self.config, self.observer, ts)?;
-        for txn in txns {
-            author.commit(txn, self.observer, ts, "Import hand edits")?;
-        }
+        author.commit(txn, self.config, self.observer, ts, "Import hand edits")?;
         self.state = State::read(self.store, self.schema)?;
         Ok(())
     }
@@ -295,15 +276,9 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     ) -> Result<(EntityId, StoreView), Error> {
         let mut session = self.lock()?;
         let ts = now()?;
-        let mut author = Author::load(
-            session.config,
-            session.schema,
-            &session.state,
-            &session.lock,
-            ts,
-        )?;
+        let mut txn = session.lock.txn()?;
+        let author = Author::load(session.config, session.schema, &session.state, &mut txn, ts)?;
         let command = prepare(&session.state, session.schema, author.id)?;
-        let mut txn = session.lock.txn(command.ty)?;
         let id = command.change.stage(
             &mut txn,
             session.schema,
@@ -312,10 +287,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             ts,
         )?;
 
-        author.commit_identity(session.config, session.observer, ts)?;
-        author.commit(txn, session.observer, ts, command.message)?;
-
-        drop(author);
+        author.commit(txn, session.config, session.observer, ts, command.message)?;
         Ok((id, session.finish()?))
     }
 }
@@ -324,7 +296,6 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
 mod tests {
     use trail_id::OpId;
     use trail_jcs::Value;
-    use trail_layout::StoreRef;
     use trail_schema::fields;
     use trail_store::Store;
     use trail_testkit::GixFixture;
@@ -337,14 +308,13 @@ mod tests {
         let ts = 1_u64.try_into().unwrap();
         let store = Store::init(
             repo.open(),
-            Default::default(),
             &commit_meta("Trail", "trail@example.com", ts, "Set up Trail"),
             |_| {},
             &mut (),
         )
         .unwrap();
         let lock = store.lock(|_| {}).unwrap();
-        let mut txn = lock.txn(EntityType::Project).unwrap();
+        let mut txn = lock.txn().unwrap();
         let change = Change::Create(Create {
             fields: [
                 (fields::KEY, Value::String("APP".into())),
@@ -369,8 +339,13 @@ mod tests {
             "{result:?}"
         );
         assert_eq!(
-            store.tip(StoreRef::Entity(EntityType::Project)).unwrap(),
-            None
+            store
+                .snapshot()
+                .unwrap()
+                .logs(EntityType::Project)
+                .unwrap()
+                .len(),
+            0
         );
     }
 }

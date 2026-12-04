@@ -11,9 +11,9 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -173,9 +173,9 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
         repo.open(),
         CloneConfig::default(),
         (),
-        Default::default(),
         Rc::new(()),
         crate::schema(),
+        Box::new(()),
     )
     .unwrap();
     let app: ProjectKey = "APP".parse().unwrap();

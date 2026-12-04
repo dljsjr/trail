@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
 use trail_id::EntityId;
-use trail_layout::Tips;
+use trail_object_id::ObjectId;
 
 use crate::{FileEntry, Hash, TaskPath};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
-    /// The tips that `files` show.
-    pub tips: Tips,
+    /// The tip that `files` show.
+    pub tip: ObjectId,
     /// The files that a write in progress is about to leave. After an
     /// interrupted write a file holds this or what `files` records.
     pub intended: BTreeMap<TaskPath, Intended>,

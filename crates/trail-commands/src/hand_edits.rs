@@ -85,10 +85,10 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             .map_err(Error::CheckTaskFiles)?;
         let mut found = self.find_edits(&tip_contents)?;
         if let Some(HandEdits {
-            recorded_tips: Some(tips),
+            recorded_tip: Some(tip),
             ..
         }) = &found
-            && !State::has_commits(self.store, tips)?
+            && !self.store.has_commit(*tip)?
         {
             self.task_files
                 .discard_manifest()
@@ -103,10 +103,10 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let tip = Snapshot::new(&self.state, &tip_contents);
         for file in found.changed {
             let result = if let Some(base) = &file.base {
-                if base != self.state.tips()
+                if *base != self.state.tip()
                     && let std::collections::btree_map::Entry::Vacant(entry) = bases.entry(*base)
                 {
-                    let state = State::read_at(self.store, self.schema, base)?;
+                    let state = State::read_at(self.store, self.schema, *base)?;
                     let contents = self
                         .task_files
                         .contents(&state.view()?)
@@ -227,7 +227,7 @@ impl<'a> Snapshot<'a> {
     ) -> Result<Written<'_>, FileRefusal> {
         Ok(Written {
             file: file_type.parse(&file.bytes, schema, file.body_in_conflict)?,
-            tasks: DisplayKeys::new(&self.task_keys, self.state.min_key_length()),
+            tasks: DisplayKeys::new(&self.task_keys),
             identities: &self.identities,
         })
     }
