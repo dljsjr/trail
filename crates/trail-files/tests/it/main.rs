@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use trail_commands::{
-    CheckedFile, EditedFile, FileRefusal, Label, ProjectView, RejectedEdit, RelationView,
-    StoreView, TaskFiles, TaskView,
+    CheckedFile, EditedFile, FileRefusal, Label, ProjectView, RejectedEdit, StoreView, TaskFiles,
+    TaskView,
 };
 use trail_file_manifest::{Manifest, ManifestFile};
 use trail_files::TaskDirectory;
@@ -60,16 +60,6 @@ pub fn task(key: &str, id_prefix: &str, title: &str) -> TaskView {
         created_at: Some(CREATED.try_into().unwrap()),
         updated_at: Some(UPDATED.try_into().unwrap()),
     }
-}
-
-pub fn depends_on(task: &mut TaskView, peer: &TaskView) {
-    task.relations.push(RelationView {
-        relation: "depends_on".parse().unwrap(),
-        peer: Label {
-            id: peer.id,
-            name: Some(peer.key.clone()),
-        },
-    });
 }
 
 pub fn project(key: &str, id_prefix: &str) -> ProjectView {

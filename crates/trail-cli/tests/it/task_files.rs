@@ -1,6 +1,9 @@
-use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
+use std::{collections::HashMap, fs, path::PathBuf, sync::mpsc, time::Duration};
 
 use trail_file_manifest::{Intended, Manifest, ManifestFile};
+use trail_nonce::Nonce;
+use trail_op::{EntityType, Record};
+use trail_testkit::append_records;
 
 use crate::{Run, Trail};
 
@@ -321,4 +324,67 @@ fn creating_a_task_writes_its_file_in_the_discovered_working_tree() {
     let contents = fs::read_to_string(tasks.join("APP").join(format!("{key}.md"))).unwrap();
     assert!(contents.contains("\ntitle: Rendered\n"), "{contents}");
     assert_eq!(fs::read_to_string(tasks.join(".gitignore")).unwrap(), "*\n");
+}
+
+/// Two creations like `created` whose IDs start with the same four symbols,
+/// which is all that a display key shows of an ID that no other starts like.
+fn colliding(created: &Record) -> [Record; 2] {
+    let text = std::str::from_utf8(created.as_bytes()).unwrap();
+    let operation: serde_json::Value = serde_json::from_str(text).unwrap();
+    let nonce = operation["nonce"].as_str().unwrap();
+    let mut seen = HashMap::new();
+    loop {
+        let reissued = text.replace(nonce, &Nonce::generate().to_string());
+        let candidate = Record::parse(reissued.as_bytes()).unwrap();
+        let prefix = candidate.id().to_string()[..4].to_owned();
+        if let Some(other) = seen.insert(prefix, candidate.clone()) {
+            return [other, candidate];
+        }
+    }
+}
+
+#[test]
+fn a_task_file_that_cites_a_task_whose_key_grew_is_written_again() {
+    let (trail, key, _) = task_file("Template");
+    let template = trail.json(&["task", "show", &key]);
+    let template = template["id"].as_str().unwrap().parse().unwrap();
+    let store = trail_store::Store::open(trail.backend()).unwrap();
+    let tasks = store.snapshot(EntityType::Task).unwrap();
+    let [peer, twin] = colliding(&tasks.log(template).unwrap().unwrap().records[0]);
+    append_records(|| trail.backend(), std::slice::from_ref(&peer));
+    let peer = peer.entity().to_string();
+    let short = trail.json(&["task", "show", &peer])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let citing = trail.json(&["task", "create", "-p", "APP", "-t", "Citing"]);
+    let citing = citing["key"].as_str().unwrap();
+    let citing_path = trail.dir.join(format!(".trail/tasks/APP/{citing}.md"));
+    let edited = fs::read_to_string(&citing_path).unwrap().replace(
+        "title: Citing\n",
+        &format!("title: Citing\ndepends_on: [{short}]\n"),
+    );
+    fs::write(&citing_path, edited).unwrap();
+    trail.ok(&["task", "show", citing]);
+    assert!(
+        fs::read_to_string(&citing_path).unwrap().contains(&short),
+        "the citation was imported"
+    );
+
+    append_records(|| trail.backend(), &[twin]);
+    trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
+
+    let long = trail.json(&["task", "show", &peer])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        long.starts_with(&short) && long.len() > short.len(),
+        "{long}"
+    );
+    let written = fs::read_to_string(&citing_path).unwrap();
+    assert!(written.contains(&format!("{long}\n")), "{written}");
+    let directory = citing_path.parent().unwrap();
+    assert!(directory.join(format!("{long}.md")).exists());
+    assert!(!directory.join(format!("{short}.md")).exists());
 }

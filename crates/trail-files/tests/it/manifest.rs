@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use trail_file_manifest::{Hash, TaskPath};
 use trail_layout::Tips;
 
-use crate::{Checkout, depends_on, id, modified, project, set_modified, store_view, task, text};
+use crate::{Checkout, id, modified, project, set_modified, store_view, task, text};
 
 #[test]
 fn the_manifest_holds_the_tips_and_each_written_file() {
@@ -86,26 +86,6 @@ fn a_changed_display_key_writes_the_new_file_and_removes_the_old_file() {
             .map(TaskPath::as_str)
             .collect::<Vec<_>>(),
         ["APP/APP-abcde.md"]
-    );
-}
-
-#[test]
-fn a_task_file_that_cites_a_renamed_task_is_written_again() {
-    let mut checkout = Checkout::plain_git();
-    let mut citing = task("APP-bcde", "bcde", "Citing");
-    let mut peer = task("APP-abcd", "abcd", "Peer");
-    depends_on(&mut citing, &peer);
-    checkout.write(&store_view(vec![citing.clone(), peer.clone()], vec![]));
-
-    peer.key = "APP-abcde".to_owned();
-    citing.relations.clear();
-    depends_on(&mut citing, &peer);
-    checkout.write(&store_view(vec![citing, peer], vec![]));
-
-    assert!(
-        checkout
-            .read_file("APP/APP-bcde.md")
-            .contains("- APP-abcde")
     );
 }
 
