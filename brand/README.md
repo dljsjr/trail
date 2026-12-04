@@ -4,8 +4,8 @@ Trail's look borrows from vintage national park trail markers: a pine-green shie
 
 ## Logo
 
-![Trail logo](trail-logo-light.svg#gh-light-mode-only)
-![Trail logo](trail-logo-dark.svg#gh-dark-mode-only)
+![Trail logo](https://git.dougstephen.dev/api/git/trail/trail/content/brand/trail-logo-light.svg?rev=HEAD#gh-light-mode-only)
+![Trail logo](https://git.dougstephen.dev/api/git/trail/trail/content/brand/trail-logo-dark.svg?rev=HEAD#gh-dark-mode-only)
 
 | Asset | Use |
 | --- | --- |
@@ -40,11 +40,11 @@ The root README shows the logo with a `<picture>` element, which picks the dark 
 ```html
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/trail-logo-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="brand/trail-logo-light.svg">
-    <img alt="Trail — Git-native task tracking" src="brand/trail-logo-light.svg" width="480">
+    <source media="(prefers-color-scheme: dark)" srcset="https://git.dougstephen.dev/api/git/trail/trail/content/brand/trail-logo-dark.svg?rev=HEAD">
+    <source media="(prefers-color-scheme: light)" srcset="https://git.dougstephen.dev/api/git/trail/trail/content/brand/trail-logo-light.svg?rev=HEAD">
+    <img alt="Trail — Git-native task tracking" src="https://git.dougstephen.dev/api/git/trail/trail/content/brand/trail-logo-light.svg?rev=HEAD" width="480">
   </picture>
 </p>
 ```
 
-A renderer that drops `<picture>` shows the light lockup from the `<img>` fallback.
+The URLs are absolute because the forge does not resolve relative image paths. The forge's renderer also drops `<picture>`, `<source>`, and `width`, so it shows the light lockup from the `<img>` at the SVG's own size, 480 by 218.
