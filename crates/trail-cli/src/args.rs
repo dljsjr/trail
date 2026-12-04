@@ -117,7 +117,7 @@ pub enum TaskCommand {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
     },
-    /// List tasks, oldest first
+    /// List tasks, oldest first unless searching
     #[command(name = LIST)]
     List {
         /// Only tasks in this project
@@ -129,6 +129,9 @@ pub enum TaskCommand {
         /// Only subtasks of this task
         #[arg(long)]
         parent: Option<TaskRef>,
+        /// Search task text and rank matches by relevance
+        #[arg(short = 'q', long, value_name = "TEXT", value_parser = StringValueParser::new().map(|text| trail_commands::Query::text(&text)))]
+        search: Option<trail_commands::Query>,
     },
     /// Show a task's changes, oldest first
     History {

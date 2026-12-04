@@ -212,11 +212,7 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
                 crate::schema(),
             );
             session
-                .task_list(TaskFilter {
-                    project: None,
-                    status: None,
-                    parent: None,
-                })
+                .task_list(TaskFilter::default())
                 .map(|tasks| tasks.len())
         }
     });

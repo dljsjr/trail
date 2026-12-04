@@ -23,6 +23,7 @@ mod hand_edits;
 mod project;
 mod relations;
 mod rules;
+mod search;
 mod sync;
 mod task;
 mod write;
@@ -31,6 +32,7 @@ pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
 pub use relations::TaskRelations;
 pub use rules::RuleRefusal;
+pub use search::Query;
 pub use sync::{Integrated, SyncReport};
 pub use task::{Assignee, TaskFilter};
 
@@ -90,6 +92,12 @@ pub enum Error {
         relation: trail_payload::RelationType,
         key: String,
     },
+    #[error("Couldn't search task `{key}`")]
+    SearchText {
+        key: String,
+        #[source]
+        source: trail_file_format::Error,
+    },
     #[error(transparent)]
     Resolve(#[from] trail_keys::ResolveError),
     #[error(transparent)]
@@ -134,7 +142,9 @@ impl From<trail_integration::Error<Error>> for Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::StagedLog { .. } | Self::Unlisted(_) => Some(Recovery::Bug),
+            Self::StagedLog { .. } | Self::Unlisted(_) | Self::SearchText { .. } => {
+                Some(Recovery::Bug)
+            }
             Self::Entity(error) => error.recovery(),
             Self::Views(error) => error.recovery(),
             Self::Task(error) => error.recovery(),

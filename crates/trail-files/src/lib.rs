@@ -1,6 +1,5 @@
 //! Task files in the working tree.
 
-mod conflicts;
 mod directory;
 mod error;
 mod format;

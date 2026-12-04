@@ -2504,6 +2504,7 @@ dependencies = [
  "trail-backend-gix",
  "trail-conflict-view",
  "trail-entity",
+ "trail-file-format",
  "trail-id",
  "trail-identity-labels",
  "trail-jcs",

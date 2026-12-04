@@ -10,6 +10,7 @@ use trail_views::{Label, State, StoreView, TaskView};
 use crate::{
     Error, IdentityConfig, Session, TaskFiles, TaskRelations,
     project::resolve_project,
+    search::Query,
     write::{Change, Command, Previous},
 };
 
@@ -24,6 +25,7 @@ pub struct TaskFilter<'a> {
     pub project: Option<&'a ProjectKey>,
     pub status: Option<&'a TaskStatus>,
     pub parent: Option<&'a TaskRef>,
+    pub search: Option<&'a Query>,
 }
 
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
@@ -147,6 +149,9 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
                 && filter.status.is_none_or(|wanted| task.status == *wanted)
                 && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         });
+        if let Some(query) = filter.search {
+            return query.rank(tasks);
+        }
         tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
         Ok(tasks)
     }

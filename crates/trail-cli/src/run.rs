@@ -101,11 +101,13 @@ fn task(
             project,
             status,
             parent,
+            search,
         } => format.tasks(
             &session.task_list(TaskFilter {
                 project: project.as_ref(),
                 status: status.as_ref(),
                 parent: parent.as_ref(),
+                search: search.as_ref(),
             })?,
             session.schema(),
         ),

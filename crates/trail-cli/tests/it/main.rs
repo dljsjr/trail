@@ -15,6 +15,7 @@ mod references;
 mod rejection;
 mod relations;
 mod repository;
+mod search;
 mod sharing;
 mod sync;
 mod task_files;

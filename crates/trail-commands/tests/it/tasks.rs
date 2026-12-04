@@ -162,6 +162,7 @@ fn filters_tasks_by_project_exact_status_and_resolved_parent() {
             project: Some(&app),
             parent: Some(&parent),
             status: Some(&status),
+            ..TaskFilter::default()
         })
         .unwrap();
     assert_eq!(

@@ -21,16 +21,15 @@ trail-atomic-write = { path = "../trail-atomic-write" }
 trail-commands = { path = "../trail-commands" }
 trail-repository = { path = "../trail-repository" }
 trail-id = { path = "../trail-id" }
-trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-file-format = { path = "../trail-file-format" }
-trail-payload = { path = "../trail-payload" }
 trail-file-manifest = { path = "../trail-file-manifest" }
 trail-recovery = { path = "../trail-recovery" }
 
-trail-schema = { path = "../trail-schema" }
-
 [dev-dependencies]
+trail-jcs = { path = "../trail-jcs" }
+trail-payload = { path = "../trail-payload" }
+trail-schema = { path = "../trail-schema" }
 tempfile.workspace = true
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-fsync = { path = "../trail-fsync" }
