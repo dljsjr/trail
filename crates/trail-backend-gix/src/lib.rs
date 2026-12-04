@@ -20,6 +20,7 @@ use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
 use trail_object_id::ObjectId;
 use trail_op::EntityType;
+use trail_recovery::{Recover, Recovery};
 use trail_repo_check::Checked;
 
 pub struct Git {
@@ -114,6 +115,27 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Mode(_) => Some(Recovery::Bug),
+            Self::Open { .. }
+            | Self::LockDirectory { .. }
+            | Self::Lock(_)
+            | Self::Durability(_)
+            | Self::TrackingRefs(_)
+            | Self::ReadRef { .. }
+            | Self::SymbolicRef(_)
+            | Self::MoveRef { .. }
+            | Self::ObjectStore { .. }
+            | Self::ReadObject { .. }
+            | Self::ReadBack { .. }
+            | Self::WriteObject { .. }
+            | Self::MergeBase { .. } => None,
+        }
+    }
 }
 
 impl Git {

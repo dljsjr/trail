@@ -1,9 +1,10 @@
 use std::{error::Error as StdError, io, iter};
 
 use trail_commands::RejectedEdit;
+use trail_recovery::{Recover, Recovery};
 use trail_transport::{GitExit, PushRef};
 
-use crate::advice::{Advice, advice};
+use crate::advice::{Advice, advice, warning_advice};
 
 const BUG: &str = "This is a bug in Trail. Please report it.";
 
@@ -21,10 +22,19 @@ pub enum Error {
     Output(#[source] io::Error),
 }
 
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Git(error) => error.recovery(),
+            Self::Session(error) => error.recovery(),
+            Self::Discover(_) | Self::Refusal(_) | Self::Output(_) => None,
+        }
+    }
+}
+
 impl Error {
     /// The message, then its causes in jj's form: one cause after `Caused by: `, several as a numbered list.
-    /// Then the hint of each line that has one. A bug is an internal error, as in jj.
-    /// Rejected task files get one such block each.
+    /// Then the advice, if there is some. Rejected task files get one such block each.
     pub fn report(&self) -> String {
         if let Some((edits, change_saved)) = self.rejected() {
             let mut report: String = edits.iter().map(rejected_edit).collect();
@@ -40,14 +50,7 @@ impl Error {
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        let advice = advice_of(&errors);
-        block(
-            label(&advice),
-            &self.to_string(),
-            &causes,
-            &accepted,
-            advice,
-        )
+        block(&self.to_string(), &causes, &accepted, advice(self))
     }
 
     fn rejected(&self) -> Option<(&[RejectedEdit], bool)> {
@@ -97,52 +100,49 @@ fn chain<'a>(error: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'st
     iter::successors(Some(error), |&error| error.source()).collect()
 }
 
-fn advice_of(errors: &[&(dyn StdError + 'static)]) -> Vec<Advice> {
-    errors.iter().copied().filter_map(advice).collect()
-}
-
 fn rejected_edit(edit: &RejectedEdit) -> String {
     let errors = chain(&edit.reason);
     let causes: Vec<_> = errors.iter().map(ToString::to_string).collect();
-    let mut advice = advice_of(&errors);
-    advice.push(Advice::Hint(format!(
+    let saved = Advice::Hint(format!(
         "The task file shows the stored values again. Your edited file is saved in {}.",
         edit.saved.display()
-    )));
+    ));
     let headline = format!(
         "Couldn't import an edit to a task file: {}",
         edit.path.display()
     );
-    block(label(&advice), &headline, &causes, &[], advice)
+    block(&headline, &causes, &[], Some(saved))
 }
 
 /// The report of a warning, in the form of an error's.
 pub fn warning(warning: &(dyn StdError + 'static)) -> String {
     let errors = chain(warning);
     let causes: Vec<_> = errors[1..].iter().map(ToString::to_string).collect();
-    block(
+    labeled(
         "Warning",
         &warning.to_string(),
         &causes,
         &[],
-        advice_of(&errors),
+        warning_advice(warning),
     )
 }
 
-fn label(advice: &[Advice]) -> &'static str {
-    if advice.contains(&Advice::Bug) {
+/// The report of a failure. A bug is an internal error, as in jj.
+fn block(headline: &str, causes: &[String], notes: &[String], advice: Option<Advice>) -> String {
+    let label = if advice == Some(Advice::Bug) {
         "Internal error"
     } else {
         "Error"
-    }
+    };
+    labeled(label, headline, causes, notes, advice)
 }
 
-fn block(
+fn labeled(
     label: &str,
     headline: &str,
     causes: &[String],
     notes: &[String],
-    advice: Vec<Advice>,
+    advice: Option<Advice>,
 ) -> String {
     let mut report = format!("{label}: {headline}\n");
     match causes {
@@ -159,7 +159,7 @@ fn block(
         report.push_str(note);
         report.push('\n');
     }
-    for advice in advice {
+    if let Some(advice) = advice {
         let hint = match advice {
             Advice::Hint(hint) => hint,
             Advice::Bug => BUG.to_owned(),

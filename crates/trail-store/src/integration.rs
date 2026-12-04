@@ -6,6 +6,7 @@ use trail_layout::{StoreRef, entity_path};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 use trail_prolly::{Entry, Log};
+use trail_recovery::Classified;
 
 use crate::{
     Error, Locked, Movement, Receipt, RefObserver, Store, StoredLog, move_ref,
@@ -35,7 +36,7 @@ pub struct MergeLog<'a> {
 }
 
 pub trait MergeObserver {
-    type Error: Into<Box<dyn StdError + Send + Sync>>;
+    type Error: Into<Classified>;
 
     /// Judges a log that an integration brings in as the remote holds it.
     /// Refusing it leaves the local ref where it is.

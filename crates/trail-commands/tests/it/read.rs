@@ -10,7 +10,7 @@ use trail_id::EntityId;
 use trail_store::Store;
 use trail_testkit::GixFixture;
 
-use crate::{CloneConfig, project};
+use crate::{CloneConfig, Failure, project};
 
 #[test]
 fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
@@ -86,7 +86,10 @@ impl TaskFiles for BodyBlock {
                 "APP/task.md".into(),
                 trail_commands::FileContents {
                     entity: task.id,
-                    bytes: file.write()?.into_bytes(),
+                    bytes: file
+                        .write()
+                        .map_err(|error| Failure(error.to_string()))?
+                        .into_bytes(),
                     body_in_conflict: true,
                 },
             );
@@ -99,7 +102,8 @@ impl TaskFiles for BodyBlock {
             return Ok(None);
         }
         let (relative, contents) = tip.first_key_value().unwrap();
-        let bytes = std::str::from_utf8(&contents.bytes)?
+        let bytes = std::str::from_utf8(&contents.bytes)
+            .map_err(|error| Failure(error.to_string()))?
             .replace("\nOne\n", "\nEdited\n")
             .into_bytes();
         Ok(Some(HandEdits {

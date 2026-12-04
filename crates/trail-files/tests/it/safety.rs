@@ -56,9 +56,9 @@ fn a_write_does_not_go_through_a_symbolic_link() {
 
         let link = checkout.tasks_dir().join(linked);
         assert!(
-            chain(error.as_ref()).contains(&format!("symbolic link: {}", link.display())),
+            chain(&error).contains(&format!("symbolic link: {}", link.display())),
             "{}",
-            chain(error.as_ref())
+            chain(&error)
         );
         let target = if outside.is_dir() {
             outside.join("APP-abcd.md")
@@ -77,11 +77,7 @@ fn a_read_does_not_go_through_a_symbolic_link() {
 
         let error = checkout.task_files.check_unchanged(None).unwrap_err();
 
-        assert!(
-            chain(error.as_ref()).contains("symbolic link"),
-            "{}",
-            chain(error.as_ref())
-        );
+        assert!(chain(&error).contains("symbolic link"), "{}", chain(&error));
     }
 }
 

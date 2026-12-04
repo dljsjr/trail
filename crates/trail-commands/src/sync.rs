@@ -6,9 +6,10 @@ use trail_layout::{RemoteName, StoreRef};
 use trail_log::Log;
 use trail_op::{EntityType, Record};
 use trail_opindex::OpIndex;
+use trail_recovery::{Recover, Recovery};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store, StoredLog};
 
-use crate::{BoxError, Error, IdentityConfig, Session, TaskFiles, now};
+use crate::{Error, IdentityConfig, Session, TaskFiles, now};
 
 #[derive(Debug)]
 pub struct SyncReport {
@@ -116,6 +117,27 @@ fn compare(store: &Store, source: &SyncSource) -> Result<(PushPermit, bool), Err
     }
 }
 
+/// Why a brought log can't be judged or combined.
+#[derive(Debug, thiserror::Error)]
+enum DetectorError {
+    #[error(transparent)]
+    Log(#[from] trail_log::Error),
+    #[error(transparent)]
+    Store(#[from] trail_store::Error),
+    #[error(transparent)]
+    Detection(#[from] trail_conflict_detect::Error),
+}
+
+impl Recover for DetectorError {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Store(error) => error.recovery(),
+            Self::Detection(error) => error.recovery(),
+            Self::Log(_) => None,
+        }
+    }
+}
+
 struct Detector<F> {
     load: Option<F>,
     index: Option<OpIndex>,
@@ -135,14 +157,14 @@ impl<F> MergeObserver for Detector<F>
 where
     F: FnOnce() -> Result<OpIndex, trail_store::Error>,
 {
-    type Error = BoxError;
+    type Error = DetectorError;
 
-    fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), BoxError> {
+    fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), DetectorError> {
         Log::new(ty, log.records.iter().cloned())?;
         Ok(())
     }
 
-    fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, BoxError> {
+    fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, DetectorError> {
         let merged = Log::new(log.entity_type, log.records.iter().cloned())?;
         let causality = self.index()?.causality(store, log.entity_type, log.tips)?;
         Ok(trail_conflict_detect::detect(

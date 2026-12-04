@@ -11,6 +11,7 @@ use std::{
 use trail_fsync::Durability;
 use trail_git_config::ConfiguredRemote;
 use trail_layout::{RemoteName, STORE_REF_PREFIX};
+use trail_recovery::{Recover, Recovery};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -47,6 +48,20 @@ pub enum Error {
     },
     #[error("`git push` reported an unexpected ref status: {}", String::from_utf8_lossy(.0).escape_debug())]
     UnexpectedPushStatus(Vec<u8>),
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::PushPermitMismatch { .. } => Some(Recovery::Bug),
+            Self::FetchSpawn { .. }
+            | Self::FetchFailed { .. }
+            | Self::UnsafePushTracking(_)
+            | Self::PushSpawn { .. }
+            | Self::PushFailed { .. }
+            | Self::UnexpectedPushStatus(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

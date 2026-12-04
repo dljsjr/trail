@@ -7,6 +7,7 @@ use trail_config::{ConfigMatch, PushPermit, compare};
 use trail_fsync::Durability;
 use trail_git_config::remote;
 use trail_layout::RemoteName;
+use trail_recovery::{Recover, Recovery};
 use trail_repo_check::{Checked, check};
 use trail_testkit::Fixture;
 use trail_transport::{Error, fetch};
@@ -181,4 +182,15 @@ fn git_stdout(f: &Fixture, repo: &Path, args: &[&str]) -> String {
         .unwrap()
         .trim_end()
         .to_owned()
+}
+
+#[test]
+fn only_a_bug_pushes_to_a_remote_that_was_not_compared() {
+    let [origin, fork] = ["origin", "fork"].map(|name| name.parse::<RemoteName>().unwrap());
+    let mismatch = Error::PushPermitMismatch {
+        remote: origin,
+        compared: fork,
+    };
+
+    assert_eq!(mismatch.recovery(), Some(Recovery::Bug));
 }

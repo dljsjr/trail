@@ -4,6 +4,7 @@ use trail_id::EntityId;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_recovery::{Recover, Recovery};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Store};
 use trail_testkit::{Fixture, GixFixture};
 
@@ -538,13 +539,23 @@ fn an_observer_refusal_leaves_the_ref_and_object_store_unchanged() {
 
 struct RefuseSecond(usize);
 
+#[derive(Debug, thiserror::Error)]
+#[error("Refused by test observer")]
+struct Refused;
+
+impl Recover for Refused {
+    fn recovery(&self) -> Option<Recovery> {
+        None
+    }
+}
+
 impl MergeObserver for RefuseSecond {
-    type Error = std::io::Error;
+    type Error = Refused;
 
     fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
         self.0 += 1;
         if self.0 == 2 {
-            return Err(std::io::Error::other("Refused by test observer"));
+            return Err(Refused);
         }
         Ok(Vec::new())
     }

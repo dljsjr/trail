@@ -1,0 +1,11 @@
+[package]
+name = "trail-recovery"
+description = "What gets a user past a failure, as the crate that raised it knows (SDD 10)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "storage"

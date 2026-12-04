@@ -16,9 +16,21 @@ use trail_commands::{
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
+use trail_recovery::{Recover, Recovery};
 use trail_testkit::GixFixture;
 
 type BoxError = Box<dyn Error + Send + Sync>;
+
+/// What a fake reports when it can't do its part.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Failure(String);
+
+impl Recover for Failure {
+    fn recovery(&self) -> Option<Recovery> {
+        None
+    }
+}
 
 #[derive(Default)]
 struct CloneConfig(RefCell<Option<EntityId>>);

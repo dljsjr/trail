@@ -21,7 +21,6 @@ trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands = { path = "../trail-commands" }
 trail-commands-git = { path = "../trail-commands-git" }
 trail-config = { path = "../trail-config" }
-trail-conflict-detect = { path = "../trail-conflict-detect" }
 trail-discover = { path = "../trail-discover" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }
@@ -30,20 +29,19 @@ trail-identity = { path = "../trail-identity" }
 trail-keys = { path = "../trail-keys" }
 trail-layout = { path = "../trail-layout" }
 trail-lock = { path = "../trail-lock" }
-trail-opindex = { path = "../trail-opindex" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
-trail-prolly = { path = "../trail-prolly" }
 trail-files = { path = "../trail-files" }
-trail-file-manifest = { path = "../trail-file-manifest" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-one-line = { path = "../trail-one-line" }
 trail-transport = { path = "../trail-transport" }
 trail-schema = { path = "../trail-schema" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
+trail-file-manifest = { path = "../trail-file-manifest" }
 trail-op = { path = "../trail-op" }
 trail-fsync = { path = "../trail-fsync" }
 trail-nonce = { path = "../trail-nonce" }

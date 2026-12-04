@@ -24,6 +24,7 @@ trail-identity = { path = "../trail-identity" }
 trail-opindex = { path = "../trail-opindex" }
 trail-repo-check = { path = "../trail-repo-check" }
 trail-store = { path = "../trail-store" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 trail-discover = { path = "../trail-discover" }

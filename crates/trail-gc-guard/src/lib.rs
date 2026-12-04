@@ -17,6 +17,7 @@ use rustix::{
 use trail_backend_gix::{Git, Guard};
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
+use trail_recovery::{Recover, Recovery};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const LIMIT: Duration = Duration::from_mins(10);
@@ -43,6 +44,15 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Backend(error) => error.recovery(),
+            Self::Lost { .. } | Self::StillRunning { .. } | Self::GcPid { .. } => None,
+        }
+    }
 }
 
 /// The `git gc` that a confirmation gave up on, as `process N on HOST`.
@@ -309,5 +319,16 @@ mod tests {
                 file.path.display()
             )
         );
+    }
+
+    #[test]
+    fn a_failed_confirmation_has_the_class_of_the_backend_error_behind_it() {
+        let bug = Error::from(trail_backend_gix::Error::Mode(0o100755));
+        let lost = Error::Lost {
+            name: StoreRef::Config,
+        };
+
+        assert_eq!(bug.recovery(), Some(Recovery::Bug));
+        assert_eq!(lost.recovery(), None);
     }
 }

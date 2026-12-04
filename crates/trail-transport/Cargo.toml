@@ -16,6 +16,7 @@ trail-config = { path = "../trail-config" }
 trail-fsync = { path = "../trail-fsync" }
 trail-git-config = { path = "../trail-git-config" }
 trail-layout = { path = "../trail-layout" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 trail-discover = { path = "../trail-discover" }

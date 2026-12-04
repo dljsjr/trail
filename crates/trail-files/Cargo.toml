@@ -23,6 +23,7 @@ trail-keys = { path = "../trail-keys" }
 trail-file-format = { path = "../trail-file-format" }
 trail-payload = { path = "../trail-payload" }
 trail-file-manifest = { path = "../trail-file-manifest" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,13 +1,14 @@
-//! The advice that follows a line of a report: a hint, or the fact that the
-//! error is a bug in Trail. Advice lives here, not in the crates that raise
-//! the errors, so that no lower crate names a command.
+//! The advice that follows a report: a hint, or the fact that the error is a
+//! bug in Trail. The crate that raises a failure classifies it. A hint that
+//! names a command, a setting, or a path lives here, so that no lower crate
+//! names a command.
 
 use std::error::Error as StdError;
 
 use trail_git_config::PruneExpireWarning;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
-use trail_opindex::NotIntroduced;
+use trail_recovery::{Recover, Recovery};
 use trail_repo_check::Refusal;
 
 use crate::Error;
@@ -25,42 +26,23 @@ fn hint(text: impl Into<String>) -> Option<Advice> {
     Some(Advice::Hint(text.into()))
 }
 
-/// The advice for one link of an error chain, if it has any. A transparent
-/// variant shows its inner error's message, so its advice is the inner one's.
-pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
-    if let Some(error) = error.downcast_ref::<Error>() {
-        return cli(error);
+/// The advice for a failure.
+pub fn advice(error: &Error) -> Option<Advice> {
+    match error.recovery() {
+        Some(Recovery::UpdateTrail) => hint(UPDATE_TRAIL),
+        Some(Recovery::Bug) => Some(Advice::Bug),
+        None => suggestion(error),
     }
-    if let Some(error) = error.downcast_ref::<trail_files::Error>() {
-        return task_files(error);
-    }
-    if let Some(error) = error.downcast_ref::<trail_backend_gix::Error>() {
-        return backend(error);
-    }
-    if let Some(error) = error.downcast_ref::<trail_git_config::Error>() {
-        return git_config(error);
-    }
-    if let Some(error) = error.downcast_ref::<trail_conflict_detect::Error>() {
-        return match error {
-            trail_conflict_detect::Error::NoBase { .. }
-            | trail_conflict_detect::Error::RelationConflict(_)
-            | trail_conflict_detect::Error::Causality(_) => Some(Advice::Bug),
-            trail_conflict_detect::Error::Encode(_) => None,
-        };
-    }
-    if let Some(error) = error.downcast_ref::<trail_identity::Error>() {
-        return identity(error);
-    }
-    if error.is::<NotIntroduced>() {
-        return Some(Advice::Bug);
-    }
-    if let Some(warning) = error.downcast_ref::<PruneExpireWarning>() {
-        return hint(prune_expire(warning));
-    }
-    None
 }
 
-fn cli(error: &Error) -> Option<Advice> {
+/// The advice for a warning.
+pub fn warning_advice(warning: &(dyn StdError + 'static)) -> Option<Advice> {
+    warning
+        .downcast_ref::<PruneExpireWarning>()
+        .and_then(|warning| hint(prune_expire(warning)))
+}
+
+fn suggestion(error: &Error) -> Option<Advice> {
     match error {
         Error::Discover(_) | Error::Output(_) => None,
         Error::Refusal(refusal) => match refusal {
@@ -78,9 +60,6 @@ fn cli(error: &Error) -> Option<Advice> {
 fn session_git(error: &trail_commands_git::Error) -> Option<Advice> {
     match error {
         trail_commands_git::Error::GitConfig(error) => git_config(error),
-        trail_commands_git::Error::Transport(trail_transport::Error::PushPermitMismatch {
-            ..
-        }) => Some(Advice::Bug),
         trail_commands_git::Error::PushRejected { remote, report } => push_rejected(remote, report),
         trail_commands_git::Error::Transport(_) => None,
         trail_commands_git::Error::Backend(error) => backend(error),
@@ -131,8 +110,7 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
                 "Use more characters of the ID. These tasks match:{lines}"
             ))
         }
-        trail_commands::Error::CheckTaskFiles(error)
-        | trail_commands::Error::IdentityConfig(error) => advice(error.as_ref()),
+        trail_commands::Error::IdentityConfig(error) => identity_config(error.as_ref()),
         trail_commands::Error::MissingIdentity(_) => hint(
             "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",
         ),
@@ -157,42 +135,13 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
             "Delete it with `git update-ref -d {}`.",
             name.escape_debug()
         )),
-        trail_store::Error::NewerConfig(_) | trail_store::Error::Newer(_) => hint(UPDATE_TRAIL),
         trail_store::Error::ConfigMismatch { remote, .. } => hint(format!(
             "Check that `{remote}` is the Git remote you want to sync with."
         )),
         trail_store::Error::RefMoved { .. } => hint("Run the command again."),
         trail_store::Error::Backend(error) => backend(error),
-        trail_store::Error::MergeObserver { source, .. } => {
-            source.downcast_ref::<trail_store::Error>().and_then(store)
-        }
-        trail_store::Error::Prolly(trail_prolly::Error::EmptyAppend)
-        | trail_store::Error::EmptyTransaction
-        | trail_store::Error::EmptyAppend
-        | trail_store::Error::WrongType { .. }
-        | trail_store::Error::MissingEntity(_)
-        | trail_store::Error::EntityExists(_)
-        | trail_store::Error::CreateOnExistingItem(_)
-        | trail_store::Error::ChangeWithoutItem(_)
-        | trail_store::Error::MergeAppend => Some(Advice::Bug),
-        trail_store::Error::Prolly(_)
-        | trail_store::Error::AlreadyInitialized
-        | trail_store::Error::OrphanedRefs { .. }
-        | trail_store::Error::ConfigParents(_)
-        | trail_store::Error::ConfigTree { .. }
-        | trail_store::Error::ConfigBytes { .. }
-        | trail_store::Error::Layout { .. }
-        | trail_store::Error::EmptyTree(_)
-        | trail_store::Error::TreeOrder(_)
-        | trail_store::Error::TreeMode { .. }
-        | trail_store::Error::ChunkName { .. }
-        | trail_store::Error::WrongRecord(_)
-        | trail_store::Error::InvalidLog { .. }
-        | trail_store::Error::MergeAuthor(_)
-        | trail_store::Error::BroughtLog { .. }
-        | trail_store::Error::Encode(_)
-        | trail_store::Error::MixedNode(_) => None,
         trail_store::Error::Guard(error) => gc_guard(error),
+        _ => None,
     }
 }
 
@@ -218,6 +167,18 @@ fn git_config(error: &trail_git_config::Error) -> Option<Advice> {
         }
         _ => None,
     }
+}
+
+/// The advice for a failure to read or save the identity in Git settings.
+fn identity_config(error: &(dyn StdError + 'static)) -> Option<Advice> {
+    error
+        .downcast_ref::<trail_identity::Error>()
+        .and_then(identity)
+        .or_else(|| {
+            error
+                .downcast_ref::<trail_git_config::Error>()
+                .and_then(git_config)
+        })
 }
 
 fn identity(error: &trail_identity::Error) -> Option<Advice> {
@@ -262,16 +223,6 @@ fn backend(error: &trail_backend_gix::Error) -> Option<Advice> {
             "Run the command again once the other one finishes. The lock file is {}.",
             path.display()
         )),
-        trail_backend_gix::Error::Mode(_) => Some(Advice::Bug),
-        _ => None,
-    }
-}
-
-fn task_files(error: &trail_files::Error) -> Option<Advice> {
-    match error {
-        trail_files::Error::Manifest(trail_file_manifest::Error::NewerManifest { .. }) => {
-            hint(UPDATE_TRAIL)
-        }
         _ => None,
     }
 }
@@ -374,40 +325,23 @@ mod tests {
     }
 
     #[test]
-    fn a_merge_that_asks_about_a_change_of_neither_history_is_a_bug() {
-        let operation = "0".repeat(52).parse().unwrap();
+    fn a_bug_found_while_changes_are_combined_is_a_bug() {
+        let entity = "0".repeat(52).parse().unwrap();
 
-        let given = advice(&trail_opindex::NotIntroduced(operation));
+        let given = store(trail_store::Error::MergeObserver {
+            entity,
+            source: trail_store::Error::EmptyAppend.into(),
+        });
 
         assert_eq!(given, Some(Advice::Bug));
     }
 
     #[test]
-    fn errors_that_only_a_bug_can_cause_are_bugs() {
-        use trail_op::{EntityType, OpKind};
-
-        let entity: EntityId = "0".repeat(52).parse().unwrap();
-        let bugs = [
-            trail_store::Error::EmptyTransaction,
-            trail_store::Error::EmptyAppend,
-            trail_store::Error::WrongType {
-                expected: EntityType::Task,
-                actual: EntityType::Project,
-            },
-            trail_store::Error::MissingEntity(entity),
-            trail_store::Error::EntityExists(entity),
-            trail_store::Error::CreateOnExistingItem(entity),
-            trail_store::Error::ChangeWithoutItem(OpKind::SetBody),
-            trail_store::Error::MergeAppend,
-            trail_store::Error::Prolly(trail_prolly::Error::EmptyAppend),
-            trail_store::Error::Backend(trail_backend_gix::Error::Mode(0o100755)),
-        ];
-        for error in bugs {
-            let message = error.to_string();
-            assert_eq!(store(error), Some(Advice::Bug), "{message}");
-        }
-        let damaged = trail_store::Error::WrongRecord("0".repeat(52).parse().unwrap());
-        assert!(store(damaged).is_none());
+    fn data_from_a_newer_trail_says_to_update_trail() {
+        assert_eq!(
+            store(trail_store::Error::NewerConfig(2)),
+            hint("Update Trail.")
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@ use trail_id::{EntityId, OpId};
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, OpKind};
+use trail_recovery::{Recover, Recovery};
 use trail_store::Error;
 
 const GIT_ID: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -279,4 +280,60 @@ fn a_tree_entry_name_with_a_control_character_is_shown_escaped() {
             "Trail data is damaged: `a\\nb` in Git tree {GIT_ID} isn't a valid history part name"
         )
     );
+}
+
+#[test]
+fn a_newer_store_needs_a_newer_trail() {
+    for error in [Error::NewerConfig(2), Error::Newer(trail_op::NewerData)] {
+        assert_eq!(error.recovery(), Some(Recovery::UpdateTrail), "{error}");
+    }
+}
+
+#[test]
+fn a_write_that_breaks_the_stores_rules_is_a_bug() {
+    let entity: EntityId = "0".repeat(52).parse().unwrap();
+    let bugs = [
+        Error::EmptyTransaction,
+        Error::EmptyAppend,
+        Error::WrongType {
+            expected: EntityType::Task,
+            actual: EntityType::Project,
+        },
+        Error::MissingEntity(entity),
+        Error::EntityExists(entity),
+        Error::CreateOnExistingItem(entity),
+        Error::ChangeWithoutItem(OpKind::SetBody),
+        Error::MergeAppend,
+    ];
+    for error in bugs {
+        assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
+    }
+    assert_eq!(Error::WrongRecord(id('0')).recovery(), None);
+}
+
+#[test]
+fn a_failure_with_a_cause_from_below_has_the_class_of_the_cause() {
+    let entity: EntityId = "0".repeat(52).parse().unwrap();
+    let bug = || trail_backend_gix::Error::Mode(0o100755);
+    let wrappers = [
+        Error::Backend(bug()),
+        Error::Prolly(trail_prolly::Error::EmptyAppend),
+        Error::Guard(trail_gc_guard::Error::Backend(bug())),
+        Error::InvalidLog {
+            entity,
+            tree: git_id(),
+            source: Box::new(Error::Backend(bug())),
+        },
+        Error::BroughtLog {
+            entity,
+            source: Error::Backend(bug()).into(),
+        },
+        Error::MergeObserver {
+            entity,
+            source: Error::Backend(bug()).into(),
+        },
+    ];
+    for error in wrappers {
+        assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
+    }
 }

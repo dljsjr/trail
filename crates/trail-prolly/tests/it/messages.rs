@@ -1,5 +1,6 @@
 use trail_id::OpId;
 use trail_prolly::{ChunkName, Error};
+use trail_recovery::{Recover, Recovery};
 
 fn id(digit: char) -> OpId {
     digit.to_string().repeat(52).parse().unwrap()
@@ -47,4 +48,14 @@ fn each_error_says_what_is_wrong_with_the_history() {
     for (error, message) in cases {
         assert_eq!(error.to_string(), message);
     }
+}
+
+#[test]
+fn an_empty_append_is_a_bug_and_a_newer_change_needs_a_newer_trail() {
+    assert_eq!(Error::EmptyAppend.recovery(), Some(Recovery::Bug));
+    assert_eq!(
+        Error::NewerOperation(trail_op::NewerData).recovery(),
+        Some(Recovery::UpdateTrail)
+    );
+    assert_eq!(Error::NonCanonical.recovery(), None);
 }

@@ -18,6 +18,7 @@ trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
 trail-payload = { path = "../trail-payload" }
 trail-projection = { path = "../trail-projection" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 trail-object-id = { path = "../trail-object-id" }

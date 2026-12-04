@@ -1718,6 +1718,7 @@ dependencies = [
  "trail-lock",
  "trail-object-id",
  "trail-op",
+ "trail-recovery",
  "trail-repo-check",
  "trail-testkit",
 ]
@@ -1786,7 +1787,6 @@ dependencies = [
  "trail-commands",
  "trail-commands-git",
  "trail-config",
- "trail-conflict-detect",
  "trail-discover",
  "trail-file-manifest",
  "trail-files",
@@ -1801,10 +1801,9 @@ dependencies = [
  "trail-nonce",
  "trail-one-line",
  "trail-op",
- "trail-opindex",
  "trail-output",
  "trail-project",
- "trail-prolly",
+ "trail-recovery",
  "trail-repo-check",
  "trail-schema",
  "trail-store",
@@ -1837,6 +1836,7 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-projection",
+ "trail-recovery",
  "trail-schema",
  "trail-store",
  "trail-task",
@@ -1859,6 +1859,7 @@ dependencies = [
  "trail-layout",
  "trail-opindex",
  "trail-project",
+ "trail-recovery",
  "trail-repo-check",
  "trail-store",
  "trail-task",
@@ -1897,6 +1898,7 @@ dependencies = [
  "trail-opindex",
  "trail-payload",
  "trail-projection",
+ "trail-recovery",
  "trail-repo-check",
  "trail-store",
  "trail-testkit",
@@ -1948,6 +1950,7 @@ dependencies = [
  "trail-id",
  "trail-layout",
  "trail-object-id",
+ "trail-recovery",
 ]
 
 [[package]]
@@ -1969,6 +1972,7 @@ dependencies = [
  "trail-layout",
  "trail-payload",
  "trail-project",
+ "trail-recovery",
  "trail-repo-check",
  "trail-task",
  "trail-testkit",
@@ -1993,6 +1997,7 @@ dependencies = [
  "trail-backend-gix",
  "trail-layout",
  "trail-object-id",
+ "trail-recovery",
 ]
 
 [[package]]
@@ -2219,7 +2224,12 @@ dependencies = [
  "trail-base32",
  "trail-id",
  "trail-op",
+ "trail-recovery",
 ]
+
+[[package]]
+name = "trail-recovery"
+version = "0.0.0"
 
 [[package]]
 name = "trail-repo-check"
@@ -2254,6 +2264,7 @@ dependencies = [
  "trail-object-id",
  "trail-op",
  "trail-prolly",
+ "trail-recovery",
  "trail-repo-check",
  "trail-testkit",
 ]
@@ -2302,6 +2313,7 @@ dependencies = [
  "trail-fsync",
  "trail-git-config",
  "trail-layout",
+ "trail-recovery",
  "trail-repo-check",
  "trail-testkit",
 ]

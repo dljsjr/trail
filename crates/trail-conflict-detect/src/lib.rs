@@ -12,6 +12,7 @@ use trail_payload::{
     encode_concurrent_conflict, encode_resolve,
 };
 use trail_projection::{Projection, project};
+use trail_recovery::{Recover, Recovery};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -23,6 +24,17 @@ pub enum Error {
     RelationConflict(EntityId),
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Causality(_) | Self::NoBase { .. } | Self::RelationConflict(_) => {
+                Some(Recovery::Bug)
+            }
+            Self::Encode(_) => None,
+        }
+    }
 }
 
 /// The operations that a merge appends to `merged`, the united log of one

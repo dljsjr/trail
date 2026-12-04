@@ -1,6 +1,7 @@
 use std::fs;
 
 use trail_file_manifest::{Error, ManifestFile};
+use trail_recovery::{Recover, Recovery};
 
 use crate::manifest;
 
@@ -96,4 +97,20 @@ fn a_removed_manifest_is_gone_and_removing_none_is_fine() {
     file.remove().unwrap();
 
     assert_eq!(file.load().unwrap(), None);
+}
+
+#[test]
+fn only_a_newer_manifest_needs_a_newer_trail() {
+    let path = std::path::PathBuf::from("/work/tree/manifest");
+    let newer = Error::NewerManifest {
+        path: path.clone(),
+        version: 2,
+    };
+    let unreadable = Error::Io {
+        path,
+        source: std::io::Error::other("bad"),
+    };
+
+    assert_eq!(newer.recovery(), Some(Recovery::UpdateTrail));
+    assert_eq!(unreadable.recovery(), None);
 }

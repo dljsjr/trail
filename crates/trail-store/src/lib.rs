@@ -6,6 +6,7 @@ use trail_id::{EntityId, OpId};
 use trail_layout::{RemoteName, StoreRef};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, OpKind, Record};
+use trail_recovery::{Classified, Recover, Recovery};
 
 mod added;
 mod integration;
@@ -182,13 +183,13 @@ pub enum Error {
     BroughtLog {
         entity: EntityId,
         #[source]
-        source: Box<dyn StdError + Send + Sync>,
+        source: Classified,
     },
     #[error("Couldn't combine changes for {entity}")]
     MergeObserver {
         entity: EntityId,
         #[source]
-        source: Box<dyn StdError + Send + Sync>,
+        source: Classified,
     },
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
@@ -202,6 +203,49 @@ pub enum Error {
         expected: Option<ObjectId>,
         actual: Option<ObjectId>,
     },
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::NewerConfig(_) | Self::Newer(_) => Some(Recovery::UpdateTrail),
+            Self::EmptyTransaction
+            | Self::EmptyAppend
+            | Self::WrongType { .. }
+            | Self::MissingEntity(_)
+            | Self::EntityExists(_)
+            | Self::CreateOnExistingItem(_)
+            | Self::ChangeWithoutItem(_)
+            | Self::MergeAppend => Some(Recovery::Bug),
+            Self::Prolly(error) => error.recovery(),
+            Self::Guard(error) => error.recovery(),
+            Self::Backend(error) => error.recovery(),
+            Self::InvalidLog { source, .. } => source.recovery(),
+            Self::BroughtLog { source, .. } | Self::MergeObserver { source, .. } => {
+                source.recovery()
+            }
+            Self::MissingConfig
+            | Self::NoSyncStore(_)
+            | Self::ConfigMismatch { .. }
+            | Self::AlreadyInitialized
+            | Self::TrackedStore { .. }
+            | Self::TrackingRefName(_)
+            | Self::OrphanedRefs { .. }
+            | Self::ConfigParents(_)
+            | Self::ConfigTree { .. }
+            | Self::ConfigBytes { .. }
+            | Self::Layout { .. }
+            | Self::EmptyTree(_)
+            | Self::TreeOrder(_)
+            | Self::TreeMode { .. }
+            | Self::ChunkName { .. }
+            | Self::WrongRecord(_)
+            | Self::MergeAuthor(_)
+            | Self::Encode(_)
+            | Self::MixedNode(_)
+            | Self::RefMoved { .. } => None,
+        }
+    }
 }
 
 /// The indefinite article that starts a sentence before `word`.

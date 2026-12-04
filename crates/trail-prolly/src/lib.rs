@@ -9,6 +9,7 @@ pub use append::{Append, ChunkWrite, Tail, append};
 pub use chunk::{ChunkName, NameError};
 use trail_id::OpId;
 use trail_op::Record;
+use trail_recovery::{Recover, Recovery};
 
 /// A log tree entry. A Git reader must map only `100644` blobs to chunks and
 /// `040000` trees to index nodes.
@@ -57,6 +58,22 @@ pub enum Error {
         #[source]
         source: trail_op::Error,
     },
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::NewerOperation(_) => Some(Recovery::UpdateTrail),
+            Self::EmptyAppend => Some(Recovery::Bug),
+            Self::EmptyLog
+            | Self::NonCanonical
+            | Self::InvalidSpine
+            | Self::OutOfOrder(_)
+            | Self::NameCollision(_)
+            | Self::MissingLineFeed(_)
+            | Self::Record { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug)]

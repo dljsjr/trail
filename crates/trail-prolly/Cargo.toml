@@ -16,6 +16,7 @@ thiserror.workspace = true
 trail-base32 = { path = "../trail-base32" }
 trail-id = { path = "../trail-id" }
 trail-op = { path = "../trail-op" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 proptest.workspace = true

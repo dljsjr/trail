@@ -1,6 +1,7 @@
 use std::{io, path::PathBuf, time::SystemTime};
 
 use trail_files::Error;
+use trail_recovery::{Recover, Recovery};
 
 #[test]
 fn each_error_names_the_file_and_the_fix() {
@@ -32,4 +33,15 @@ fn each_error_names_the_file_and_the_fix() {
     for (error, message) in cases {
         assert_eq!(error.to_string(), message);
     }
+}
+
+#[test]
+fn a_manifest_failure_has_the_class_of_the_manifest_error() {
+    let newer = Error::from(trail_file_manifest::Error::NewerManifest {
+        path: PathBuf::from("/work/repo/.git/trail/files/0"),
+        version: 2,
+    });
+
+    assert_eq!(newer.recovery(), Some(Recovery::UpdateTrail));
+    assert_eq!(Error::Link(PathBuf::from("/x")).recovery(), None);
 }

@@ -3,6 +3,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use trail_commands::Error;
 use trail_id::EntityId;
 use trail_keys::ResolveError;
+use trail_recovery::{Recover, Recovery};
+
+use crate::Failure;
 
 fn id(digit: char) -> EntityId {
     digit.to_string().repeat(52).parse().unwrap()
@@ -61,7 +64,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (Error::EmptyUpdate, "Nothing to update".to_owned()),
         (
-            Error::WriteTaskFiles("bad".into()),
+            Error::WriteTaskFiles(Failure("bad".into()).into()),
             "Saved your change, but couldn't update the task files".to_owned(),
         ),
     ];
@@ -89,10 +92,25 @@ fn an_error_from_a_lower_layer_that_says_it_all_is_shown_as_it_is() {
 #[test]
 fn a_task_that_cannot_be_found_and_a_command_that_cannot_run_show_only_the_reason() {
     let not_found = Error::from(ResolveError::NotFound("APP-zzzz".to_owned()));
-    let hand_edited = Error::CheckTaskFiles("A task file was edited by hand: x".into());
+    let hand_edited =
+        Error::CheckTaskFiles(Failure("A task file was edited by hand: x".into()).into());
 
     assert_eq!(not_found.to_string(), "No task matches `APP-zzzz`");
     assert!(std::error::Error::source(&not_found).is_none());
     assert_eq!(hand_edited.to_string(), "A task file was edited by hand: x");
     assert!(std::error::Error::source(&hand_edited).is_none());
+}
+
+#[test]
+fn a_command_failure_has_the_class_of_the_cause_below_it() {
+    let newer = || trail_store::Error::NewerConfig(2);
+    let wrappers = [
+        Error::Store(newer()),
+        Error::CheckTaskFiles(newer().into()),
+        Error::WriteTaskFiles(newer().into()),
+    ];
+    for error in wrappers {
+        assert_eq!(error.recovery(), Some(Recovery::UpdateTrail), "{error}");
+    }
+    assert_eq!(Error::EmptyUpdate.recovery(), None);
 }

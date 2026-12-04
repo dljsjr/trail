@@ -22,6 +22,7 @@ trail-layout = { path = "../trail-layout" }
 trail-nonce = { path = "../trail-nonce" }
 trail-op = { path = "../trail-op" }
 trail-prolly = { path = "../trail-prolly" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 

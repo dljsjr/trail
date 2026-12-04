@@ -6,6 +6,7 @@ use trail_backend_gix::Git;
 use trail_fsync::Durability;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
+use trail_recovery::{Recover, Recovery};
 use trail_testkit::Fixture;
 
 #[test]
@@ -117,4 +118,10 @@ fn a_repository_that_cannot_be_opened_is_named() {
             repo.join(".git").display()
         )
     );
+}
+
+#[test]
+fn only_a_bug_writes_a_tree_entry_that_git_cannot_hold() {
+    assert_eq!(Error::Mode(0o100755).recovery(), Some(Recovery::Bug));
+    assert_eq!(Error::SymbolicRef("x".to_owned()).recovery(), None);
 }

@@ -17,6 +17,7 @@ rustix = { workspace = true, features = ["process", "system"] }
 thiserror.workspace = true
 
 trail-layout = { path = "../trail-layout" }
+trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 tempfile.workspace = true

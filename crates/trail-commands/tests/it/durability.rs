@@ -11,7 +11,7 @@ use trail_store::{NewOperation, Store};
 use trail_task::Draft;
 use trail_testkit::GixFixture;
 
-use crate::{BoxError, CloneConfig, project};
+use crate::{BoxError, CloneConfig, Failure, project};
 
 const PROJECTS: StoreRef = StoreRef::Entity(EntityType::Project);
 const IDENTITIES: StoreRef = StoreRef::Entity(EntityType::Identity);
@@ -245,13 +245,13 @@ impl TaskFiles for UnreadableFiles {
         &mut self,
         _: Option<EntityId>,
     ) -> Result<trail_commands::ReadCheck, TaskFilesError> {
-        Err(io::Error::other("Couldn't read APP/a.md").into())
+        Err(Failure("Couldn't read APP/a.md".into()).into())
     }
     fn find_edits(
         &self,
         _: &trail_commands::FilesByPath,
     ) -> Result<Option<trail_commands::HandEdits>, TaskFilesError> {
-        Err(io::Error::other("Couldn't read APP/a.md").into())
+        Err(Failure("Couldn't read APP/a.md".into()).into())
     }
     fn write(
         &mut self,

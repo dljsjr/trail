@@ -19,6 +19,7 @@ trail-layout = { path = "../trail-layout" }
 trail-lock = { path = "../trail-lock" }
 trail-object-id = { path = "../trail-object-id" }
 trail-op = { path = "../trail-op" }
+trail-recovery = { path = "../trail-recovery" }
 trail-repo-check = { path = "../trail-repo-check" }
 
 [dev-dependencies]

@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use trail_recovery::{Recover, Recovery};
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -30,4 +32,19 @@ pub enum Error {
     Link(PathBuf),
     #[error("Couldn't read the system clock")]
     Clock(#[from] std::time::SystemTimeError),
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Manifest(error) => error.recovery(),
+            Self::Write(_)
+            | Self::Format { .. }
+            | Self::Remove { .. }
+            | Self::SetAside { .. }
+            | Self::Path(_)
+            | Self::Link(_)
+            | Self::Clock(_) => None,
+        }
+    }
 }

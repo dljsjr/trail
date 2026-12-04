@@ -13,6 +13,7 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_layout::Tips;
+use trail_recovery::{Classified, Recover, Recovery};
 use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
 
@@ -86,6 +87,30 @@ pub enum Error {
     WriteTaskFiles(#[source] TaskFilesError),
 }
 
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Store(error) => error.recovery(),
+            Self::CheckTaskFiles(error) | Self::WriteTaskFiles(error) => error.recovery(),
+            Self::Log { .. }
+            | Self::IdentityConfig(_)
+            | Self::MissingIdentity(_)
+            | Self::SaveIdentity(_)
+            | Self::Time(_)
+            | Self::Encode(_)
+            | Self::DuplicateProject(_)
+            | Self::ProjectNotFound(_)
+            | Self::AmbiguousProject(_)
+            | Self::ParentPlacement(_)
+            | Self::IdentityNotFound(_)
+            | Self::EmptyUpdate
+            | Self::Resolve(_)
+            | Self::Task(_)
+            | Self::Rejected { .. } => None,
+        }
+    }
+}
+
 /// The clone's setting is read and changed under the same lock as the entity write.
 pub trait IdentityConfig {
     fn identity(&self) -> Result<Option<EntityId>, BoxError>;
@@ -93,7 +118,7 @@ pub trait IdentityConfig {
     fn set_identity(&self, identity: EntityId) -> Result<(), BoxError>;
 }
 
-pub type TaskFilesError = Box<dyn StdError + Send + Sync>;
+pub type TaskFilesError = Classified;
 
 pub struct FileContents {
     pub entity: EntityId,

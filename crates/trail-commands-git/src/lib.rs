@@ -12,6 +12,7 @@ use trail_git_config::Settings;
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_opindex::Recorder;
+use trail_recovery::{Recover, Recovery};
 use trail_repo_check::Checked;
 use trail_store::Store;
 
@@ -34,6 +35,18 @@ pub enum Error {
     Store(#[from] trail_store::Error),
     #[error(transparent)]
     Session(#[from] trail_commands::Error),
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Transport(error) => error.recovery(),
+            Self::Backend(error) => error.recovery(),
+            Self::Store(error) => error.recovery(),
+            Self::Session(error) => error.recovery(),
+            Self::GitConfig(_) | Self::PushRejected { .. } => None,
+        }
+    }
 }
 
 pub type GitSession<R> = Session<GitClone, R>;
