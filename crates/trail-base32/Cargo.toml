@@ -11,6 +11,8 @@ publish.workspace = true
 layer = "storage"
 
 [dependencies]
+data-encoding.workspace = true
+data-encoding-macro.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

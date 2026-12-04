@@ -14,6 +14,14 @@ fn rejects_a_symbol_outside_the_alphabet() {
 }
 
 #[test]
+fn names_a_rejected_character_of_several_bytes_whole() {
+    assert_eq!(
+        decode::<2>("0é0"),
+        Err(DecodeError::InvalidSymbol { symbol: 'é' })
+    );
+}
+
+#[test]
 fn rejects_uppercase_symbols() {
     assert_eq!(
         decode::<1>("ZW"),
