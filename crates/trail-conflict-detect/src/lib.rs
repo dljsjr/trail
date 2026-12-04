@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
 use trail_log::{Entry, Log};
-use trail_op::{CanonicalObject, OpKind, Operation, Record, Source};
+use trail_op::{
+    CanonicalObject, OpKind, Operation, OperationData, Origin, Record, SpecInt, Subject,
+};
 use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{
     Assignment, Conflict, ConflictPart, Part, PartValue, Payload, Resolution, Resolve, Target,
@@ -22,6 +24,10 @@ pub enum Error {
     NoBase { entity: EntityId, part: Part },
     #[error("A relation in item {0} has more than one non-base value")]
     RelationConflict(EntityId),
+    #[error("A merge of item {0} names no changes")]
+    NoMergeInputs(EntityId),
+    #[error("The history is too long to merge another change")]
+    Lamport(#[from] trail_op::InvalidSpecInt),
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
 }
@@ -29,10 +35,11 @@ pub enum Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::Causality(_) | Self::NoBase { .. } | Self::RelationConflict(_) => {
-                Some(Recovery::Bug)
-            }
-            Self::Encode(_) => None,
+            Self::Causality(_)
+            | Self::NoBase { .. }
+            | Self::RelationConflict(_)
+            | Self::NoMergeInputs(_) => Some(Recovery::Bug),
+            Self::Encode(_) | Self::Lamport(_) => None,
         }
     }
 }
@@ -242,23 +249,28 @@ fn merge_made(
     parents: &[&Entry],
     resolved: &[&Entry],
 ) -> Result<Option<Record>, Error> {
-    let named = || parents.iter().chain(resolved);
-    let lamport = named().map(|entry| entry.record().lamport()).max();
-    let ts = named().map(|entry| entry.record().operation().ts).max();
-    let resolves: BTreeSet<OpId> = resolved.iter().map(|entry| entry.record().id()).collect();
-    let record = Operation {
-        entity_type: merged.entity_type(),
+    let (last, ts) = parents
+        .iter()
+        .chain(resolved)
+        .map(|entry| {
+            let record = entry.record();
+            (record.lamport(), record.operation().ts)
+        })
+        .reduce(|(last, ts), (other_last, other_ts)| (last.max(other_last), ts.max(other_ts)))
+        .ok_or(Error::NoMergeInputs(merged.entity()))?;
+    let operation = Operation::new(
+        merged.entity_type(),
         kind,
-        entity: Some(merged.entity()),
-        lamport: lamport.expect("a merge-made operation names others") + 1,
-        resolves: resolves.into_iter().collect(),
-        nonce: None,
-        ts: ts.expect("a merge-made operation names others"),
-        author: None,
-        source: Source::Merge,
-        payload,
-    }
-    .encode()?;
+        Subject::Change(merged.entity()),
+        Origin::Merge,
+        OperationData {
+            lamport: SpecInt::try_from(last + 1)?,
+            resolves: resolved.iter().map(|entry| entry.record().id()).collect(),
+            ts,
+            payload,
+        },
+    )?;
+    let record = operation.encode()?;
     let held = merged
         .entries()
         .iter()

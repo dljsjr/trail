@@ -5,7 +5,7 @@ use trail_config::{Config, ConfigMatch, MinKeyLength, compare};
 use trail_id::{EntityId, OpId};
 use trail_layout::{RemoteName, StoreRef};
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, OpKind, Record};
+use trail_op::{OpKind, Record};
 use trail_recovery::{Classified, Recover, Recovery};
 
 mod added;
@@ -18,7 +18,7 @@ mod tree_edits;
 
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use snapshot::{Snapshot, StoredLog};
-pub use transaction::{Locked, NewOperation, Receipt, Txn};
+pub use transaction::{Locked, NewOperation, NewOrigin, Receipt, Txn};
 
 pub struct Store {
     backend: Git,
@@ -153,16 +153,8 @@ pub enum Error {
     EmptyTransaction,
     #[error("An append needs at least one change")]
     EmptyAppend,
-    #[error(
-        "{} {} change can't go on the {} Git ref",
-        article(.actual.as_str()),
-        .actual.as_str(),
-        .expected.as_str()
-    )]
-    WrongType {
-        expected: EntityType,
-        actual: EntityType,
-    },
+    #[error("The history is too long to append another change")]
+    Lamport(#[from] trail_op::InvalidSpecInt),
     #[error("Item {0} didn't exist when the write started")]
     MissingEntity(EntityId),
     #[error("Item {0} already exists")]
@@ -175,8 +167,6 @@ pub enum Error {
         .0.as_str()
     )]
     ChangeWithoutItem(OpKind),
-    #[error("Can't add merge changes outside a merge")]
-    MergeAppend,
     #[error("Trail data is damaged: the history of item {entity} from the Git remote isn't valid")]
     BroughtLog {
         entity: EntityId,
@@ -209,12 +199,10 @@ impl Recover for Error {
             Self::NewerConfig(_) | Self::Newer(_) => Some(Recovery::UpdateTrail),
             Self::EmptyTransaction
             | Self::EmptyAppend
-            | Self::WrongType { .. }
             | Self::MissingEntity(_)
             | Self::EntityExists(_)
             | Self::CreateOnExistingItem(_)
-            | Self::ChangeWithoutItem(_)
-            | Self::MergeAppend => Some(Recovery::Bug),
+            | Self::ChangeWithoutItem(_) => Some(Recovery::Bug),
             Self::Prolly(error) => error.recovery(),
             Self::Guard(error) => error.recovery(),
             Self::Backend(error) => error.recovery(),
@@ -240,6 +228,7 @@ impl Recover for Error {
             | Self::WrongRecord(_)
             | Self::Encode(_)
             | Self::MixedNode(_)
+            | Self::Lamport(_)
             | Self::RefMoved { .. } => None,
         }
     }

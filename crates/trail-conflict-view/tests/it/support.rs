@@ -1,7 +1,9 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Value, parse};
 use trail_log::Log;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+};
 
 pub const PROJECT: &str = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
 
@@ -16,22 +18,26 @@ pub fn record(
     let Value::Object(payload) = parse(payload.as_bytes()).unwrap() else {
         panic!("operation payload must be a JSON object");
     };
-    Operation {
-        entity_type: EntityType::Task,
+    Operation::new(
+        EntityType::Task,
         kind,
-        entity: item,
-        lamport,
-        resolves,
-        nonce: (!merge).then(|| "00000000000000000000000000".parse().unwrap()),
-        ts: 1_u64.try_into().unwrap(),
-        author: (!merge).then(|| PROJECT.parse().unwrap()),
-        source: if merge {
-            Source::Merge
+        item.map_or(Subject::Create, Subject::Change),
+        if merge {
+            Origin::Merge
         } else {
-            Source::Command
+            Origin::Command {
+                nonce: "00000000000000000000000000".parse().unwrap(),
+                author: Author::Identity(PROJECT.parse().unwrap()),
+            }
         },
-        payload: CanonicalObject::try_from(&payload).unwrap(),
-    }
+        OperationData {
+            lamport: (lamport).try_into().unwrap(),
+            resolves: resolves.into_iter().collect(),
+            ts: 1_u64.try_into().unwrap(),
+            payload: CanonicalObject::try_from(&payload).unwrap(),
+        },
+    )
+    .unwrap()
     .encode()
     .unwrap()
 }

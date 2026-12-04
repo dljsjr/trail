@@ -12,15 +12,18 @@ fn parses_a_create_into_a_typed_operation_that_keeps_its_bytes() {
     let operation = record.operation();
     assert_eq!(record.as_bytes(), bytes);
     assert_eq!(record.id(), OpId::of(&bytes));
-    assert_eq!(operation.entity_type, EntityType::Task);
-    assert_eq!(operation.kind, OpKind::Create);
-    assert_eq!(operation.entity, None);
-    assert_eq!(operation.lamport, 1);
+    assert_eq!(operation.entity_type(), EntityType::Task);
+    assert_eq!(*operation.kind(), OpKind::Create);
+    assert_eq!(operation.subject().entity(), None);
+    assert_eq!(operation.lamport().get(), 1);
     assert_eq!(operation.ts.millis(), 1795824000000);
-    assert_eq!(operation.author, Some(id(1).parse::<EntityId>().unwrap()));
-    assert_eq!(operation.source, Source::Command);
-    assert_eq!(operation.resolves, []);
-    assert!(operation.nonce.is_some());
+    assert_eq!(
+        operation.origin().author(),
+        Some(id(1).parse::<EntityId>().unwrap())
+    );
+    assert_eq!(operation.origin().source(), Source::Command);
+    assert_eq!(operation.resolves(), []);
+    assert!(operation.origin().nonce().is_some());
     assert!(operation.payload.as_bytes().starts_with(br#"{"fields":{"#));
 }
 
@@ -35,7 +38,7 @@ fn parses_resolves() {
 
     let operation = record.operation();
     assert_eq!(
-        operation.resolves,
+        operation.resolves(),
         [low.parse::<OpId>().unwrap(), high.parse().unwrap()]
     );
 }
@@ -50,7 +53,7 @@ fn an_identity_create_may_have_no_author() {
     let record = Record::parse(&bytes).unwrap();
 
     let operation = record.operation();
-    assert_eq!(operation.author, None);
+    assert_eq!(operation.origin().author(), None);
 }
 
 #[test]
@@ -66,7 +69,10 @@ fn a_merge_made_operation_has_neither_nonce_nor_author() {
     let record = Record::parse(&bytes).unwrap();
 
     let operation = record.operation();
-    assert_eq!((&operation.nonce, &operation.author), (&None, &None));
-    assert_eq!(operation.source, Source::Merge);
-    assert_eq!(operation.kind, OpKind::Conflict);
+    assert_eq!(
+        (&operation.origin().nonce(), &operation.origin().author()),
+        (&None, &None)
+    );
+    assert_eq!(operation.origin().source(), Source::Merge);
+    assert_eq!(*operation.kind(), OpKind::Conflict);
 }

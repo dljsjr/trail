@@ -108,8 +108,8 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
 
 pub fn decode(operation: &Operation) -> Result<Payload, Error> {
     let bytes = operation.payload.as_bytes();
-    Ok(match operation.kind {
-        OpKind::Create => Payload::Create(create(wire(bytes)?, operation.entity_type)?),
+    Ok(match operation.kind() {
+        OpKind::Create => Payload::Create(create(wire(bytes)?, operation.entity_type())?),
         OpKind::SetField => {
             let FieldWire { field, value } = wire(bytes)?;
             Payload::SetField {
@@ -120,8 +120,10 @@ pub fn decode(operation: &Operation) -> Result<Payload, Error> {
         OpKind::SetBody => Payload::SetBody(wire::<BodyWire>(bytes)?.body),
         OpKind::AddRelation => Payload::AddRelation(relation(wire(bytes)?)?),
         OpKind::RemoveRelation => Payload::RemoveRelation(relation(wire(bytes)?)?),
-        OpKind::Conflict => Payload::Conflict(conflict(wire(bytes)?, operation.entity)?),
-        OpKind::Resolve => Payload::Resolve(resolve(wire(bytes)?, operation.entity)?),
+        OpKind::Conflict => {
+            Payload::Conflict(conflict(wire(bytes)?, operation.subject().entity())?)
+        }
+        OpKind::Resolve => Payload::Resolve(resolve(wire(bytes)?, operation.subject().entity())?),
     })
 }
 

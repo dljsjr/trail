@@ -2,10 +2,10 @@ use std::fmt::Display;
 
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
-use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source, Timestamp};
+use trail_op::{CanonicalObject, EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::Schema;
-use trail_store::{Locked, NewOperation, RefObserver, Txn};
+use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
 
 use crate::{
     Error, IdentityConfig, Session, StoreView, TaskFiles, commit_meta, hand_edits, now,
@@ -30,9 +30,8 @@ impl Change<'_> {
         self,
         txn: &mut Txn<'_, '_>,
         ty: EntityType,
-        author: Option<EntityId>,
+        origin: NewOrigin,
         ts: Timestamp,
-        source: Source,
     ) -> Result<EntityId, Error> {
         let (previous, ops) = match self {
             Self::Create(create) => (
@@ -40,14 +39,12 @@ impl Change<'_> {
                 vec![(
                     OpKind::Create,
                     trail_payload::encode_create(create)?,
-                    Vec::new(),
+                    Default::default(),
                 )],
             ),
             Self::Edit(entity, assignments) => {
                 let assignments = assignments.into_iter().map(|assignment| {
-                    let mut resolves: Vec<_> =
-                        open_conflicts_for(entity, &assignment.part()).collect();
-                    resolves.sort_unstable();
+                    let resolves = open_conflicts_for(entity, &assignment.part()).collect();
                     let (kind, payload) = encode(assignment)?;
                     Ok::<_, trail_op::Error>((kind, payload, resolves))
                 });
@@ -57,11 +54,9 @@ impl Change<'_> {
         let ops = ops
             .into_iter()
             .map(|(kind, payload, resolves)| NewOperation {
-                entity_type: ty,
                 kind,
                 payload,
-                author,
-                source: source.clone(),
+                origin,
                 ts,
                 resolves,
             })
@@ -153,9 +148,8 @@ impl<'a, 'store> Author<'a, 'store> {
         let id = Change::Create(user.create()).stage(
             &mut txn,
             EntityType::Identity,
-            None,
+            NewOrigin::CreateIdentity,
             ts,
-            Source::Command,
         )?;
         Ok(Self {
             id,
@@ -234,9 +228,8 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                 Change::Edit(existing, edits).stage(
                     &mut txn,
                     ty,
-                    Some(author.id),
+                    NewOrigin::ManualEdit(author.id),
                     ts,
-                    Source::ManualEdit,
                 )?;
             }
             txns.push(txn);
@@ -288,10 +281,9 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let mut author = Author::load(session.config, &session.state, &session.lock, ts)?;
         let command = prepare(&session.state, session.schema, author.id)?;
         let mut txn = session.lock.txn(command.ty)?;
-        let id =
-            command
-                .change
-                .stage(&mut txn, command.ty, Some(author.id), ts, Source::Command)?;
+        let id = command
+            .change
+            .stage(&mut txn, command.ty, NewOrigin::Command(author.id), ts)?;
 
         author.commit_identity(session.config, session.observer, ts)?;
         author.commit(txn, session.observer, ts, command.message)?;

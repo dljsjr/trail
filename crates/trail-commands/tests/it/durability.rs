@@ -6,8 +6,8 @@ use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
 use trail_layout::StoreRef;
-use trail_op::{EntityType, OpKind, Source};
-use trail_store::{NewOperation, Store};
+use trail_op::{EntityType, OpKind};
+use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::Draft;
 use trail_testkit::GixFixture;
 
@@ -51,7 +51,7 @@ impl IdentityConfig for RecordingConfig<'_> {
         };
         assert_eq!(entity.entity, id);
         let operation = entity.records[0].operation();
-        assert_eq!(operation.author, None);
+        assert_eq!(operation.origin().author(), None);
 
         if self.fail {
             return Err(io::Error::other("fixture config write failed").into());
@@ -91,7 +91,7 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
         .find(|log| log.entity == project_id)
         .unwrap();
     let operation = first.records[0].operation();
-    assert_eq!(operation.author, Some(identity));
+    assert_eq!(operation.origin().author(), Some(identity));
 }
 
 #[test]
@@ -211,13 +211,11 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
         .append(
             None,
             vec![NewOperation {
-                entity_type: EntityType::Task,
                 kind: OpKind::Create,
                 payload,
-                author: Some(missing),
-                source: Source::Command,
+                origin: NewOrigin::Command(missing),
                 ts: 100_u64.try_into().unwrap(),
-                resolves: vec![],
+                resolves: Default::default(),
             }],
         )
         .unwrap()[0]

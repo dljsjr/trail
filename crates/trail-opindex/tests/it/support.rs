@@ -7,9 +7,11 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+};
 use trail_opindex::OpIndex;
-use trail_store::{NewOperation, RefObserver, Store};
+use trail_store::{NewOperation, NewOrigin, RefObserver, Store};
 use trail_testkit::Fixture;
 
 pub const TASKS: EntityType = EntityType::Task;
@@ -107,13 +109,11 @@ pub fn open(repository: &std::path::Path) -> Git {
 
 pub fn operation(kind: OpKind, payload: &str) -> NewOperation {
     NewOperation {
-        entity_type: TASKS,
         kind,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-        author: Some(ZERO.parse().unwrap()),
-        source: Source::Command,
+        origin: NewOrigin::Command(ZERO.parse().unwrap()),
         ts: 100_u64.try_into().unwrap(),
-        resolves: vec![],
+        resolves: Default::default(),
     }
 }
 
@@ -133,18 +133,20 @@ pub fn body(text: &str) -> NewOperation {
 /// A record as a merge appends it: no nonce and no author, so that two merges
 /// that observe the same thing append the same operation (storage spec 12.6).
 pub fn merge_made(task: EntityId, lamport: u64, body: &str) -> Record {
-    Operation {
-        entity_type: TASKS,
-        kind: OpKind::SetBody,
-        entity: Some(task),
-        lamport,
-        resolves: vec![],
-        nonce: None,
-        ts: 100_u64.try_into().unwrap(),
-        author: None,
-        source: Source::Merge,
-        payload: CanonicalObject::from_bytes(format!(r#"{{"body":"{body}"}}"#).as_bytes()).unwrap(),
-    }
+    Operation::new(
+        TASKS,
+        OpKind::SetBody,
+        Subject::Change(task),
+        Origin::Merge,
+        OperationData {
+            lamport: (lamport).try_into().unwrap(),
+            resolves: Default::default(),
+            ts: 100_u64.try_into().unwrap(),
+            payload: CanonicalObject::from_bytes(format!(r#"{{"body":"{body}"}}"#).as_bytes())
+                .unwrap(),
+        },
+    )
+    .unwrap()
     .encode()
     .unwrap()
 }

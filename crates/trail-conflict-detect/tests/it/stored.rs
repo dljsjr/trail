@@ -10,11 +10,13 @@ use trail_fsync::Durability;
 use trail_layout::StoreRef;
 use trail_log::Log;
 use trail_object_id::ObjectId;
-use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
+use trail_op::{CanonicalObject, EntityType, OpKind, Record};
 use trail_opindex::OpIndex;
 use trail_payload::Part;
 use trail_projection::project;
-use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Store};
+use trail_store::{
+    Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, NewOrigin, Store,
+};
 use trail_testkit::Fixture;
 
 const TASKS: EntityType = EntityType::Task;
@@ -60,13 +62,11 @@ fn write(
     let locked = store.lock(|_| {}).unwrap();
     let mut txn = locked.txn(TASKS).unwrap();
     let change = NewOperation {
-        entity_type: TASKS,
         kind,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-        author: Some(ZERO.parse().unwrap()),
-        source: Source::Command,
+        origin: NewOrigin::Command(ZERO.parse().unwrap()),
         ts: 100_u64.try_into().unwrap(),
-        resolves: vec![],
+        resolves: Default::default(),
     };
     let entity = txn.append(entity, vec![change]).unwrap()[0].entity();
     (txn.commit(&META, &mut ()).unwrap().new, entity)

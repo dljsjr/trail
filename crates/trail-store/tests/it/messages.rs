@@ -183,27 +183,6 @@ fn each_error_about_a_write_says_what_cannot_be_written() {
             "An append needs at least one change".to_owned(),
         ),
         (
-            Error::WrongType {
-                expected: EntityType::Task,
-                actual: EntityType::Project,
-            },
-            "A project change can't go on the task Git ref".to_owned(),
-        ),
-        (
-            Error::WrongType {
-                expected: EntityType::Task,
-                actual: EntityType::Identity,
-            },
-            "An identity change can't go on the task Git ref".to_owned(),
-        ),
-        (
-            Error::WrongType {
-                expected: EntityType::Identity,
-                actual: EntityType::Task,
-            },
-            "A task change can't go on the identity Git ref".to_owned(),
-        ),
-        (
             Error::MissingEntity(entity),
             format!("Item {entity} didn't exist when the write started"),
         ),
@@ -222,10 +201,6 @@ fn each_error_about_a_write_says_what_cannot_be_written() {
         (
             Error::ChangeWithoutItem(OpKind::AddRelation),
             "An add_relation change has no item to apply to; the item's create change must come first".to_owned(),
-        ),
-        (
-            Error::MergeAppend,
-            "Can't add merge changes outside a merge".to_owned(),
         ),
         (
             Error::RefMoved {
@@ -295,15 +270,10 @@ fn a_write_that_breaks_the_stores_rules_is_a_bug() {
     let bugs = [
         Error::EmptyTransaction,
         Error::EmptyAppend,
-        Error::WrongType {
-            expected: EntityType::Task,
-            actual: EntityType::Project,
-        },
         Error::MissingEntity(entity),
         Error::EntityExists(entity),
         Error::CreateOnExistingItem(entity),
         Error::ChangeWithoutItem(OpKind::SetBody),
-        Error::MergeAppend,
     ];
     for error in bugs {
         assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");

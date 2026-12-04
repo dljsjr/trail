@@ -1,6 +1,7 @@
 use serde_json::json;
-use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Subject,
+};
 use trail_testkit::append_records;
 
 use crate::Trail;
@@ -22,18 +23,22 @@ fn shared_name() -> SharedName {
     let reporter = created["reporter"]["id"].as_str().unwrap().to_owned();
     let name = created["reporter"]["name"].as_str().unwrap().to_owned();
     let payload = json!({"fields": {"aliases": [name], "name": "Importer"}}).to_string();
-    let other = Operation {
-        entity_type: EntityType::Identity,
-        kind: OpKind::Create,
-        entity: None,
-        lamport: 1,
-        resolves: vec![],
-        nonce: Some(Nonce::generate()),
-        ts: 1_796_000_000_000_u64.try_into().unwrap(),
-        author: Some(reporter.parse().unwrap()),
-        source: Source::Command,
-        payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-    }
+    let other = Operation::new(
+        EntityType::Identity,
+        OpKind::Create,
+        Subject::Create,
+        Origin::Command {
+            nonce: trail_nonce::Nonce::generate(),
+            author: Author::Identity(reporter.parse().unwrap()),
+        },
+        OperationData {
+            lamport: trail_op::SpecInt::ONE,
+            resolves: Default::default(),
+            ts: 1_796_000_000_000_u64.try_into().unwrap(),
+            payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
+        },
+    )
+    .unwrap()
     .encode()
     .unwrap();
     append_records(|| trail.backend(), &[other]);

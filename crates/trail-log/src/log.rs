@@ -29,14 +29,14 @@ impl Log {
             return Err(Error::Duplicate(pair[0].id()));
         }
         let first = records.first().ok_or(Error::Empty)?;
-        if first.operation().kind != OpKind::Create {
+        if *first.operation().kind() != OpKind::Create {
             return Err(Error::FirstNotCreate(first.id()));
         }
         let entity = EntityId::from(first.id());
 
         let mut entries = Vec::with_capacity(records.len());
         for (position, record) in records.into_iter().enumerate() {
-            if position > 0 && record.operation().kind == OpKind::Create {
+            if position > 0 && *record.operation().kind() == OpKind::Create {
                 return Err(Error::SecondCreate(record.id()));
             }
             if record.entity() != entity {

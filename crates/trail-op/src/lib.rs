@@ -10,6 +10,9 @@ mod timestamp;
 
 pub use canonical_object::CanonicalObject;
 pub use error::{Error, NewerData};
-pub use operation::{EntityType, OpKind, Operation, Source};
+pub use operation::{
+    Author, EntityType, OpKind, Operation, OperationData, Origin, Source, Subject,
+};
 pub use record::Record;
 pub use timestamp::{InvalidTimestamp, Timestamp};
+pub use trail_jcs::{InvalidSpecInt, SpecInt};

@@ -2,7 +2,10 @@ use proptest::prelude::*;
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize, canonicalize_object};
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, Error, OpKind, Operation, Record, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, Error, OpKind, Operation, OperationData, Origin, Record,
+    Source, Subject,
+};
 
 fn op_id() -> impl Strategy<Value = OpId> {
     any::<Vec<u8>>().prop_map(|bytes| OpId::of(&bytes))
@@ -52,20 +55,35 @@ fn operation() -> impl Strategy<Value = Operation> {
     let text = any::<String>();
     (placement, numbers, sets, text).prop_map(
         |((entity_type, kind, source, entity, author), (lamport, ts), resolves, payload)| {
-            let merged = source == Source::Merge;
-            let may_omit_author = entity_type == EntityType::Identity && kind == OpKind::Create;
-            Operation {
-                entity: (kind != OpKind::Create).then_some(entity),
-                nonce: (!merged).then(Nonce::generate),
-                author: (!merged && !may_omit_author).then_some(author),
+            let subject = if kind == OpKind::Create {
+                Subject::Create
+            } else {
+                Subject::Change(entity)
+            };
+            let author = if entity_type == EntityType::Identity && subject == Subject::Create {
+                Author::ThisIdentity
+            } else {
+                Author::Identity(author)
+            };
+            let nonce = Nonce::generate();
+            let origin = match source {
+                Source::Command => Origin::Command { nonce, author },
+                Source::ManualEdit => Origin::ManualEdit { nonce, author },
+                Source::Merge => Origin::Merge,
+            };
+            Operation::new(
                 entity_type,
                 kind,
-                lamport,
-                resolves: resolves.into_iter().collect(),
-                ts: ts.try_into().unwrap(),
-                source,
-                payload: object_of(payload),
-            }
+                subject,
+                origin,
+                OperationData {
+                    lamport: lamport.try_into().unwrap(),
+                    ts: ts.try_into().unwrap(),
+                    resolves,
+                    payload: object_of(payload),
+                },
+            )
+            .unwrap()
         },
     )
 }

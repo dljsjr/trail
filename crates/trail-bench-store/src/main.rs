@@ -6,9 +6,9 @@ use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_log::Log;
-use trail_op::{CanonicalObject, EntityType, OpKind, Source};
+use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_schema::Schema;
-use trail_store::{NewOperation, Store};
+use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::{Body, Changes, Draft};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
@@ -152,13 +152,11 @@ fn task_history(
 ) -> Result<(Vec<NewOperation>, Option<Body>)> {
     let ts = trail_op::Timestamp::try_from(TIMESTAMP)?;
     let op = |kind, payload: CanonicalObject| NewOperation {
-        entity_type: EntityType::Task,
         kind,
         payload,
-        author: Some(author),
-        source: Source::Command,
+        origin: NewOrigin::Command(author),
         ts,
-        resolves: vec![],
+        resolves: Default::default(),
     };
     let draft = Draft {
         title: format!("Benchmark task {task}").parse()?,

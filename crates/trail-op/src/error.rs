@@ -10,6 +10,10 @@ pub enum Error {
     MissingMember(&'static str),
     #[error("The change record has key `{0}`, which isn't allowed")]
     ForbiddenMember(&'static str),
+    #[error("The change record has key `entity`, which isn't allowed")]
+    CreateHasEntity(trail_id::EntityId),
+    #[error("The change record is missing key `entity`")]
+    ChangeHasNoEntity(crate::OpKind),
     #[error("Key `{member}` in the change record isn't {expected}")]
     WrongForm {
         member: &'static str,

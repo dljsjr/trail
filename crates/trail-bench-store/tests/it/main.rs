@@ -62,7 +62,7 @@ fn builds_task_logs_with_the_sampled_field_and_body_operation_counts() {
         let kinds: Vec<_> = log
             .records
             .iter()
-            .map(|record| record.operation().kind.clone())
+            .map(|record| record.operation().kind().clone())
             .collect();
         use OpKind::*;
         assert_eq!(

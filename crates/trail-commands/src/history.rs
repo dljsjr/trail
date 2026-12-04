@@ -108,11 +108,11 @@ impl Reader<'_> {
         let operation = record.operation();
         Change {
             id: record.id(),
-            op: operation.kind.as_str().to_owned(),
+            op: operation.kind().as_str().to_owned(),
             resolves: record.resolves().to_vec(),
             envelope: Envelope {
-                source: operation.source.clone(),
-                author: operation.author.map(|id| self.identity(id)),
+                source: operation.origin().source(),
+                author: operation.origin().author().map(|id| self.identity(id)),
                 time: operation.ts,
             },
             detail: self.detail(record.entity(), entry.payload()),

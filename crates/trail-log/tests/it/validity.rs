@@ -44,14 +44,10 @@ fn an_operation_of_another_entity_is_rejected() {
 #[test]
 fn an_operation_of_another_type_than_the_log_is_rejected() {
     let create = create();
-    let mut identity = operation(
-        OpKind::SetBody,
-        Some(entity_of(&create)),
-        2,
-        r#"{"body":"a"}"#,
-    );
-    identity.entity_type = EntityType::Identity;
-    let identity = encode(&identity);
+    let entity = entity_of(&create);
+    let identity = trail_op::Record::parse(format!(
+        r#"{{"entity":"{entity}","lamport":2,"op":"set_body","payload":{{"body":"a"}},"source":"merge","ts":0,"type":"identity","v":1}}"#
+    ).as_bytes()).unwrap();
     assert_eq!(
         Log::new(EntityType::Task, [create, identity.clone()]),
         Err(Error::OtherType(identity.id()))

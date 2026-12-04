@@ -17,9 +17,9 @@ use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
-use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
+use trail_op::{CanonicalObject, EntityType, OpKind, Record};
 use trail_opindex::{Causality, OpIndex, Recorder};
-use trail_store::{Movement, NewOperation, RefObserver, Store};
+use trail_store::{Movement, NewOperation, NewOrigin, RefObserver, Store};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -146,13 +146,11 @@ fn tip(store: &Store) -> Result<ObjectId> {
 
 fn operation(kind: OpKind, payload: CanonicalObject) -> Result<NewOperation> {
     Ok(NewOperation {
-        entity_type: TASKS,
         kind,
         payload,
-        author: Some(AUTHOR.parse()?),
-        source: Source::Command,
+        origin: NewOrigin::Command(AUTHOR.parse()?),
         ts: trail_op::Timestamp::try_from(1_795_737_600_000_u64)?,
-        resolves: Vec::new(),
+        resolves: Default::default(),
     })
 }
 

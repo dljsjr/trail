@@ -3,8 +3,8 @@ use std::path::Path;
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
-use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
-use trail_store::{Error, NewOperation, Store};
+use trail_op::{CanonicalObject, EntityType, OpKind, Record};
+use trail_store::{Error, NewOperation, NewOrigin, Store};
 use trail_testkit::{Fixture, GixFixture};
 
 use crate::{META, Observer, open_git};
@@ -21,12 +21,10 @@ pub(super) fn create() -> NewOperation {
 
 pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
     NewOperation {
-        entity_type: EntityType::Task,
         kind,
-        author: Some(ZERO.parse().unwrap()),
+        origin: NewOrigin::Command(ZERO.parse().unwrap()),
         ts: 1000_u64.try_into().unwrap(),
-        source: Source::Command,
-        resolves: vec![],
+        resolves: Default::default(),
         payload: CanonicalObject::from_bytes(bytes).unwrap(),
     }
 }
@@ -51,24 +49,6 @@ fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
         txn.append(None, vec![create()]).unwrap()[0].entity(),
         entity
     );
-}
-
-#[test]
-fn ordinary_appends_refuse_merge_operations() {
-    let repo = GixFixture::new();
-    let store = Store::init(repo.open(), MinKeyLength::default(), &META, |_| {}, &mut ()).unwrap();
-    let locked = store.lock(|_| {}).unwrap();
-    let mut txn = locked.txn(EntityType::Task).unwrap();
-    let entity = txn.append(None, vec![create()]).unwrap()[0].entity();
-    let change = NewOperation {
-        author: None,
-        source: Source::Merge,
-        ..operation(OpKind::Resolve, br#"{"parents":[],"targets":[]}"#)
-    };
-    assert!(matches!(
-        txn.append(Some(entity), vec![change]),
-        Err(Error::MergeAppend)
-    ));
 }
 
 fn append(backend: Git) {
@@ -169,11 +149,6 @@ fn refuses_invalid_appends(backend: Git) {
     assert!(matches!(
         txn.commit(&META, &mut ()),
         Err(Error::EmptyTransaction)
-    ));
-    let mut txn = locked.txn(EntityType::Project).unwrap();
-    assert!(matches!(
-        txn.append(None, vec![create()]),
-        Err(Error::WrongType { .. })
     ));
     let mut txn = locked.txn(EntityType::Task).unwrap();
     assert!(matches!(

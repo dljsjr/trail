@@ -1,32 +1,31 @@
-use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
+use trail_id::OpId;
+use trail_jcs::{Object, Value, canonicalize, parse_canonical};
 
-use crate::parse::SAFE_INTEGER;
-use crate::{CanonicalObject, Error, Operation, Record};
+use crate::{CanonicalObject, Error, Operation, Record, SpecInt};
 
 impl Operation {
-    /// Writes the operation as a record with `v` 1. The bytes are parsed
-    /// again, so a writer cannot produce what a reader rejects.
+    /// Writes the operation as a canonical record with `v` 1.
     pub fn encode(&self) -> Result<Record, Error> {
         let mut members = vec![
-            ("v", integer("v", 1)?),
-            ("type", text(self.entity_type.as_str())),
-            ("op", text(self.kind.as_str())),
+            ("v", Value::Number(SpecInt::ONE.into())),
+            ("type", text(self.entity_type().as_str())),
+            ("op", text(self.kind().as_str())),
             ("payload", object(&self.payload)?),
-            ("lamport", integer("lamport", self.lamport)?),
-            ("ts", integer("ts", self.ts.millis())?),
-            ("source", text(self.source.as_str())),
+            ("lamport", Value::Number(self.lamport().into())),
+            ("ts", Value::Number(self.ts.millis().into())),
+            ("source", text(self.origin().source().as_str())),
         ];
-        if let Some(entity) = self.entity {
+        if let Some(entity) = self.subject().entity() {
             members.push(("entity", text(&entity.to_string())));
         }
-        if let Some(nonce) = self.nonce {
+        if let Some(nonce) = self.origin().nonce() {
             members.push(("nonce", text(&nonce.to_string())));
         }
-        if let Some(author) = self.author {
+        if let Some(author) = self.origin().author() {
             members.push(("author", text(&author.to_string())));
         }
-        if !self.resolves.is_empty() {
-            let ids = self.resolves.iter().map(|id| text(&id.to_string()));
+        if !self.resolves().is_empty() {
+            let ids = self.resolves().iter().map(|id| text(&id.to_string()));
             members.push(("resolves", Value::Array(ids.collect())));
         }
         let object = Object::new(
@@ -34,21 +33,18 @@ impl Operation {
                 .into_iter()
                 .map(|(name, value)| (name.to_owned(), value)),
         )?;
-        Record::parse(&canonicalize(&Value::Object(object))?)
+        let bytes = canonicalize(&Value::Object(object))?;
+        let id = OpId::of(&bytes);
+        Ok(Record {
+            operation: self.clone(),
+            bytes,
+            id,
+        })
     }
 }
 
 fn text(text: &str) -> Value {
     Value::String(text.to_owned())
-}
-
-fn integer(member: &'static str, integer: u64) -> Result<Value, Error> {
-    Number::from_safe_integer(integer)
-        .map(Value::Number)
-        .ok_or(Error::WrongForm {
-            member,
-            expected: SAFE_INTEGER,
-        })
 }
 
 fn object(object: &CanonicalObject) -> Result<Value, Error> {

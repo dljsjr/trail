@@ -11,7 +11,7 @@ use std::{
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_op::{EntityType, OpKind};
-use trail_store::{Error, NewOperation, Receipt, Store};
+use trail_store::{Error, NewOperation, NewOrigin, Receipt, Store};
 use trail_testkit::Fixture;
 
 use crate::{
@@ -223,10 +223,13 @@ fn each_ref_that_moves_under_one_lock_is_confirmed() {
             fs::remove_file(&gc_pid).unwrap();
         })
         .unwrap();
-    for operation in [identity(), create()] {
-        moving.set(operation.entity_type);
+    for (ty, operation) in [
+        (EntityType::Identity, identity()),
+        (EntityType::Task, create()),
+    ] {
+        moving.set(ty);
         fs::write(&gc_pid, &gc).unwrap();
-        let mut txn = locked.txn(operation.entity_type).unwrap();
+        let mut txn = locked.txn(ty).unwrap();
         txn.append(None, vec![operation]).unwrap();
         txn.commit(&META, &mut ()).unwrap();
     }
@@ -236,8 +239,7 @@ fn each_ref_that_moves_under_one_lock_is_confirmed() {
 
 fn identity() -> NewOperation {
     NewOperation {
-        entity_type: EntityType::Identity,
-        author: None,
+        origin: NewOrigin::CreateIdentity,
         ..operation(OpKind::Create, br#"{"fields":{"name":"Someone"}}"#)
     }
 }

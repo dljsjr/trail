@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{collections::BTreeSet, str::FromStr};
 
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::value::RawValue;
@@ -7,7 +7,8 @@ use trail_jcs::{Object, Value, parse_canonical};
 use trail_name_grammar::TypeName;
 
 use crate::{
-    CanonicalObject, EntityType, Error, NewerData, OpKind, Operation, Record, Source, Timestamp,
+    Author, CanonicalObject, EntityType, Error, NewerData, OpKind, Operation, OperationData,
+    Origin, Record, Source, SpecInt, Subject, Timestamp,
 };
 
 #[derive(Deserialize)]
@@ -66,7 +67,7 @@ fn header(object: &Object) -> Result<(EntityType, OpKind), Error> {
         })?;
     let op = header_string(object, "op")?;
     let (1, Some(entity_type), Some(kind)) = (
-        version,
+        version.get(),
         EntityType::from_name(name.as_str()),
         OpKind::from_name(op),
     ) else {
@@ -91,67 +92,58 @@ fn operation(
     envelope: Envelope<'_>,
 ) -> Result<Operation, Error> {
     let entity = optional(envelope.entity, "entity", AN_ID)?;
-    match (&kind, &entity) {
-        (OpKind::Create, Some(_)) => return Err(Error::ForbiddenMember("entity")),
-        (OpKind::Create, None) | (_, Some(_)) => {}
-        (_, None) => return Err(Error::MissingMember("entity")),
-    }
+    let subject = entity.map_or(Subject::Create, Subject::Change);
     let lamport = positive_integer(envelope.lamport, "lamport")?;
     let source = Source::from_name(&envelope.source).ok_or(Error::WrongForm {
         member: "source",
         expected: "`command`, `manual_edit`, or `merge`",
     })?;
-    let merged = source == Source::Merge;
     let nonce = optional(envelope.nonce, "nonce", "a random value of 26 characters")?;
     let author = optional(envelope.author, "author", AN_ID)?;
-    match (merged, nonce.is_some()) {
-        (true, true) => return Err(Error::ForbiddenMember("nonce")),
-        (false, false) => return Err(Error::MissingMember("nonce")),
-        _ => {}
-    }
-    let may_omit_author = merged || (entity_type == EntityType::Identity && kind == OpKind::Create);
-    match (merged, author.is_some()) {
-        (true, true) => return Err(Error::ForbiddenMember("author")),
-        (false, false) if !may_omit_author => return Err(Error::MissingMember("author")),
-        _ => {}
-    }
-    Ok(Operation {
-        entity_type,
-        kind,
-        entity,
+    let origin = match source {
+        Source::Merge => {
+            if nonce.is_some() {
+                return Err(Error::ForbiddenMember("nonce"));
+            }
+            if author.is_some() {
+                return Err(Error::ForbiddenMember("author"));
+            }
+            Origin::Merge
+        }
+        Source::Command | Source::ManualEdit => {
+            let nonce = nonce.ok_or(Error::MissingMember("nonce"))?;
+            let author = author.map_or(Author::ThisIdentity, Author::Identity);
+            if source == Source::Command {
+                Origin::Command { nonce, author }
+            } else {
+                Origin::ManualEdit { nonce, author }
+            }
+        }
+    };
+    let data = OperationData {
         lamport,
         resolves: resolves(envelope.resolves)?,
-        nonce,
         ts: Timestamp::try_from(envelope.ts).map_err(|_| Error::WrongForm {
             member: "ts",
             expected: "milliseconds from the Unix epoch through 9999-12-30T22:00:00.999Z",
         })?,
-        author,
-        source,
         payload: CanonicalObject::from_member(envelope.payload)?,
-    })
+    };
+    Operation::new(entity_type, kind, subject, origin, data)
 }
 
 const AN_ID: &str = "an ID";
-pub(crate) const SAFE_INTEGER: &str = "a whole number from 0 to 2^53 - 1";
+const SAFE_INTEGER: &str = "a whole number from 0 to 2^53 - 1";
 
-fn integer(value: u64, member: &'static str) -> Result<u64, Error> {
-    trail_jcs::Number::from_safe_integer(value)
-        .map(|_| value)
-        .ok_or(Error::WrongForm {
-            member,
-            expected: SAFE_INTEGER,
-        })
-}
-
-fn positive_integer(value: u64, member: &'static str) -> Result<u64, Error> {
-    match integer(value, member)? {
-        0 => Err(Error::WrongForm {
-            member,
-            expected: "a whole number from 1 to 2^53 - 1",
-        }),
-        n => Ok(n),
-    }
+fn positive_integer(value: u64, member: &'static str) -> Result<SpecInt, Error> {
+    SpecInt::try_from(value).map_err(|_| Error::WrongForm {
+        member,
+        expected: if value == 0 {
+            "a whole number from 1 to 2^53 - 1"
+        } else {
+            SAFE_INTEGER
+        },
+    })
 }
 
 fn optional<T: FromStr>(
@@ -167,9 +159,9 @@ fn optional<T: FromStr>(
         .transpose()
 }
 
-fn resolves(value: Option<Vec<String>>) -> Result<Vec<OpId>, Error> {
+fn resolves(value: Option<Vec<String>>) -> Result<BTreeSet<OpId>, Error> {
     let Some(items) = value else {
-        return Ok(Vec::new());
+        return Ok(BTreeSet::new());
     };
     let wrong = || Error::WrongForm {
         member: "resolves",
@@ -183,5 +175,5 @@ fn resolves(value: Option<Vec<String>>) -> Result<Vec<OpId>, Error> {
     if ids.is_empty() || !ids.windows(2).all(|pair| pair[0] < pair[1]) {
         return Err(wrong());
     }
-    Ok(ids)
+    Ok(ids.into_iter().collect())
 }

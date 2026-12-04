@@ -6,10 +6,12 @@ use trail_commands::{
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Source, Subject,
+};
 use trail_payload::ConflictPart;
 use trail_schema::Schema;
-use trail_store::{NewOperation, Store};
+use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::{Changes, Draft};
 use trail_testkit::{GixFixture, append_records};
 
@@ -74,18 +76,19 @@ fn merge_record(
     resolves: Vec<OpId>,
     payload: &str,
 ) -> Record {
-    Operation {
-        entity_type: EntityType::Task,
+    Operation::new(
+        EntityType::Task,
         kind,
-        entity: Some(entity),
-        lamport,
-        resolves,
-        nonce: None,
-        ts: 1_796_000_000_000_u64.try_into().unwrap(),
-        author: None,
-        source: Source::Merge,
-        payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-    }
+        Subject::Change(entity),
+        Origin::Merge,
+        OperationData {
+            lamport: (lamport).try_into().unwrap(),
+            resolves: resolves.into_iter().collect(),
+            ts: 1_796_000_000_000_u64.try_into().unwrap(),
+            payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
+        },
+    )
+    .unwrap()
     .encode()
     .unwrap()
 }
@@ -223,16 +226,20 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
     let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn(EntityType::Task).unwrap();
+    let author = task.reporter.as_ref().unwrap().id;
+    let origin = match source {
+        Source::Command => NewOrigin::Command(author),
+        Source::ManualEdit => NewOrigin::ManualEdit(author),
+        Source::Merge => panic!("this fixture appends user changes"),
+    };
     let ops = changes
         .iter()
         .map(|(kind, payload)| NewOperation {
-            entity_type: EntityType::Task,
             kind: kind.clone(),
             payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-            author: task.reporter.as_ref().map(|reporter| reporter.id),
-            source: source.clone(),
+            origin,
             ts: ts.try_into().unwrap(),
-            resolves: vec![],
+            resolves: Default::default(),
         })
         .collect();
     txn.append(Some(task.id), ops).unwrap();

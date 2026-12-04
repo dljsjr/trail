@@ -3,8 +3,8 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
 use trail_object_id::ObjectId;
-use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
-use trail_store::{NewOperation, Store};
+use trail_op::{CanonicalObject, EntityType, OpKind, Record};
+use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::{GixFixture, merge_commit};
 
 use crate::META;
@@ -20,13 +20,11 @@ fn store(repo: &GixFixture) -> Store {
 
 fn operation(kind: OpKind, payload: &str) -> NewOperation {
     NewOperation {
-        entity_type: TASKS,
         kind,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-        author: Some(ZERO.parse().unwrap()),
-        source: Source::Command,
+        origin: NewOrigin::Command(ZERO.parse().unwrap()),
         ts: 100_u64.try_into().unwrap(),
-        resolves: vec![],
+        resolves: Default::default(),
     }
 }
 

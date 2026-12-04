@@ -2,7 +2,9 @@ use trail_id::OpId;
 use trail_log::{Error, Log};
 use trail_op::{EntityType, OpKind};
 
-use crate::support::{concurrent_conflict, create, encode, entity_of, id, operation, set_body};
+use crate::support::{
+    concurrent_conflict, create, encode, entity_of, id, operation, resolving, set_body,
+};
 
 #[test]
 fn an_operation_may_resolve_a_conflict_of_the_log() {
@@ -11,8 +13,10 @@ fn an_operation_may_resolve_a_conflict_of_the_log() {
     let left = set_body(entity, 2, "left");
     let right = set_body(entity, 2, "right");
     let conflict = observation(entity, &[left.id(), right.id()], create.id());
-    let mut resolver = operation(OpKind::SetBody, Some(entity), 7, r#"{"body":"x"}"#);
-    resolver.resolves = vec![conflict.id()];
+    let resolver = resolving(
+        operation(OpKind::SetBody, Some(entity), 7, r#"{"body":"x"}"#),
+        [conflict.id()],
+    );
 
     assert!(
         Log::new(
@@ -29,8 +33,10 @@ fn an_operation_that_resolves_something_that_is_not_a_conflict_is_rejected() {
     let entity = entity_of(&create);
     let body = set_body(entity, 2, "a");
     for resolved in [body.id(), id(7).parse::<OpId>().unwrap()] {
-        let mut resolver = operation(OpKind::SetBody, Some(entity), 3, r#"{"body":"x"}"#);
-        resolver.resolves = vec![resolved];
+        let resolver = resolving(
+            operation(OpKind::SetBody, Some(entity), 3, r#"{"body":"x"}"#),
+            [resolved],
+        );
         let resolver = encode(&resolver);
         assert_eq!(
             Log::new(

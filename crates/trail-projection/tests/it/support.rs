@@ -2,7 +2,9 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
 use trail_log::Log;
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+};
 use trail_projection::{Projection, project};
 
 /// A 52-symbol id that is the same for the same `n`.
@@ -15,43 +17,57 @@ pub fn entity_id(n: u8) -> EntityId {
 }
 
 /// A valid operation of a task by an author, with a fresh nonce.
-pub struct Op(Operation);
+pub struct Op {
+    kind: OpKind,
+    subject: Subject,
+    data: OperationData,
+}
 
 impl Op {
     pub fn new(kind: OpKind, lamport: u64, payload: &str) -> Self {
         let bytes = canonicalize(&parse(payload.as_bytes()).expect("a test payload is JSON"))
             .expect("a test payload is not too deep");
-        Op(Operation {
-            entity_type: EntityType::Task,
+        Op {
             kind,
-            entity: None,
-            lamport,
-            resolves: Vec::new(),
-            nonce: Some(Nonce::generate()),
-            ts: (1_000 + lamport).try_into().unwrap(),
-            author: Some(entity_id(1)),
-            source: Source::Command,
-            payload: CanonicalObject::from_bytes(&bytes).expect("a test payload is an object"),
-        })
+            subject: Subject::Create,
+            data: OperationData {
+                lamport: lamport.try_into().unwrap(),
+                resolves: Default::default(),
+                ts: (1_000 + lamport).try_into().unwrap(),
+                payload: CanonicalObject::from_bytes(&bytes).expect("a test payload is an object"),
+            },
+        }
     }
 
     pub fn ts(mut self, ts: u64) -> Self {
-        self.0.ts = ts.try_into().unwrap();
+        self.data.ts = ts.try_into().unwrap();
         self
     }
 
     pub fn resolving(mut self, conflicts: &[OpId]) -> Self {
-        self.0.resolves = conflicts.to_vec();
+        self.data.resolves = conflicts.iter().copied().collect();
         self
     }
 
     pub fn of(mut self, entity: EntityId) -> Self {
-        self.0.entity = Some(entity);
+        self.subject = Subject::Change(entity);
         self
     }
 
-    pub fn record(&self) -> Record {
-        self.0.encode().expect("a test operation is valid")
+    pub fn record(self) -> Record {
+        Operation::new(
+            EntityType::Task,
+            self.kind,
+            self.subject,
+            Origin::Command {
+                nonce: Nonce::generate(),
+                author: Author::Identity(entity_id(1)),
+            },
+            self.data,
+        )
+        .expect("a test operation is valid")
+        .encode()
+        .unwrap()
     }
 }
 

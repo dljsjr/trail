@@ -1,7 +1,10 @@
+use std::collections::BTreeSet;
+
 use trail_id::{EntityId, OpId};
+use trail_jcs::SpecInt;
 use trail_nonce::Nonce;
 
-use crate::{CanonicalObject, Timestamp};
+use crate::{CanonicalObject, Error, Timestamp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityType {
@@ -94,17 +97,134 @@ impl Source {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject {
+    Create,
+    Change(EntityId),
+}
+
+impl Subject {
+    pub fn entity(self) -> Option<EntityId> {
+        match self {
+            Self::Create => None,
+            Self::Change(entity) => Some(entity),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Author {
+    Identity(EntityId),
+    ThisIdentity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Command { nonce: Nonce, author: Author },
+    ManualEdit { nonce: Nonce, author: Author },
+    Merge,
+}
+
+impl Origin {
+    pub fn source(self) -> Source {
+        match self {
+            Self::Command { .. } => Source::Command,
+            Self::ManualEdit { .. } => Source::ManualEdit,
+            Self::Merge => Source::Merge,
+        }
+    }
+
+    pub fn nonce(self) -> Option<Nonce> {
+        match self {
+            Self::Command { nonce, .. } | Self::ManualEdit { nonce, .. } => Some(nonce),
+            Self::Merge => None,
+        }
+    }
+
+    pub fn author(self) -> Option<EntityId> {
+        match self {
+            Self::Command {
+                author: Author::Identity(id),
+                ..
+            }
+            | Self::ManualEdit {
+                author: Author::Identity(id),
+                ..
+            } => Some(id),
+            _ => None,
+        }
+    }
+}
+
+pub struct OperationData {
+    pub lamport: SpecInt,
+    pub resolves: BTreeSet<OpId>,
+    pub ts: Timestamp,
+    pub payload: CanonicalObject,
+}
+
 /// A change with a valid envelope. Its payload is decoded by the log reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Operation {
-    pub entity_type: EntityType,
-    pub kind: OpKind,
-    pub entity: Option<EntityId>,
-    pub lamport: u64,
-    pub resolves: Vec<OpId>,
-    pub nonce: Option<Nonce>,
+    entity_type: EntityType,
+    kind: OpKind,
+    subject: Subject,
+    origin: Origin,
+    lamport: SpecInt,
+    resolves: Vec<OpId>,
     pub ts: Timestamp,
-    pub author: Option<EntityId>,
-    pub source: Source,
     pub payload: CanonicalObject,
+}
+
+impl Operation {
+    pub fn new(
+        entity_type: EntityType,
+        kind: OpKind,
+        subject: Subject,
+        origin: Origin,
+        data: OperationData,
+    ) -> Result<Self, Error> {
+        match (&kind, subject) {
+            (OpKind::Create, Subject::Change(entity)) => {
+                return Err(Error::CreateHasEntity(entity));
+            }
+            (OpKind::Create, Subject::Create) | (_, Subject::Change(_)) => {}
+            (_, Subject::Create) => return Err(Error::ChangeHasNoEntity(kind)),
+        }
+        if !matches!(origin, Origin::Merge)
+            && origin.author().is_none()
+            && !(entity_type == EntityType::Identity && subject == Subject::Create)
+        {
+            return Err(Error::MissingMember("author"));
+        }
+        Ok(Self {
+            entity_type,
+            kind,
+            subject,
+            origin,
+            lamport: data.lamport,
+            resolves: data.resolves.into_iter().collect(),
+            ts: data.ts,
+            payload: data.payload,
+        })
+    }
+
+    pub fn entity_type(&self) -> EntityType {
+        self.entity_type
+    }
+    pub fn kind(&self) -> &OpKind {
+        &self.kind
+    }
+    pub fn subject(&self) -> Subject {
+        self.subject
+    }
+    pub fn origin(&self) -> Origin {
+        self.origin
+    }
+    pub fn lamport(&self) -> SpecInt {
+        self.lamport
+    }
+    pub fn resolves(&self) -> &[OpId] {
+        &self.resolves
+    }
 }

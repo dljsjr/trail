@@ -1,7 +1,9 @@
 use serde_json::json;
 use trail_id::{EntityId, OpId};
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Source, Subject,
+};
 use trail_testkit::append_records;
 
 use crate::Trail;
@@ -84,20 +86,28 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
     let entity: EntityId = task["id"].as_str().unwrap().parse().unwrap();
     let base = history[0]["id"].as_str().unwrap();
     let author = history[0]["author"]["id"].as_str().unwrap();
-    let record = |kind, lamport, source, resolves: Vec<OpId>, payload: &str| {
+    let record = |kind, lamport: u64, source, resolves: Vec<OpId>, payload: &str| {
         let by_hand = source == Source::ManualEdit;
-        Operation {
-            entity_type: EntityType::Task,
+        Operation::new(
+            EntityType::Task,
             kind,
-            entity: Some(entity),
-            lamport,
-            resolves,
-            nonce: by_hand.then(Nonce::generate),
-            ts: 1_796_000_000_000_u64.try_into().unwrap(),
-            author: by_hand.then(|| author.parse().unwrap()),
-            source,
-            payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-        }
+            Subject::Change(entity),
+            if by_hand {
+                Origin::ManualEdit {
+                    nonce: Nonce::generate(),
+                    author: Author::Identity(author.parse().unwrap()),
+                }
+            } else {
+                Origin::Merge
+            },
+            OperationData {
+                lamport: (lamport).try_into().unwrap(),
+                resolves: resolves.into_iter().collect(),
+                ts: 1_796_000_000_000_u64.try_into().unwrap(),
+                payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
+            },
+        )
+        .unwrap()
         .encode()
         .unwrap()
     };

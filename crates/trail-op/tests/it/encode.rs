@@ -1,47 +1,78 @@
 use trail_id::OpId;
 use trail_jcs::Error as JsonError;
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, Error, OpKind, Operation, Record, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, Error, OpKind, Operation, OperationData, Origin, Record,
+    SpecInt, Subject,
+};
 
 use crate::support::{Members, id};
 
 fn sample() -> Operation {
-    let record = Record::parse(&Members::task_create().bytes()).unwrap();
-    record.operation().clone()
+    Record::parse(&Members::task_create().bytes())
+        .unwrap()
+        .operation()
+        .clone()
+}
+
+fn data(sample: &Operation) -> OperationData {
+    OperationData {
+        lamport: sample.lamport(),
+        resolves: sample.resolves().iter().copied().collect(),
+        ts: sample.ts,
+        payload: sample.payload.clone(),
+    }
+}
+
+#[test]
+fn an_operation_uses_a_typed_subject_and_origin() {
+    let operation = sample();
+    assert_eq!(operation.subject(), Subject::Create);
+    assert!(matches!(operation.origin(), Origin::Command { .. }));
 }
 
 #[test]
 fn encodes_the_canonical_bytes_of_the_envelope() {
+    let sample = sample();
     let nonce = Nonce::generate();
-    let operation = Operation {
-        nonce: Some(nonce),
-        ..sample()
-    };
+    let operation = Operation::new(
+        EntityType::Task,
+        OpKind::Create,
+        Subject::Create,
+        Origin::Command {
+            nonce,
+            author: Author::Identity(id(1).parse().unwrap()),
+        },
+        data(&sample),
+    )
+    .unwrap();
     let expected = Members::task_create()
         .set("nonce", format!(r#""{nonce}""#))
         .bytes();
-
     let record = operation.encode().unwrap();
-
     assert_eq!(record.as_bytes(), expected);
     assert_eq!(record.id(), OpId::of(&expected));
 }
 
 #[test]
 fn an_encoded_record_parses_back_to_the_operation() {
-    let resolved = id(7).parse().unwrap();
-    let operation = Operation {
-        kind: OpKind::SetBody,
-        entity: Some(id(3).parse().unwrap()),
-        lamport: 5,
-        resolves: vec![resolved],
-        source: Source::ManualEdit,
-        payload: CanonicalObject::from_bytes(br#"{"body":"text"}"#).unwrap(),
-        ..sample()
-    };
-
+    let operation = Operation::new(
+        EntityType::Task,
+        OpKind::SetBody,
+        Subject::Change(id(3).parse().unwrap()),
+        Origin::ManualEdit {
+            nonce: Nonce::generate(),
+            author: Author::Identity(id(1).parse().unwrap()),
+        },
+        OperationData {
+            lamport: 5_u64.try_into().unwrap(),
+            resolves: [id(7).parse().unwrap()].into(),
+            payload: CanonicalObject::from_bytes(br#"{"body":"text"}"#).unwrap(),
+            ..data(&sample())
+        },
+    )
+    .unwrap();
     let record = operation.encode().unwrap();
-
     assert_eq!(record.operation(), &operation);
     assert_eq!(Record::parse(record.as_bytes()).unwrap(), record);
 }
@@ -49,52 +80,101 @@ fn an_encoded_record_parses_back_to_the_operation() {
 #[test]
 fn omits_empty_resolves() {
     let record = sample().encode().unwrap();
-
-    let text = String::from_utf8(record.as_bytes().to_vec()).unwrap();
+    let text = std::str::from_utf8(record.as_bytes()).unwrap();
     assert!(!text.contains("resolves"), "{text}");
 }
 
 #[test]
-fn refuses_to_write_what_a_reader_would_reject() {
-    let merge_with_nonce = Operation {
-        source: Source::Merge,
-        author: None,
-        ..sample()
+fn only_an_identity_create_can_name_itself_as_its_author() {
+    let origin = Origin::Command {
+        nonce: Nonce::generate(),
+        author: Author::ThisIdentity,
     };
-    let lamport_zero = Operation {
-        lamport: 0,
-        ..sample()
-    };
-    let create_with_entity = Operation {
-        entity: Some(id(3).parse().unwrap()),
-        ..sample()
-    };
+    for entity_type in [EntityType::Task, EntityType::Project] {
+        assert_eq!(
+            Operation::new(
+                entity_type,
+                OpKind::Create,
+                Subject::Create,
+                origin,
+                data(&sample())
+            ),
+            Err(Error::MissingMember("author"))
+        );
+    }
+    let entity = id(3).parse().unwrap();
+    assert_eq!(
+        Operation::new(
+            EntityType::Identity,
+            OpKind::SetBody,
+            Subject::Change(entity),
+            origin,
+            data(&sample())
+        ),
+        Err(Error::MissingMember("author"))
+    );
+    let identity = Operation::new(
+        EntityType::Identity,
+        OpKind::Create,
+        Subject::Create,
+        origin,
+        data(&sample()),
+    )
+    .unwrap();
+    let bytes = identity.encode().unwrap();
+    assert_eq!(
+        Record::parse(bytes.as_bytes())
+            .unwrap()
+            .operation()
+            .origin(),
+        origin
+    );
+}
 
+#[test]
+fn create_and_change_subjects_cannot_be_swapped() {
+    let sample = sample();
+    let entity = id(3).parse().unwrap();
     assert_eq!(
-        merge_with_nonce.encode().unwrap_err(),
-        Error::ForbiddenMember("nonce")
+        Operation::new(
+            EntityType::Task,
+            OpKind::Create,
+            Subject::Change(entity),
+            sample.origin(),
+            data(&sample)
+        ),
+        Err(Error::CreateHasEntity(entity))
     );
-    assert!(matches!(
-        lamport_zero.encode().unwrap_err(),
-        Error::WrongForm {
-            member: "lamport",
-            ..
-        }
-    ));
     assert_eq!(
-        create_with_entity.encode().unwrap_err(),
-        Error::ForbiddenMember("entity")
+        Operation::new(
+            EntityType::Task,
+            OpKind::SetBody,
+            Subject::Create,
+            sample.origin(),
+            data(&sample)
+        ),
+        Err(Error::ChangeHasNoEntity(OpKind::SetBody))
     );
+}
+
+#[test]
+fn counters_hold_only_positive_i_json_integers() {
+    for value in [1, SpecInt::MAX] {
+        assert_eq!(SpecInt::try_from(value).unwrap().get(), value);
+    }
+    for value in [0, SpecInt::MAX + 1, u64::MAX] {
+        assert!(SpecInt::try_from(value).is_err());
+    }
 }
 
 #[test]
 fn refuses_a_payload_that_makes_the_record_too_deep() {
     let nested = |arrays: usize| format!(r#"{{"x":{}{}}}"#, "[".repeat(arrays), "]".repeat(arrays));
-    let with_payload_depth = |arrays: usize| Operation {
-        payload: CanonicalObject::from_bytes(nested(arrays).as_bytes()).unwrap(),
-        ..sample()
+    let with_payload_depth = |arrays: usize| {
+        let mut operation = sample();
+        operation.payload = CanonicalObject::from_bytes(nested(arrays).as_bytes()).unwrap();
+        operation
     };
-
     assert!(with_payload_depth(126).encode().is_ok());
     assert_eq!(
         with_payload_depth(127).encode().unwrap_err(),

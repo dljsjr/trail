@@ -1,7 +1,9 @@
 use serde_json::json;
 use trail_id::{EntityId, OpId};
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+};
 use trail_testkit::append_records;
 
 use crate::Trail;
@@ -24,22 +26,26 @@ impl Item {
 
     fn record(&self, kind: OpKind, lamport: u64, payload: &str, resolves: Vec<OpId>) -> Record {
         let merge = kind == OpKind::Conflict;
-        Operation {
-            entity_type: EntityType::Task,
+        Operation::new(
+            EntityType::Task,
             kind,
-            entity: Some(self.id),
-            lamport,
-            resolves,
-            nonce: (!merge).then(Nonce::generate),
-            ts: 1_796_000_000_000_u64.try_into().unwrap(),
-            author: (!merge).then_some(self.author),
-            source: if merge {
-                Source::Merge
+            Subject::Change(self.id),
+            if merge {
+                Origin::Merge
             } else {
-                Source::Command
+                Origin::Command {
+                    nonce: Nonce::generate(),
+                    author: Author::Identity(self.author),
+                }
             },
-            payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-        }
+            OperationData {
+                lamport: (lamport).try_into().unwrap(),
+                resolves: resolves.into_iter().collect(),
+                ts: 1_796_000_000_000_u64.try_into().unwrap(),
+                payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
+            },
+        )
+        .unwrap()
         .encode()
         .unwrap()
     }

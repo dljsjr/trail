@@ -3,7 +3,9 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+};
 use trail_recovery::{Recover, Recovery};
 use trail_store::{
     Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Receipt, RefObserver, Store,
@@ -544,18 +546,21 @@ fn conflict(base: &Record, sides: [&Record; 2]) -> Record {
     let payload = format!(
         r#"{{"kind":"concurrent","metadata":{{"base":"{base_id}"}},"parents":["{a}","{b}"],"targets":[{{"entity":"{id}","part":"body"}}]}}"#
     );
-    Operation {
-        entity_type: TY,
-        kind: OpKind::Conflict,
-        entity: Some(id),
-        lamport: sides.iter().map(|entry| entry.lamport()).max().unwrap() + 1,
-        author: None,
-        nonce: None,
-        ts: 1000_u64.try_into().unwrap(),
-        source: Source::Merge,
-        resolves: vec![],
-        payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-    }
+    Operation::new(
+        TY,
+        OpKind::Conflict,
+        Subject::Change(id),
+        Origin::Merge,
+        OperationData {
+            lamport: (sides.iter().map(|entry| entry.lamport()).max().unwrap() + 1)
+                .try_into()
+                .unwrap(),
+            resolves: Default::default(),
+            ts: 1000_u64.try_into().unwrap(),
+            payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
+        },
+    )
+    .unwrap()
     .encode()
     .unwrap()
 }

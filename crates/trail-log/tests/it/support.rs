@@ -1,7 +1,9 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+};
 
 /// A 52-symbol id that is the same for the same `n`.
 pub fn id(n: u8) -> String {
@@ -19,18 +21,38 @@ fn canonical(json: &str) -> CanonicalObject {
 
 /// A valid operation of a task by an author, with a fresh nonce.
 pub fn operation(kind: OpKind, entity: Option<EntityId>, lamport: u64, payload: &str) -> Operation {
-    Operation {
-        entity_type: EntityType::Task,
+    Operation::new(
+        EntityType::Task,
         kind,
-        entity,
-        lamport,
-        resolves: Vec::new(),
-        nonce: Some(Nonce::generate()),
-        ts: 1_795_824_000_000_u64.try_into().unwrap(),
-        author: Some(entity_id(1)),
-        source: Source::Command,
-        payload: canonical(payload),
-    }
+        entity.map_or(Subject::Create, Subject::Change),
+        Origin::Command {
+            nonce: Nonce::generate(),
+            author: Author::Identity(entity_id(1)),
+        },
+        OperationData {
+            lamport: (lamport).try_into().unwrap(),
+            resolves: Default::default(),
+            ts: 1_795_824_000_000_u64.try_into().unwrap(),
+            payload: canonical(payload),
+        },
+    )
+    .unwrap()
+}
+
+pub fn resolving(operation: Operation, resolves: impl IntoIterator<Item = OpId>) -> Operation {
+    Operation::new(
+        operation.entity_type(),
+        operation.kind().clone(),
+        operation.subject(),
+        operation.origin(),
+        OperationData {
+            lamport: operation.lamport(),
+            ts: operation.ts,
+            resolves: resolves.into_iter().collect(),
+            payload: operation.payload,
+        },
+    )
+    .unwrap()
 }
 
 pub fn encode(operation: &Operation) -> Record {

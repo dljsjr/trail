@@ -1,5 +1,5 @@
 use trail_jcs::Error as JsonError;
-use trail_op::{Error, Record};
+use trail_op::{Error, OpKind, Record};
 
 use crate::support::{Members, id};
 
@@ -267,11 +267,11 @@ fn rejects_a_nonce_that_is_not_a_26_symbol_nonce() {
 fn a_create_has_no_entity_member_and_every_other_operation_has_one() {
     assert_rejects(
         Members::task_create().set("entity", format!(r#""{}""#, id(3))),
-        Error::ForbiddenMember("entity"),
+        Error::CreateHasEntity(id(3).parse().unwrap()),
     );
     assert_rejects(
         set_field(Members::task_create()).without("entity"),
-        Error::MissingMember("entity"),
+        Error::ChangeHasNoEntity(OpKind::SetField),
     );
 }
 

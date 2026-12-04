@@ -1,6 +1,6 @@
 use serde::de::{Deserialize, Deserializer, Error as _};
 
-use crate::Error;
+use crate::{Error, SpecInt};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -12,7 +12,7 @@ pub enum Value {
     Object(Object),
 }
 
-const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+const MAX_SAFE_INTEGER: u64 = SpecInt::MAX;
 
 /// A finite IEEE 754 double, the only kind of number that I-JSON and JCS allow.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +36,18 @@ impl Number {
 
     pub fn as_f64(self) -> f64 {
         self.0
+    }
+}
+
+impl From<u64> for Number {
+    fn from(value: u64) -> Self {
+        Self(value as f64)
+    }
+}
+
+impl From<SpecInt> for Number {
+    fn from(value: SpecInt) -> Self {
+        value.get().into()
     }
 }
 

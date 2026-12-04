@@ -28,18 +28,21 @@ impl Record {
     }
 
     pub fn entity(&self) -> EntityId {
-        self.operation.entity.unwrap_or_else(|| self.id.into())
+        self.operation
+            .subject()
+            .entity()
+            .unwrap_or_else(|| self.id.into())
     }
 
     pub fn entity_type(&self) -> EntityType {
-        self.operation.entity_type
+        self.operation.entity_type()
     }
 
     pub fn lamport(&self) -> u64 {
-        self.operation.lamport
+        self.operation.lamport().get()
     }
 
     pub fn resolves(&self) -> &[OpId] {
-        &self.operation.resolves
+        self.operation.resolves()
     }
 }

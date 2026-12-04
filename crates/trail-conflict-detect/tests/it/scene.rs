@@ -8,7 +8,9 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
 use trail_log::Log;
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+};
 use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{Conflict, Payload, decode};
 
@@ -99,24 +101,36 @@ impl Scene {
 }
 
 /// A command's operation, written `lamport` seconds after the epoch.
-pub fn operation(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Operation {
+pub fn operation(
+    entity: Option<EntityId>,
+    kind: OpKind,
+    lamport: u64,
+    payload: &str,
+    resolves: std::collections::BTreeSet<OpId>,
+) -> Operation {
     let bytes = canonicalize(&parse(payload.as_bytes()).unwrap()).unwrap();
-    Operation {
-        entity_type: EntityType::Task,
+    Operation::new(
+        EntityType::Task,
         kind,
-        entity,
-        lamport,
-        resolves: Vec::new(),
-        nonce: Some(Nonce::generate()),
-        ts: (lamport * 1000).try_into().unwrap(),
-        author: Some(id(2).parse().unwrap()),
-        source: Source::Command,
-        payload: CanonicalObject::from_bytes(&bytes).unwrap(),
-    }
+        entity.map_or(Subject::Create, Subject::Change),
+        Origin::Command {
+            nonce: Nonce::generate(),
+            author: Author::Identity(id(2).parse().unwrap()),
+        },
+        OperationData {
+            lamport: (lamport).try_into().unwrap(),
+            resolves,
+            ts: (lamport * 1000).try_into().unwrap(),
+            payload: CanonicalObject::from_bytes(&bytes).unwrap(),
+        },
+    )
+    .unwrap()
 }
 
 pub fn record(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Record {
-    operation(entity, kind, lamport, payload).encode().unwrap()
+    operation(entity, kind, lamport, payload, Default::default())
+        .encode()
+        .unwrap()
 }
 
 /// The parents and the base of the one concurrent conflict in `appended`.

@@ -1,11 +1,17 @@
-use std::{collections::BTreeMap, fmt::Display};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Display,
+};
 
 use trail_backend_gix::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
 use trail_nonce::Nonce;
 use trail_object_id::ObjectId;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source, Timestamp};
+use trail_op::{
+    CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, SpecInt,
+    Subject, Timestamp,
+};
 use trail_prolly::Tail;
 
 use crate::{
@@ -33,13 +39,38 @@ struct Pending {
 
 #[derive(Debug, Clone)]
 pub struct NewOperation {
-    pub entity_type: EntityType,
     pub kind: OpKind,
     pub payload: CanonicalObject,
-    pub author: Option<EntityId>,
-    pub source: Source,
+    pub origin: NewOrigin,
     pub ts: Timestamp,
-    pub resolves: Vec<OpId>,
+    pub resolves: BTreeSet<OpId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewOrigin {
+    Command(EntityId),
+    ManualEdit(EntityId),
+    CreateIdentity,
+}
+
+impl NewOrigin {
+    fn with_nonce(self, nonce: Nonce) -> Origin {
+        use trail_op::Author;
+        match self {
+            Self::Command(author) => Origin::Command {
+                nonce,
+                author: Author::Identity(author),
+            },
+            Self::ManualEdit(author) => Origin::ManualEdit {
+                nonce,
+                author: Author::Identity(author),
+            },
+            Self::CreateIdentity => Origin::Command {
+                nonce,
+                author: Author::ThisIdentity,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,9 +108,8 @@ impl Txn<'_, '_> {
         entity: Option<EntityId>,
         ops: Vec<NewOperation>,
     ) -> Result<&[Record], Error> {
-        if ops.is_empty() {
-            return Err(Error::EmptyAppend);
-        }
+        let mut ops = ops.into_iter();
+        let first = ops.next().ok_or(Error::EmptyAppend)?;
         let staged = entity.and_then(|id| self.pending.get(&id));
         let (existing, tail) = match (entity, staged) {
             (Some(id), None) => {
@@ -95,46 +125,40 @@ impl Txn<'_, '_> {
             }
             _ => (None, None),
         };
-        let last = staged
+        let mut last = staged
             .and_then(|pending| pending.records.last())
             .map_or_else(
                 || tail.as_ref().map_or(0, Tail::last_lamport),
                 Record::lamport,
             );
-        let mut target = entity;
-        let mut records = Vec::with_capacity(ops.len());
-        for (index, op) in ops.into_iter().enumerate() {
-            if op.entity_type != self.entity_type {
-                return Err(Error::WrongType {
-                    expected: self.entity_type,
-                    actual: op.entity_type,
-                });
-            }
-            match (op.kind == OpKind::Create, target) {
-                (true, Some(existing)) => return Err(Error::CreateOnExistingItem(existing)),
-                (false, None) => return Err(Error::ChangeWithoutItem(op.kind)),
-                _ => {}
-            }
-            if op.source == Source::Merge {
-                return Err(Error::MergeAppend);
-            }
-            let record = Operation {
-                entity_type: op.entity_type,
-                kind: op.kind,
-                entity: target,
-                lamport: last + index as u64 + 1,
-                author: op.author,
-                nonce: Some(Nonce::generate()),
-                ts: op.ts,
-                source: op.source,
-                resolves: op.resolves,
-                payload: op.payload,
-            }
-            .encode()?;
-            target = Some(record.entity());
-            records.push(record);
+        let mut stage = |target: Option<EntityId>, op: NewOperation| -> Result<Record, Error> {
+            let lamport = SpecInt::try_from(last + 1)?;
+            last = lamport.get();
+            let operation = Operation::new(
+                self.entity_type,
+                op.kind,
+                target.map_or(Subject::Create, Subject::Change),
+                op.origin.with_nonce(Nonce::generate()),
+                OperationData {
+                    lamport,
+                    ts: op.ts,
+                    resolves: op.resolves,
+                    payload: op.payload,
+                },
+            )
+            .map_err(|error| match error {
+                trail_op::Error::CreateHasEntity(existing) => Error::CreateOnExistingItem(existing),
+                trail_op::Error::ChangeHasNoEntity(kind) => Error::ChangeWithoutItem(kind),
+                error => Error::Encode(error),
+            })?;
+            Ok(operation.encode()?)
+        };
+        let first = stage(entity, first)?;
+        let id = first.entity();
+        let mut records = vec![first];
+        for op in ops {
+            records.push(stage(Some(id), op)?);
         }
-        let id = target.expect("a non-empty append has an entity");
         if entity.is_none()
             && (self.pending.contains_key(&id) || self.snapshot.locations.contains_key(&id))
         {

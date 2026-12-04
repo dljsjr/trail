@@ -264,13 +264,12 @@ impl Sim {
             part: part.parse().unwrap(),
         };
         let lamport = log.entries().last().unwrap().record().lamport() + 1;
-        let mut operation = operation(Some(self.entity), kind, lamport, &json);
-        operation.resolves = open
+        let resolves = open
             .iter()
             .filter(|open| open.targets(&target.part))
             .map(|open| open.id)
             .collect();
-        operation.resolves.sort();
+        let operation = operation(Some(self.entity), kind, lamport, &json, resolves);
         let record = operation.encode().unwrap();
         let mut ops = self.commits[tip].ops.clone();
         ops.insert(record.id());
@@ -410,8 +409,8 @@ impl Sim {
             .collect();
         log.entries().iter().any(|entry| {
             let operation = entry.record().operation();
-            operation.source != Source::Merge
-                && operation.resolves.iter().any(|id| observed.contains(id))
+            operation.origin().source() != Source::Merge
+                && operation.resolves().iter().any(|id| observed.contains(id))
         })
     }
 
