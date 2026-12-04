@@ -141,6 +141,13 @@ static IDENTITY: [Field; 3] = [
     Field::optional(ALIASES, Form::Aliases),
 ];
 
+/// The fields of an entity of `entity_type`, with the form of each.
+pub fn forms(entity_type: EntityType) -> impl Iterator<Item = (&'static FieldName, Form)> {
+    for_type(entity_type)
+        .iter()
+        .map(|field| (&field.name, field.form))
+}
+
 pub fn is_known(entity_type: EntityType, name: &str) -> bool {
     find(entity_type, name).is_some()
 }

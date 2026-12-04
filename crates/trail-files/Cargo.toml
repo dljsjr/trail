@@ -29,6 +29,10 @@ trail-schema = { path = "../trail-schema" }
 
 [dev-dependencies]
 tempfile.workspace = true
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-fsync = { path = "../trail-fsync" }
+trail-op = { path = "../trail-op" }
+trail-store = { path = "../trail-store" }
 trail-commands-git = { path = "../trail-commands-git" }
 trail-project = { path = "../trail-project" }
 trail-repository = { path = "../trail-repository" }
