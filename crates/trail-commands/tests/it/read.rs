@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use trail_commands::{
-    CheckedFile, FilesByPath, HandEdits, ReadCheck, Session, SetAside, StoreView, TaskFiles,
+    CheckedFile, FilesByPath, HandEdits, ReadCheck, RejectedEdit, Session, StoreView, TaskFiles,
     TaskFilesError, TaskFilter,
 };
 use trail_id::EntityId;
@@ -119,16 +119,17 @@ impl TaskFiles for BodyBlock {
     fn write(
         &mut self,
         view: &StoreView,
-        checked: &[CheckedFile],
-    ) -> Result<Vec<SetAside>, TaskFilesError> {
+        checked: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
         self.tips = Some(view.tips);
         Ok(checked
-            .iter()
-            .filter(|checked| checked.rejected)
-            .map(|checked| SetAside {
-                relative: checked.file.relative.clone(),
-                path: checked.file.relative.clone().into(),
-                saved: "saved".into(),
+            .into_iter()
+            .filter_map(|checked| {
+                Some(RejectedEdit {
+                    path: checked.file.relative.into(),
+                    saved: "saved".into(),
+                    reason: checked.refusal?,
+                })
             })
             .collect())
     }
@@ -155,7 +156,11 @@ impl TaskFiles for DuringWrite {
         Ok(None)
     }
 
-    fn write(&mut self, _: &StoreView, _: &[CheckedFile]) -> Result<Vec<SetAside>, TaskFilesError> {
+    fn write(
+        &mut self,
+        _: &StoreView,
+        _: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
         Ok(Vec::new())
     }
 }

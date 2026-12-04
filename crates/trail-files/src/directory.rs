@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
-    CheckedFile, EditedFile, FileBase, FileContents, FilesByPath, HandEdits, ReadCheck, SetAside,
-    StoreView, TaskFiles, TaskFilesError,
+    CheckedFile, EditedFile, FileBase, FileContents, FileRefusal, FilesByPath, HandEdits,
+    ReadCheck, RejectedEdit, StoreView, TaskFiles, TaskFilesError,
 };
 use trail_discover::Location;
 use trail_file_manifest::{FileEntry, Hash, Manifest, ManifestFile, TaskPath, WriteIntent};
@@ -57,8 +57,8 @@ impl TaskFiles for TaskDirectory {
     fn write(
         &mut self,
         view: &StoreView,
-        checked: &[CheckedFile],
-    ) -> Result<Vec<SetAside>, TaskFilesError> {
+        checked: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
         self.target
             .as_ref()
             .map_or(Ok(Vec::new()), |target| target.write(view, checked))
@@ -176,24 +176,27 @@ impl Target {
     /// recorded files that are no longer needed. The intent goes into the manifest
     /// first and the final manifest last, so that a crash in between leaves a
     /// manifest that explains every file on disk.
-    fn write(&self, view: &StoreView, checked: &[CheckedFile]) -> Result<Vec<SetAside>, Error> {
+    fn write(
+        &self,
+        view: &StoreView,
+        checked: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, Error> {
         let contents = format_contents(view)?;
         let tips = view.tips;
         let previous = self.manifest.load()?;
         let first_write = previous.is_none();
         let old = previous.unwrap_or_else(empty_manifest);
-        let mut aside = Vec::new();
-        for file in checked.iter().filter(|checked| checked.rejected) {
-            aside.push(self.set_aside(&file.file.relative, &file.file.bytes)?);
+        let mut rejected = Vec::new();
+        let mut examined = BTreeMap::new();
+        for CheckedFile { file, refusal } in checked {
+            if let Some(reason) = refusal {
+                rejected.push(self.set_aside(&file.relative, &file.bytes, reason)?);
+            }
+            examined.insert(file.relative, Hash::of(&file.bytes));
         }
-        let checked: BTreeMap<_, _> = checked
+        let checked: BTreeMap<&str, Hash> = examined
             .iter()
-            .map(|checked| {
-                (
-                    checked.file.relative.as_str(),
-                    Hash::of(&checked.file.bytes),
-                )
-            })
+            .map(|(path, &hash)| (path.as_str(), hash))
             .collect();
         let plan = self.plan(&contents, &old.files, &checked)?;
 
@@ -204,7 +207,7 @@ impl Target {
             && tips == old.tips
             && old.intent.is_none()
         {
-            return Ok(aside);
+            return Ok(rejected);
         }
 
         self.manifest.save(&Manifest {
@@ -220,7 +223,7 @@ impl Target {
         })?;
         for path in plan.removed {
             let examined = checked.get(path).copied();
-            aside.extend(self.save_unexplained(&old, path, [examined, None])?);
+            rejected.extend(self.save_unexplained(&old, path, [examined, None])?);
             self.remove(path)?;
         }
         let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
@@ -231,7 +234,7 @@ impl Target {
             .collect();
         for (path, (hash, content)) in plan.to_write {
             let examined = checked.get(path.as_str()).copied();
-            aside.extend(self.save_unexplained(&old, path.as_str(), [examined, Some(hash)])?);
+            rejected.extend(self.save_unexplained(&old, path.as_str(), [examined, Some(hash)])?);
             let file = self.tasks_dir.join(path.as_str());
             trail_atomic_write::write(&file, &content.bytes)?;
             files.insert(
@@ -244,7 +247,7 @@ impl Target {
             intent: None,
             files,
         })?;
-        Ok(aside)
+        Ok(rejected)
     }
 
     /// Saves the file at `path` aside if the write would destroy bytes that
@@ -255,7 +258,7 @@ impl Target {
         old: &Manifest,
         path: &str,
         accounted: [Option<Hash>; 2],
-    ) -> Result<Option<SetAside>, Error> {
+    ) -> Result<Option<RejectedEdit>, Error> {
         let Some(bytes) = read(&self.tasks_dir.join(path))? else {
             return Ok(None);
         };
@@ -263,28 +266,25 @@ impl Target {
         if known_hash(old, path, current) || accounted.contains(&Some(current)) {
             return Ok(None);
         }
-        self.set_aside(path, &bytes).map(Some)
+        self.set_aside(path, &bytes, FileRefusal::LateEdit)
+            .map(Some)
     }
 
     /// Saves `bytes` of the file at `path` under a new name in the directory of
     /// rejected files.
-    fn set_aside(&self, path: &str, bytes: &[u8]) -> Result<SetAside, Error> {
+    fn set_aside(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        reason: FileRefusal,
+    ) -> Result<RejectedEdit, Error> {
         let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
         let stem = name.strip_suffix(".md").unwrap_or(name);
         let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let directory = self.tasks_dir.join(REJECTED);
-        let saved = directory.join(format!("{stem}.{now_ns}.md"));
-        std::fs::create_dir_all(&directory)
-            .and_then(|()| std::fs::File::create_new(&saved))
-            .and_then(|mut file| file.write_all(bytes))
-            .map_err(|source| Error::SetAside {
-                path: saved.clone(),
-                source,
-            })?;
-        Ok(SetAside {
-            relative: path.to_owned(),
+        Ok(RejectedEdit {
             path: self.tasks_dir.join(path),
-            saved,
+            saved: save_new(&self.tasks_dir.join(REJECTED), stem, now_ns, bytes)?,
+            reason,
         })
     }
 
@@ -352,6 +352,34 @@ impl Target {
     }
 }
 
+/// Writes `bytes` to a new file `<stem>.<time>.md` in `directory`. If that name
+/// is taken, the next time that is free is used.
+fn save_new(directory: &Path, stem: &str, time: u128, bytes: &[u8]) -> Result<PathBuf, Error> {
+    let save = |saved: &Path| {
+        std::fs::create_dir_all(directory)?;
+        let mut file = match std::fs::File::create_new(saved) {
+            Err(source) if source.kind() == ErrorKind::AlreadyExists => return Ok(false),
+            file => file?,
+        };
+        file.write_all(bytes)?;
+        Ok(true)
+    };
+    let mut time = time;
+    loop {
+        let saved = directory.join(format!("{stem}.{time}.md"));
+        match save(&saved) {
+            Ok(true) => return Ok(saved),
+            Ok(false) => time += 1,
+            Err(source) => {
+                return Err(Error::SetAside {
+                    path: saved,
+                    source,
+                });
+            }
+        }
+    }
+}
+
 fn file_base(manifest: &Manifest, path: &str) -> Option<FileBase> {
     let intent = manifest
         .intent
@@ -400,7 +428,7 @@ fn known_hash(manifest: &Manifest, path: &str, hash: Hash) -> bool {
 }
 
 fn current_hash(
-    path: &std::path::Path,
+    path: &Path,
     entry: Option<&FileEntry>,
 ) -> Result<Option<Hash>, trail_file_manifest::Error> {
     match entry {
@@ -410,7 +438,7 @@ fn current_hash(
 }
 
 /// The bytes of the file at `path`, or `None` if there is no file.
-fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>, trail_file_manifest::Error> {
+fn read(path: &Path) -> Result<Option<Vec<u8>>, trail_file_manifest::Error> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(source) if source.kind() == ErrorKind::NotFound => Ok(None),
@@ -434,5 +462,23 @@ fn empty_manifest() -> Manifest {
         tips: Tips::default(),
         intent: None,
         files: BTreeMap::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_saved_at_the_same_time_get_different_names() {
+        let directory = tempfile::tempdir().unwrap();
+
+        let first = save_new(directory.path(), "PROJECT", 7, b"first").unwrap();
+        let second = save_new(directory.path(), "PROJECT", 7, b"second").unwrap();
+
+        assert_eq!(first, directory.path().join("PROJECT.7.md"));
+        assert_eq!(second, directory.path().join("PROJECT.8.md"));
+        assert_eq!(std::fs::read(first).unwrap(), b"first");
+        assert_eq!(std::fs::read(second).unwrap(), b"second");
     }
 }

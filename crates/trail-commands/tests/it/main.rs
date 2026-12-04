@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::error::Error;
 
 use trail_commands::{
-    CheckedFile, IdentityConfig, Session, SetAside, StoreView, TaskFiles, TaskFilesError,
+    CheckedFile, IdentityConfig, RejectedEdit, Session, StoreView, TaskFiles, TaskFilesError,
 };
 use trail_id::EntityId;
 use trail_identity::Identity;
@@ -49,8 +49,8 @@ impl TaskFiles for &mut FileWrites {
     fn write(
         &mut self,
         view: &StoreView,
-        _: &[CheckedFile],
-    ) -> Result<Vec<SetAside>, TaskFilesError> {
+        _: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
         self.0.push(view.clone());
         Ok(Vec::new())
     }
@@ -80,11 +80,15 @@ fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
 struct ChangedDuringWrite;
 
 impl TaskFiles for ChangedDuringWrite {
-    fn write(&mut self, _: &StoreView, _: &[CheckedFile]) -> Result<Vec<SetAside>, TaskFilesError> {
-        Ok(vec![SetAside {
-            relative: "APP/PROJECT.md".into(),
+    fn write(
+        &mut self,
+        _: &StoreView,
+        _: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
+        Ok(vec![RejectedEdit {
             path: "tasks/APP/PROJECT.md".into(),
             saved: "tasks/.rejected/PROJECT.1.md".into(),
+            reason: trail_commands::FileRefusal::LateEdit,
         }])
     }
 }

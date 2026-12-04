@@ -67,7 +67,7 @@ fn a_file_that_cant_be_parsed_is_saved_aside_restored_and_fails_the_command() {
         format!(
             "Error: Couldn't import an edit to a task file: {}\n\
              Caused by: The file doesn't start with a `---` line\n\
-             Hint: Your edited file is saved in {}, and the task file shows the stored values again.\n",
+             Hint: The task file shows the stored values again. Your edited file is saved in {}.\n",
             path.display(),
             saved.display()
         )

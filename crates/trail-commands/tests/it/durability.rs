@@ -329,8 +329,8 @@ impl TaskFiles for UnreadableFiles {
     fn write(
         &mut self,
         _: &StoreView,
-        _: &[trail_commands::CheckedFile],
-    ) -> Result<Vec<trail_commands::SetAside>, TaskFilesError> {
+        _: Vec<trail_commands::CheckedFile>,
+    ) -> Result<Vec<trail_commands::RejectedEdit>, TaskFilesError> {
         panic!("cannot write over unreadable task files")
     }
 }

@@ -25,6 +25,7 @@ trail-payload = { path = "../trail-payload" }
 trail-file-manifest = { path = "../trail-file-manifest" }
 
 [dev-dependencies]
+tempfile.workspace = true
 trail-commands-git = { path = "../trail-commands-git" }
 trail-project = { path = "../trail-project" }
 trail-repo-check = { path = "../trail-repo-check" }

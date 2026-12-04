@@ -12,7 +12,7 @@ use trail_schema::Schema;
 
 use crate::{
     CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
-    SetAside, TaskFiles,
+    TaskFiles,
     state::{State, text},
     write::{EntityEdits, LockedSession, open_conflicts_for},
 };
@@ -171,9 +171,8 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         }
         let mut edits = Edits::default();
         let mut checked = Vec::new();
-        let mut reasons = BTreeMap::new();
         for (file, result) in plans {
-            let rejected = match result {
+            let refusal = match result {
                 Ok(FileEdit {
                     ty,
                     assignments,
@@ -188,41 +187,23 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                             .notes
                             .insert(note.id, note.targets);
                     }
-                    false
+                    None
                 }
-                Err(reason) => {
-                    reasons.insert(file.relative.clone(), reason);
-                    true
-                }
+                Err(reason) => Some(reason),
             };
-            checked.push(CheckedFile { file, rejected });
+            checked.push(CheckedFile { file, refusal });
         }
         self.import(edits)?;
-        let aside = self
+        let rejected = self
             .task_files
-            .write(&self.state.view(), &checked)
+            .write(&self.state.view(), checked)
             .map_err(Error::CheckTaskFiles)?;
-        reject(aside, reasons, false)
+        reject(rejected, false)
     }
 }
 
-/// Fails if a write saved a file aside. A file without a reason here changed
-/// after it was checked.
-pub(crate) fn reject(
-    aside: Vec<SetAside>,
-    mut reasons: BTreeMap<String, FileRefusal>,
-    change_saved: bool,
-) -> Result<(), Error> {
-    let edits: Vec<_> = aside
-        .into_iter()
-        .map(|file| RejectedEdit {
-            reason: reasons
-                .remove(&file.relative)
-                .unwrap_or(FileRefusal::LateEdit),
-            path: file.path,
-            saved: file.saved,
-        })
-        .collect();
+/// Fails if a write saved a file aside.
+pub(crate) fn reject(edits: Vec<RejectedEdit>, change_saved: bool) -> Result<(), Error> {
     if edits.is_empty() {
         Ok(())
     } else {

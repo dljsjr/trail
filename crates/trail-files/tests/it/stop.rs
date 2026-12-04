@@ -95,7 +95,7 @@ fn the_next_command_writes_files_after_an_unrecorded_ref_move() {
     checkout.task_files.check_unchanged(None).unwrap();
     checkout
         .task_files
-        .write(&store_view(vec![moved], vec![]), &[])
+        .write(&store_view(vec![moved], vec![]), Vec::new())
         .unwrap();
 
     assert!(checkout.read_file(TASK_FILE).contains("title: Moved"));
@@ -123,7 +123,7 @@ fn a_file_written_by_an_interrupted_write_is_not_a_hand_edit() {
     checkout.restart();
 
     checkout.task_files.check_unchanged(None).unwrap();
-    checkout.task_files.write(&view, &[]).unwrap();
+    checkout.task_files.write(&view, Vec::new()).unwrap();
 
     let record = checkout.manifest().unwrap();
     assert_eq!(record.intent, None);
@@ -192,7 +192,10 @@ fn a_file_edited_during_a_write_stays_when_its_contents_do_not_change() {
     fs::write(&other, &edited).unwrap();
     let recorded = checkout.manifest().unwrap();
 
-    let aside = checkout.task_files.write(&two_tasks("Moved"), &[]).unwrap();
+    let aside = checkout
+        .task_files
+        .write(&two_tasks("Moved"), Vec::new())
+        .unwrap();
 
     assert!(aside.is_empty());
     assert_eq!(fs::read_to_string(&other).unwrap(), edited);
@@ -215,7 +218,10 @@ fn a_file_edited_during_a_write_is_saved_aside_before_it_is_replaced() {
     let path = checkout.tasks_dir().join(TASK_FILE);
     fs::write(&path, "hand edit\n").unwrap();
 
-    let aside = checkout.task_files.write(&two_tasks("Moved"), &[]).unwrap();
+    let aside = checkout
+        .task_files
+        .write(&two_tasks("Moved"), Vec::new())
+        .unwrap();
 
     let [aside] = aside.as_slice() else {
         panic!("expected one saved file");
@@ -236,7 +242,7 @@ fn a_file_edited_during_a_write_is_saved_aside_before_it_is_removed() {
         .task_files
         .write(
             &store_view(vec![task("APP-abcd", "abcd", "First")], vec![]),
-            &[],
+            Vec::new(),
         )
         .unwrap();
 

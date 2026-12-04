@@ -235,11 +235,11 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
         self.state = State::read(self.store)?;
         let view = self.state.view();
-        let aside = self
+        let rejected = self
             .task_files
-            .write(&view, &[])
+            .write(&view, Vec::new())
             .map_err(Error::WriteTaskFiles)?;
-        hand_edits::reject(aside, BTreeMap::new(), true)?;
+        hand_edits::reject(rejected, true)?;
         Ok(view)
     }
 

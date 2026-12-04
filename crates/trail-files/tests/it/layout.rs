@@ -124,7 +124,7 @@ fn a_bare_repository_writes_no_task_files() {
         .task_files
         .write(
             &store_view(vec![task("APP-abcd", "abcd", "First")], vec![]),
-            &[],
+            Vec::new(),
         )
         .unwrap();
 

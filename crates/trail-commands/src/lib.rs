@@ -130,15 +130,8 @@ pub struct HandEdits {
 /// A changed file that Trail has compared with what it wrote.
 pub struct CheckedFile {
     pub file: EditedFile,
-    pub rejected: bool,
-}
-
-/// A file that Trail saved a copy of before it wrote the file again.
-pub struct SetAside {
-    /// The path relative to the task directory.
-    pub relative: String,
-    pub path: PathBuf,
-    pub saved: PathBuf,
+    /// Why Trail doesn't import the file, if it doesn't.
+    pub refusal: Option<FileRefusal>,
 }
 
 /// A hand edit that Trail didn't import.
@@ -158,14 +151,14 @@ pub trait TaskFiles {
     }
 
     /// Writes the files of `view`. A file may be replaced or removed if it
-    /// holds what Trail wrote, or the bytes of a checked file. A rejected file,
+    /// holds what Trail wrote, or the bytes of a checked file. A refused file,
     /// and any other bytes that the write would destroy, are saved aside first
     /// and returned.
     fn write(
         &mut self,
         view: &StoreView,
-        checked: &[CheckedFile],
-    ) -> Result<Vec<SetAside>, TaskFilesError>;
+        checked: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError>;
 
     fn contents(&self, _: &StoreView) -> Result<FilesByPath, TaskFilesError> {
         Ok(BTreeMap::new())
@@ -183,7 +176,11 @@ pub trait TaskFiles {
 }
 
 impl TaskFiles for () {
-    fn write(&mut self, _: &StoreView, _: &[CheckedFile]) -> Result<Vec<SetAside>, TaskFilesError> {
+    fn write(
+        &mut self,
+        _: &StoreView,
+        _: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
         Ok(Vec::new())
     }
 }

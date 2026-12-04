@@ -9,8 +9,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use trail_commands::{
-    CheckedFile, EditedFile, Label, ProjectView, RelationView, SetAside, StoreView, TaskFiles,
-    TaskView,
+    CheckedFile, EditedFile, FileRefusal, Label, ProjectView, RejectedEdit, RelationView,
+    StoreView, TaskFiles, TaskView,
 };
 use trail_file_manifest::{Manifest, ManifestFile};
 use trail_files::TaskDirectory;
@@ -154,13 +154,13 @@ impl Checkout {
 
     /// Writes as a command does that found no hand edit, and returns the files
     /// saved aside.
-    pub fn write(&mut self, view: &StoreView) -> Vec<SetAside> {
+    pub fn write(&mut self, view: &StoreView) -> Vec<RejectedEdit> {
         self.task_files.check_unchanged(None).unwrap();
-        self.task_files.write(view, &[]).unwrap()
+        self.task_files.write(view, Vec::new()).unwrap()
     }
 
     /// Writes after a scan that rejected the file at `relative`.
-    pub fn reject(&mut self, view: &StoreView, relative: &str) -> Vec<SetAside> {
+    pub fn reject(&mut self, view: &StoreView, relative: &str) -> Vec<RejectedEdit> {
         let file = EditedFile {
             relative: relative.to_owned(),
             entity: self.manifest().unwrap().files[relative].entity,
@@ -169,9 +169,9 @@ impl Checkout {
         };
         let checked = CheckedFile {
             file,
-            rejected: true,
+            refusal: Some(FileRefusal::MissingBase),
         };
-        self.task_files.write(view, &[checked]).unwrap()
+        self.task_files.write(view, vec![checked]).unwrap()
     }
 }
 

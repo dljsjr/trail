@@ -99,7 +99,7 @@ fn rejected_edit(edit: &RejectedEdit) -> String {
     let causes: Vec<_> = errors.iter().map(ToString::to_string).collect();
     let mut advice = advice_of(&errors);
     advice.push(Advice::Hint(format!(
-        "Your edited file is saved in {}, and the task file shows the stored values again.",
+        "The task file shows the stored values again. Your edited file is saved in {}.",
         edit.saved.display()
     )));
     let headline = format!(
@@ -184,7 +184,7 @@ mod tests {
 
         assert_eq!(
             error.report(),
-            "Error: Couldn't import an edit to a task file: /tasks/APP/APP-9dv4.md\nCaused by: The file changed while Trail was writing it\nHint: Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md, and the task file shows the stored values again.\nHint: Your change was saved.\n"
+            "Error: Couldn't import an edit to a task file: /tasks/APP/APP-9dv4.md\nCaused by: The file changed while Trail was writing it\nHint: The task file shows the stored values again. Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md.\nHint: Your change was saved.\n"
         );
     }
 
