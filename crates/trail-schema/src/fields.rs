@@ -95,7 +95,7 @@ impl fmt::Display for Form {
             Self::ProjectKey => "a project key",
             Self::IdentityId => "an identity ID",
             Self::ReporterId => "an identity ID other than the reserved `UNASSIGNED` identity",
-            Self::StringSet => "a sorted list of distinct strings",
+            Self::StringSet => "a nonempty, sorted list of distinct strings",
             Self::TaskStatus => "a task status",
             Self::TaskPriority => "a task priority",
             Self::TaskResolution => "a task resolution",
@@ -109,6 +109,9 @@ pub fn stored_strings(value: &Value) -> Option<Vec<&str>> {
         return None;
     };
     let sorted = sorted_strings(value)?;
+    if sorted.is_empty() {
+        return None;
+    }
     sorted
         .iter()
         .copied()

@@ -41,12 +41,14 @@ pub fn read_field(
         field if field == &fields::TITLE => text()?.parse::<Title>()?.as_str().to_owned(),
         field if field == &fields::LEGACY_KEYS => {
             let sorted = fields::sorted_strings(value).ok_or(FieldValueError::NotStringSet)?;
-            return Ok(Some(Value::Array(
-                sorted
-                    .into_iter()
-                    .map(|text| Value::String(text.to_owned()))
-                    .collect(),
-            )));
+            return Ok((!sorted.is_empty()).then(|| {
+                Value::Array(
+                    sorted
+                        .into_iter()
+                        .map(|text| Value::String(text.to_owned()))
+                        .collect(),
+                )
+            }));
         }
         _ => return Ok(Some(value.clone())),
     };

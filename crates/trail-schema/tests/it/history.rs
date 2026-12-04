@@ -309,6 +309,29 @@ fn a_stored_string_set_is_in_canonical_byte_order() {
 }
 
 #[test]
+fn an_empty_set_field_is_corruption() {
+    let schema = Schema::format_1();
+    let identity = create(EntityType::Identity, r#"{"name":"Agent","aliases":[]}"#);
+    let task = task();
+    let edit = change(
+        &task,
+        OpKind::SetField,
+        encode_set_field("legacy_keys".parse().unwrap(), Value::Array(vec![])).unwrap(),
+    );
+    for (initial, edits, field) in [
+        (identity, vec![], "aliases"),
+        (task, vec![edit], "legacy_keys"),
+    ] {
+        let ty = initial.entity_type();
+        let entity = initial.entity();
+        let result = schema.read_log(ty, entity, std::iter::once(initial).chain(edits));
+        assert!(
+            matches!(result, Err(LogError::InvalidOperation { source: FieldError::WrongForm { field: failed, .. }, .. }) if failed.as_str() == field)
+        );
+    }
+}
+
+#[test]
 fn supported_fields_reject_stored_values_of_the_wrong_form() {
     let schema = Schema::format_1();
     let reporter = id(0);

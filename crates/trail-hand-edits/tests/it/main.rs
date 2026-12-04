@@ -113,6 +113,17 @@ fn a_hand_edit_adds_legacy_keys_in_storage_order() {
 }
 
 #[test]
+fn an_empty_legacy_key_list_unsets_the_field() {
+    let base = task("title: Original\nlegacy_keys: [TRAIL-12]", "");
+    let edited = task("title: Original\nlegacy_keys: []", "");
+
+    assert_eq!(
+        compare(&edited, &base, &base).unwrap(),
+        [unset("legacy_keys")]
+    );
+}
+
+#[test]
 fn reordering_legacy_keys_is_not_an_edit() {
     let base = task("title: Original\nlegacy_keys: [TRAIL-12, TRAIL-nxad]", "");
     let edited = task("title: Original\nlegacy_keys: [TRAIL-nxad, TRAIL-12]", "");
