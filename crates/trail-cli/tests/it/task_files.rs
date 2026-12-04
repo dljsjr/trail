@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
 
-use trail_file_manifest::{Manifest, ManifestFile, WriteIntent};
+use trail_file_manifest::{Intended, Manifest, ManifestFile};
 
 use crate::{Run, Trail};
 
@@ -20,7 +20,7 @@ fn manifest_file(trail: &Trail) -> ManifestFile {
 }
 
 #[test]
-fn an_edit_after_an_interrupted_write_uses_both_recorded_bases() {
+fn an_edit_of_a_file_from_an_interrupted_write_is_rejected() {
     let (trail, key, path) = task_file("Original");
     let manifest = manifest_file(&trail);
     let first = manifest.load().unwrap().unwrap();
@@ -29,40 +29,36 @@ fn an_edit_after_an_interrupted_write_uses_both_recorded_bases() {
         "update",
         &key,
         "--title",
-        "Written by interrupted render",
+        "Written by the interrupted write",
     ]);
     let second = manifest.load().unwrap().unwrap();
-    let second_contents = fs::read_to_string(&path).unwrap();
-    trail.ok(&["task", "update", &key, "--title", "Current tip"]);
+    let written = fs::read_to_string(&path).unwrap();
+    trail.ok(&["task", "update", &key, "--title", "Current"]);
+    let current = fs::read_to_string(&path).unwrap();
     let relative = format!("APP/{key}.md");
+    let entry = &second.files[relative.as_str()];
     manifest
         .save(&Manifest {
-            intent: Some(WriteIntent {
-                tips: second.tips,
-                files: [(
-                    relative.parse().unwrap(),
-                    second.files[relative.as_str()].hash,
-                )]
-                .into(),
-            }),
+            intended: [(
+                relative.parse().unwrap(),
+                Intended {
+                    entity: entry.entity,
+                    hash: entry.hash,
+                },
+            )]
+            .into(),
             ..first
         })
         .unwrap();
-    fs::write(&path, format!("{second_contents}\nA hand-edited body\n")).unwrap();
+    let edited = format!("{written}\nA hand-edited body\n");
+    fs::write(&path, &edited).unwrap();
 
-    let shown = trail.json(&["task", "show", &key]);
+    let run = trail.run(&["task", "show", &key]);
 
-    assert_eq!(shown["title"], "Current tip");
-    assert_eq!(shown["body"], "A hand-edited body");
-    let history = trail.json(&["task", "history", &key]);
-    let history = history.as_array().unwrap();
-    assert_eq!(
-        history
-            .iter()
-            .filter(|change| change["source"] == "manual_edit")
-            .count(),
-        1
-    );
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
+    assert_eq!(fs::read_to_string(saved).unwrap(), edited);
+    assert_eq!(fs::read_to_string(path).unwrap(), current);
 }
 
 #[test]

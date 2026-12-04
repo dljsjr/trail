@@ -11,7 +11,7 @@ use trail_id::EntityId;
 use trail_layout::Tips;
 use trail_object_id::ObjectId;
 
-use crate::{FileEntry, Hash, Manifest, TaskPath, WriteIntent};
+use crate::{FileEntry, Hash, Intended, Manifest, TaskPath};
 
 const MAGIC: &str = "trail-file-manifest";
 const FORMAT: u64 = 1;
@@ -56,8 +56,8 @@ impl<'de, T: FromStr<Err: Display>> Deserialize<'de> for Text<T> {
 #[serde(deny_unknown_fields)]
 struct StoredManifest {
     tips: StoredTips,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    intent: Option<StoredIntent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    intended: Vec<StoredIntended>,
     files: Vec<StoredFile>,
 }
 
@@ -74,15 +74,9 @@ struct StoredTips {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StoredIntent {
-    tips: StoredTips,
-    files: Vec<StoredIntentFile>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredIntentFile {
+struct StoredIntended {
     path: Text<TaskPath>,
+    entity: Text<EntityId>,
     hash: Text<Hash>,
 }
 
@@ -100,17 +94,15 @@ struct StoredFile {
 pub(crate) fn encode(manifest: &Manifest) -> Result<Vec<u8>, serde_json::Error> {
     let stored = StoredManifest {
         tips: stored_tips(&manifest.tips),
-        intent: manifest.intent.as_ref().map(|intent| StoredIntent {
-            tips: stored_tips(&intent.tips),
-            files: intent
-                .files
-                .iter()
-                .map(|(path, &hash)| StoredIntentFile {
-                    path: Text(path.clone()),
-                    hash: Text(hash),
-                })
-                .collect(),
-        }),
+        intended: manifest
+            .intended
+            .iter()
+            .map(|(path, intended)| StoredIntended {
+                path: Text(path.clone()),
+                entity: Text(intended.entity),
+                hash: Text(intended.hash),
+            })
+            .collect(),
         files: manifest
             .files
             .iter()
@@ -156,18 +148,13 @@ fn split_header(bytes: &[u8]) -> Option<(u64, &[u8])> {
 
 /// `None` if a path occurs twice.
 fn read(stored: StoredManifest) -> Option<Manifest> {
-    let intent = match stored.intent {
-        Some(intent) => Some(WriteIntent {
-            tips: tips(intent.tips),
-            files: by_path(
-                intent
-                    .files
-                    .into_iter()
-                    .map(|file| (file.path.0, file.hash.0)),
-            )?,
-        }),
-        None => None,
-    };
+    let intended = by_path(stored.intended.into_iter().map(|file| {
+        let intended = Intended {
+            entity: file.entity.0,
+            hash: file.hash.0,
+        };
+        (file.path.0, intended)
+    }))?;
     let files = by_path(stored.files.into_iter().map(|file| {
         let entry = FileEntry {
             entity: file.entity.0,
@@ -180,7 +167,7 @@ fn read(stored: StoredManifest) -> Option<Manifest> {
     }))?;
     Some(Manifest {
         tips: tips(stored.tips),
-        intent,
+        intended,
         files,
     })
 }

@@ -5,7 +5,6 @@ use trail_hand_edits::{FileContext, FileKeys, FileKind, IdentityKey};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
-use trail_layout::Tips;
 use trail_op::EntityType;
 use trail_payload::{Assignment, RelationType, Target};
 use trail_schema::Schema;
@@ -116,8 +115,11 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             .contents(&self.state.view())
             .map_err(Error::CheckTaskFiles)?;
         let mut found = self.find_edits(&tip_contents)?;
-        if let Some(edits) = &found
-            && !State::has_commits(self.store, &edits.recorded_tips)
+        if let Some(HandEdits {
+            recorded_tips: Some(tips),
+            ..
+        }) = &found
+            && !State::has_commits(self.store, tips)
         {
             self.task_files
                 .discard_manifest()
@@ -135,35 +137,20 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     state: &self.state,
                     contents: &tip_contents,
                 };
-                for tips in [&base.written].into_iter().chain(&base.interrupted) {
-                    if tips != self.state.tips()
-                        && let std::collections::btree_map::Entry::Vacant(entry) =
-                            bases.entry(*tips)
-                    {
-                        let state = State::read_at(self.store, tips)?;
-                        let contents = self
-                            .task_files
-                            .contents(&state.view())
-                            .map_err(Error::CheckTaskFiles)?;
-                        entry.insert((state, contents));
-                    }
+                if base != self.state.tips()
+                    && let std::collections::btree_map::Entry::Vacant(entry) = bases.entry(*base)
+                {
+                    let state = State::read_at(self.store, base)?;
+                    let contents = self
+                        .task_files
+                        .contents(&state.view())
+                        .map_err(Error::CheckTaskFiles)?;
+                    entry.insert((state, contents));
                 }
-                let snapshot = |tips: &Tips| {
-                    if tips == self.state.tips() {
-                        tip
-                    } else {
-                        let (state, contents) = &bases[tips];
-                        Materialized { state, contents }
-                    }
-                };
-                compare_file(
-                    &file.bytes,
-                    file.entity,
-                    snapshot(&base.written),
-                    tip,
-                    base.interrupted.as_ref().map(snapshot),
-                    self.schema,
-                )
+                let base = bases
+                    .get(base)
+                    .map_or(tip, |(state, contents)| Materialized { state, contents });
+                compare_file(&file.bytes, file.entity, base, tip, self.schema)
             } else {
                 Err(FileRefusal::MissingBase)
             };
@@ -225,7 +212,6 @@ fn compare_file(
     entity: EntityId,
     base: Materialized<'_>,
     tip: Materialized<'_>,
-    interrupted: Option<Materialized<'_>>,
     schema: &Schema,
 ) -> Result<FileEdit, FileRefusal> {
     let tip_contents = tip.contents;
@@ -261,12 +247,6 @@ fn compare_file(
                 .relations
                 .iter()
                 .chain(&latest.projection.relations)
-                .chain(
-                    interrupted
-                        .and_then(|snapshot| snapshot.state.entity(ty, entity))
-                        .into_iter()
-                        .flat_map(|entity| &entity.projection.relations),
-                )
                 .map(|link| link.relation.clone()),
         );
         types.sort_unstable();
@@ -275,17 +255,13 @@ fn compare_file(
     } else {
         Vec::new()
     };
-    let interrupted_file = interrupted.and_then(|snapshot| contents_of(snapshot.contents, entity));
     let edited = trail_file_format::parse(
         std::str::from_utf8(bytes)?,
         &relations,
-        base_file.body_in_conflict || interrupted_file.is_some_and(|file| file.body_in_conflict),
+        base_file.body_in_conflict,
     )?;
     let base_file = parse_written(base_file, &relations)?;
     let tip_file = parse_written(tip_file, &relations)?;
-    let interrupted_file = interrupted_file
-        .map(|file| parse_written(file, &relations))
-        .transpose()?;
     let base_entries = base.key_entries();
     let tip_entries = tip.key_entries();
     let base_tasks = DisplayKeys::new(&base_entries, base.min_key_length());
@@ -294,23 +270,6 @@ fn compare_file(
     let tip_aliases = identity_aliases(tip);
     let base_identities = identity_keys(base, &base_aliases);
     let tip_identities = identity_keys(tip, &tip_aliases);
-    let interrupted_state = interrupted.map(|snapshot| snapshot.state);
-    let interrupted_entries = interrupted_state.map(State::key_entries);
-    let interrupted_tasks = interrupted_state
-        .zip(interrupted_entries.as_deref())
-        .map(|(state, entries)| DisplayKeys::new(entries, state.min_key_length()));
-    let interrupted_aliases = interrupted_state.map(identity_aliases);
-    let interrupted_identities = interrupted_state
-        .zip(interrupted_aliases.as_ref())
-        .map(|(state, aliases)| identity_keys(state, aliases));
-    let interrupted_base = interrupted_file
-        .as_ref()
-        .zip(
-            interrupted_tasks
-                .as_ref()
-                .zip(interrupted_identities.as_deref()),
-        )
-        .map(|(file, (tasks, identities))| (file, FileKeys { tasks, identities }));
     let context = FileContext {
         kind,
         base: FileKeys {
@@ -321,7 +280,6 @@ fn compare_file(
             tasks: &tip_tasks,
             identities: &tip_identities,
         },
-        interrupted_base,
         schema,
     };
     let plan = trail_hand_edits::compare(&edited, &base_file, &tip_file, &context)?;

@@ -103,15 +103,12 @@ impl TaskFiles for BodyBlock {
             .into_bytes();
         Ok(Some(HandEdits {
             directory: "tasks".into(),
-            recorded_tips: vec![],
+            recorded_tips: None,
             changed: vec![trail_commands::EditedFile {
                 relative: relative.clone(),
                 entity: contents.entity,
                 bytes,
-                base: self.tips.map(|written| trail_commands::FileBase {
-                    written,
-                    interrupted: None,
-                }),
+                base: self.tips,
             }],
         }))
     }

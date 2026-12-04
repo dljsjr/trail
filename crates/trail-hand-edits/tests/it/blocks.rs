@@ -4,7 +4,7 @@ use trail_keys::DisplayKeys;
 use trail_payload::Assignment;
 use trail_schema::Schema;
 
-use crate::{file_with_priority, id, plan, task};
+use crate::{id, plan, task};
 
 const PRIORITY: &str = "\
 title: First
@@ -17,7 +17,7 @@ priority: LOW
 >>>>>>> conflict field priority: side 2 of 2";
 
 #[test]
-fn a_removed_unknown_note_counts_only_if_every_recorded_base_showed_it() {
+fn a_removed_unknown_note_counts_beside_another_edit() {
     let note = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
     let base = task(
         &format!(
@@ -25,67 +25,27 @@ fn a_removed_unknown_note_counts_only_if_every_recorded_base_showed_it() {
         ),
         "",
     );
-    let interrupted_base = task("title: First", "");
     let edited = task("title: Edited", "");
     let tasks = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &tasks,
         identities: &[],
     };
-    for (interrupted_base, removed_notes) in [
-        (None, vec![note.parse().unwrap()]),
-        (Some((&interrupted_base, keys)), vec![]),
-    ] {
-        let result = trail_hand_edits::compare(
-            &edited,
-            &base,
-            &base,
-            &FileContext {
-                kind: FileKind::Task,
-                base: keys,
-                tip: keys,
-                interrupted_base,
-                schema: &Schema::format_1(),
-            },
-        )
-        .unwrap();
-        assert_eq!(result.removed_notes, removed_notes);
-        assert!(result.replacements.is_empty());
-        assert_eq!(
-            result.assignments,
-            [Assignment::Field {
-                field: "title".parse().unwrap(),
-                value: Value::String("Edited".into())
-            }]
-        );
-    }
-}
 
-#[test]
-fn an_unchanged_body_block_from_the_interrupted_base_is_not_an_empty_body_edit() {
-    let base = task("title: First", "Original body");
-    let conflicted = crate::task_text(
-        "title: First",
-        "<<<<<<< conflict body: side 1 of 2\nLeft\n||||||| base\nOriginal body\n=======\nRight\n>>>>>>> conflict body: side 2 of 2",
-    );
-    let parse = |text: &str| trail_file_format::parse(text, &[], true).unwrap();
-    let interrupted_base = parse(&conflicted);
-    let edited = parse(&conflicted.replace("title: First", "title: Edited"));
-    let tip = task("title: First", "Later body");
-    let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &tasks,
-        identities: &[],
-    };
-    let context = FileContext {
-        kind: FileKind::Task,
-        base: keys,
-        tip: keys,
-        interrupted_base: Some((&interrupted_base, keys)),
-        schema: &Schema::format_1(),
-    };
+    let result = trail_hand_edits::compare(
+        &edited,
+        &base,
+        &base,
+        &FileContext {
+            kind: FileKind::Task,
+            base: keys,
+            tip: keys,
+            schema: &Schema::format_1(),
+        },
+    )
+    .unwrap();
 
-    let result = trail_hand_edits::compare(&edited, &base, &tip, &context).unwrap();
+    assert_eq!(result.removed_notes, [note.parse().unwrap()]);
     assert!(result.replacements.is_empty());
     assert_eq!(
         result.assignments,
@@ -185,7 +145,6 @@ assignee: Bob
         kind: FileKind::Task,
         base: keys,
         tip: keys,
-        interrupted_base: None,
         schema: &Schema::format_1(),
     };
     for (text, expected) in [
@@ -204,33 +163,4 @@ assignee: Bob
             }]
         );
     }
-}
-
-#[test]
-fn a_plain_value_already_shown_by_the_interrupted_base_is_not_a_choice() {
-    let base = task(PRIORITY, "");
-    let interrupted_base = file_with_priority("First", "LOW");
-    let edited = file_with_priority("Edited title", "LOW");
-    let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &tasks,
-        identities: &[],
-    };
-    let context = FileContext {
-        kind: FileKind::Task,
-        base: keys,
-        tip: keys,
-        interrupted_base: Some((&interrupted_base, keys)),
-        schema: &Schema::format_1(),
-    };
-
-    let edits = trail_hand_edits::compare(&edited, &base, &base, &context).unwrap();
-    assert!(edits.replacements.is_empty());
-    assert_eq!(
-        edits.assignments,
-        [Assignment::Field {
-            field: "title".parse().unwrap(),
-            value: Value::String("Edited title".into()),
-        }]
-    );
 }

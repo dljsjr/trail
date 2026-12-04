@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
-    CheckedFile, EditedFile, FileBase, FileContents, FileRefusal, FilesByPath, HandEdits,
-    ReadCheck, RejectedEdit, StoreView, TaskFiles, TaskFilesError,
+    CheckedFile, EditedFile, FileContents, FileRefusal, FilesByPath, HandEdits, ReadCheck,
+    RejectedEdit, StoreView, TaskFiles, TaskFilesError,
 };
 use trail_discover::Location;
-use trail_file_manifest::{FileEntry, Hash, Manifest, ManifestFile, TaskPath, WriteIntent};
+use trail_file_manifest::{FileEntry, Hash, Intended, Manifest, ManifestFile, TaskPath};
 use trail_id::EntityId;
 use trail_layout::Tips;
 
@@ -99,7 +99,8 @@ impl Target {
         };
         for path in recorded_paths(&manifest) {
             let entry = manifest.files.get(path);
-            if matches!((scope, entry), (Some(wanted), Some(entry)) if wanted != entry.entity) {
+            let owner = owner(&manifest, path);
+            if matches!((scope, owner), (Some(wanted), Some(owner)) if wanted != owner) {
                 continue;
             }
             let current = current_hash(&self.locate(path)?, entry)?;
@@ -144,15 +145,21 @@ impl Target {
             {
                 continue;
             }
-            let Some(entity) = entry
-                .map(|entry| entry.entity)
+            let Some(entity) = manifest
+                .as_ref()
+                .and_then(|manifest| owner(manifest, path))
                 .or_else(|| tip.get(path).map(|content| content.entity))
             else {
                 continue;
             };
+            // What a file of an interrupted write showed before it was edited
+            // isn't known, unless the write never reached it.
             let base = manifest
                 .as_ref()
-                .and_then(|manifest| file_base(manifest, path));
+                .filter(|manifest| {
+                    manifest.files.contains_key(path) && !manifest.intended.contains_key(path)
+                })
+                .map(|manifest| manifest.tips);
             changed.push(EditedFile {
                 relative: path.to_owned(),
                 entity,
@@ -160,18 +167,9 @@ impl Target {
                 base,
             });
         }
-        let recorded_tips = manifest
-            .iter()
-            .flat_map(|manifest| {
-                [&manifest.tips]
-                    .into_iter()
-                    .chain(manifest.intent.iter().map(|intent| &intent.tips))
-            })
-            .copied()
-            .collect();
         Ok(HandEdits {
             directory: self.tasks_dir.clone(),
-            recorded_tips,
+            recorded_tips: manifest.map(|manifest| manifest.tips),
             changed,
         })
     }
@@ -202,27 +200,27 @@ impl Target {
             .iter()
             .map(|(path, &hash)| (path.as_str(), hash))
             .collect();
-        let plan = self.plan(&contents, &old.files, &checked)?;
+        let plan = self.plan(&contents, &old, &checked)?;
 
         self.write_ignore_file()?;
         if !first_write
             && plan.to_write.is_empty()
             && plan.removed.is_empty()
             && tips == old.tips
-            && old.intent.is_none()
+            && old.intended.is_empty()
         {
             return Ok(rejected);
         }
 
+        // What an earlier interrupted write left stays attributable until this
+        // write has replaced or removed it.
+        let mut intended = old.intended.clone();
+        intended.extend(plan.to_write.iter().map(|(path, &(hash, content))| {
+            let entity = content.entity;
+            (path.clone(), Intended { entity, hash })
+        }));
         self.manifest.save(&Manifest {
-            intent: Some(WriteIntent {
-                tips,
-                files: plan
-                    .to_write
-                    .iter()
-                    .map(|(path, &(hash, _))| (path.clone(), hash))
-                    .collect(),
-            }),
+            intended,
             ..old.clone()
         })?;
         for path in plan.removed {
@@ -248,7 +246,7 @@ impl Target {
         }
         self.manifest.save(&Manifest {
             tips,
-            intent: None,
+            intended: BTreeMap::new(),
             files,
         })?;
         Ok(rejected)
@@ -320,7 +318,7 @@ impl Target {
     fn plan<'a>(
         &self,
         contents: &'a FilesByPath,
-        recorded: &'a BTreeMap<TaskPath, FileEntry>,
+        old: &'a Manifest,
         checked: &BTreeMap<&'a str, Hash>,
     ) -> Result<Plan<'a>, Error> {
         let mut kept = BTreeMap::new();
@@ -331,11 +329,13 @@ impl Target {
             let task_path: TaskPath = path.parse()?;
             // A file whose content stays and that was edited after the scan
             // keeps its entry, so the next scan imports the edit.
-            let keeps = match recorded.get(path.as_str()) {
+            let keeps = match old.files.get(path.as_str()) {
                 Some(entry) if entry.hash == hash => entry
                     .current_hash(&file)?
                     .filter(|&current| {
-                        current == hash || checked.get(path.as_str()) != Some(&current)
+                        current == hash
+                            || (checked.get(path.as_str()) != Some(&current)
+                                && !known_hash(old, path, current))
                     })
                     .map(|_| entry),
                 _ => None,
@@ -349,9 +349,8 @@ impl Target {
                 }
             }
         }
-        let removed = recorded
-            .keys()
-            .map(TaskPath::as_str)
+        let removed = recorded_paths(old)
+            .into_iter()
             .chain(checked.keys().copied())
             .filter(|path| !contents.contains_key(*path))
             .collect();
@@ -401,51 +400,34 @@ fn save_new(directory: &Path, stem: &str, time: u128, bytes: &[u8]) -> Result<Pa
     }
 }
 
-fn file_base(manifest: &Manifest, path: &str) -> Option<FileBase> {
-    let intent = manifest
-        .intent
-        .as_ref()
-        .filter(|intent| intent.files.contains_key(path));
-    if manifest.files.contains_key(path) {
-        let interrupted = intent
-            .filter(|intent| intent.tips != manifest.tips)
-            .map(|intent| intent.tips);
-        Some(FileBase {
-            written: manifest.tips,
-            interrupted,
-        })
-    } else {
-        intent.map(|intent| FileBase {
-            written: intent.tips,
-            interrupted: None,
-        })
-    }
-}
-
 fn recorded_paths(manifest: &Manifest) -> BTreeSet<&str> {
     manifest
         .files
         .keys()
-        .chain(
-            manifest
-                .intent
-                .iter()
-                .flat_map(|intent| intent.files.keys()),
-        )
+        .chain(manifest.intended.keys())
         .map(TaskPath::as_str)
         .collect()
 }
 
+/// The task or project whose file Trail wrote, or was writing, at `path`.
+fn owner(manifest: &Manifest, path: &str) -> Option<EntityId> {
+    manifest
+        .files
+        .get(path)
+        .map(|entry| entry.entity)
+        .or_else(|| manifest.intended.get(path).map(|intended| intended.entity))
+}
+
+/// Whether Trail wrote a file with this hash at `path`.
 fn known_hash(manifest: &Manifest, path: &str, hash: Hash) -> bool {
     manifest
         .files
         .get(path)
         .is_some_and(|entry| entry.hash == hash)
         || manifest
-            .intent
-            .as_ref()
-            .and_then(|intent| intent.files.get(path))
-            == Some(&hash)
+            .intended
+            .get(path)
+            .is_some_and(|intended| intended.hash == hash)
 }
 
 fn current_hash(
@@ -481,7 +463,7 @@ struct Plan<'a> {
 fn empty_manifest() -> Manifest {
     Manifest {
         tips: Tips::default(),
-        intent: None,
+        intended: BTreeMap::new(),
         files: BTreeMap::new(),
     }
 }

@@ -45,10 +45,9 @@ impl State {
     }
 
     /// Whether the store still has every commit that `recorded` names.
-    pub fn has_commits(store: &Store, recorded: &[Tips]) -> bool {
-        recorded
-            .iter()
-            .flat_map(|tips| [tips.identities, tips.projects, tips.tasks])
+    pub fn has_commits(store: &Store, recorded: &Tips) -> bool {
+        [recorded.identities, recorded.projects, recorded.tasks]
+            .into_iter()
             .flatten()
             .all(|commit| store.has_commit(commit))
     }

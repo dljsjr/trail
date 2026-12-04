@@ -133,16 +133,22 @@ for outside in ../../../victim.md "$work/victim.md"; do
   cmp -s "$work/victim.md" "$work/original" || fail "Trail touched $outside"
 done
 
-# An edit that keeps the file's size and modification time is never overwritten.
-# The wait and the write let Trail record the time as safe to compare.
+# An edit that keeps the file's size and modification time is never lost. Only
+# the bytes show it, so the write that would replace the file saves it aside and
+# fails, with its own change saved. The wait and the write let Trail record the
+# time as safe to compare.
 sleep 4
 new_task p "Later" >/dev/null
 touch -r "$file" "$work/time"
 edit "$file" 's/^title: Quick fox$/title: Quack fox/'
 touch -r "$work/time" "$file"
-t p task update "$fox" --priority LOW >/dev/null
-grep -qx 'title: Quack fox' "$file" || fail "an edit with the same size and time was overwritten"
-shown p "$fox" | jq -e '.priority == "LOW"' >/dev/null || fail "the update beside the edit was lost"
+status=0
+t p task update "$fox" --priority LOW >/dev/null 2>"$work/err" || status=$?
+[ "$status" = 1 ] || fail "replacing an edit with the same size and time didn't fail (exit $status)"
+set -- "$work/p/.trail/tasks/.rejected/$fox"*.md
+grep -qx 'title: Quack fox' "$1" || fail "an edit with the same size and time was lost"
+grep -qx 'Hint: Your change was saved.' "$work/err" || fail "the error doesn't say that the change was saved"
+shown p "$fox" | jq -e '.priority == "LOW" and .title == "Quick fox"' >/dev/null || fail "the update wasn't saved"
 
 # 8. `task show` leaves out single values that are absent, and shows relations,
 # which are arrays even when empty.

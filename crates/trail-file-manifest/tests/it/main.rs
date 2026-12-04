@@ -2,7 +2,7 @@ mod codec;
 mod entry;
 mod file;
 
-use trail_file_manifest::{FileEntry, Hash, Manifest, TaskPath, WriteIntent};
+use trail_file_manifest::{FileEntry, Hash, Intended, Manifest, TaskPath};
 use trail_id::EntityId;
 use trail_layout::Tips;
 
@@ -16,6 +16,13 @@ fn hash(content: &str) -> Hash {
 
 fn path(text: &str) -> TaskPath {
     text.parse().unwrap()
+}
+
+fn intended(entity: &str, content: &str) -> Intended {
+    Intended {
+        entity: id(entity),
+        hash: hash(content),
+    }
 }
 
 fn entry(entity: &str, content: &[u8]) -> FileEntry {
@@ -35,14 +42,7 @@ fn manifest() -> Manifest {
             tasks: Some([0xaa; 20].into()),
             projects: None,
         },
-        intent: Some(WriteIntent {
-            tips: Tips {
-                identities: None,
-                tasks: Some([0xbb; 20].into()),
-                projects: Some([0xcc; 20].into()),
-            },
-            files: [(path("APP/APP-abcd.md"), Hash::of(b"new"))].into(),
-        }),
+        intended: [(path("APP/APP-abcd.md"), intended("a", "new"))].into(),
         files: [
             (path("APP/APP-abcd.md"), entry("a", b"old")),
             (

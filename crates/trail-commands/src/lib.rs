@@ -113,17 +113,14 @@ pub struct EditedFile {
     pub relative: String,
     pub entity: EntityId,
     pub bytes: Vec<u8>,
-    pub base: Option<FileBase>,
-}
-
-pub struct FileBase {
-    pub written: Tips,
-    pub interrupted: Option<Tips>,
+    /// The tips whose file the edit started from, if Trail knows.
+    pub base: Option<Tips>,
 }
 
 pub struct HandEdits {
     pub directory: PathBuf,
-    pub recorded_tips: Vec<Tips>,
+    /// The tips that the task files were written from, if any were.
+    pub recorded_tips: Option<Tips>,
     pub changed: Vec<EditedFile>,
 }
 

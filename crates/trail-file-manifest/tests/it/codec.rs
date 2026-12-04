@@ -1,6 +1,6 @@
 use std::fs;
 
-use trail_file_manifest::{Manifest, ManifestFile, TaskPath, WriteIntent};
+use trail_file_manifest::{Manifest, ManifestFile, TaskPath};
 
 use crate::manifest;
 
@@ -30,11 +30,11 @@ fn a_manifest_reads_back_as_saved() {
         .files
         .values_mut()
         .for_each(|entry| entry.mtime_ns = (1 << 100) + 7);
-    let without_intent = Manifest {
-        intent: None,
+    let complete = Manifest {
+        intended: Default::default(),
         ..manifest()
     };
-    for expected in [manifest(), precise, without_intent] {
+    for expected in [manifest(), precise, complete] {
         let (dir, _) = saved(&expected);
 
         assert_eq!(file(&dir).load().unwrap(), Some(expected));
@@ -55,7 +55,7 @@ fn saving_is_deterministic_and_starts_with_the_header() {
 fn an_absent_value_is_left_out() {
     let nothing = Manifest {
         tips: Default::default(),
-        intent: None,
+        intended: Default::default(),
         files: Default::default(),
     };
 
@@ -145,17 +145,13 @@ fn the_paths_that_trail_writes_are_task_paths() {
 }
 
 #[test]
-fn an_intent_with_a_path_that_occurs_twice_gives_no_manifest() {
+fn an_intended_path_that_occurs_twice_gives_no_manifest() {
     let mut intended = manifest();
-    let tips = intended.tips;
-    intended.intent = Some(WriteIntent {
-        tips,
-        files: [
-            ("APP/A.md".parse().unwrap(), crate::hash("a")),
-            ("APP/B.md".parse().unwrap(), crate::hash("b")),
-        ]
-        .into(),
-    });
+    intended.intended = [
+        ("APP/A.md".parse().unwrap(), crate::intended("a", "one")),
+        ("APP/B.md".parse().unwrap(), crate::intended("b", "two")),
+    ]
+    .into();
     let (dir, text) = saved(&intended);
     fs::write(file(&dir).path(), text.replacen("APP/B.md", "APP/A.md", 1)).unwrap();
 

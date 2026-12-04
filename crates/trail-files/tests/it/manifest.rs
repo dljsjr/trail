@@ -27,7 +27,7 @@ fn the_manifest_holds_the_tips_and_each_written_file() {
             projects: Some([0x33; 20].into()),
         }
     );
-    assert_eq!(record.intent, None);
+    assert!(record.intended.is_empty());
     let files: Vec<_> = record.files.keys().map(TaskPath::as_str).collect();
     assert_eq!(files, ["APP/APP-abcd.md", "APP/PROJECT.md"]);
     let task_file = &record.files["APP/APP-abcd.md"];
