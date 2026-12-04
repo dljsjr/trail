@@ -127,3 +127,44 @@ fn a_ceiling_directory_is_not_searched_from_below_but_is_from_itself() {
     );
     assert_eq!(from_itself.code, 0, "{}", from_itself.stderr);
 }
+
+#[test]
+fn a_git_file_above_a_ceiling_directory_is_not_looked_at() {
+    let trail = Trail::default();
+    let outer = trail.fixture.root().join("outer");
+    let below = outer.join("a/b");
+    fs::create_dir_all(&below).unwrap();
+    fs::write(outer.join(".git"), "gitdir: /nowhere\n").unwrap();
+
+    let run = run_with(
+        &trail,
+        &below,
+        &[("GIT_CEILING_DIRECTORIES", &outer.join("a"))],
+        &["project", "list"],
+    );
+
+    assert_eq!(
+        run.stderr,
+        format!("Error: Not in a Git repository: {}\n", below.display())
+    );
+}
+
+#[test]
+fn a_git_file_that_leads_nowhere_is_refused_and_the_repository_around_it_is_left_alone() {
+    let trail = Trail::initialized();
+    let inner = trail.dir.join("linked");
+    fs::create_dir(&inner).unwrap();
+    fs::write(inner.join(".git"), "gitdir: /nowhere\n").unwrap();
+
+    let run = trail.run_in(&inner, &["project", "create", "APP", "--name", "App"]);
+
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: The `.git` file doesn't lead to a Git repository: {}\n",
+            inner.join(".git").display()
+        )
+    );
+    assert_eq!(trail.ok(&["project", "list"]), "No projects found.\n");
+}

@@ -162,3 +162,34 @@ fn a_jj_workspace_inside_a_git_repository_is_its_own_repository() {
     let store = inner.join(".jj/repo/store/git");
     assert_location(&inner, &store, &store, Some(&inner));
 }
+
+#[test]
+fn a_git_file_that_leads_nowhere_stops_the_search_as_git_does() {
+    let fixture = Fixture::new();
+    let outer = fixture.git_repo("outer");
+    for broken in ["gitdir: /nowhere\n", "not a link\n"] {
+        let inner = subdir(&outer);
+        let link = inner.join(".git");
+        std::fs::write(&link, broken).unwrap();
+
+        let error = open(&inner).unwrap_err();
+
+        assert!(
+            matches!(&error, trail_repository::Error::BrokenGitFile(path) if *path == link),
+            "{error:?}"
+        );
+        std::fs::remove_file(link).unwrap();
+    }
+}
+
+#[test]
+fn a_git_file_above_a_jj_workspace_is_hidden_by_it() {
+    let fixture = Fixture::new();
+    let outer = fixture.root().join("outer");
+    std::fs::create_dir(&outer).unwrap();
+    std::fs::write(outer.join(".git"), "gitdir: /nowhere\n").unwrap();
+    fixture.jj(&outer, &["git", "init", "--no-colocate", "inner"]);
+    let inner = outer.join("inner");
+    let store = inner.join(".jj/repo/store/git");
+    assert_location(&inner, &store, &store, Some(&inner));
+}

@@ -34,6 +34,8 @@ impl Checked {
 pub enum Error {
     #[error("Not in a Git repository: {0}")]
     NotRepository(PathBuf),
+    #[error("The `.git` file doesn't lead to a Git repository: {0}")]
+    BrokenGitFile(PathBuf),
     #[error("`GIT_DIR` doesn't name a Git repository: {path}")]
     GitDir {
         path: PathBuf,
@@ -129,20 +131,44 @@ fn search(start: &Path) -> Result<Checked, Error> {
             });
         }
     };
+    // gix searches a ceiling directory itself, which Git doesn't unless the
+    // search starts there.
+    let is_ceiling = |directory: &Path| {
+        directory != start && ceilings.iter().any(|ceiling| ceiling == directory)
+    };
     let hidden = |repository: &Checked| {
         let directory = repository.work_tree().unwrap_or(repository.git_dir());
-        // gix searches a ceiling directory itself, which Git doesn't unless
-        // the search starts there.
-        ceilings
-            .iter()
-            .any(|ceiling| ceiling != start && directory == ceiling)
+        is_ceiling(directory)
             || workspace.is_some_and(|workspace| !directory.starts_with(workspace))
     };
+    let found = found.filter(|(repository, _)| !hidden(repository));
+    let end = match (&found, workspace) {
+        (Some((repository, _)), _) => Some(repository.work_tree().unwrap_or(repository.git_dir())),
+        (None, workspace) => workspace.and_then(Path::parent),
+    };
+    refuse_broken_git_file(start, |directory| {
+        Some(directory) == end || is_ceiling(directory)
+    })?;
     match (found, workspace) {
-        (Some((repository, trust)), _) if !hidden(&repository) => admit(repository, trust),
-        (_, Some(workspace)) => jj_repository(workspace),
-        (_, None) => Err(Error::NotRepository(start.to_owned())),
+        (Some((repository, trust)), _) => admit(repository, trust),
+        (None, Some(workspace)) => jj_repository(workspace),
+        (None, None) => Err(Error::NotRepository(start.to_owned())),
     }
+}
+
+/// Git stops at a `.git` file that leads nowhere. gix searches on past it, so
+/// any such file below where the search ended is one that it passed.
+fn refuse_broken_git_file(start: &Path, ends_at: impl Fn(&Path) -> bool) -> Result<(), Error> {
+    for directory in start
+        .ancestors()
+        .take_while(|directory| !ends_at(directory))
+    {
+        let link = directory.join(".git");
+        if metadata(&link)?.is_some_and(|metadata| metadata.is_file()) {
+            return Err(Error::BrokenGitFile(link));
+        }
+    }
+    Ok(())
 }
 
 fn found_nothing(error: &gix::Error) -> bool {
