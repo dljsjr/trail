@@ -62,6 +62,10 @@ impl<'a> Snapshot<'a> {
         self.locations.get(&ty)?.get(&entity).copied()
     }
 
+    pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
+        self.location(ty, entity).is_some()
+    }
+
     pub fn log(&self, ty: EntityType, entity: EntityId) -> Result<Option<StoredLog>, Error> {
         self.location(ty, entity)
             .map(|tree| stored_log::read(self.backend, entity, tree))

@@ -84,7 +84,12 @@ impl Change<'_> {
             })
             .collect();
         let staged = txn.append(ty, previous.map(Log::entity), ops)?;
-        validate(schema, ty, previous, staged)
+        let log = validate(schema, ty, previous, staged)?;
+        let entity = log.entity();
+        schema
+            .check_references(&log, |kind, id| txn.contains(kind, id))
+            .map_err(|source| Error::StagedLog { entity, source })?;
+        Ok(entity)
     }
 }
 
@@ -104,7 +109,7 @@ fn validate(
     ty: EntityType,
     previous: Option<&Log>,
     staged: &[Record],
-) -> Result<EntityId, Error> {
+) -> Result<Log, Error> {
     let entity = staged
         .first()
         .ok_or(trail_store::Error::EmptyAppend)?
@@ -115,8 +120,7 @@ fn validate(
     let records = old.chain(staged).cloned();
     schema
         .read_log(ty, entity, records)
-        .map_err(|source| Error::StagedLog { entity, source })?;
-    Ok(entity)
+        .map_err(|source| Error::StagedLog { entity, source })
 }
 
 struct Author {
@@ -301,6 +305,39 @@ mod tests {
     use trail_testkit::GixFixture;
 
     use super::*;
+
+    #[test]
+    fn a_staged_write_refuses_a_reference_to_an_identity_outside_the_transaction() {
+        let repo = GixFixture::new();
+        let ts = Timestamp::EPOCH;
+        let store = Store::init(
+            repo.open(),
+            &commit_meta("Trail", "trail@example.com", ts, "Set up Trail"),
+            |_| {},
+            &mut (),
+        )
+        .unwrap();
+        let lock = store.lock(|_| {}).unwrap();
+        let mut txn = lock.txn().unwrap();
+        let change = Change::Create(
+            trail_project::Draft::new("APP".parse().unwrap(), "App".parse().unwrap(), None, None)
+                .create(),
+        );
+        let author = OpId::of(b"missing author").into();
+
+        let result = change.stage(
+            &mut txn,
+            &Schema::format_1(),
+            EntityType::Project,
+            NewOrigin::Command(author),
+            ts,
+        );
+
+        assert!(
+            matches!(result, Err(Error::StagedLog { source: trail_schema::LogError::MissingReference { kind: EntityType::Identity, target, .. }, .. }) if target == author),
+            "{result:?}"
+        );
+    }
 
     #[test]
     fn a_staged_write_rejects_data_that_a_reader_would_refuse() {

@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 use trail_backend_gix::CommitMeta;
-use trail_id::{EntityId, OpId};
+use trail_id::EntityId;
 use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{Relation, encode_create, encode_relation};
 use trail_schema::Schema;
@@ -17,8 +17,13 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Append test changes",
 };
 
-fn author() -> EntityId {
-    OpId::of(b"author").into()
+fn author(store: &Store) -> EntityId {
+    store
+        .snapshot()
+        .unwrap()
+        .logs(EntityType::Identity)
+        .unwrap()[0]
+        .entity
 }
 
 /// Appends one change to the history of `entity`, or creates an entity,
@@ -34,7 +39,11 @@ fn append(
     let operation = NewOperation {
         kind,
         payload,
-        origin: NewOrigin::Command(author()),
+        origin: if ty == EntityType::Identity {
+            NewOrigin::CreateIdentity
+        } else {
+            NewOrigin::Command(author(store))
+        },
         ts: 1_u64.try_into().unwrap(),
         resolves: Default::default(),
     };
@@ -56,7 +65,7 @@ fn task(store: &Store, schema: &Schema, project: EntityId) -> EntityId {
         priority: None,
         body: None,
     };
-    let create = draft.create(schema, project, None, author()).unwrap();
+    let create = draft.create(schema, project, None, author(store)).unwrap();
     let create = encode_create(create).unwrap();
     append(store, EntityType::Task, None, (OpKind::Create, create))
 }
@@ -65,6 +74,15 @@ fn task(store: &Store, schema: &Schema, project: EntityId) -> EntityId {
 fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    append(
+        &store,
+        EntityType::Identity,
+        None,
+        (
+            OpKind::Create,
+            CanonicalObject::from_bytes(br#"{"fields":{"name":"Test User"}}"#).unwrap(),
+        ),
+    );
     let schema = Schema::format_1();
     let (app, zed) = (project(&store, "APP"), project(&store, "ZED"));
     let subject = task(&store, &schema, app);

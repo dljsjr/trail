@@ -11,6 +11,7 @@ mod identities;
 mod init;
 mod opindex;
 mod projects;
+mod references;
 mod rejection;
 mod repository;
 mod sharing;

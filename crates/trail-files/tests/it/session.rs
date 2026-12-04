@@ -144,8 +144,6 @@ fn a_task_file_lists_the_peers_of_each_relation_in_the_order_of_their_labels() {
             break (first, last);
         }
     };
-    let [missing_first, missing_last] =
-        ["0", "z"].map(|symbol| format!("{symbol:0<52}").parse::<EntityId>().unwrap());
     let relation = |relation: &str, peer| {
         let relation = Relation {
             relation: relation.parse().unwrap(),
@@ -159,10 +157,8 @@ fn a_task_file_lists_the_peers_of_each_relation_in_the_order_of_their_labels() {
         task.id,
         vec![
             relation("related", first.id),
-            relation("blocked_by", missing_last),
             relation("blocked_by", last.id),
             relation("blocked_by", first.id),
-            relation("blocked_by", missing_first),
         ],
         task.reporter.id,
     );
@@ -173,7 +169,7 @@ fn a_task_file_lists_the_peers_of_each_relation_in_the_order_of_their_labels() {
     let (first, last) = (first.key, last.key);
     assert!(
         text.ends_with(&format!(
-            "blocked_by:\n  - \"{missing_first}\"\n  - {first}\n  - {last}\n  - {missing_last}\nrelated:\n  - {first}\n---\n"
+            "blocked_by:\n  - {first}\n  - {last}\nrelated:\n  - {first}\n---\n"
         )),
         "{text}"
     );

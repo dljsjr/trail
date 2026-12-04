@@ -102,6 +102,10 @@ impl<'store> Locked<'store> {
 }
 
 impl Txn<'_, '_> {
+    pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
+        self.pending.contains_key(&(ty, entity)) || self.snapshot.contains(ty, entity)
+    }
+
     /// Stage operations for one entity. `None` starts a new log with a create.
     /// Validate the returned records against payload and domain rules before commit.
     pub fn append(

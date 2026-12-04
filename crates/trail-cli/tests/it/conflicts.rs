@@ -767,12 +767,15 @@ fn a_hand_edit_inside_a_body_conflict_is_rejected_without_writing_a_change() {
 }
 
 #[test]
-fn an_identity_conflict_shows_known_labels_and_the_full_id_of_a_missing_identity() {
+fn an_identity_conflict_shows_the_two_identity_labels() {
     let trail = repo();
     let task = Item::new(&trail, "Assignee conflict");
-    let missing = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
+    trail.git(&["config", "user.name", "Second User"]);
+    trail.git(&["config", "--unset", "trail.identity"]);
+    trail.ok(&["project", "create", "AUX", "--name", "Auxiliary"]);
+    let other = trail.git(&["config", "trail.identity"]);
     let known = task.author.to_string();
-    let [first, second] = [known.as_str(), missing].map(|id| {
+    let [first, second] = [known.as_str(), other.as_str()].map(|id| {
         task.record(
             OpKind::SetField,
             2,
@@ -786,14 +789,11 @@ fn an_identity_conflict_shows_known_labels_and_the_full_id_of_a_missing_identity
 
     let contents = read_task_file(&trail, &task);
     assert!(contents.contains("assignee: Test User\n"), "{contents}");
-    assert!(
-        contents.contains(&format!("assignee: {missing}\n")),
-        "{contents}"
-    );
+    assert!(contents.contains("assignee: Second User\n"), "{contents}");
     let shown = trail.json(&["task", "show", &task.key]);
     let sides = shown["conflicts"][0]["sides"].as_array().unwrap();
     assert!(sides.contains(&json!({"value": {"id": known, "name": "Test User"}})));
-    assert!(sides.contains(&json!({"value": {"id": missing}})));
+    assert!(sides.contains(&json!({"value": {"id": other, "name": "Second User"}})));
 }
 
 #[test]

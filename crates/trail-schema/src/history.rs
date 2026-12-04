@@ -14,6 +14,12 @@ pub enum LogError {
     ReservedEntity,
     #[error("Change {operation} names the reserved `UNASSIGNED` identity as its author")]
     ReservedAuthor { operation: OpId },
+    #[error("Change {operation} refers to missing {kind} {target}", kind = .kind.as_str())]
+    MissingReference {
+        operation: OpId,
+        kind: EntityType,
+        target: EntityId,
+    },
     #[error("Change {operation} has invalid data")]
     InvalidOperation {
         operation: OpId,
@@ -65,6 +71,66 @@ impl Schema {
                 })?;
         }
         Ok(log)
+    }
+
+    pub fn check_references(
+        &self,
+        log: &Log,
+        contains: impl Fn(EntityType, EntityId) -> bool,
+    ) -> Result<(), LogError> {
+        for entry in log.entries() {
+            let operation = entry.record().id();
+            let check = |kind, target| {
+                contains(kind, target)
+                    .then_some(())
+                    .ok_or(LogError::MissingReference {
+                        operation,
+                        kind,
+                        target,
+                    })
+            };
+            if let Some(author) = entry.record().operation().origin().author() {
+                check(EntityType::Identity, author)?;
+            }
+            let check_field = |field: &FieldName, value: &Value| {
+                if !fields::is_identity_reference(log.entity_type(), field) {
+                    return Ok(());
+                }
+                let id: EntityId = value
+                    .as_str()
+                    .and_then(|text| text.parse().ok())
+                    .ok_or_else(|| LogError::InvalidOperation {
+                        operation,
+                        source: FieldError::WrongForm {
+                            field: field.clone(),
+                            expected: fields::Form::IdentityId,
+                        },
+                    })?;
+                if *field == fields::ASSIGNEE && id == UNASSIGNED {
+                    return Ok(());
+                }
+                check(EntityType::Identity, id)
+            };
+            match entry.payload() {
+                Payload::Create(create) => {
+                    if let Some(placement) = &create.placement {
+                        check(EntityType::Project, placement.project)?;
+                        if let Some(parent) = placement.parent {
+                            check(EntityType::Task, parent)?;
+                        }
+                    }
+                    for (field, value) in &create.fields {
+                        check_field(field, value)?;
+                    }
+                }
+                Payload::SetField { field, value } => check_field(field, value)?,
+                Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
+                    check(EntityType::Task, relation.peer)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn check_payload(&self, entity_type: EntityType, payload: &Payload) -> Result<(), FieldError> {

@@ -206,6 +206,13 @@ fn load<T>(
     snapshot
         .logs(ty)?
         .into_iter()
-        .map(|stored| Ok((stored.entity, read(schema, stored.entity, stored.records)?)))
+        .map(|stored| {
+            let entity = stored.entity;
+            let read = read(schema, entity, stored.records)?;
+            schema
+                .check_references(&read.log, |kind, target| snapshot.contains(kind, target))
+                .map_err(|source| trail_entity::Error::Log { entity, source })?;
+            Ok((entity, read))
+        })
         .collect()
 }

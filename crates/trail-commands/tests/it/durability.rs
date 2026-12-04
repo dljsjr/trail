@@ -177,7 +177,7 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
 }
 
 #[test]
-fn reads_valid_references_to_missing_entities() {
+fn a_missing_entity_stops_the_read() {
     let repo = GixFixture::new();
     let mut session = Session::init(
         repo.open(),
@@ -238,21 +238,19 @@ fn reads_valid_references_to_missing_entities() {
     txn.commit(&META, &mut ()).unwrap();
     drop(lock);
 
-    let view = session
+    let error = session
         .task_show(&task.to_string().parse().unwrap())
-        .unwrap();
-
-    assert_eq!(view.key, task.to_string());
-    assert_eq!(view.status.as_str(), "NEEDS REVIEW");
-    for label in [
-        view.project,
-        view.parent.unwrap(),
-        view.assignee,
-        view.reporter,
-    ] {
-        assert_eq!(label.full(), missing.to_string());
-        assert!(label.name.is_none());
-    }
+        .unwrap_err();
+    use std::error::Error as _;
+    assert!(error.to_string().contains(&task.to_string()), "{error}");
+    assert!(
+        error
+            .source()
+            .unwrap()
+            .to_string()
+            .contains(&missing.to_string()),
+        "{error}"
+    );
 }
 
 struct UnreadableFiles;
