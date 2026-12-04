@@ -6,9 +6,9 @@ This repository's home is at <https://git.dougstephen.dev/trail/trail>; other ho
 
 ## Why Trail
 
-I track the work in my repositories with coding agents doing most of it, so the tasks have to sit next to the code, in plain files that any agent can read without an integration. The first Trail, written in TypeScript, did that by committing task files to the code branches. It worked, but every status change landed in my commits, and two clones could hand out the same task number before they synced.
+When coding agents do much of the work in a repository, the tasks belong next to the code, in plain files that any agent can read and edit without an integration or an account. Committing those files to the code branches has a cost: every status change becomes a change in your commits, and two clones can hand out the same task number before they sync.
 
-This Rust rewrite keeps the files and moves the data out of the code history. Tasks live in a Git ref of their own, `refs/trail/data`, which never touches your branches or your working tree's tracked files. Clones and forks change tasks independently, `trail sync` merges their changes, and two edits to the same value become a visible conflict instead of a lost change.
+Trail keeps the files and moves the data out of your branches. Tasks live in a Git ref of their own, `refs/trail/data`, so they never show up in your commits or your diffs. Task ids are random, so clones and forks create tasks without colliding. `trail sync` merges their changes, and when two edits change the same value, both survive as a visible conflict rather than one silently replacing the other. It also has the work-management rules a project needs: statuses with a review step, bugs and subtasks, blockers, and resolutions.
 
 ```text
 $ trail task create -p APP -t "Import crashes on empty files" -k BUG --priority HIGH
@@ -128,7 +128,7 @@ Every command takes `-f json`, which is also the easiest form for an agent to re
 
 ## Limits
 
-- The commands cover projects, tasks, bugs, subtasks, field changes, history, and sync. Relations (blockers, dependencies) are shown and can be edited in task files, but have no commands yet. There is no search, no moving a task between projects, no renaming a project, and no import from the TypeScript Trail.
+- The commands cover projects, tasks, bugs, subtasks, field changes, history, and sync. Relations (blockers, dependencies) are shown and can be edited in task files, but have no commands yet. There is no search, no moving a task between projects, and no renaming a project.
 - Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
 - There is no web or terminal board. The task files and `-f json` are the interfaces.
 
