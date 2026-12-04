@@ -187,18 +187,18 @@ impl Txn<'_, '_> {
         for (&(ty, entity), pending) in &self.pending {
             let append = trail_prolly::append(pending.tail.as_ref(), &pending.records)?;
             let entity_path = entity_path(ty, entity);
-            let target = edits.descend(entity_path.each_ref().map(String::as_bytes));
+            let target = edits.descend(entity_path.each_ref().map(String::as_bytes))?;
             if let Some(graft) = append.graft_root_under {
                 target.graft(
                     graft.iter().map(|name| name.as_str().as_bytes()),
                     pending.existing.ok_or(Error::MissingEntity(entity))?,
-                );
+                )?;
             }
             for chunk in append.chunks {
                 target.blob(
                     chunk.path.iter().map(|name| name.as_str().as_bytes()),
                     chunk.bytes,
-                );
+                )?;
             }
         }
         let backend = self.snapshot.backend;

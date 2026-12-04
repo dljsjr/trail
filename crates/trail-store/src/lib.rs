@@ -59,6 +59,8 @@ pub enum Error {
     AlreadyInitialized,
     #[error(transparent)]
     Random(#[from] trail_nonce::RandomError),
+    #[error("Couldn't plan the Git tree of a change")]
+    TreePlan,
     #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
     NewerConfig(u64),
     #[error(transparent)]
@@ -178,7 +180,8 @@ impl Recover for Error {
             | Self::MissingEntity(_)
             | Self::EntityExists(_)
             | Self::CreateOnExistingItem(_)
-            | Self::ChangeWithoutItem(_) => Some(Recovery::Bug),
+            | Self::ChangeWithoutItem(_)
+            | Self::TreePlan => Some(Recovery::Bug),
             Self::Prolly(error) => error.recovery(),
             Self::Guard(error) => error.recovery(),
             Self::Backend(error) => error.recovery(),

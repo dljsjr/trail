@@ -30,7 +30,10 @@ impl TreeEdits {
         }
     }
 
-    pub fn descend<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>) -> &mut Self {
+    pub fn descend<'path>(
+        &mut self,
+        path: impl IntoIterator<Item = &'path [u8]>,
+    ) -> Result<&mut Self, Error> {
         let mut at = self;
         for name in path {
             let child = at
@@ -38,32 +41,42 @@ impl TreeEdits {
                 .entry(name.to_vec())
                 .or_insert_with(|| Edit::Tree(Self::new()));
             let Edit::Tree(subtree) = child else {
-                unreachable!("the append plan cannot descend through a blob");
+                return Err(Error::TreePlan);
             };
             at = subtree;
         }
-        at
+        Ok(at)
     }
 
     pub fn replace(&mut self) {
         self.base = Base::Empty;
     }
 
-    pub fn graft<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>, tree: ObjectId) {
+    pub fn graft<'path>(
+        &mut self,
+        path: impl IntoIterator<Item = &'path [u8]>,
+        tree: ObjectId,
+    ) -> Result<(), Error> {
         self.replace();
-        self.descend(path).base = Base::Grafted(tree);
+        self.descend(path)?.base = Base::Grafted(tree);
+        Ok(())
     }
 
     pub fn blob_ref(&mut self, name: &[u8], id: ObjectId) {
         self.children.insert(name.to_vec(), Edit::BlobRef(id));
     }
 
-    pub fn blob<'path>(&mut self, path: impl IntoIterator<Item = &'path [u8]>, bytes: Vec<u8>) {
+    pub fn blob<'path>(
+        &mut self,
+        path: impl IntoIterator<Item = &'path [u8]>,
+        bytes: Vec<u8>,
+    ) -> Result<(), Error> {
         let path = path.into_iter().collect::<Vec<_>>();
-        let (name, parents) = path.split_last().expect("a chunk has a non-empty path");
-        self.descend(parents.iter().copied())
+        let (name, parents) = path.split_last().ok_or(Error::TreePlan)?;
+        self.descend(parents.iter().copied())?
             .children
             .insert(name.to_vec(), Edit::Blob(bytes));
+        Ok(())
     }
 
     pub fn write(
@@ -78,7 +91,7 @@ impl TreeEdits {
             Base::Grafted(tree) => Some(tree),
         };
         if self.children.is_empty() {
-            return Ok(base.expect("an unedited subtree is a graft"));
+            return base.ok_or(Error::TreePlan);
         }
         let mut entries = BTreeMap::new();
         if let Some(base) = base {
@@ -102,5 +115,48 @@ impl TreeEdits {
             .map(|(name, (mode, id))| Entry { name, mode, id })
             .collect();
         backend.write_tree(guard, entries).map_err(Error::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_testkit::GixFixture;
+
+    use super::*;
+
+    fn path(names: &[&'static str]) -> impl Iterator<Item = &'static [u8]> {
+        names
+            .iter()
+            .map(|name| name.as_bytes())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    #[test]
+    fn a_path_through_a_blob_is_refused() {
+        let mut edits = TreeEdits::new();
+        edits.blob(path(&["a"]), Vec::new()).unwrap();
+
+        let result = edits.blob(path(&["a", "b"]), Vec::new());
+
+        assert!(matches!(result, Err(Error::TreePlan)), "{result:?}");
+    }
+
+    #[test]
+    fn a_blob_without_a_name_is_refused() {
+        let result = TreeEdits::new().blob(path(&[]), Vec::new());
+
+        assert!(matches!(result, Err(Error::TreePlan)), "{result:?}");
+    }
+
+    #[test]
+    fn a_tree_with_nothing_to_hold_is_refused() {
+        let repo = GixFixture::new();
+        let backend = repo.open();
+        let guard = backend.lock(|_| {}).unwrap();
+
+        let result = TreeEdits::new().write(&backend, &guard, None);
+
+        assert!(matches!(result, Err(Error::TreePlan)), "{result:?}");
     }
 }

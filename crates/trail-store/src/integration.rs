@@ -205,7 +205,7 @@ fn union(
         let Some(old) = change.old else {
             let theirs = stored_log::read(backend, change.entity, change.new)?;
             judge(merge, ty, &theirs)?;
-            edits.descend(path()).graft([], change.new);
+            edits.descend(path())?.graft([], change.new)?;
             continue;
         };
         let mut reusable = stored_log::Reusable::default();
@@ -222,7 +222,7 @@ fn union(
         judge(merge, ty, &brought)?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
-            edits.descend(path()).graft([], change.new);
+            edits.descend(path())?.graft([], change.new)?;
             continue;
         }
         ours.extend(
@@ -248,23 +248,28 @@ fn union(
             })?;
         ours.extend(appended);
         let united = Log::build(ours)?;
-        let target = edits.descend(path());
+        let target = edits.descend(path())?;
         target.replace();
-        stage(&reusable, target, united.entries());
+        stage(&reusable, target, united.entries())?;
     }
     Ok(edits)
 }
 
-fn stage(reusable: &stored_log::Reusable, target: &mut TreeEdits, entries: &[Entry]) {
+fn stage(
+    reusable: &stored_log::Reusable,
+    target: &mut TreeEdits,
+    entries: &[Entry],
+) -> Result<(), Error> {
     for entry in entries {
         let name = entry.name().as_str().as_bytes();
         match (entry, reusable.find(entry)) {
-            (Entry::Index { .. }, Some(id)) => target.graft([name], id),
+            (Entry::Index { .. }, Some(id)) => target.graft([name], id)?,
             (Entry::Chunk { .. }, Some(id)) => target.blob_ref(name, id),
             (Entry::Index { entries, .. }, None) => {
-                stage(reusable, target.descend([name]), entries)
+                stage(reusable, target.descend([name])?, entries)?
             }
-            (Entry::Chunk { bytes, .. }, None) => target.blob([name], bytes.clone()),
+            (Entry::Chunk { bytes, .. }, None) => target.blob([name], bytes.clone())?,
         }
     }
+    Ok(())
 }
