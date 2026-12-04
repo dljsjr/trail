@@ -367,9 +367,9 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
             })
             .into(),
     );
-    let with_assignee = |value| task(&format!("title: First\nassignee: {value}"), "");
+    let with_assignee = |value: &str| task(&format!("title: First\nassignee: {value}"), "");
     let assignee: trail_payload::FieldName = "assignee".parse().unwrap();
-    let base = with_assignee("Unknown old data");
+    let base = with_assignee(&format!("\"{}\"", id("ffff")));
     let compare = |file| compare_knowing(&identities, &with_assignee(file), &base, &base);
 
     for (input, expected) in [
@@ -517,4 +517,15 @@ fn a_word_written_in_another_case_than_the_base_shows_it_is_no_edit() {
     let edited = task("title: First\nstatus: in progress", "");
 
     assert_eq!(compare(&edited, &base, &tip).unwrap(), []);
+}
+
+#[test]
+fn a_label_that_a_written_file_s_own_state_cannot_read_stops_the_import() {
+    let base = task("title: First\nassignee: Nobody known", "");
+    let edited = task(&format!("title: First\nassignee: \"{}\"", id("abcd")), "");
+
+    assert_eq!(
+        compare(&edited, &base, &base).unwrap_err(),
+        EditRefusal::UnknownIdentity("Nobody known".into())
+    );
 }

@@ -106,6 +106,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         };
         let mut bases = BTreeMap::new();
         let mut plans = Vec::new();
+        let tip = Snapshot::new(&self.state, &tip_contents);
         for file in found.changed {
             let result = if let Some(base) = &file.base {
                 if base != self.state.tips()
@@ -118,7 +119,6 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                         .map_err(Error::CheckTaskFiles)?;
                     entry.insert((state, contents));
                 }
-                let tip = Snapshot::new(&self.state, &tip_contents);
                 let earlier = bases
                     .get(base)
                     .map(|(state, contents)| Snapshot::new(state, contents));

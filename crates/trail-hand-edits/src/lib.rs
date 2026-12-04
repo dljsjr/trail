@@ -190,15 +190,13 @@ fn field_edit(
         // Each file names identities as its own state does.
         let [base, _] = written;
         let id = identity_id(label(&field, value.as_ref())?, base.identities)?;
-        let shown = written.map(|written| {
+        // Trail wrote these labels, so one that can't be read stops the import.
+        let shown = |written: &Written<'_>| {
             let label = written.file.fields.get(&field).and_then(Value::as_str);
-            at(
-                &written.file,
-                &part,
-                identity_id(label, written.identities).ok(),
-            )
-        });
-        if !is_edit(&Some(id), shown) {
+            identity_id(label, written.identities).map(|id| at(&written.file, &part, id))
+        };
+        let [base, tip] = written.map(shown);
+        if !is_edit(&id, [base?, tip?]) {
             return Ok(None);
         }
         id.map(|id| Value::String(id.to_string()))
