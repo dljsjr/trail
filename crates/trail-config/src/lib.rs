@@ -24,8 +24,8 @@ pub fn compare(
     local: Config,
     tracking: Option<Config>,
 ) -> Result<PushPermit, ConfigMismatch> {
-    if tracking.is_some_and(|tracking| local != tracking) {
-        return Err(ConfigMismatch);
+    if let Some(tracking) = tracking {
+        local.check_store(tracking)?;
     }
     Ok(PushPermit(remote.clone()))
 }
@@ -44,6 +44,10 @@ struct Wire {
 }
 
 impl Config {
+    pub fn check_store(self, other: Self) -> Result<(), ConfigMismatch> {
+        (self == other).then_some(()).ok_or(ConfigMismatch)
+    }
+
     pub fn encode(self) -> Vec<u8> {
         format!("{{\"format\":{FORMAT},\"store\":\"{}\"}}\n", self.store).into_bytes()
     }

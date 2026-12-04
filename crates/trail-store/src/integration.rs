@@ -116,9 +116,9 @@ impl Locked<'_> {
         if local == tracking {
             return Ok(Integration::Unchanged);
         }
-        if shared::read_at(backend, local)? != shared::read_at(backend, tracking)? {
-            return Err(Error::MergeConfig);
-        }
+        shared::read_at(backend, local)?
+            .check_store(shared::read_at(backend, tracking)?)
+            .map_err(|_| Error::MergeConfig)?;
         let base = backend.merge_base(local, tracking)?;
         if base == Some(tracking) {
             return Ok(Integration::Unchanged);

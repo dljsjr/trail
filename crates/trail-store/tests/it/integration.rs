@@ -349,6 +349,53 @@ impl MergeObserver for NoTwoSidedLogs {
 }
 
 #[test]
+fn integration_refuses_a_different_config_even_in_a_descendant() {
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
+    let before = store.tip().unwrap();
+    let other = {
+        use trail_backend_gix::{BLOB_MODE, Commit, Entry};
+        let guard = backend.lock(|_| {}).unwrap();
+        let config = trail_config::Config {
+            store: trail_nonce::Nonce::generate(),
+        };
+        let id = backend.write_blob(&guard, &config.encode()).unwrap();
+        let tree = backend
+            .write_tree(
+                &guard,
+                vec![Entry {
+                    name: trail_config::FILE_NAME.to_vec(),
+                    mode: BLOB_MODE,
+                    id,
+                }],
+            )
+            .unwrap();
+        backend
+            .write_commit(
+                &guard,
+                Commit {
+                    tree,
+                    parents: vec![before],
+                },
+                &META,
+            )
+            .unwrap()
+    };
+    let lock = store.lock(|_| {}).unwrap();
+    let mut moved = Observer::default();
+
+    let result = lock.integrate(other, &mut (), &mut moved);
+
+    assert!(
+        matches!(result, Err(trail_store::Error::MergeConfig)),
+        "{result:?}"
+    );
+    assert!(moved.0.is_empty());
+    assert_eq!(store.tip().unwrap(), before);
+}
+
+#[test]
 fn independent_histories_keep_both_sides_without_a_common_parent() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
