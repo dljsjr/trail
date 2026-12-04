@@ -40,7 +40,7 @@ impl Draft {
             .priority
             .unwrap_or_else(|| schema.default_task_priority().clone());
         let fields = [
-            ("title", self.title.0.into()),
+            ("title", self.title.as_str().to_owned()),
             ("status", schema.initial_status().as_str().to_owned()),
             ("priority", priority.as_str().to_owned()),
             ("reporter", reporter.to_string()),

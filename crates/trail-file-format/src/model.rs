@@ -2,8 +2,38 @@ use std::collections::BTreeSet;
 
 use trail_jcs::Value;
 use trail_name_grammar::Name;
+use trail_schema::fields;
 
 use crate::{Error, ParsedBlock};
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Slot<'a> {
+    Title,
+    Project,
+    Kind,
+    Parent,
+    Field(&'a str),
+    Created,
+    Updated,
+    Relation(&'a str),
+}
+
+impl<'a> Slot<'a> {
+    pub(crate) fn of(key: &'a str, task: bool, relation: bool) -> Self {
+        if relation {
+            return Self::Relation(key);
+        }
+        match (task, key) {
+            (true, key) if key == fields::TITLE.as_str() => Self::Title,
+            (true, "project") => Self::Project,
+            (true, "kind") => Self::Kind,
+            (true, "parent") => Self::Parent,
+            (_, "created_at") => Self::Created,
+            (_, "updated_at") => Self::Updated,
+            _ => Self::Field(key),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Entry {

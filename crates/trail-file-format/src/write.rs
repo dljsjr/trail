@@ -4,10 +4,12 @@ use trail_jcs::Value;
 use trail_name_grammar::Name;
 use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
+use trail_schema::fields;
 
 use crate::{
     BlockPart, Entry, Error, Frontmatter,
     block::{MARKERS, MIN_MARKER, run},
+    model::Slot,
     scalar,
 };
 
@@ -30,7 +32,10 @@ pub struct TaskFile {
 
 impl TaskFile {
     pub fn write(&self) -> Result<String, Error> {
-        let mut entries = vec![(fixed("title"), Entry::Value(self.title.clone()))];
+        let mut entries = vec![(
+            fields::TITLE.as_ref().clone(),
+            Entry::Value(self.title.clone()),
+        )];
         entries.extend(
             placement_fields(&self.project, &self.kind, self.parent.as_deref())
                 .map(|(key, text)| (fixed(key), Entry::Value(Value::String(text.to_owned())))),
@@ -119,33 +124,6 @@ fn times(created_at: Timestamp, updated_at: Timestamp) -> [(Name, Entry); 2] {
     ]
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Slot<'a> {
-    Title,
-    Project,
-    Kind,
-    Parent,
-    Field(&'a str),
-    Created,
-    Updated,
-    Relation(&'a str),
-}
-
-fn slot(key: &str, task: bool, relation: bool) -> Slot<'_> {
-    if relation {
-        return Slot::Relation(key);
-    }
-    match (task, key) {
-        (true, "title") => Slot::Title,
-        (true, "project") => Slot::Project,
-        (true, "kind") => Slot::Kind,
-        (true, "parent") => Slot::Parent,
-        (_, "created_at") => Slot::Created,
-        (_, "updated_at") => Slot::Updated,
-        _ => Slot::Field(key),
-    }
-}
-
 enum Item<'a> {
     Entry(&'a str, &'a Entry),
     Block(&'a ConflictBlock),
@@ -162,7 +140,7 @@ fn write_file(
         .map(|(key, entry)| {
             let key = key.as_str();
             (
-                slot(key, task, matches!(entry, Entry::List(_))),
+                Slot::of(key, task, matches!(entry, Entry::List(_))),
                 Item::Entry(key, entry),
             )
         })
@@ -178,7 +156,7 @@ fn write_file(
                 continue;
             }
         };
-        let old = items.insert(slot(key, task, false), Item::Block(block));
+        let old = items.insert(Slot::of(key, task, false), Item::Block(block));
         if matches!(old, Some(Item::Block(_))) {
             return Err(Error::DuplicateKey(key.to_owned()));
         }

@@ -2254,7 +2254,10 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
+ "trail-keys",
  "trail-log",
+ "trail-nonce",
+ "trail-one-line",
  "trail-op",
  "trail-payload",
 ]
@@ -2286,7 +2289,6 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-jcs",
- "trail-one-line",
  "trail-payload",
  "trail-schema",
 ]

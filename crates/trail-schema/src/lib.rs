@@ -2,8 +2,10 @@
 
 pub mod fields;
 mod history;
+mod title;
 
 pub use history::{FieldError, LogError};
+pub use title::{InvalidTitle, Title};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("must be {accepted}")]

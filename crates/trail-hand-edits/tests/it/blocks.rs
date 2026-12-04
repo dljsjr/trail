@@ -63,7 +63,7 @@ title: Second
     let edited = task("title: \"\"", "");
 
     assert!(
-        matches!(plan(&edited, &base, &base), Err(EditRefusal::TaskField { field, source: trail_task::FieldValueError::Title(trail_task::Error::Title) }) if field.as_str() == "title")
+        matches!(plan(&edited, &base, &base), Err(EditRefusal::TaskField { field, source: trail_task::FieldValueError::Title(trail_task::InvalidTitle::Empty) }) if field.as_str() == "title")
     );
 }
 

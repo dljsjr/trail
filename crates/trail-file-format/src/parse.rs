@@ -6,9 +6,12 @@ use trail_schema::fields;
 use crate::{
     BlockPart, Entry, Error, Frontmatter, ParsedBlock, ParsedFile, ValueError, block,
     lines::{Line, Lines},
+    model::Slot,
     scalar,
 };
 
+/// Reads a task file. `relation_types` are the keys that hold lists of task references.
+/// Read body conflict markers only if the body was in conflict when written.
 pub fn parse_task(
     text: &str,
     relation_types: &[RelationType],
@@ -17,6 +20,7 @@ pub fn parse_task(
     parse(text, EntityType::Task, relation_types, body_in_conflict)
 }
 
+/// Reads a project file. Read body conflict markers only if the body was in conflict when written.
 pub fn parse_project(text: &str, body_in_conflict: bool) -> Result<ParsedFile, Error> {
     parse(text, EntityType::Project, &[], body_in_conflict)
 }
@@ -122,11 +126,11 @@ fn parse_frontmatter(
         let (key, value) = key_value(line)?;
         let name = key.as_str();
         let invalid_value = invalid_value(line_number, name);
-        let entry = if relation_types
+        let relation = relation_types
             .iter()
-            .any(|relation| relation.as_str() == name)
-        {
-            match scalar::list(value).map_err(invalid_value)? {
+            .any(|relation| relation.as_str() == name);
+        let entry = match Slot::of(name, ty == EntityType::Task, relation) {
+            Slot::Relation(_) => match scalar::list(value).map_err(invalid_value)? {
                 scalar::List::Block => {
                     list_is_open = true;
                     Entry::List(Vec::new())
@@ -135,16 +139,14 @@ fn parse_frontmatter(
                     list_is_open = false;
                     Entry::List(items)
                 }
-            }
-        } else {
-            if !(matches!(name, "created_at" | "updated_at")
-                || ty == EntityType::Task && matches!(name, "project" | "kind" | "parent")
-                || fields::is_known(ty, name))
-            {
+            },
+            Slot::Field(name) if !fields::is_known(ty, name) => {
                 return Err(Error::UnknownKey(name.to_owned()));
             }
-            list_is_open = false;
-            Entry::Value(scalar::value(value).map_err(invalid_value)?)
+            _ => {
+                list_is_open = false;
+                Entry::Value(scalar::value(value).map_err(invalid_value)?)
+            }
         };
         entries.push((key, entry));
     }

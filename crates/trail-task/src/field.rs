@@ -13,7 +13,7 @@ pub enum FieldValueError {
     #[error("The value isn't in Trail's vocabulary")]
     Schema(#[from] UnknownValue),
     #[error("The title isn't valid")]
-    Title(#[from] crate::Error),
+    Title(#[from] crate::InvalidTitle),
 }
 
 pub fn read_field(

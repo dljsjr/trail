@@ -1,7 +1,5 @@
 use std::str::FromStr;
 
-use trail_one_line::OneLine;
-
 mod draft;
 mod edit;
 mod field;
@@ -9,26 +7,14 @@ mod field;
 pub use draft::Draft;
 pub use edit::{Changes, Edit, Patch, plan_resolution_change};
 pub use field::{FieldValueError, read_field};
+pub use trail_schema::{InvalidTitle, Title};
 
 fn field(name: &str) -> trail_payload::FieldName {
     name.parse().expect("known field names are valid")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Title(OneLine);
-
-impl Title {
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("can't be empty")]
-    Title,
-    #[error(transparent)]
-    TitleLine(#[from] trail_one_line::Multiline),
     #[error("can't contain carriage returns (\\r); use \\n line breaks")]
     Body,
     #[error("A subtask needs a parent")]
@@ -43,17 +29,6 @@ pub enum Error {
     ResolutionRequired,
     #[error("An open task can't have a resolution")]
     ResolutionOnOpenTask,
-}
-
-impl FromStr for Title {
-    type Err = Error;
-
-    fn from_str(text: &str) -> Result<Self, Error> {
-        if text.is_empty() {
-            return Err(Error::Title);
-        }
-        Ok(Self(OneLine::try_from(text.to_owned())?))
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

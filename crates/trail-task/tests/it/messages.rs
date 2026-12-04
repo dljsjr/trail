@@ -5,7 +5,6 @@ use trail_task::{Body, Error, Title};
 #[test]
 fn every_error_says_what_to_change() {
     let cases = [
-        (Error::Title, "can't be empty"),
         (
             Error::Body,
             "can't contain carriage returns (\\r); use \\n line breaks",

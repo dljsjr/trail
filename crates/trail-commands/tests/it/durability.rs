@@ -182,7 +182,7 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
 }
 
 #[test]
-fn reads_missing_references_and_preserves_wrong_form_fields() {
+fn reads_valid_references_to_missing_entities() {
     let repo = GixFixture::new();
     let mut session = Session::init(
         repo.open(),
@@ -196,7 +196,10 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
     let missing: EntityId = format!("{:0<52}", "a1").parse().unwrap();
     let payload = trail_payload::encode_create(trail_payload::Create {
         fields: [
-            ("status".parse().unwrap(), Value::Bool(true)),
+            (
+                "status".parse().unwrap(),
+                Value::String("NEEDS REVIEW".into()),
+            ),
             (
                 "title".parse().unwrap(),
                 Value::String("Partial task".into()),
@@ -244,8 +247,11 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
         .unwrap();
 
     assert_eq!(view.key, task.to_string());
-    assert_eq!(view.fields[&"status".parse().unwrap()], Value::Bool(true));
-    for label in [view.project, view.parent, view.assignee] {
+    assert_eq!(
+        view.fields[&"status".parse().unwrap()],
+        Value::String("NEEDS REVIEW".into())
+    );
+    for label in [view.project, view.parent, view.assignee, view.reporter] {
         let label = label.unwrap();
         assert_eq!(label.full(), missing.to_string());
         assert!(label.name.is_none());
