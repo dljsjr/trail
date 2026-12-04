@@ -2,8 +2,7 @@
 
 use std::path::PathBuf;
 
-use trail_backend::{CommitMeta, Swap};
-use trail_backend_gix::Git;
+use trail_backend_gix::{CommitMeta, Git, Swap};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::StoreRef;
@@ -53,7 +52,7 @@ impl History {
         self.fixture.root().join("opindex")
     }
 
-    pub fn index(&self) -> OpIndex<Id> {
+    pub fn index(&self) -> OpIndex {
         OpIndex::load(self.index_path(), |error| panic!("{error}"), &self.store).unwrap()
     }
 
@@ -76,7 +75,7 @@ impl History {
         &self,
         task: Option<EntityId>,
         changes: &[NewOperation],
-        observer: &mut dyn RefObserver<Id>,
+        observer: &mut dyn RefObserver,
     ) -> Vec<Record> {
         let lock = self.store.lock(|_| {}).unwrap();
         let mut txn = lock.txn(TASKS).unwrap();

@@ -1,7 +1,6 @@
 use std::{collections::BTreeSet, error::Error as StdError};
 
-use trail_backend::{Commit, CommitMeta};
-use trail_backend_gix::Git;
+use trail_backend_gix::{Commit, CommitMeta, Git};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
 use trail_name_grammar::TypeName;
@@ -15,11 +14,11 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Integration<I> {
+pub enum Integration {
     Unchanged,
-    Adopted(Receipt<I>),
-    FastForwarded(Receipt<I>),
-    Merged(Receipt<I>),
+    Adopted(Receipt),
+    FastForwarded(Receipt),
+    Merged(Receipt),
 }
 
 pub struct MergeAuthor {
@@ -28,11 +27,11 @@ pub struct MergeAuthor {
     pub seconds: i64,
 }
 
-pub struct MergeLog<'a, I> {
+pub struct MergeLog<'a> {
     pub ref_type: EntityType,
     pub entity_type: &'a TypeName,
     pub entity: EntityId,
-    pub tips: [I; 2],
+    pub tips: [ObjectId; 2],
     pub records: &'a [Record],
     pub added: [&'a BTreeSet<OpId>; 2],
 }
@@ -40,21 +39,13 @@ pub struct MergeLog<'a, I> {
 pub trait MergeObserver {
     type Error: Into<Box<dyn StdError + Send + Sync>>;
 
-    fn augment(
-        &mut self,
-        store: &Store,
-        log: MergeLog<'_, ObjectId>,
-    ) -> Result<Vec<Record>, Self::Error>;
+    fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error>;
 }
 
 impl MergeObserver for () {
     type Error = std::convert::Infallible;
 
-    fn augment(
-        &mut self,
-        _: &Store,
-        _: MergeLog<'_, ObjectId>,
-    ) -> Result<Vec<Record>, Self::Error> {
+    fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
         Ok(Vec::new())
     }
 }
@@ -66,8 +57,8 @@ impl Locked<'_> {
         tracking: Option<ObjectId>,
         author: impl FnOnce() -> Result<MergeAuthor, Box<dyn StdError + Send + Sync>>,
         merge: &mut impl MergeObserver,
-        moved: &mut dyn RefObserver<ObjectId>,
-    ) -> Result<Integration<ObjectId>, Error> {
+        moved: &mut dyn RefObserver,
+    ) -> Result<Integration, Error> {
         let Some(tracking) = tracking else {
             return Ok(Integration::Unchanged);
         };
@@ -91,26 +82,20 @@ impl Locked<'_> {
             })
         };
         let Some(local) = local else {
-            backend.commit(tracking).map_err(Error::backend)?;
+            backend.commit(tracking)?;
             return finish(tracking).map(Integration::Adopted);
         };
-        if backend
-            .is_ancestor(tracking, local)
-            .map_err(Error::backend)?
-        {
+        if backend.is_ancestor(tracking, local)? {
             return Ok(Integration::Unchanged);
         }
-        if backend
-            .is_ancestor(local, tracking)
-            .map_err(Error::backend)?
-        {
+        if backend.is_ancestor(local, tracking)? {
             return finish(tracking).map(Integration::FastForwarded);
         }
         let roots = |commit| {
             backend
                 .commit(commit)
                 .map(|commit| commit.tree)
-                .map_err(Error::backend)
+                .map_err(Error::from)
         };
         let left = roots(local)?;
         let right = roots(tracking)?;
@@ -128,16 +113,14 @@ impl Locked<'_> {
             message: &message,
         };
         let tree = edits.write(backend, &self.lock.guard, Some(left))?;
-        let new = backend
-            .write_commit(
-                &self.lock.guard,
-                Commit {
-                    tree,
-                    parents: vec![local, tracking],
-                },
-                &meta,
-            )
-            .map_err(Error::backend)?;
+        let new = backend.write_commit(
+            &self.lock.guard,
+            Commit {
+                tree,
+                parents: vec![local, tracking],
+            },
+            &meta,
+        )?;
         finish(new).map(Integration::Merged)
     }
 }
@@ -148,7 +131,7 @@ fn union(
     tips: [ObjectId; 2],
     [left, right]: [ObjectId; 2],
     merge: &mut impl MergeObserver,
-) -> Result<TreeEdits<ObjectId>, Error> {
+) -> Result<TreeEdits, Error> {
     let backend = &store.backend;
     let mut edits = TreeEdits::new();
     for change in changed_logs(backend, ty, Some(left), right)? {
@@ -206,8 +189,8 @@ fn union(
 
 fn stage(
     backend: &Git,
-    reusable: &stored_log::Reusable<ObjectId>,
-    target: &mut TreeEdits<ObjectId>,
+    reusable: &stored_log::Reusable,
+    target: &mut TreeEdits,
     entries: &[Entry],
 ) -> Result<(), Error> {
     for entry in entries {

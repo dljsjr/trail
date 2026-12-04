@@ -174,7 +174,7 @@ fn store(error: &trail_store::Error) -> Option<Advice> {
             "Check that `{remote}` is the Git remote you want to sync with."
         )),
         trail_store::Error::RefMoved { .. } => hint("Run the command again."),
-        trail_store::Error::Backend(error) => advice(error.as_ref()),
+        trail_store::Error::Backend(error) => backend(error),
         trail_store::Error::MergeObserver { source, .. } => {
             source.downcast_ref::<trail_store::Error>().and_then(store)
         }
@@ -214,7 +214,7 @@ fn gc_guard(error: &trail_gc_guard::Error) -> Option<Advice> {
             path.display()
         )),
         trail_gc_guard::Error::Lost { .. } => hint("Run the command again."),
-        trail_gc_guard::Error::Backend(error) => advice(error.as_ref()),
+        trail_gc_guard::Error::Backend(error) => backend(error),
         trail_gc_guard::Error::GcPid { .. } => None,
     }
 }
@@ -334,8 +334,8 @@ mod tests {
             timeout: Duration::from_mins(10),
         };
 
-        let given = store(trail_store::Error::Backend(Box::new(
-            trail_backend_gix::Error::Lock(busy),
+        let given = store(trail_store::Error::Backend(trail_backend_gix::Error::Lock(
+            busy,
         )));
 
         assert_eq!(
@@ -418,7 +418,7 @@ mod tests {
             trail_store::Error::ChangeWithoutItem(OpKind::SetBody),
             trail_store::Error::MergeAppend,
             trail_store::Error::Prolly(trail_prolly::Error::EmptyAppend),
-            trail_store::Error::Backend(Box::new(trail_backend_gix::Error::Mode(0o100755))),
+            trail_store::Error::Backend(trail_backend_gix::Error::Mode(0o100755)),
         ];
         for error in bugs {
             let message = error.to_string();

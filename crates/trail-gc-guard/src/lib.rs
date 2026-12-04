@@ -2,7 +2,6 @@
 //! `git gc` that overlapped it has exited.
 
 use std::{
-    error::Error as StdError,
     fmt::{self, Display},
     fs::File,
     io::{self, Read},
@@ -16,9 +15,9 @@ use rustix::{
     process::{Pid, test_kill_process},
 };
 use trail_backend_gix::{Git, Guard};
-use trail_object_id::ObjectId;
 
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const LIMIT: Duration = Duration::from_mins(10);
@@ -28,7 +27,7 @@ const STALE_AFTER: Duration = Duration::from_hours(12);
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Backend(Box<dyn StdError + Send + Sync>),
+    Backend(#[from] trail_backend_gix::Error),
     #[error(
         "Your change was lost because something else moved Git ref `{name}` while Trail was saving it"
     )]
@@ -45,12 +44,6 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-}
-
-impl Error {
-    fn backend(source: impl StdError + Send + Sync + 'static) -> Self {
-        Self::Backend(Box::new(source))
-    }
 }
 
 /// The `git gc` that a confirmation gave up on, as `process N on HOST`.
@@ -107,12 +100,10 @@ pub fn confirm(
     new: ObjectId,
     waiting: &dyn Fn(&dyn Display),
 ) -> Result<(), Error> {
-    if let Some(path) = backend.gc_pid() {
-        wait(&path, LIMIT, waiting)?;
-    }
-    backend.read_back(guard, new).map_err(Error::backend)?;
-    let held = match backend.tip(name).map_err(Error::backend)? {
-        Some(tip) => backend.is_ancestor(new, tip).map_err(Error::backend)?,
+    wait(&backend.gc_pid(), LIMIT, waiting)?;
+    backend.read_back(guard, new)?;
+    let held = match backend.tip(name)? {
+        Some(tip) => backend.is_ancestor(new, tip)?,
         None => false,
     };
     if held {

@@ -1,6 +1,7 @@
-use std::{fmt::Display, path::PathBuf};
+use std::path::PathBuf;
 
 use trail_layout::StoreRef;
+use trail_object_id::ObjectId;
 use trail_op::Record;
 use trail_store::{Movement, RefObserver};
 
@@ -25,8 +26,14 @@ impl Recorder {
     }
 }
 
-impl<I: Copy + Display> RefObserver<I> for Recorder {
-    fn moved(&mut self, name: StoreRef, old: Option<I>, new: I, movement: Movement<'_>) {
+impl RefObserver for Recorder {
+    fn moved(
+        &mut self,
+        name: StoreRef,
+        old: Option<ObjectId>,
+        new: ObjectId,
+        movement: Movement<'_>,
+    ) {
         let (StoreRef::Entity(ty), Movement::Write { appended }) = (name, movement) else {
             return;
         };

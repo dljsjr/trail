@@ -1,21 +1,22 @@
 use std::collections::BTreeMap;
 
 use trail_layout::{STORE_REF_PREFIX, StoreRef};
+use trail_object_id::ObjectId;
 
 pub const BLOB_MODE: u16 = 0o100644;
 pub const TREE_MODE: u16 = 0o040000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Entry<I> {
+pub struct Entry {
     pub name: Vec<u8>,
     pub mode: u16,
-    pub id: I,
+    pub id: ObjectId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Commit<I> {
-    pub tree: I,
-    pub parents: Vec<I>,
+pub struct Commit {
+    pub tree: ObjectId,
+    pub parents: Vec<ObjectId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,16 +28,16 @@ pub struct CommitMeta<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Swap<I> {
+pub enum Swap {
     Moved,
-    Stale { actual: Option<I> },
+    Stale { actual: Option<ObjectId> },
 }
 
 #[derive(Debug)]
-pub struct TrackingTips<I>(BTreeMap<Vec<u8>, I>);
+pub struct TrackingTips(BTreeMap<Vec<u8>, ObjectId>);
 
-impl<I: Copy> TrackingTips<I> {
-    pub fn tip(&self, name: StoreRef) -> Option<I> {
+impl TrackingTips {
+    pub fn tip(&self, name: StoreRef) -> Option<ObjectId> {
         let suffix = name.as_str().strip_prefix(STORE_REF_PREFIX).unwrap();
         self.0.get(suffix.as_bytes()).copied()
     }
@@ -46,8 +47,8 @@ impl<I: Copy> TrackingTips<I> {
     }
 }
 
-impl<I> FromIterator<(Vec<u8>, I)> for TrackingTips<I> {
-    fn from_iter<T: IntoIterator<Item = (Vec<u8>, I)>>(iter: T) -> Self {
+impl FromIterator<(Vec<u8>, ObjectId)> for TrackingTips {
+    fn from_iter<T: IntoIterator<Item = (Vec<u8>, ObjectId)>>(iter: T) -> Self {
         Self(iter.into_iter().collect())
     }
 }

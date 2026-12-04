@@ -85,7 +85,10 @@ fn append(backend: Git) {
     let second = txn.append(None, vec![create()]).unwrap()[0].clone();
     let first_commit = txn.commit(&META, &mut observed).unwrap();
     let error = stale.commit(&META, &mut observed).unwrap_err();
-    assert!(matches!(error, Error::RefMoved { .. }), "{error}");
+    assert!(
+        matches!(error, Error::RefMoved { name, expected: None, actual: Some(tip) } if name == TASKS && tip == first_commit.new),
+        "{error}"
+    );
     assert_eq!(store.tip(TASKS).unwrap(), Some(first_commit.new));
     assert!(before.logs().unwrap().is_empty());
 

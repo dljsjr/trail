@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
-use trail_backend::TrackingTips;
+use trail_backend_gix::TrackingTips;
 use trail_config::{ConfigMatch, PushPermit};
 use trail_layout::{RemoteName, StoreRef};
 use trail_log::Log;
-use trail_object_id::ObjectId;
+
 use trail_op::{EntityType, Record};
 use trail_opindex::{OpIndex, SaveError};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store};
@@ -30,7 +30,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn integrate(
         &mut self,
         remote: &RemoteName,
-        tracking: &TrackingTips<ObjectId>,
+        tracking: &TrackingTips,
         index_path: PathBuf,
         unsaved: impl Fn(&SaveError) + 'static,
     ) -> Result<Integrated, Error> {
@@ -83,13 +83,13 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 }
 
-struct Detector<I, F> {
+struct Detector<F> {
     load: Option<F>,
-    index: Option<OpIndex<I>>,
+    index: Option<OpIndex>,
 }
 
-impl<I, F: FnOnce() -> Result<OpIndex<I>, trail_store::Error>> Detector<I, F> {
-    fn index(&mut self) -> Result<&mut OpIndex<I>, trail_store::Error> {
+impl<F: FnOnce() -> Result<OpIndex, trail_store::Error>> Detector<F> {
+    fn index(&mut self) -> Result<&mut OpIndex, trail_store::Error> {
         if let Some(load) = self.load.take() {
             self.index = Some(load()?);
         }
@@ -98,17 +98,13 @@ impl<I, F: FnOnce() -> Result<OpIndex<I>, trail_store::Error>> Detector<I, F> {
     }
 }
 
-impl<F> MergeObserver for Detector<ObjectId, F>
+impl<F> MergeObserver for Detector<F>
 where
-    F: FnOnce() -> Result<OpIndex<ObjectId>, trail_store::Error>,
+    F: FnOnce() -> Result<OpIndex, trail_store::Error>,
 {
     type Error = BoxError;
 
-    fn augment(
-        &mut self,
-        store: &Store,
-        log: MergeLog<'_, ObjectId>,
-    ) -> Result<Vec<Record>, BoxError> {
+    fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, BoxError> {
         let merged = Log::new(log.entity_type, log.records.iter().cloned())?;
         let causality = self.index()?.causality(store, log.ref_type, log.tips)?;
         Ok(trail_conflict_detect::detect(

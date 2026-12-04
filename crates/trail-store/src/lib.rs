@@ -1,8 +1,6 @@
 use std::{error::Error as StdError, fmt::Display};
 
-use trail_backend::{CommitMeta, Swap, TrackingTips};
-use trail_backend_gix::Git;
-use trail_backend_gix::Guard;
+use trail_backend_gix::{CommitMeta, Git, Guard, Swap, TrackingTips};
 use trail_config::{Config, ConfigMatch, MinKeyLength, compare};
 use trail_id::{EntityId, OpId};
 use trail_layout::{RemoteName, StoreRef};
@@ -37,12 +35,25 @@ pub enum Movement<'a> {
     Moved,
 }
 
-pub trait RefObserver<I> {
-    fn moved(&mut self, name: StoreRef, old: Option<I>, new: I, movement: Movement<'_>);
+pub trait RefObserver {
+    fn moved(
+        &mut self,
+        name: StoreRef,
+        old: Option<ObjectId>,
+        new: ObjectId,
+        movement: Movement<'_>,
+    );
 }
 
-impl<I> RefObserver<I> for () {
-    fn moved(&mut self, _name: StoreRef, _old: Option<I>, _new: I, _movement: Movement<'_>) {}
+impl RefObserver for () {
+    fn moved(
+        &mut self,
+        _name: StoreRef,
+        _old: Option<ObjectId>,
+        _new: ObjectId,
+        _movement: Movement<'_>,
+    ) {
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -84,31 +95,31 @@ pub enum Error {
         rest: Vec<StoreRef>,
     },
     #[error("Trail data is damaged: the settings commit {0} has a parent")]
-    ConfigParents(String),
+    ConfigParents(ObjectId),
     #[error("Trail data is damaged: settings commit {commit} holds files other than config.json")]
-    ConfigTree { commit: String },
+    ConfigTree { commit: ObjectId },
     #[error("Trail data is damaged: config.json in commit {commit} isn't valid")]
     ConfigBytes {
-        commit: String,
+        commit: ObjectId,
         #[source]
         source: trail_config::Error,
     },
     #[error("Trail data is damaged: Git tree {tree} has an unexpected layout")]
     Layout {
-        tree: String,
+        tree: ObjectId,
         #[source]
         source: trail_layout::Error,
     },
     #[error("Trail data is damaged: Git tree {0} is empty")]
-    EmptyTree(String),
+    EmptyTree(ObjectId),
     #[error("Trail data is damaged: the entries of Git tree {0} are out of order")]
-    TreeOrder(String),
+    TreeOrder(ObjectId),
     #[error(
         "Trail data is damaged: entry `{}` in Git tree {tree} has unexpected mode {mode:o}",
         entry.escape_debug()
     )]
     TreeMode {
-        tree: String,
+        tree: ObjectId,
         entry: String,
         mode: u16,
     },
@@ -117,7 +128,7 @@ pub enum Error {
         name.escape_debug()
     )]
     ChunkName {
-        tree: String,
+        tree: ObjectId,
         name: String,
         #[source]
         source: trail_prolly::NameError,
@@ -131,7 +142,7 @@ pub enum Error {
     #[error("Trail data is damaged: the history of item {entity} in Git tree {tree} isn't valid")]
     InvalidLog {
         entity: EntityId,
-        tree: String,
+        tree: ObjectId,
         #[source]
         source: Box<Error>,
     },
@@ -174,14 +185,14 @@ pub enum Error {
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
     #[error("Trail data is damaged: index node {0} holds both history parts and index trees")]
-    MixedNode(String),
+    MixedNode(ObjectId),
     #[error(transparent)]
-    Backend(Box<dyn StdError + Send + Sync>),
+    Backend(#[from] trail_backend_gix::Error),
     #[error("Something else changed Git ref `{name}` while Trail was writing to it")]
     RefMoved {
         name: StoreRef,
-        expected: Option<String>,
-        actual: Option<String>,
+        expected: Option<ObjectId>,
+        actual: Option<ObjectId>,
     },
 }
 
@@ -222,12 +233,6 @@ fn list<T: Display>(first: &T, rest: &[T]) -> String {
     }
 }
 
-impl Error {
-    fn backend(source: impl StdError + Send + Sync + 'static) -> Self {
-        Self::Backend(Box::new(source))
-    }
-}
-
 impl Store {
     pub fn open(backend: Git) -> Result<Self, Error> {
         let config = shared::read(&backend)?;
@@ -239,7 +244,7 @@ impl Store {
         min_key_length: MinKeyLength,
         meta: &CommitMeta<'_>,
         waiting: impl Fn(&dyn Display),
-        observer: &mut dyn RefObserver<ObjectId>,
+        observer: &mut dyn RefObserver,
     ) -> Result<Self, Error> {
         let config = {
             let lock = HeldLock::acquire(&backend, waiting)?;
@@ -251,18 +256,18 @@ impl Store {
     pub fn open_or_join(
         backend: Git,
         remote: &RemoteName,
-        tracking: &TrackingTips<ObjectId>,
+        tracking: &TrackingTips,
         waiting: impl Fn(&dyn Display),
-        observer: &mut dyn RefObserver<ObjectId>,
+        observer: &mut dyn RefObserver,
     ) -> Result<(Self, bool), Error> {
         let name = StoreRef::Config;
-        if let Some(id) = backend.tip(name).map_err(Error::backend)? {
+        if let Some(id) = backend.tip(name)? {
             let config = shared::read_at(&backend, id)?;
             return Ok((Self { backend, config }, false));
         }
         let (config, joined) = {
             let lock = HeldLock::acquire(&backend, waiting)?;
-            let local = backend.tip(name).map_err(Error::backend)?;
+            let local = backend.tip(name)?;
             if local.is_none() {
                 shared::refuse_orphaned_refs(&backend)?;
             }
@@ -285,8 +290,8 @@ impl Store {
     pub fn compare_config(
         &self,
         remote: &RemoteName,
-        tracking: &TrackingTips<ObjectId>,
-    ) -> Result<ConfigMatch<ObjectId>, Error> {
+        tracking: &TrackingTips,
+    ) -> Result<ConfigMatch, Error> {
         compare_config(remote, self.tip(StoreRef::Config)?, tracking)
     }
 
@@ -295,15 +300,15 @@ impl Store {
     }
 
     pub fn tip(&self, name: StoreRef) -> Result<Option<ObjectId>, Error> {
-        self.backend.tip(name).map_err(Error::backend)
+        self.backend.tip(name).map_err(Error::from)
     }
 }
 
-fn compare_config<I: Copy + Eq>(
+fn compare_config(
     remote: &RemoteName,
-    local: Option<I>,
-    tracking: &TrackingTips<I>,
-) -> Result<ConfigMatch<I>, Error> {
+    local: Option<ObjectId>,
+    tracking: &TrackingTips,
+) -> Result<ConfigMatch, Error> {
     compare(
         remote,
         local,
@@ -327,9 +332,7 @@ struct HeldLock<'a> {
 
 impl<'a> HeldLock<'a> {
     fn acquire(backend: &'a Git, waiting: impl Fn(&dyn Display) + 'a) -> Result<Self, Error> {
-        let guard = backend
-            .lock(|message| waiting(message))
-            .map_err(Error::backend)?;
+        let guard = backend.lock(|message| waiting(message))?;
         Ok(Self {
             guard,
             waiting: Box::new(waiting),
@@ -347,12 +350,9 @@ fn move_ref<'a>(
     old: Option<ObjectId>,
     new: ObjectId,
     movement: Movement<'_>,
-    observer: &mut dyn RefObserver<ObjectId>,
+    observer: &mut dyn RefObserver,
 ) -> Result<(), Error> {
-    match backend
-        .compare_and_swap(&lock.guard, name, old, new)
-        .map_err(Error::backend)?
-    {
+    match backend.compare_and_swap(&lock.guard, name, old, new)? {
         Swap::Moved => {
             trail_gc_guard::confirm(backend, &lock.guard, name, new, &lock.waiting)?;
             observer.moved(name, old, new, movement);
@@ -360,8 +360,8 @@ fn move_ref<'a>(
         }
         Swap::Stale { actual } => Err(Error::RefMoved {
             name,
-            expected: old.map(|id| id.to_string()),
-            actual: actual.map(|id| id.to_string()),
+            expected: old,
+            actual,
         }),
     }
 }

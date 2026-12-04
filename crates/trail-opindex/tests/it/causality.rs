@@ -8,7 +8,7 @@ use crate::support::{History, Id, TASKS, merge_made, open};
 /// Whether each of `a` and `b` precedes the other, in the histories of `tips`.
 pub fn order(
     history: &History,
-    index: &mut OpIndex<Id>,
+    index: &mut OpIndex,
     tips: [Id; 2],
     a: &Record,
     b: &Record,

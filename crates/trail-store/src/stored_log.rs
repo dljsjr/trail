@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_backend::{BLOB_MODE, TREE_MODE};
-use trail_backend_gix::Git;
+use trail_backend_gix::{BLOB_MODE, Git, TREE_MODE};
 use trail_id::{EntityId, OpId};
 use trail_name_grammar::TypeName;
 use trail_object_id::ObjectId;
@@ -16,15 +15,15 @@ pub(crate) enum Kind {
     Index,
 }
 
-pub(crate) struct Child<I> {
+pub(crate) struct Child {
     pub name: ChunkName,
-    pub id: I,
+    pub id: ObjectId,
     pub kind: Kind,
 }
 
-pub(crate) struct Reusable<I>(BTreeMap<ChunkName, Vec<Child<I>>>);
+pub(crate) struct Reusable(BTreeMap<ChunkName, Vec<Child>>);
 
-impl Reusable<ObjectId> {
+impl Reusable {
     pub(crate) fn from_logs(backend: &Git, roots: [ObjectId; 2]) -> Result<Self, Error> {
         let mut objects = BTreeMap::<_, Vec<_>>::new();
         let mut pending = Vec::from(roots);
@@ -46,9 +45,7 @@ impl Reusable<ObjectId> {
     pub(crate) fn find(&self, backend: &Git, entry: &Entry) -> Result<Option<ObjectId>, Error> {
         for child in self.0.get(entry.name()).into_iter().flatten() {
             let matches = match (entry, child.kind) {
-                (Entry::Chunk { bytes, .. }, Kind::Chunk) => {
-                    backend.blob(child.id).map_err(Error::backend)? == *bytes
-                }
+                (Entry::Chunk { bytes, .. }, Kind::Chunk) => backend.blob(child.id)? == *bytes,
                 (Entry::Index { entries, .. }, Kind::Index) => {
                     read_entries(backend, child.id)? == *entries
                 }
@@ -84,13 +81,13 @@ pub(crate) fn read(
     };
     read().map_err(|source| Error::InvalidLog {
         entity,
-        tree: tree.to_string(),
+        tree,
         source: Box::new(source),
     })
 }
 
 /// The records of a changed log that its old tree doesn't hold.
-pub(crate) fn added(backend: &Git, log: &ChangedLog<ObjectId>) -> Result<Vec<Record>, Error> {
+pub(crate) fn added(backend: &Git, log: &ChangedLog) -> Result<Vec<Record>, Error> {
     let read = || -> Result<_, Error> {
         let Differing { fresh, stale } = differing_chunks(backend, log.old, log.new)?;
         let held: BTreeSet<OpId> = records(backend, &stale)?.iter().map(Record::id).collect();
@@ -105,15 +102,15 @@ pub(crate) fn added(backend: &Git, log: &ChangedLog<ObjectId>) -> Result<Vec<Rec
     };
     read().map_err(|source| Error::InvalidLog {
         entity: log.entity,
-        tree: log.new.to_string(),
+        tree: log.new,
         source: Box::new(source),
     })
 }
 
 /// The history parts that only one of two log trees holds.
-struct Differing<I> {
-    fresh: Vec<Child<I>>,
-    stale: Vec<Child<I>>,
+struct Differing {
+    fresh: Vec<Child>,
+    stale: Vec<Child>,
 }
 
 /// A subtree that both logs hold is not read, at whatever level it is.
@@ -121,7 +118,7 @@ fn differing_chunks(
     backend: &Git,
     old: Option<ObjectId>,
     new: ObjectId,
-) -> Result<Differing<ObjectId>, Error> {
+) -> Result<Differing, Error> {
     let new_height = height(backend, new)?;
     let old_height = old.map(|tree| height(backend, tree)).transpose()?;
     let (mut fresh, mut stale) = (Vec::new(), Vec::new());
@@ -148,14 +145,14 @@ fn height(backend: &Git, tree: ObjectId) -> Result<usize, Error> {
     let first = read_node(backend, tree)?
         .into_iter()
         .next()
-        .ok_or_else(|| Error::EmptyTree(tree.to_string()))?;
+        .ok_or_else(|| Error::EmptyTree(tree))?;
     Ok(match first.kind {
         Kind::Chunk => 1,
         Kind::Index => 1 + height(backend, first.id)?,
     })
 }
 
-fn children(backend: &Git, trees: &[ObjectId]) -> Result<Vec<Child<ObjectId>>, Error> {
+fn children(backend: &Git, trees: &[ObjectId]) -> Result<Vec<Child>, Error> {
     let mut children = Vec::new();
     for &tree in trees {
         children.extend(read_node(backend, tree)?);
@@ -163,21 +160,21 @@ fn children(backend: &Git, trees: &[ObjectId]) -> Result<Vec<Child<ObjectId>>, E
     Ok(children)
 }
 
-fn ids<I>(children: Vec<Child<I>>) -> Vec<I> {
+fn ids(children: Vec<Child>) -> Vec<ObjectId> {
     children.into_iter().map(|child| child.id).collect()
 }
 
-fn drop_shared<T, I: Copy + Ord>(left: &mut Vec<T>, right: &mut Vec<T>, id: impl Fn(&T) -> I) {
-    let in_left: BTreeSet<I> = left.iter().map(&id).collect();
-    let in_right: BTreeSet<I> = right.iter().map(&id).collect();
+fn drop_shared<T>(left: &mut Vec<T>, right: &mut Vec<T>, id: impl Fn(&T) -> ObjectId) {
+    let in_left: BTreeSet<ObjectId> = left.iter().map(&id).collect();
+    let in_right: BTreeSet<ObjectId> = right.iter().map(&id).collect();
     left.retain(|item| !in_right.contains(&id(item)));
     right.retain(|item| !in_left.contains(&id(item)));
 }
 
-fn records(backend: &Git, chunks: &[Child<ObjectId>]) -> Result<Vec<Record>, Error> {
+fn records(backend: &Git, chunks: &[Child]) -> Result<Vec<Record>, Error> {
     let mut records = Vec::new();
     for chunk in chunks {
-        let bytes = backend.blob(chunk.id).map_err(Error::backend)?;
+        let bytes = backend.blob(chunk.id)?;
         records.extend(trail_prolly::read_chunk(&chunk.name, &bytes)?);
     }
     Ok(records)
@@ -189,7 +186,7 @@ fn read_entries(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
         .map(|child| match child.kind {
             Kind::Chunk => Ok(Entry::Chunk {
                 name: child.name,
-                bytes: backend.blob(child.id).map_err(Error::backend)?,
+                bytes: backend.blob(child.id)?,
             }),
             Kind::Index => Ok(Entry::Index {
                 name: child.name,
@@ -205,16 +202,14 @@ pub(crate) fn tail(backend: &Git, entity: EntityId, root: ObjectId) -> Result<Ta
         let mut at = root;
         loop {
             let children = read_node(backend, at)?;
-            let last = children
-                .last()
-                .ok_or_else(|| Error::EmptyTree(at.to_string()))?;
+            let last = children.last().ok_or_else(|| Error::EmptyTree(at))?;
             let (id, kind) = (last.id, last.kind);
             if children.iter().any(|child| child.kind != kind) {
-                return Err(Error::MixedNode(at.to_string()));
+                return Err(Error::MixedNode(at));
             }
             spine.push(children.into_iter().map(|child| child.name).collect());
             if kind == Kind::Chunk {
-                let bytes = backend.blob(id).map_err(Error::backend)?;
+                let bytes = backend.blob(id)?;
                 return Ok(Tail::read(spine, bytes)?);
             }
             at = id;
@@ -222,15 +217,14 @@ pub(crate) fn tail(backend: &Git, entity: EntityId, root: ObjectId) -> Result<Ta
     };
     read().map_err(|source| Error::InvalidLog {
         entity,
-        tree: root.to_string(),
+        tree: root,
         source: Box::new(source),
     })
 }
 
-fn read_node(backend: &Git, tree: ObjectId) -> Result<Vec<Child<ObjectId>>, Error> {
+fn read_node(backend: &Git, tree: ObjectId) -> Result<Vec<Child>, Error> {
     backend
-        .tree(tree)
-        .map_err(Error::backend)?
+        .tree(tree)?
         .into_iter()
         .map(|entry| {
             let name = String::from_utf8_lossy(&entry.name);
@@ -239,14 +233,14 @@ fn read_node(backend: &Git, tree: ObjectId) -> Result<Vec<Child<ObjectId>>, Erro
                 TREE_MODE => Kind::Index,
                 mode => {
                     return Err(Error::TreeMode {
-                        tree: tree.to_string(),
+                        tree,
                         entry: name.into(),
                         mode,
                     });
                 }
             };
             let parsed = name.parse().map_err(|source| Error::ChunkName {
-                tree: tree.to_string(),
+                tree,
                 name: name.into_owned(),
                 source,
             })?;

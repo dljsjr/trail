@@ -5,7 +5,7 @@ mod tests;
 
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
-use trail_object_id::ObjectId;
+
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_payload::{Assignment, Create, Part, Resolution, Resolve, Target};
 use trail_schema::Schema;
@@ -221,7 +221,7 @@ impl<'a, 'store> Author<'a, 'store> {
     fn commit_identity(
         &mut self,
         config: &impl IdentityConfig,
-        observer: &mut dyn RefObserver<ObjectId>,
+        observer: &mut dyn RefObserver,
         ts: u64,
     ) -> Result<(), Error> {
         if let Some(pending) = self.pending.take() {
@@ -233,7 +233,7 @@ impl<'a, 'store> Author<'a, 'store> {
     fn commit(
         &self,
         txn: Txn<'_, '_>,
-        observer: &mut dyn RefObserver<ObjectId>,
+        observer: &mut dyn RefObserver,
         ts: u64,
         message: &str,
     ) -> Result<(), Error> {
@@ -245,7 +245,7 @@ impl<'a, 'store> Author<'a, 'store> {
 pub(crate) struct LockedSession<'a, C, R> {
     pub store: &'a trail_store::Store,
     pub lock: Locked<'a>,
-    pub observer: &'a mut dyn RefObserver<ObjectId>,
+    pub observer: &'a mut dyn RefObserver,
     pub config: &'a C,
     pub task_files: &'a mut R,
     pub schema: &'a Schema,

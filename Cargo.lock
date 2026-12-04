@@ -1704,19 +1704,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-backend"
-version = "0.0.0"
-dependencies = [
- "trail-layout",
-]
-
-[[package]]
 name = "trail-backend-gix"
 version = "0.0.0"
 dependencies = [
  "gix",
  "thiserror",
- "trail-backend",
  "trail-discover",
  "trail-fsync",
  "trail-layout",
@@ -1741,7 +1733,6 @@ dependencies = [
 name = "trail-bench-opindex"
 version = "0.0.0"
 dependencies = [
- "trail-backend",
  "trail-backend-gix",
  "trail-config",
  "trail-discover",
@@ -1762,7 +1753,6 @@ dependencies = [
 name = "trail-bench-store"
 version = "0.0.0"
 dependencies = [
- "trail-backend",
  "trail-backend-gix",
  "trail-commands-git",
  "trail-discover",
@@ -1826,7 +1816,6 @@ name = "trail-commands"
 version = "0.0.0"
 dependencies = [
  "thiserror",
- "trail-backend",
  "trail-backend-gix",
  "trail-config",
  "trail-conflict-detect",
@@ -1884,6 +1873,7 @@ dependencies = [
  "trail-jcs",
  "trail-layout",
  "trail-nonce",
+ "trail-object-id",
 ]
 
 [[package]]
@@ -1892,7 +1882,6 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
- "trail-backend",
  "trail-backend-gix",
  "trail-config",
  "trail-discover",
@@ -2161,7 +2150,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "trail-atomic-write",
- "trail-backend",
  "trail-backend-gix",
  "trail-config",
  "trail-discover",
@@ -2260,7 +2248,6 @@ name = "trail-store"
 version = "0.0.0"
 dependencies = [
  "thiserror",
- "trail-backend",
  "trail-backend-gix",
  "trail-config",
  "trail-discover",
@@ -2295,7 +2282,6 @@ version = "0.0.0"
 dependencies = [
  "gix",
  "tempfile",
- "trail-backend",
  "trail-backend-gix",
  "trail-discover",
  "trail-fsync",

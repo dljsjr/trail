@@ -1,7 +1,6 @@
 use std::{env, error::Error, fs, num::NonZeroUsize, path::Path, process::Command};
 
-use trail_backend::CommitMeta;
-use trail_backend_gix::Git;
+use trail_backend_gix::{CommitMeta, Git};
 use trail_files::TaskDirectory;
 use trail_fsync::Durability;
 use trail_id::EntityId;

@@ -1,6 +1,6 @@
 use std::{cell::RefCell, io, rc::Rc};
 
-use trail_backend::CommitMeta;
+use trail_backend_gix::CommitMeta;
 use trail_commands::{Error, IdentityConfig, Session, StoreView, TaskFiles, TaskFilesError};
 use trail_id::EntityId;
 use trail_identity::Identity;

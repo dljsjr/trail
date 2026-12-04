@@ -11,7 +11,7 @@ publish.workspace = true
 layer = "none"
 
 [dependencies]
-trail-backend = { path = "../trail-backend" }
+
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands-git = { path = "../trail-commands-git" }
 trail-discover = { path = "../trail-discover" }

@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 
-use trail_backend::{BLOB_MODE, Commit, Entry, Swap, TrackingTips};
-use trail_backend_gix::Git;
+use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap, TrackingTips};
 use trail_config::{Config, ConfigMismatch};
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
@@ -155,7 +154,7 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
     }
 }
 
-fn tracking_config<I>(id: I) -> TrackingTips<I> {
+fn tracking_config(id: ObjectId) -> TrackingTips {
     [(b"config".to_vec(), id)].into_iter().collect()
 }
 

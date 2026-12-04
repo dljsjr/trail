@@ -1,7 +1,10 @@
 #[cfg(test)]
 mod durability_tests;
 mod read_back;
+mod records;
 mod refs;
+
+pub use records::{BLOB_MODE, Commit, CommitMeta, Entry, Swap, TREE_MODE, TrackingTips};
 
 use std::{
     cell::RefCell,
@@ -13,7 +16,7 @@ use std::{
 
 use gix::error::ResultExt;
 use gix::objs::{Kind, Write, WriteTo};
-use trail_backend::{Commit, CommitMeta, Entry, Swap, TrackingTips};
+
 use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
 use trail_object_id::ObjectId;
@@ -225,7 +228,7 @@ impl Git {
             .collect()
     }
 
-    pub fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips<ObjectId>, Error> {
+    pub fn tracking_tips(&self, remote: &RemoteName) -> Result<TrackingTips, Error> {
         let prefix = remote.tracking_prefix();
         let packed = self
             .repo
@@ -257,7 +260,7 @@ impl Git {
         refs::tip(&self.repo, name.as_str().try_into().unwrap())
     }
 
-    pub fn commit(&self, id: ObjectId) -> Result<Commit<ObjectId>, Error> {
+    pub fn commit(&self, id: ObjectId) -> Result<Commit, Error> {
         let commit = self
             .repo
             .find_commit(raw(id))
@@ -269,7 +272,7 @@ impl Git {
         })
     }
 
-    pub fn tree(&self, id: ObjectId) -> Result<Vec<Entry<ObjectId>>, Error> {
+    pub fn tree(&self, id: ObjectId) -> Result<Vec<Entry>, Error> {
         let tree = self
             .repo
             .find_tree(raw(id))
@@ -299,11 +302,7 @@ impl Git {
         self.write(guard, Kind::Blob, bytes)
     }
 
-    pub fn write_tree(
-        &self,
-        guard: &Guard,
-        entries: Vec<Entry<ObjectId>>,
-    ) -> Result<ObjectId, Error> {
+    pub fn write_tree(&self, guard: &Guard, entries: Vec<Entry>) -> Result<ObjectId, Error> {
         let mut entries = entries
             .into_iter()
             .map(|entry| {
@@ -322,7 +321,7 @@ impl Git {
     pub fn write_commit(
         &self,
         guard: &Guard,
-        value: Commit<ObjectId>,
+        value: Commit,
         meta: &CommitMeta<'_>,
     ) -> Result<ObjectId, Error> {
         let signature = gix::actor::Signature {
@@ -353,14 +352,14 @@ impl Git {
         name: StoreRef,
         expected: Option<ObjectId>,
         new: ObjectId,
-    ) -> Result<Swap<ObjectId>, Error> {
+    ) -> Result<Swap, Error> {
         let syncer = self.syncer();
         self.sync_objects(guard, &syncer)?;
         refs::swap(&self.repo, name, expected, new, &syncer)
     }
 
-    pub fn gc_pid(&self) -> Option<PathBuf> {
-        Some(self.repo.common_dir().join("gc.pid"))
+    pub fn gc_pid(&self) -> PathBuf {
+        self.repo.common_dir().join("gc.pid")
     }
 
     pub fn read_back(&self, guard: &Guard, commit: ObjectId) -> Result<(), Error> {
@@ -410,9 +409,7 @@ fn object_id(id: gix::ObjectId) -> Result<ObjectId, UnsupportedObjectId> {
 }
 
 /// The tree and parents of a commit. Nothing else in it is parsed.
-fn decode_commit(
-    data: &[u8],
-) -> Result<Commit<ObjectId>, Box<dyn std::error::Error + Send + Sync>> {
+fn decode_commit(data: &[u8]) -> Result<Commit, Box<dyn std::error::Error + Send + Sync>> {
     let tree = gix::objs::CommitRefIter::from_bytes(data, gix::hash::Kind::Sha1).tree_id()?;
     let parents = data
         .split(|&byte| byte == b'\n')

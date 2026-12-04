@@ -3,8 +3,7 @@
 
 use std::{convert::Infallible, path::PathBuf};
 
-use trail_backend::{CommitMeta, Swap};
-use trail_backend_gix::Git;
+use trail_backend_gix::{CommitMeta, Git, Swap};
 use trail_config::MinKeyLength;
 use trail_conflict_detect::detect;
 use trail_fsync::Durability;
@@ -36,11 +35,7 @@ struct Detect {
 impl MergeObserver for Detect {
     type Error = Infallible;
 
-    fn augment(
-        &mut self,
-        store: &Store,
-        log: MergeLog<'_, Id>,
-    ) -> Result<Vec<Record>, Self::Error> {
+    fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
         let merged = Log::new(log.entity_type, log.records.to_vec()).unwrap();
         let mut index =
             OpIndex::load(self.index.clone(), |error| panic!("{error}"), store).unwrap();

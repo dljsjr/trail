@@ -10,8 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use trail_backend::CommitMeta;
-use trail_backend_gix::Git;
+use trail_backend_gix::{CommitMeta, Git};
 use trail_config::MinKeyLength;
 use trail_fsync::Durability;
 use trail_id::EntityId;
@@ -196,7 +195,7 @@ fn write(
     store: &Store,
     task: EntityId,
     change: NewOperation,
-    observer: &mut dyn RefObserver<ObjectId>,
+    observer: &mut dyn RefObserver,
 ) -> Result<()> {
     let lock = store.lock(|_| {})?;
     let mut txn = lock.txn(TASKS)?;

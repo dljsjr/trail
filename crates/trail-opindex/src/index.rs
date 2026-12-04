@@ -1,4 +1,4 @@
-use std::{collections::HashSet, hash::Hash, path::PathBuf};
+use std::{collections::HashSet, path::PathBuf};
 
 use trail_id::OpId;
 use trail_layout::StoreRef;
@@ -13,22 +13,22 @@ use crate::{
 };
 
 /// The index of a clone, loaded.
-pub struct OpIndex<I> {
-    graph: Graph<I>,
+pub struct OpIndex {
+    graph: Graph,
     /// The commit that each entity ref was last indexed at.
-    tips: Vec<(EntityType, I)>,
-    unsaved: Vec<Entry<I>>,
+    tips: Vec<(EntityType, ObjectId)>,
+    unsaved: Vec<Entry>,
     file: File,
 }
 
 /// The causal order within the histories of the two tips of a merge.
-pub struct History<'a, I> {
-    graph: &'a Graph<I>,
+pub struct History<'a> {
+    graph: &'a Graph,
     /// Only the commits that the two tips reach count (storage spec 12.2).
     within: Vec<bool>,
 }
 
-impl OpIndex<ObjectId> {
+impl OpIndex {
     /// Reads the index file at `path` and adds what the local refs hold that
     /// it lacks. A file that isn't a consistent history of those refs is
     /// built again from them (SDD 7.3). `report` hears of a file that can't
@@ -72,7 +72,7 @@ impl OpIndex<ObjectId> {
         store: &Store,
         ty: EntityType,
         tips: [ObjectId; 2],
-    ) -> Result<History<'_, ObjectId>, Error> {
+    ) -> Result<History<'_>, Error> {
         let tips = [
             self.walk(store, ty, tips[0])?,
             self.walk(store, ty, tips[1])?,
@@ -87,7 +87,7 @@ impl OpIndex<ObjectId> {
     /// Takes in the records of a file. Whether they are a consistent history,
     /// which records each commit once and after its parents. A write that
     /// appended to a file that lacked its parent breaks that.
-    fn replay(&mut self, entries: impl IntoIterator<Item = Entry<ObjectId>>) -> bool {
+    fn replay(&mut self, entries: impl IntoIterator<Item = Entry>) -> bool {
         entries.into_iter().all(|entry| match entry {
             Entry::Commit { id, parents } => {
                 let added = self.graph.position(id).is_none()
@@ -227,7 +227,7 @@ fn introduced(
     Ok(introduced)
 }
 
-impl<I: Copy + Eq + Hash> History<'_, I> {
+impl History<'_> {
     fn introducers(&self, record: &Record) -> Result<Vec<usize>, NotIntroduced> {
         let introducers: Vec<usize> = self
             .graph
@@ -243,7 +243,7 @@ impl<I: Copy + Eq + Hash> History<'_, I> {
     }
 }
 
-impl<I: Copy + Eq + Hash> Causality for History<'_, I> {
+impl Causality for History<'_> {
     fn precedes(&self, a: &Record, b: &Record) -> Result<bool, NotIntroduced> {
         let (of_a, of_b) = (self.introducers(a)?, self.introducers(b)?);
         let first_in_log_order = (a.lamport(), a.id()) < (b.lamport(), b.id());

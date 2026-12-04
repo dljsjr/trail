@@ -12,9 +12,9 @@ layer = "domain"
 
 [dependencies]
 trail-backend-gix = { path = "../trail-backend-gix" }
-trail-object-id = { path = "../trail-object-id" }
+
 thiserror.workspace = true
-trail-backend = { path = "../trail-backend" }
+
 trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }
 trail-conflict-detect = { path = "../trail-conflict-detect" }
@@ -37,6 +37,7 @@ trail-task = { path = "../trail-task" }
 trail-schema = { path = "../trail-schema" }
 
 [dev-dependencies]
+trail-object-id = { path = "../trail-object-id" }
 
 trail-nonce = { path = "../trail-nonce" }
 trail-testkit = { path = "../trail-testkit" }

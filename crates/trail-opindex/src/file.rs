@@ -1,24 +1,28 @@
 //! The index file: records in blocks, each closed by a hash of its lines, so
 //! that a torn append is damage and never half of what it held.
 
-use std::{
-    fmt::{Display, Write as _},
-    fs, io,
-    io::Write as _,
-    path::PathBuf,
-    str::FromStr,
-};
+use std::{fmt::Write as _, fs, io, io::Write as _, path::PathBuf};
 
 use trail_id::OpId;
+use trail_object_id::ObjectId;
 use trail_op::EntityType;
 
 const HEADER: &str = "trail-opindex 1\n";
 
 /// One record of the index (SDD 7.3).
-pub(crate) enum Entry<I> {
-    Commit { id: I, parents: Vec<I> },
-    Introduced { operation: OpId, commit: I },
-    Tip { ty: EntityType, commit: I },
+pub(crate) enum Entry {
+    Commit {
+        id: ObjectId,
+        parents: Vec<ObjectId>,
+    },
+    Introduced {
+        operation: OpId,
+        commit: ObjectId,
+    },
+    Tip {
+        ty: EntityType,
+        commit: ObjectId,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -48,7 +52,7 @@ impl File {
 
     /// The records that the file holds, none if there is no file, or `None` if
     /// the file can't be read as an index of this format.
-    pub fn read<I: FromStr>(&self) -> Option<Vec<Entry<I>>> {
+    pub fn read(&self) -> Option<Vec<Entry>> {
         match fs::read_to_string(&self.path) {
             Ok(text) => parse(&text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Vec::new()),
@@ -57,7 +61,7 @@ impl File {
     }
 
     /// Adds a block of `entries`, without reading what the file holds.
-    pub fn append<I: Display>(&mut self, entries: &[Entry<I>]) {
+    pub fn append(&mut self, entries: &[Entry]) {
         self.save(|path| {
             if let Some(directory) = path.parent() {
                 fs::create_dir_all(directory)?;
@@ -76,7 +80,7 @@ impl File {
     }
 
     /// Replaces the file with one block of `entries`.
-    pub fn replace<I: Display>(&mut self, entries: &[Entry<I>]) {
+    pub fn replace(&mut self, entries: &[Entry]) {
         self.save(|path| {
             let bytes = format!("{HEADER}{}", block(entries));
             Ok(trail_atomic_write::write(path, bytes.as_bytes())?)
@@ -100,7 +104,7 @@ impl File {
     }
 }
 
-fn block<I: Display>(entries: &[Entry<I>]) -> String {
+fn block(entries: &[Entry]) -> String {
     let mut lines = String::new();
     for entry in entries {
         match entry {
@@ -130,7 +134,7 @@ fn end_of(lines: &str) -> String {
 }
 
 /// The records of every block, if each block is whole.
-fn parse<I: FromStr>(text: &str) -> Option<Vec<Entry<I>>> {
+fn parse(text: &str) -> Option<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut lines = String::new();
     for line in text.strip_prefix(HEADER)?.split_inclusive('\n') {
@@ -147,7 +151,7 @@ fn parse<I: FromStr>(text: &str) -> Option<Vec<Entry<I>>> {
     lines.is_empty().then_some(entries)
 }
 
-fn entry<I: FromStr>(line: &str) -> Option<Entry<I>> {
+fn entry(line: &str) -> Option<Entry> {
     let mut words = line.split(' ');
     let kind = words.next()?;
     let first = words.next()?;

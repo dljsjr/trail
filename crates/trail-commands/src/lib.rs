@@ -8,12 +8,11 @@ use std::{
 };
 
 use state::State;
-use trail_backend::CommitMeta;
-use trail_backend_gix::Git;
+use trail_backend_gix::{CommitMeta, Git};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
-use trail_object_id::ObjectId;
+
 use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
 
@@ -185,7 +184,7 @@ impl TaskFiles for () {
 
 pub struct Session<C, R> {
     store: Store,
-    observer: Box<dyn RefObserver<ObjectId>>,
+    observer: Box<dyn RefObserver>,
     clone_config: C,
     task_files: R,
     schema: Schema,
@@ -226,7 +225,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     /// Has `observer` hear of every ref movement of this session's writes.
-    pub fn observing(mut self, observer: Box<dyn RefObserver<ObjectId>>) -> Self {
+    pub fn observing(mut self, observer: Box<dyn RefObserver>) -> Self {
         self.observer = observer;
         self
     }

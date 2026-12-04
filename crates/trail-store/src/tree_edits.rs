@@ -1,30 +1,28 @@
 use std::collections::BTreeMap;
 
-use trail_backend::{BLOB_MODE, Entry, TREE_MODE};
-use trail_backend_gix::Git;
-use trail_backend_gix::Guard;
+use trail_backend_gix::{BLOB_MODE, Entry, Git, Guard, TREE_MODE};
 use trail_object_id::ObjectId;
 
 use crate::Error;
 
-pub(crate) struct TreeEdits<I> {
-    base: Base<I>,
-    children: BTreeMap<Vec<u8>, Edit<I>>,
+pub(crate) struct TreeEdits {
+    base: Base,
+    children: BTreeMap<Vec<u8>, Edit>,
 }
 
-enum Base<I> {
+enum Base {
     Inherit,
     Empty,
-    Grafted(I),
+    Grafted(ObjectId),
 }
 
-enum Edit<I> {
-    Tree(TreeEdits<I>),
+enum Edit {
+    Tree(TreeEdits),
     Blob(Vec<u8>),
-    BlobRef(I),
+    BlobRef(ObjectId),
 }
 
-impl TreeEdits<ObjectId> {
+impl TreeEdits {
     pub fn new() -> Self {
         Self {
             base: Base::Inherit,
@@ -84,16 +82,13 @@ impl TreeEdits<ObjectId> {
         }
         let mut entries = BTreeMap::new();
         if let Some(base) = base {
-            for entry in backend.tree(base).map_err(Error::backend)? {
+            for entry in backend.tree(base)? {
                 entries.insert(entry.name, (entry.mode, entry.id));
             }
         }
         for (name, edit) in self.children {
             let (mode, id) = match edit {
-                Edit::Blob(bytes) => (
-                    BLOB_MODE,
-                    backend.write_blob(guard, &bytes).map_err(Error::backend)?,
-                ),
+                Edit::Blob(bytes) => (BLOB_MODE, backend.write_blob(guard, &bytes)?),
                 Edit::BlobRef(id) => (BLOB_MODE, id),
                 Edit::Tree(subtree) => (
                     TREE_MODE,
@@ -106,6 +101,6 @@ impl TreeEdits<ObjectId> {
             .into_iter()
             .map(|(name, (mode, id))| Entry { name, mode, id })
             .collect();
-        backend.write_tree(guard, entries).map_err(Error::backend)
+        backend.write_tree(guard, entries).map_err(Error::from)
     }
 }

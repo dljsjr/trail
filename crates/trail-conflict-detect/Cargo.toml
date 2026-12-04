@@ -22,7 +22,7 @@ trail-projection = { path = "../trail-projection" }
 
 [dev-dependencies]
 trail-object-id = { path = "../trail-object-id" }
-trail-backend = { path = "../trail-backend" }
+
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-config = { path = "../trail-config" }
 trail-discover = { path = "../trail-discover" }

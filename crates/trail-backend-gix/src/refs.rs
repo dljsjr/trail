@@ -1,5 +1,6 @@
 use std::{fs, io, thread, time::Duration};
 
+use crate::Swap;
 use gix::{
     lock::acquire::Fail,
     refs::{
@@ -8,7 +9,6 @@ use gix::{
         transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
-use trail_backend::Swap;
 use trail_fsync::Syncer;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
@@ -59,7 +59,7 @@ pub(crate) fn swap(
     expected: Option<ObjectId>,
     new: ObjectId,
     syncer: &Syncer<'_>,
-) -> Result<Swap<ObjectId>, Error> {
+) -> Result<Swap, Error> {
     const LAST_ATTEMPT: usize = 20;
     let full_name: &FullNameRef = name.as_str().try_into().unwrap();
     let edit = RefEdit {

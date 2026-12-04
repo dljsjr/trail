@@ -5,7 +5,6 @@ use std::{
     rc::Rc,
 };
 
-use trail_backend::BLOB_MODE;
 use trail_fsync::{Event, Method};
 use trail_testkit::Fixture;
 

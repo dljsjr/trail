@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use trail_backend::CommitMeta;
+use trail_backend_gix::CommitMeta;
 use trail_config::MinKeyLength;
 use trail_jcs::Value;
 use trail_payload::Placement;

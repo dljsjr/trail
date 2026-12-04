@@ -10,7 +10,7 @@ use std::{
 
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
-use trail_object_id::ObjectId;
+
 use trail_op::{EntityType, OpKind};
 use trail_store::{Error, NewOperation, Receipt, Store};
 use trail_testkit::Fixture;
@@ -96,9 +96,9 @@ fn write_beside_a_gc(
     store: &Store,
     fixture: &Fixture,
     repo: &Path,
-    observer: &mut Observer<ObjectId>,
+    observer: &mut Observer,
     meanwhile: impl Fn(),
-) -> Result<Receipt<ObjectId>, Error> {
+) -> Result<Receipt, Error> {
     let gc_pid = repo.join(".git/gc.pid");
     fs::write(&gc_pid, format!("{} {}", std::process::id(), host(fixture))).unwrap();
     let locked = store.lock(|_: &dyn Display| {

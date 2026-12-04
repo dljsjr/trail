@@ -1,6 +1,7 @@
 use trail_jcs::{Number, Object, Value, canonicalize_object, parse_canonical};
 use trail_layout::RemoteName;
 use trail_nonce::Nonce;
+use trail_object_id::ObjectId;
 
 const FORMAT: u64 = 1;
 pub const FILE_NAME: &[u8] = b"config.json";
@@ -15,12 +16,12 @@ impl PushPermit {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum ConfigMatch<I> {
+pub enum ConfigMatch {
     Same(PushPermit),
     /// The remote has no Trail refs. A push of local data must include its config.
     Empty(PushPermit),
     /// Validate this tracking config commit before adopting it locally.
-    Join(I),
+    Join(ObjectId),
     NoStore,
 }
 
@@ -32,12 +33,12 @@ pub enum ConfigMismatch {
     MissingRemoteConfig,
 }
 
-pub fn compare<I: Eq>(
+pub fn compare(
     remote: &RemoteName,
-    local: Option<I>,
-    tracking: Option<I>,
+    local: Option<ObjectId>,
+    tracking: Option<ObjectId>,
     has_non_config_refs: bool,
-) -> Result<ConfigMatch<I>, ConfigMismatch> {
+) -> Result<ConfigMatch, ConfigMismatch> {
     match (local, tracking) {
         (Some(local), Some(tracking)) if local == tracking => {
             Ok(ConfigMatch::Same(PushPermit(remote.clone())))

@@ -151,7 +151,8 @@ fn install_hook(hooks: &Path, name: &str, body: &str) {
 }
 
 fn permit(name: &RemoteName) -> PushPermit {
-    let ConfigMatch::Empty(permit) = compare(name, Some(()), None, false).unwrap() else {
+    let ConfigMatch::Empty(permit) = compare(name, Some([1; 20].into()), None, false).unwrap()
+    else {
         panic!("an empty remote should permit a push");
     };
     permit

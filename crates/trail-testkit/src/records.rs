@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_backend::{BLOB_MODE, Commit, CommitMeta, Entry, Swap, TREE_MODE};
-use trail_backend_gix::{Git, Guard};
+use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Guard, Swap, TREE_MODE};
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
 use trail_name_grammar::TypeName;

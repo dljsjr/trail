@@ -22,7 +22,7 @@ trail-op = { path = "../trail-op" }
 trail-store = { path = "../trail-store" }
 
 [dev-dependencies]
-trail-backend = { path = "../trail-backend" }
+
 tempfile.workspace = true
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-config = { path = "../trail-config" }

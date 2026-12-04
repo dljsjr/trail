@@ -1,5 +1,5 @@
+use crate::Commit;
 use gix::objs::{Find, FindExt, Kind};
-use trail_backend::Commit;
 use trail_object_id::ObjectId;
 
 use crate::{Error, Git, Guard, decode_commit, raw};

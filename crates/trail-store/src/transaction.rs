@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt::Display};
 
-use trail_backend::{Commit, CommitMeta};
+use trail_backend_gix::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
 use trail_name_grammar::TypeName;
@@ -24,11 +24,11 @@ pub struct Txn<'a, 'store> {
     snapshot: Snapshot<'store>,
     entity_type: EntityType,
     type_name: TypeName,
-    pending: BTreeMap<EntityId, Pending<ObjectId>>,
+    pending: BTreeMap<EntityId, Pending>,
 }
 
-struct Pending<I> {
-    existing: Option<I>,
+struct Pending {
+    existing: Option<ObjectId>,
     tail: Option<Tail>,
     records: Vec<Record>,
 }
@@ -46,10 +46,10 @@ pub struct NewOperation {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Receipt<I> {
+pub struct Receipt {
     pub name: StoreRef,
-    pub old: Option<I>,
-    pub new: I,
+    pub old: Option<ObjectId>,
+    pub new: ObjectId,
 }
 
 impl Store {
@@ -162,8 +162,8 @@ impl Txn<'_, '_> {
     pub fn commit(
         self,
         meta: &CommitMeta<'_>,
-        observer: &mut dyn RefObserver<ObjectId>,
-    ) -> Result<Receipt<ObjectId>, Error> {
+        observer: &mut dyn RefObserver,
+    ) -> Result<Receipt, Error> {
         if self.pending.is_empty() {
             return Err(Error::EmptyTransaction);
         }
@@ -190,16 +190,14 @@ impl Txn<'_, '_> {
         let guard = &lock.guard;
         let old = self.snapshot.tip;
         let tree = edits.write(backend, guard, self.snapshot.root)?;
-        let new = backend
-            .write_commit(
-                guard,
-                Commit {
-                    tree,
-                    parents: old.into_iter().collect(),
-                },
-                meta,
-            )
-            .map_err(Error::backend)?;
+        let new = backend.write_commit(
+            guard,
+            Commit {
+                tree,
+                parents: old.into_iter().collect(),
+            },
+            meta,
+        )?;
         let name = StoreRef::Entity(self.entity_type);
         let appended: Vec<Record> = self
             .pending

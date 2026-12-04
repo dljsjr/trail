@@ -13,7 +13,7 @@ layer = "storage"
 [dependencies]
 gix.workspace = true
 thiserror.workspace = true
-trail-backend = { path = "../trail-backend" }
+
 trail-fsync = { path = "../trail-fsync" }
 trail-layout = { path = "../trail-layout" }
 trail-lock = { path = "../trail-lock" }

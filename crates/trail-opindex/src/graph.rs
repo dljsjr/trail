@@ -1,13 +1,14 @@
 //! Commits, their parents and generation numbers, and the commits that
 //! introduced each operation.
 
-use std::{collections::HashMap, hash::Hash};
+use std::collections::HashMap;
 
 use trail_id::OpId;
+use trail_object_id::ObjectId;
 
-pub(crate) struct Graph<I> {
+pub(crate) struct Graph {
     commits: Vec<Commit>,
-    positions: HashMap<I, usize>,
+    positions: HashMap<ObjectId, usize>,
     introducers: HashMap<OpId, Vec<usize>>,
 }
 
@@ -18,7 +19,7 @@ struct Commit {
     generation: u32,
 }
 
-impl<I: Copy + Eq + Hash> Graph<I> {
+impl Graph {
     pub fn new() -> Self {
         Self {
             commits: Vec::new(),
@@ -27,12 +28,12 @@ impl<I: Copy + Eq + Hash> Graph<I> {
         }
     }
 
-    pub fn position(&self, id: I) -> Option<usize> {
+    pub fn position(&self, id: ObjectId) -> Option<usize> {
         self.positions.get(&id).copied()
     }
 
     /// Adds a commit whose parents the graph holds, and returns where it is.
-    pub fn add(&mut self, id: I, parents: &[I]) -> usize {
+    pub fn add(&mut self, id: ObjectId, parents: &[ObjectId]) -> usize {
         let parents: Vec<usize> = parents
             .iter()
             .map(|parent| self.positions[parent])

@@ -8,7 +8,7 @@ use crate::{Error, Store, snapshot::changed_logs, stored_log};
 
 impl Store {
     pub fn parents(&self, commit: ObjectId) -> Result<Vec<ObjectId>, Error> {
-        Ok(self.backend.commit(commit).map_err(Error::backend)?.parents)
+        Ok(self.backend.commit(commit)?.parents)
     }
 
     /// The records that the logs of `new` hold and those of `old` don't, or
@@ -24,7 +24,7 @@ impl Store {
             self.backend
                 .commit(id)
                 .map(|commit| commit.tree)
-                .map_err(Error::backend)
+                .map_err(Error::from)
         };
         let old = old.map(tree).transpose()?;
         let mut records = Vec::new();

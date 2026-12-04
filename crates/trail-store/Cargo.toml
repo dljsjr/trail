@@ -14,7 +14,7 @@ layer = "storage"
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-object-id = { path = "../trail-object-id" }
 thiserror.workspace = true
-trail-backend = { path = "../trail-backend" }
+
 trail-config = { path = "../trail-config" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-id = { path = "../trail-id" }

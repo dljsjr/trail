@@ -9,8 +9,7 @@ mod transaction;
 
 use std::path::Path;
 
-use trail_backend::{BLOB_MODE, Commit, CommitMeta, Entry, Swap};
-use trail_backend_gix::Git;
+use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Swap};
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
@@ -30,10 +29,16 @@ const META: CommitMeta<'static> = CommitMeta {
 
 /// Each movement, with the number of records of a write.
 #[derive(Default)]
-struct Observer<I>(Vec<(StoreRef, Option<I>, I, Option<usize>)>);
+struct Observer(Vec<(StoreRef, Option<ObjectId>, ObjectId, Option<usize>)>);
 
-impl<I> RefObserver<I> for Observer<I> {
-    fn moved(&mut self, name: StoreRef, old: Option<I>, new: I, movement: Movement<'_>) {
+impl RefObserver for Observer {
+    fn moved(
+        &mut self,
+        name: StoreRef,
+        old: Option<ObjectId>,
+        new: ObjectId,
+        movement: Movement<'_>,
+    ) {
         let written = match movement {
             Movement::Write { appended } => Some(appended.len()),
             Movement::Moved => None,

@@ -1,5 +1,4 @@
-use trail_backend::Swap;
-use trail_backend_gix::Git;
+use trail_backend_gix::{Git, Swap};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_layout::StoreRef;
@@ -277,11 +276,7 @@ struct NoTwoSidedLogs;
 impl MergeObserver for NoTwoSidedLogs {
     type Error = std::convert::Infallible;
 
-    fn augment(
-        &mut self,
-        _: &Store,
-        _: MergeLog<'_, ObjectId>,
-    ) -> Result<Vec<Record>, Self::Error> {
+    fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
         panic!("neither log was changed on both sides");
     }
 }
@@ -395,11 +390,7 @@ struct RefuseSecond(usize);
 impl MergeObserver for RefuseSecond {
     type Error = std::io::Error;
 
-    fn augment(
-        &mut self,
-        _: &Store,
-        _: MergeLog<'_, ObjectId>,
-    ) -> Result<Vec<Record>, Self::Error> {
+    fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
         self.0 += 1;
         if self.0 == 2 {
             return Err(std::io::Error::other("Refused by test observer"));
@@ -417,11 +408,7 @@ struct ObserveOne {
 impl MergeObserver for ObserveOne {
     type Error = std::convert::Infallible;
 
-    fn augment(
-        &mut self,
-        _: &Store,
-        log: MergeLog<'_, ObjectId>,
-    ) -> Result<Vec<Record>, Self::Error> {
+    fn augment(&mut self, _: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
         assert_eq!(log.ref_type, TY);
         assert_eq!(log.tips, self.tips);
         assert_eq!(log.entity_type.as_str(), "task");

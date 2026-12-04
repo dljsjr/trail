@@ -2,8 +2,7 @@ mod messages;
 
 use std::path::Path;
 
-use trail_backend::{BLOB_MODE, Commit, CommitMeta, Entry, Swap};
-use trail_backend_gix::Git;
+use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Swap};
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::EntityType;

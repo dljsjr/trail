@@ -1,10 +1,11 @@
 use trail_config::{Config, ConfigMatch, ConfigMismatch, Error, MinKeyLength};
+use trail_object_id::ObjectId;
 
-fn compare<I: Eq>(
-    local: Option<I>,
-    tracking: Option<I>,
+fn compare(
+    local: Option<ObjectId>,
+    tracking: Option<ObjectId>,
     has_non_config_refs: bool,
-) -> Result<ConfigMatch<I>, ConfigMismatch> {
+) -> Result<ConfigMatch, ConfigMismatch> {
     trail_config::compare(
         &"origin".parse().unwrap(),
         local,
@@ -15,7 +16,9 @@ fn compare<I: Eq>(
 
 #[test]
 fn the_same_config_tip_means_the_same_store() {
-    let ConfigMatch::Same(permit) = compare(Some(2), Some(2), true).unwrap() else {
+    let ConfigMatch::Same(permit) =
+        compare(Some([2; 20].into()), Some([2; 20].into()), true).unwrap()
+    else {
         panic!("the same config should permit a push");
     };
     assert_eq!(permit.remote().as_str(), "origin");
@@ -23,7 +26,7 @@ fn the_same_config_tip_means_the_same_store() {
 
 #[test]
 fn different_config_tips_mean_different_stores() {
-    let error = compare(Some(2), Some(3), false).unwrap_err();
+    let error = compare(Some([2; 20].into()), Some([3; 20].into()), false).unwrap_err();
     assert_eq!(error, ConfigMismatch::ForeignStore);
     assert_eq!(
         error.to_string(),
@@ -33,12 +36,15 @@ fn different_config_tips_mean_different_stores() {
 
 #[test]
 fn joining_returns_the_tracking_config_tip_when_local_config_is_absent() {
-    assert_eq!(compare(None, Some(3), true), Ok(ConfigMatch::Join(3)));
+    assert_eq!(
+        compare(None, Some([3; 20].into()), true),
+        Ok(ConfigMatch::Join([3; 20].into()))
+    );
 }
 
 #[test]
 fn a_remote_with_other_trail_refs_but_no_config_is_refused() {
-    for local in [None, Some(2)] {
+    for local in [None, Some([2; 20].into())] {
         let error = compare(local, None, true).unwrap_err();
         assert_eq!(error, ConfigMismatch::MissingRemoteConfig);
         assert_eq!(
@@ -50,7 +56,7 @@ fn a_remote_with_other_trail_refs_but_no_config_is_refused() {
 
 #[test]
 fn a_remote_without_any_trail_refs_is_empty() {
-    let ConfigMatch::Empty(permit) = compare(Some(2), None, false).unwrap() else {
+    let ConfigMatch::Empty(permit) = compare(Some([2; 20].into()), None, false).unwrap() else {
         panic!("an empty remote should permit a push");
     };
     assert_eq!(permit.remote().as_str(), "origin");
@@ -58,7 +64,7 @@ fn a_remote_without_any_trail_refs_is_empty() {
 
 #[test]
 fn neither_side_having_trail_refs_is_not_a_store_to_share() {
-    assert_eq!(compare::<u64>(None, None, false), Ok(ConfigMatch::NoStore));
+    assert_eq!(compare(None, None, false), Ok(ConfigMatch::NoStore));
 }
 
 const GOOD: &[u8] =

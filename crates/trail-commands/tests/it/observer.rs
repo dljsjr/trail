@@ -12,7 +12,7 @@ use crate::{CloneConfig, project};
 #[derive(Clone, Default)]
 struct Writes(Rc<RefCell<Vec<(StoreRef, usize)>>>);
 
-impl RefObserver<ObjectId> for Writes {
+impl RefObserver for Writes {
     fn moved(&mut self, name: StoreRef, _: Option<ObjectId>, _: ObjectId, movement: Movement<'_>) {
         let Movement::Write { appended } = movement else {
             panic!("a command only writes: {movement:?}");
