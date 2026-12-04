@@ -9,8 +9,8 @@ use trail_jcs::{Object, Value};
 use trail_op::{EntityType, OpKind, Operation};
 
 use crate::{
-    Assignment, Conflict, ConflictPart, Create, Error, Part, Payload, Placement, Relation,
-    Resolution, Resolve, Target, payload::ConflictKind,
+    Conflict, ConflictPart, Create, Error, Part, Payload, Placement, Relation, Resolve, Target,
+    payload::ConflictKind,
 };
 
 #[derive(Deserialize)]
@@ -85,8 +85,6 @@ struct ConflictWire {
 struct ResolveWire {
     parents: Vec<String>,
     targets: Vec<OnlyObject<TargetWire>>,
-    #[serde(default, deserialize_with = "trail_jcs::present")]
-    value: Option<Value>,
 }
 
 struct OnlyObject<T>(T);
@@ -230,29 +228,11 @@ fn conflict(wire: ConflictWire, own: Option<EntityId>) -> Result<Conflict, Error
 
 fn resolve(wire: ResolveWire, own: Option<EntityId>) -> Result<Resolve, Error> {
     let parents = ids(wire.parents, "a set of IDs")?;
-    let mut targets = targets(wire.targets)?;
+    let targets = targets(wire.targets)?;
     for target in &targets {
         check_own_entity(target.entity, own)?;
     }
-    let resolution = match wire.value {
-        None => Resolution::Closes(targets),
-        Some(value) => {
-            let (Some(Target { entity, part }), true) = (targets.pop(), targets.is_empty()) else {
-                return Err(Error::WrongForm {
-                    member: "targets",
-                    expected: "exactly one target when there is a value",
-                });
-            };
-            Resolution::Sets {
-                entity,
-                assignment: assignment(part, value)?,
-            }
-        }
-    };
-    Ok(Resolve {
-        parents,
-        resolution,
-    })
+    Ok(Resolve { parents, targets })
 }
 
 fn check_own_entity(target: EntityId, own: Option<EntityId>) -> Result<(), Error> {
@@ -264,20 +244,6 @@ fn check_own_entity(target: EntityId, own: Option<EntityId>) -> Result<(), Error
             expected: "parts of the item that the change belongs to",
         })
     }
-}
-
-fn assignment(part: Part, value: Value) -> Result<Assignment, Error> {
-    let wrong = |expected| Error::WrongForm {
-        member: "value",
-        expected,
-    };
-    Ok(match (part, value) {
-        (Part::Field(field), value) => Assignment::Field { field, value },
-        (Part::Body, Value::String(body)) => Assignment::Body(body),
-        (Part::Body, _) => return Err(wrong("a string")),
-        (Part::Relation(relation), Value::Bool(held)) => Assignment::Relation { relation, held },
-        (Part::Relation(_), _) => return Err(wrong("true or false")),
-    })
 }
 
 fn targets(wires: Vec<OnlyObject<TargetWire>>) -> Result<Vec<Target>, Error> {

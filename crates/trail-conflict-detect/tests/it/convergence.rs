@@ -233,7 +233,8 @@ fn seen_in_random_histories() -> Seen {
         sim.converge();
         total.conflicts += sim.seen.conflicts;
         total.with_three_sides_or_more += sim.seen.with_three_sides_or_more;
-        total.value_resolves += sim.seen.value_resolves;
+        total.set_fields += sim.seen.set_fields;
+        total.unset_fields += sim.seen.unset_fields;
         total.stale_closings += sim.seen.stale_closings;
     }
     total
@@ -246,7 +247,8 @@ fn the_random_histories_exercise_every_operation_that_a_merge_appends() {
     assert!(
         seen.conflicts > 200
             && seen.with_three_sides_or_more > 20
-            && seen.value_resolves > 20
+            && seen.set_fields > 20
+            && seen.unset_fields > 0
             && seen.stale_closings > 20,
         "{seen:?}"
     );

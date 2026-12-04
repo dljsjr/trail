@@ -2,7 +2,7 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Log;
 use trail_op::{EntityType, Record};
-use trail_payload::{Assignment, ConflictPart, FieldName, Part, Payload, RelationType, Resolution};
+use trail_payload::{ConflictPart, FieldName, Part, Payload, RelationType};
 
 use crate::{Schema, fields};
 
@@ -83,25 +83,16 @@ impl Schema {
                 ConflictPart::Body => Ok(()),
                 ConflictPart::Field(field) => known_field(entity_type, field).map(|_| ()),
             },
-            Payload::Resolve(resolve) => match &resolve.resolution {
-                Resolution::Sets { assignment, .. } => match assignment {
-                    Assignment::Field { field, value } => {
-                        self.check_field_value(entity_type, field, value)
-                    }
-                    Assignment::UnsetField(field) => check_unset(entity_type, field),
-                    Assignment::Relation { relation, .. } => {
-                        self.check_relation(&relation.relation)
-                    }
-                    Assignment::Body(_) => Ok(()),
-                },
-                Resolution::Closes(targets) => {
-                    targets.iter().try_for_each(|target| match &target.part {
+            Payload::Resolve(resolve) => {
+                resolve
+                    .targets
+                    .iter()
+                    .try_for_each(|target| match &target.part {
                         Part::Field(field) => known_field(entity_type, field).map(|_| ()),
                         Part::Relation(relation) => self.check_relation(&relation.relation),
                         Part::Body => Ok(()),
                     })
-                }
-            },
+            }
             Payload::SetBody(_) => Ok(()),
         }
     }

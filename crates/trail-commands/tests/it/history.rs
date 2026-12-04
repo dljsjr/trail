@@ -190,10 +190,10 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
     );
     let resolve = merge_record(
         id,
-        OpKind::Resolve,
+        OpKind::SetField,
         5,
         vec![conflict.id()],
-        &format!(r#"{{"parents":["{left}","{right}"],"targets":[{target}],"value":"LOW"}}"#),
+        r#"{"field":"priority","value":"LOW"}"#,
     );
     append_records(|| repo.open(), &[conflict.clone(), resolve]);
 
@@ -202,7 +202,7 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
     let [_, _, _, found, resolved] = &changes[..] else {
         panic!("expected five changes: {changes:?}");
     };
-    for (change, op) in [(found, "conflict"), (resolved, "resolve")] {
+    for (change, op) in [(found, "conflict"), (resolved, "set_field")] {
         assert_eq!(change.op, op);
         assert_eq!(envelope(change).source, Source::Merge);
         assert_eq!(envelope(change).author, None);

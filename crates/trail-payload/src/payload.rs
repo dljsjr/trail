@@ -26,18 +26,6 @@ pub struct Create {
     pub placement: Option<Placement>,
 }
 
-/// The JSON form of a part's value (storage spec 4.8). Two values of a part
-/// are equal when these have the same canonical bytes.
-impl From<PartValue> for Value {
-    fn from(value: PartValue) -> Self {
-        match value {
-            PartValue::Field(value) => value,
-            PartValue::Body(body) => Value::String(body),
-            PartValue::Relation(held) => Value::Bool(held),
-        }
-    }
-}
-
 /// A relation from the entity that holds it to `peer` (storage spec 4.6).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Relation {
@@ -174,18 +162,7 @@ impl From<&ConflictPart> for Part {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resolve {
     pub parents: Vec<OpId>,
-    pub resolution: Resolution,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Resolution {
-    /// A resolve without a `value` changes no part.
-    Closes(Vec<Target>),
-    /// A resolve with a `value` sets the one part that it targets.
-    Sets {
-        entity: EntityId,
-        assignment: Assignment,
-    },
+    pub targets: Vec<Target>,
 }
 
 impl Payload {
@@ -231,8 +208,7 @@ impl Payload {
     }
 
     /// The part this payload sets, and its new value (storage spec 4.8). A
-    /// `create` sets every part, and a `conflict` or a `resolve` without a
-    /// value sets none.
+    /// `create` sets every part. A `conflict` or `resolve` sets none.
     pub fn assignment(&self) -> Option<Assignment> {
         match self {
             Payload::SetField { field, value } => Some(Assignment::Field {
@@ -249,10 +225,6 @@ impl Payload {
                 relation: relation.clone(),
                 held: false,
             }),
-            Payload::Resolve(Resolve {
-                resolution: Resolution::Sets { assignment, .. },
-                ..
-            }) => Some(assignment.clone()),
             Payload::Create(_) | Payload::Conflict(_) | Payload::Resolve(_) => None,
         }
     }

@@ -47,17 +47,6 @@ fn the_operations_that_set_a_part_give_the_assignment_of_spec_4_8() {
             held: false
         })
     );
-    assert_eq!(
-        assignment_of(
-            EntityType::Task,
-            OpKind::Resolve,
-            &format!(
-                r#"{{"parents":[],"targets":[{{"entity":"{}","part":"body"}}],"value":"b"}}"#,
-                id(1)
-            )
-        ),
-        Some(Assignment::Body("b".to_owned()))
-    );
 }
 
 #[test]

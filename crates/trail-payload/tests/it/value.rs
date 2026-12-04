@@ -1,4 +1,4 @@
-use trail_jcs::{Value, canonicalize};
+use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
 use trail_payload::{Part, PartValue};
 
@@ -20,10 +20,6 @@ fn placement_json() -> String {
 fn an_operation_that_sets_a_part_gives_it_a_value() {
     let relation = format!("relation:related:{}", id(4));
     let relation_json = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(4));
-    let resolve_json = format!(
-        r#"{{"parents":[],"targets":[{{"entity":"{}","part":"body"}}],"value":"merged"}}"#,
-        id(1)
-    );
     for (kind, json, set, value) in [
         (
             OpKind::SetField,
@@ -54,12 +50,6 @@ fn an_operation_that_sets_a_part_gives_it_a_value() {
             &relation_json,
             &relation,
             PartValue::Relation(false),
-        ),
-        (
-            OpKind::Resolve,
-            &resolve_json,
-            "body",
-            PartValue::Body("merged".to_owned()),
         ),
     ] {
         let payload = payload(EntityType::Task, kind, json);
@@ -116,14 +106,4 @@ fn an_operation_that_changes_nothing_gives_no_value() {
 
         assert_eq!(payload.value_for(&part("body")), None, "{json}");
     }
-}
-
-#[test]
-fn a_value_is_the_json_that_an_operation_would_hold() {
-    let canonical =
-        |value: PartValue| String::from_utf8(canonicalize(&value.into()).unwrap()).unwrap();
-
-    assert_eq!(canonical(PartValue::Field(Value::Null)), "null");
-    assert_eq!(canonical(PartValue::Body("b".to_owned())), r#""b""#);
-    assert_eq!(canonical(PartValue::Relation(true)), "true");
 }

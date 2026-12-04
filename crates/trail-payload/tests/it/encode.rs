@@ -2,9 +2,8 @@ use trail_id::OpId;
 use trail_jcs::{Value, parse};
 use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{
-    Assignment, Conflict, ConflictPart, Create, Payload, Placement, Resolution, Resolve, Target,
-    decode, encode_concurrent_conflict, encode_create, encode_resolve, encode_set_body,
-    encode_set_field,
+    Conflict, ConflictPart, Create, Payload, Placement, Resolve, Target, decode,
+    encode_concurrent_conflict, encode_create, encode_resolve, encode_set_body, encode_set_field,
 };
 
 use crate::support::{id, operation};
@@ -126,38 +125,9 @@ fn a_concurrent_conflict_is_written_as_in_spec_a_2_with_its_parents_as_a_set() {
 }
 
 #[test]
-fn a_resolve_with_a_value_targets_the_part_that_the_value_sets() {
-    for assignment in [
-        Assignment::Body("merged".to_owned()),
-        Assignment::Field {
-            field: "assignee".parse().unwrap(),
-            value: Value::Null,
-        },
-    ] {
-        let resolve = Resolve {
-            parents: vec![op_id(3)],
-            resolution: Resolution::Sets {
-                entity: id(1).parse().unwrap(),
-                assignment,
-            },
-        };
-
-        let encoded = encode_resolve(&resolve).unwrap();
-
-        assert_eq!(
-            round_trip(OpKind::Resolve, encoded),
-            Payload::Resolve(resolve)
-        );
-    }
-}
-
-#[test]
-fn a_resolve_without_a_value_writes_its_parents_and_targets_as_sets() {
+fn a_resolve_writes_its_parents_and_targets_as_sets() {
     let [first, second] = ascending([3, 4]);
-    let resolve = |parents: Vec<OpId>, targets: Vec<Target>| Resolve {
-        parents,
-        resolution: Resolution::Closes(targets),
-    };
+    let resolve = |parents: Vec<OpId>, targets: Vec<Target>| Resolve { parents, targets };
 
     let encoded = encode_resolve(&resolve(
         vec![op_id(second), op_id(first)],

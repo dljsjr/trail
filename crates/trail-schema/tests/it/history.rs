@@ -5,9 +5,9 @@ use trail_op::{
     Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
 };
 use trail_payload::{
-    Assignment, Conflict, ConflictPart, Create, Part, Placement, Relation, Resolution, Resolve,
-    Target, encode_concurrent_conflict, encode_create, encode_relation, encode_resolve,
-    encode_set_field, encode_unset_field,
+    Conflict, ConflictPart, Create, Part, Placement, Relation, Resolve, Target,
+    encode_concurrent_conflict, encode_create, encode_relation, encode_resolve, encode_set_field,
+    encode_unset_field,
 };
 use trail_schema::{FieldError, LogError, Schema, fields::Form};
 
@@ -275,52 +275,26 @@ fn adding_or_removing_a_relation_requires_a_type_the_schema_knows() {
 }
 
 #[test]
-fn resolve_checks_each_target_and_the_value_it_sets() {
+fn resolve_checks_each_target() {
     let schema = Schema::format_1();
     let task = task();
     let entity = task.entity();
-    let field = |name: &str| name.parse().unwrap();
+    let email = "email".parse().unwrap();
     let unknown_relation = Relation {
         relation: "follows".parse().unwrap(),
         peer: id(2),
     };
-    let sets = |assignment| Resolution::Sets { entity, assignment };
-    let closes = |part| Resolution::Closes(vec![Target { entity, part }]);
     let bad_relation = FieldError::UnknownRelation(unknown_relation.relation.clone());
-    for (resolution, expected) in [
+    for (part, expected) in [
         (
-            sets(Assignment::Field {
-                field: field("unlisted"),
-                value: Value::Null,
-            }),
-            FieldError::Unknown(field("unlisted")),
+            Part::Field(email),
+            FieldError::Unknown("email".parse().unwrap()),
         ),
-        (
-            sets(Assignment::Field {
-                field: field("title"),
-                value: Value::Bool(false),
-            }),
-            FieldError::WrongForm {
-                field: field("title"),
-                expected: Form::Title,
-            },
-        ),
-        (
-            sets(Assignment::Relation {
-                relation: unknown_relation.clone(),
-                held: true,
-            }),
-            FieldError::UnknownRelation(unknown_relation.relation.clone()),
-        ),
-        (
-            closes(Part::Field(field("email"))),
-            FieldError::Unknown(field("email")),
-        ),
-        (closes(Part::Relation(unknown_relation)), bad_relation),
+        (Part::Relation(unknown_relation), bad_relation),
     ] {
         let payload = encode_resolve(&Resolve {
             parents: vec![],
-            resolution,
+            targets: vec![Target { entity, part }],
         })
         .unwrap();
         let changed = change(&task, OpKind::Resolve, payload);

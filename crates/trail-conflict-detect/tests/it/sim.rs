@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use trail_conflict_detect::detect;
 use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::{EntityId, OpId};
-use trail_jcs::canonicalize;
+use trail_jcs::{Value, canonicalize};
 use trail_log::{ConflictValues, Log, ObservedConflict};
 use trail_op::{EntityType, OpKind, Record, Source};
 use trail_payload::{Part, PartValue, Payload, Target};
@@ -82,7 +82,8 @@ pub struct Sim {
 pub struct Seen {
     pub conflicts: usize,
     pub with_three_sides_or_more: usize,
-    pub value_resolves: usize,
+    pub set_fields: usize,
+    pub unset_fields: usize,
     pub stale_closings: usize,
 }
 
@@ -226,11 +227,14 @@ impl Sim {
                 let json = format!(r#"{{"field":"status","value":"{value}"}}"#);
                 (OpKind::SetField, json)
             }
-            3 => {
-                let value = text(&["null", "1", "1.0", "2"]);
-                let json = format!(r#"{{"field":"estimate","value":{value}}}"#);
-                (OpKind::SetField, json)
-            }
+            3 => match chosen % 4 {
+                0 => (OpKind::UnsetField, r#"{"field":"estimate"}"#.to_owned()),
+                _ => {
+                    let value = text(&["0", "1", "1.0", "2"]);
+                    let json = format!(r#"{{"field":"estimate","value":{value}}}"#);
+                    (OpKind::SetField, json)
+                }
+            },
             4 => {
                 let json = format!(r#"{{"body":"{}"}}"#, text(&["", "a", "b"]));
                 (OpKind::SetBody, json)
@@ -327,16 +331,18 @@ impl Sim {
     }
 
     fn count(&mut self, record: &Record) {
+        self.seen.stale_closings += usize::from(!record.resolves().is_empty());
         match payload(record) {
             Payload::Conflict(conflict) => {
                 self.seen.conflicts += 1;
                 self.seen.with_three_sides_or_more += usize::from(conflict.parents.len() > 2);
             }
-            Payload::Resolve(_) => {
-                self.seen.stale_closings += usize::from(!record.resolves().is_empty());
-                let sets = payload(record).assignment().is_some();
-                self.seen.value_resolves += usize::from(sets);
-            }
+            Payload::SetField { .. } => self.seen.set_fields += 1,
+            Payload::UnsetField { .. } => self.seen.unset_fields += 1,
+            Payload::Resolve(_)
+            | Payload::SetBody(_)
+            | Payload::AddRelation(_)
+            | Payload::RemoveRelation(_) => {}
             other => panic!("a merge doesn't append {other:?}"),
         }
     }
@@ -438,8 +444,12 @@ impl Sim {
             .iter()
             .find(|entry| entry.record().id() == of)
             .unwrap();
-        let value = entry.payload().value_for(part).unwrap();
-        let bytes = canonicalize(&value.into()).unwrap();
+        let value = match entry.payload().value_for(part).unwrap() {
+            PartValue::Field(value) => value,
+            PartValue::Body(body) => Value::String(body),
+            PartValue::Relation(held) => Value::Bool(held),
+        };
+        let bytes = canonicalize(&value).unwrap();
         String::from_utf8(bytes).unwrap()
     }
 

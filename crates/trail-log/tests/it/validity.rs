@@ -134,19 +134,17 @@ fn a_conflict_or_resolve_that_targets_another_entity_is_rejected() {
         })
     );
 
-    for value in [r#", "value":"x""#, ""] {
-        let resolve = encode(&operation(
-            OpKind::Resolve,
-            Some(entity),
-            2,
-            &format!(r#"{{"parents":[],"targets":[{}]{value}}}"#, target(9)),
-        ));
-        assert_eq!(
-            Log::new(EntityType::Task, [create.clone(), resolve.clone()]),
-            Err(Error::InvalidPayload {
-                operation: resolve.id(),
-                source: other_entity()
-            })
-        );
-    }
+    let resolve = encode(&operation(
+        OpKind::Resolve,
+        Some(entity),
+        2,
+        &format!(r#"{{"parents":[],"targets":[{}]}}"#, target(9)),
+    ));
+    assert_eq!(
+        Log::new(EntityType::Task, [create, resolve.clone()]),
+        Err(Error::InvalidPayload {
+            operation: resolve.id(),
+            source: other_entity()
+        })
+    );
 }

@@ -4,7 +4,7 @@ use trail_conflict_detect::Error;
 use trail_id::OpId;
 use trail_jcs::Value;
 use trail_op::{EntityType, OpKind, Operation, OperationData, Origin, Subject};
-use trail_payload::{Assignment, Part, Payload, Resolution, Resolve, encode_resolve};
+use trail_payload::{Part, Payload, encode_set_field};
 
 use crate::scene::{Scene, conflict_of, id, payload, sorted};
 
@@ -67,21 +67,20 @@ fn a_side_that_went_back_to_the_base_leaves_the_other_side_to_win() {
 
     let appended = scene.merge(&[doing, back], &[done]).unwrap();
 
-    let [resolve] = appended.as_slice() else {
+    let [set] = appended.as_slice() else {
         panic!("{appended:?}");
     };
-    let (entity, parents) = (scene.entity(), sorted(&[back, done]));
+    let entity = scene.entity();
     assert_eq!(
-        String::from_utf8(resolve.as_bytes().to_vec()).unwrap(),
+        std::str::from_utf8(set.as_bytes()).unwrap(),
         format!(
-            r#"{{"entity":"{entity}","lamport":4,"op":"resolve","payload":{{"parents":["{}","{}"],"targets":[{{"entity":"{entity}","part":"field:status"}}],"value":"done"}},"source":"merge","ts":3000,"type":"task","v":1}}"#,
-            parents[0], parents[1]
+            r#"{{"entity":"{entity}","lamport":4,"op":"set_field","payload":{{"field":"status","value":"done"}},"source":"merge","ts":3000,"type":"task","v":1}}"#,
         )
     );
 }
 
 #[test]
-fn a_side_that_the_projection_already_shows_needs_no_resolve() {
+fn a_side_that_the_projection_already_shows_needs_no_setter() {
     let mut scene = Scene::new();
     let doing = scene.status(2, r#""doing""#, &[]);
     let back = scene.status(3, r#""todo""#, &[doing]);
@@ -100,22 +99,10 @@ fn a_relation_that_one_side_adds_and_the_other_removes_never_conflicts() {
 
     let appended = scene.merge(&[add], &[remove]).unwrap();
 
-    let [resolve] = appended.as_slice() else {
+    let [set] = appended.as_slice() else {
         panic!("{appended:?}");
     };
-    assert!(
-        matches!(
-            payload(resolve),
-            Payload::Resolve(Resolve {
-                resolution: Resolution::Sets {
-                    assignment: Assignment::Relation { held: true, .. },
-                    ..
-                },
-                ..
-            })
-        ),
-        "{resolve:?}"
-    );
+    assert!(matches!(payload(set), Payload::AddRelation(_)), "{set:?}");
 }
 
 #[test]
@@ -182,10 +169,10 @@ fn a_causality_that_gives_a_part_no_base_is_an_internal_error() {
 /// The status `value`, as a merge in another clone gave it after it saw
 /// `parents`.
 fn merge_made_status(scene: &mut Scene, value: &str, lamport: u64, parents: &[OpId]) -> OpId {
-    let payload = encode_resolve(&gives_status(scene, value, parents)).unwrap();
+    let payload = encode_set_field("status".parse().unwrap(), Value::String(value.into())).unwrap();
     let record = Operation::new(
         EntityType::Task,
-        OpKind::Resolve,
+        OpKind::SetField,
         Subject::Change(scene.entity()),
         Origin::Merge,
         OperationData {
@@ -201,16 +188,10 @@ fn merge_made_status(scene: &mut Scene, value: &str, lamport: u64, parents: &[Op
     scene.add(record, parents)
 }
 
-fn gives_status(scene: &Scene, value: &str, parents: &[OpId]) -> Resolve {
-    Resolve {
-        parents: sorted(parents),
-        resolution: Resolution::Sets {
-            entity: scene.entity(),
-            assignment: Assignment::Field {
-                field: "status".parse().unwrap(),
-                value: Value::String(value.into()),
-            },
-        },
+fn gives_status(value: &str) -> Payload {
+    Payload::SetField {
+        field: "status".parse().unwrap(),
+        value: Value::String(value.into()),
     }
 }
 
@@ -228,10 +209,7 @@ fn a_write_that_a_merge_made_value_sorts_after_is_given_again() {
     let [resolve] = appended.as_slice() else {
         panic!("{appended:?}");
     };
-    assert_eq!(
-        payload(resolve),
-        Payload::Resolve(gives_status(&scene, "review", &[review]))
-    );
+    assert_eq!(payload(resolve), gives_status("review"));
     // After the merge-made value, so that the part shows this one.
     assert_eq!(resolve.lamport(), 6);
 }
@@ -252,10 +230,7 @@ fn a_part_whose_sides_all_went_back_shows_the_base_again() {
     let [resolve] = appended.as_slice() else {
         panic!("{appended:?}");
     };
-    assert_eq!(
-        payload(resolve),
-        Payload::Resolve(gives_status(&scene, "todo", &[back, undone]))
-    );
+    assert_eq!(payload(resolve), gives_status("todo"));
     assert_eq!(resolve.lamport(), 5);
 }
 

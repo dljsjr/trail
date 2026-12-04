@@ -200,7 +200,12 @@ fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_the_file_was_w
 }
 
 fn resolve_priority(task: &Item, id: OpId, value: &str) -> Record {
-    task.record(OpKind::Resolve, 4, &format!(r#"{{"parents":[],"targets":[{{"entity":"{}","part":"field:priority"}}],"value":"{value}"}}"#, task.id), vec![id])
+    task.record(
+        OpKind::SetField,
+        4,
+        &format!(r#"{{"field":"priority","value":"{value}"}}"#),
+        vec![id],
+    )
 }
 
 fn records(trail: &Trail, ty: EntityType, id: EntityId) -> Vec<Record> {
@@ -262,7 +267,7 @@ fn replacing_a_stale_block_with_the_already_resolved_value_imports_nothing() {
     assert_eq!(shown["conflicts"], json!([]));
     let history = trail.json(&["task", "history", &task.key]);
     assert_eq!(history.as_array().unwrap().len(), 5);
-    assert_eq!(history[4]["op"], "resolve");
+    assert_eq!(history[4]["op"], "set_field");
 }
 
 #[test]
@@ -332,7 +337,12 @@ fn a_stale_choice_equal_to_the_tip_is_not_subject_to_write_rules() {
     let id = conflict.id();
     append_records(|| trail.backend(), &[ongoing, closed, conflict]);
     refresh_task_files(&trail);
-    let resolve = task.record(OpKind::Resolve, 4, &format!(r#"{{"parents":[],"targets":[{{"entity":"{}","part":"field:status"}}],"value":"COMPLETE"}}"#, task.id), vec![id]);
+    let resolve = task.record(
+        OpKind::SetField,
+        4,
+        r#"{"field":"status","value":"COMPLETE"}"#,
+        vec![id],
+    );
     let resolve_id = resolve.id();
     append_records(|| trail.backend(), &[resolve]);
     let edited = replace_block(
@@ -627,7 +637,7 @@ fn task_show_json_lists_the_open_conflict_and_its_values() {
 fn a_resolve_removes_the_conflict_from_both_show_formats() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);
-    let resolve = task.record(OpKind::Resolve, 4, &format!(r#"{{"parents":[],"targets":[{{"entity":"{}","part":"field:priority"}}],"value":"LOW"}}"#, task.id), vec![id]);
+    let resolve = resolve_priority(&task, id, "LOW");
     append_records(|| trail.backend(), &[resolve]);
     let shown = trail.json(&["task", "show", &task.key]);
 

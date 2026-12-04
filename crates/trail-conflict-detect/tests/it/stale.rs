@@ -2,7 +2,7 @@
 
 use trail_id::OpId;
 use trail_op::Record;
-use trail_payload::{Payload, Resolution, Resolve, Target};
+use trail_payload::{Payload, Resolve, Target};
 
 use crate::scene::{Scene, conflict_of, payload, sorted};
 
@@ -28,10 +28,7 @@ fn status_of(scene: &Scene) -> Target {
 fn closing(scene: &Scene, record: &Record, conflicts: &[OpId]) -> Vec<OpId> {
     assert_eq!(record.resolves(), sorted(conflicts));
     match payload(record) {
-        Payload::Resolve(Resolve {
-            parents,
-            resolution: Resolution::Closes(targets),
-        }) => {
+        Payload::Resolve(Resolve { parents, targets }) => {
             assert_eq!(targets, [status_of(scene)]);
             parents
         }
@@ -60,7 +57,7 @@ fn a_write_that_supersedes_one_side_closes_the_old_observation_beside_the_new_on
 }
 
 #[test]
-fn the_resolve_that_gives_a_value_also_closes_stale_observations() {
+fn the_setter_also_closes_stale_observations() {
     let mut scene = Scene::new();
     let (a, b, old) = observed(&mut scene);
     // Back to the base, and last in log order.
@@ -68,19 +65,13 @@ fn the_resolve_that_gives_a_value_also_closes_stale_observations() {
 
     let appended = scene.merge(&[b, old], &[back]).unwrap();
 
-    let [resolve] = appended.as_slice() else {
+    let [set] = appended.as_slice() else {
         panic!("{appended:?}");
     };
-    assert_eq!(resolve.resolves(), [old]);
+    assert_eq!(set.resolves(), [old]);
     assert!(
-        matches!(
-            payload(resolve),
-            Payload::Resolve(Resolve {
-                resolution: Resolution::Sets { .. },
-                ..
-            })
-        ),
-        "{resolve:?}"
+        matches!(payload(set), Payload::SetField { field, value } if field.as_str() == "status" && value.as_str() == Some("done")),
+        "{set:?}"
     );
 }
 

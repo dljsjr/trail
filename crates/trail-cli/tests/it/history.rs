@@ -141,11 +141,11 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
         ),
     );
     let resolve = record(
-        OpKind::Resolve,
+        OpKind::SetField,
         4,
         Source::Merge,
         vec![conflict.id()],
-        &format!(r#"{{"parents":["{left}","{right}"],"targets":[{target}],"value":"LOW"}}"#),
+        r#"{"field":"priority","value":"LOW"}"#,
     );
     append_records(|| trail.backend(), &[edit, low, high, conflict, resolve]);
 }

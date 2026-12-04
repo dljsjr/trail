@@ -9,8 +9,8 @@ use trail_op::{
     CanonicalObject, OpKind, Operation, OperationData, Origin, Record, Source, SpecInt, Subject,
 };
 use trail_payload::{
-    Assignment, Conflict, ConflictPart, Part, PartValue, Payload, Resolution, Resolve, Target,
-    encode_concurrent_conflict, encode_resolve,
+    Assignment, Conflict, ConflictPart, Part, PartValue, Payload, Resolve, Target,
+    encode_assignment, encode_concurrent_conflict, encode_resolve,
 };
 use trail_projection::{Projection, project};
 use trail_recovery::{Recover, Recovery};
@@ -83,10 +83,9 @@ fn touched(merged: &Log, ids: &BTreeSet<OpId>) -> BTreeSet<Part> {
             Payload::Conflict(conflict) => {
                 parts.insert(Part::from(&conflict.part));
             }
-            Payload::Resolve(Resolve {
-                resolution: Resolution::Closes(targets),
-                ..
-            }) => parts.extend(targets.iter().map(|target| target.part.clone())),
+            Payload::Resolve(resolve) => {
+                parts.extend(resolve.targets.iter().map(|target| target.part.clone()))
+            }
             payload => parts.extend(payload.assignment().map(|assignment| assignment.part())),
         }
     }
@@ -99,9 +98,7 @@ struct Setting<'a> {
     value: PartValue,
 }
 
-/// What the merge appends for one examined part: the conflict of spec 12.5 if
-/// the part is in conflict, and the resolve of spec 12.6 items 2 and 3 if it
-/// gives a value or closes stale observations.
+/// The conflict, setter, or closing resolve that spec §§12.5–12.6 require.
 fn observe(
     merged: &Log,
     projection: &Projection,
@@ -146,8 +143,8 @@ fn observe(
         Judgement::Clean(_) => (None, None),
     };
     let stale = stale(merged, projection, &target, &heads, causality)?;
-    let resolve = merge_resolve(merged, target, &parents, value, &stale)?;
-    Ok(conflict.into_iter().chain(resolve).collect())
+    let update = merge_update(merged, target, &parents, value, &stale)?;
+    Ok(conflict.into_iter().chain(update).collect())
 }
 
 /// What spec 12.4 makes of the heads of a part.
@@ -202,10 +199,7 @@ fn concurrent_conflict(
     merge_made(merged, OpKind::Conflict, payload, parents, &[])
 }
 
-/// The resolve of spec 12.6 items 2 and 3, which gives the part `value` or
-/// only closes `stale`; `None` if it would do neither, or the log holds it
-/// already.
-fn merge_resolve(
+fn merge_update(
     merged: &Log,
     target: Target,
     parents: &[&Entry],
@@ -213,26 +207,25 @@ fn merge_resolve(
     stale: &[&Entry],
 ) -> Result<Option<Record>, Error> {
     let mut follows = parents.to_vec();
-    let resolution = match value {
+    let (kind, payload) = match value {
         Some(assignment) => {
             // A part shows the value of the last operation in log order, so this
             // one must come after every value that a merge gave the part before.
             follows.extend(merged.entries().iter().filter(|entry| {
                 made_by_merge(entry) && entry.payload().value_for(&target.part).is_some()
             }));
-            Resolution::Sets {
-                entity: target.entity,
-                assignment,
-            }
+            encode_assignment(assignment)?
         }
         None if stale.is_empty() => return Ok(None),
-        None => Resolution::Closes(vec![target]),
+        None => (
+            OpKind::Resolve,
+            encode_resolve(&Resolve {
+                parents: ids(parents),
+                targets: vec![target],
+            })?,
+        ),
     };
-    let payload = encode_resolve(&Resolve {
-        parents: ids(parents),
-        resolution,
-    })?;
-    merge_made(merged, OpKind::Resolve, payload, &follows, stale)
+    merge_made(merged, kind, payload, &follows, stale)
 }
 
 fn made_by_merge(entry: &Entry) -> bool {
@@ -312,8 +305,7 @@ fn named(merged: &Log, id: OpId) -> Result<&Entry, Error> {
         })
 }
 
-/// An operation of storage spec 12.6, which names `parents` and closes
-/// `resolved`; `None` if the log holds it already.
+/// An operation of storage spec 12.6, or `None` if already in the log.
 fn merge_made(
     merged: &Log,
     kind: OpKind,

@@ -74,28 +74,7 @@ fn a_conflict_changes_no_part() {
 }
 
 #[test]
-fn a_resolve_with_a_value_sets_its_part_and_closes_what_it_names() {
-    let (mut build, conflict) = build_with_conflict();
-    let target = format!(r#"{{"entity":"{}","part":"field:status"}}"#, build.entity());
-    build.add(
-        Op::new(
-            OpKind::Resolve,
-            5,
-            &format!(r#"{{"parents":[],"targets":[{target}],"value":"COMPLETE"}}"#),
-        )
-        .resolving(&[conflict]),
-    );
-
-    let projection = build.project();
-    assert_eq!(
-        projection.fields.get(&"status".parse().unwrap()),
-        Some(&Value::String("COMPLETE".to_owned()))
-    );
-    assert!(projection.open_conflicts.is_empty());
-}
-
-#[test]
-fn a_resolve_without_a_value_closes_conflicts_and_changes_no_part() {
+fn a_resolve_closes_conflicts_and_changes_no_part() {
     let (mut build, conflict) = build_with_conflict();
     let target = format!(r#"{{"entity":"{}","part":"field:status"}}"#, build.entity());
     build.add(
@@ -122,7 +101,7 @@ fn a_resolve_that_names_no_conflict_in_resolves_closes_nothing() {
     build.add(Op::new(
         OpKind::Resolve,
         5,
-        &format!(r#"{{"parents":[],"targets":[{target}],"value":"COMPLETE"}}"#),
+        &format!(r#"{{"parents":[],"targets":[{target}]}}"#),
     ));
 
     assert_eq!(build.project().open_conflicts.len(), 1);

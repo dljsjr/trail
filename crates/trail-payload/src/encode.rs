@@ -5,8 +5,8 @@ use trail_jcs::{Object, Value, canonicalize_object};
 use trail_op::{CanonicalObject, OpKind};
 
 use crate::{
-    Assignment, Conflict, Create, FieldName, Part, PartValue, Placement, Relation, Resolution,
-    Resolve, Target, payload::ConflictKind,
+    Assignment, Conflict, Create, FieldName, Part, Placement, Relation, Resolve, Target,
+    payload::ConflictKind,
 };
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
@@ -85,20 +85,10 @@ pub fn encode_concurrent_conflict(
 
 /// A `resolve` (storage spec 4.10).
 pub fn encode_resolve(resolve: &Resolve) -> Result<CanonicalObject, trail_op::Error> {
-    let (targets, value) = match &resolve.resolution {
-        Resolution::Closes(targets) => (target_set(targets), None),
-        Resolution::Sets { entity, assignment } => {
-            let target = Target {
-                entity: *entity,
-                part: assignment.part(),
-            };
-            let value = Value::from(PartValue::from(assignment.clone()));
-            (target_set(&[target]), Some(value))
-        }
-    };
-    let mut members = vec![("parents", id_set(&resolve.parents)), ("targets", targets)];
-    members.extend(value.map(|value| ("value", value)));
-    encode_object(object(members))
+    encode_object(object([
+        ("parents", id_set(&resolve.parents)),
+        ("targets", target_set(&resolve.targets)),
+    ]))
 }
 
 /// Ids as a set (storage spec 3.1 rule 3). Their text form sorts as their

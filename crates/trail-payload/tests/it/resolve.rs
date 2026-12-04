@@ -1,7 +1,6 @@
 use trail_id::{EntityId, OpId};
-use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Assignment, Error, Part, Payload, Relation, Resolution, Resolve, Target};
+use trail_payload::{Error, Part, Payload, Resolve, Target};
 
 use crate::support::{decoded, id, payload};
 
@@ -42,13 +41,13 @@ fn status_target() -> Target {
 }
 
 #[test]
-fn a_resolve_without_a_value_closes_conflicts_and_changes_no_part() {
+fn a_resolve_names_the_targets_of_the_conflicts_it_closes() {
     let json = json("", &[target("field:status")], None);
     assert_eq!(
         resolve(EntityType::Task, &json),
         Resolve {
             parents: vec![],
-            resolution: Resolution::Closes(vec![status_target()])
+            targets: vec![status_target()]
         }
     );
 }
@@ -69,95 +68,14 @@ fn a_merge_made_resolve_names_the_heads_it_observed() {
 }
 
 #[test]
-fn a_resolve_with_a_value_sets_the_one_part_it_targets() {
-    let peer = id(5);
-    for (part, value, expected) in [
-        (
-            "field:status",
-            r#""COMPLETE""#,
-            Assignment::Field {
-                field: "status".parse().unwrap(),
-                value: Value::String("COMPLETE".to_owned()),
-            },
-        ),
-        (
-            "field:status",
-            "null",
-            Assignment::Field {
-                field: "status".parse().unwrap(),
-                value: Value::Null,
-            },
-        ),
-        ("body", r#""text""#, Assignment::Body("text".to_owned())),
-        (
-            &format!("relation:related:{peer}"),
-            "false",
-            Assignment::Relation {
-                relation: Relation {
-                    relation: "related".parse().unwrap(),
-                    peer: peer.parse().unwrap(),
-                },
-                held: false,
-            },
-        ),
-    ] {
-        let resolved = resolve(EntityType::Task, &json("", &[target(part)], Some(value)));
-        assert_eq!(
-            resolved.resolution,
-            Resolution::Sets {
-                entity: id(1).parse().unwrap(),
-                assignment: expected
-            },
-            "{part}"
+fn a_resolve_with_a_value_member_is_corrupt() {
+    for value in ["null", r#""DONE""#] {
+        let json = json("", &[target("field:resolution")], Some(value));
+        crate::support::assert_wire_error(
+            decoded(EntityType::Task, OpKind::Resolve, &json),
+            "unknown field `value`",
         );
     }
-}
-
-#[test]
-fn an_absent_value_is_not_a_null_value() {
-    let absent = resolve(EntityType::Task, &json("", &[target("field:status")], None));
-    let null = resolve(
-        EntityType::Task,
-        &json("", &[target("field:status")], Some("null")),
-    );
-    assert_ne!(absent, null);
-}
-
-#[test]
-fn a_value_that_does_not_suit_the_part_is_corrupt() {
-    let peer = id(5);
-    for (part, value, expected) in [
-        ("body", "null", wrong("value", "a string")),
-        (
-            &format!("relation:related:{peer}") as &str,
-            r#""true""#,
-            wrong("value", "true or false"),
-        ),
-    ] {
-        assert_eq!(
-            decoded(
-                EntityType::Task,
-                OpKind::Resolve,
-                &json("", &[target(part)], Some(value))
-            ),
-            expected,
-            "{part}"
-        );
-    }
-}
-
-#[test]
-fn a_resolve_with_a_value_has_exactly_one_target() {
-    let mut two = [target("body"), target("field:status")];
-    two.sort();
-    assert_eq!(
-        decoded(
-            EntityType::Task,
-            OpKind::Resolve,
-            &json("", &two, Some(r#""x""#))
-        ),
-        wrong("targets", "exactly one target when there is a value")
-    );
 }
 
 #[test]
@@ -199,18 +117,6 @@ fn a_resolve_with_an_unknown_member_is_corrupt() {
     crate::support::assert_wire_error(
         decoded(EntityType::Task, OpKind::Resolve, &json),
         "unknown field `why`",
-    );
-}
-
-#[test]
-fn a_resolve_with_a_value_sets_a_part_of_its_own_entity() {
-    assert_eq!(
-        decoded(
-            EntityType::Task,
-            OpKind::Resolve,
-            &json("", &[target_of(2, "body")], Some(r#""x""#))
-        ),
-        wrong("targets", "parts of the item that the change belongs to")
     );
 }
 

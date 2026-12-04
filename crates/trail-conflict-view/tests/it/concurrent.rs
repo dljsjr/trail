@@ -96,17 +96,7 @@ fn a_conflict_reads_its_named_values_skipping_base_equal_and_duplicate_parents()
     let low = setter(item, 2, r#""LOW""#);
     let another_low = setter(item, 3, r#""LOW""#);
     let empty = setter(item, 2, "null");
-    let target = target(item, "field:priority");
-    let high = record(
-        Some(item),
-        OpKind::Resolve,
-        3,
-        &format!(
-            r#"{{"parents":["{}"],"targets":[{target}],"value":"HIGH"}}"#,
-            first.id()
-        ),
-        vec![],
-    );
+    let high = setter(item, 3, r#""HIGH""#);
     let conflict = observation(
         item,
         4,
