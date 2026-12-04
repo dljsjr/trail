@@ -3,7 +3,6 @@
 mod decode;
 mod encode;
 mod error;
-mod members;
 mod names;
 mod part;
 mod payload;

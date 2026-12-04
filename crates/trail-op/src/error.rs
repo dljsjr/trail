@@ -6,8 +6,6 @@ pub enum Error {
     NotAnObject,
     #[error(transparent)]
     NewerOperation(#[from] NewerData),
-    #[error("The change record has unexpected key `{}`", .0.escape_debug())]
-    UnknownMember(String),
     #[error("The change record is missing key `{0}`")]
     MissingMember(&'static str),
     #[error("The change record has key `{0}`, which isn't allowed")]

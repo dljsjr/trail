@@ -21,7 +21,10 @@ impl PartialEq for Error {
             (Self::DuplicateMember { name }, Self::DuplicateMember { name: other }) => {
                 name == other
             }
-            (Self::Decode(error), Self::Decode(other)) => error.to_string() == other.to_string(),
+            (Self::Decode(error), Self::Decode(other)) => {
+                (error.classify(), error.line(), error.column())
+                    == (other.classify(), other.line(), other.column())
+            }
             _ => false,
         }
     }

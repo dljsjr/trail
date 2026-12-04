@@ -25,11 +25,16 @@ fn an_unknown_payload_member_invalidates_the_log() {
         r#"{"body":"a","format":"markdown"}"#,
     ));
 
-    assert_eq!(
-        Log::new(EntityType::Task, [create, unknown.clone()]),
-        Err(Error::InvalidPayload {
-            operation: unknown.id(),
-            source: trail_payload::Error::UnknownMember("format".to_owned()),
-        })
+    let Err(Error::InvalidPayload {
+        operation,
+        source: trail_payload::Error::Json(trail_jcs::Error::Decode(source)),
+    }) = Log::new(EntityType::Task, [create, unknown.clone()])
+    else {
+        panic!("expected an invalid payload");
+    };
+    assert_eq!(operation, unknown.id());
+    assert!(
+        source.to_string().contains("unknown field `format`"),
+        "{source}"
     );
 }

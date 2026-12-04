@@ -1,7 +1,7 @@
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Error, Payload};
+use trail_payload::Payload;
 
-use crate::support::{decoded, payload};
+use crate::support::{assert_wire_error, decoded, payload};
 
 #[test]
 fn set_body_holds_the_whole_new_text() {
@@ -17,21 +17,33 @@ fn set_body_holds_the_whole_new_text() {
 
 #[test]
 fn set_body_without_a_body_is_corrupt() {
-    assert_eq!(
+    assert_wire_error(
         decoded(EntityType::Task, OpKind::SetBody, "{}"),
-        Err(Error::MissingMember("body"))
+        "missing field `body`",
     );
 }
 
 #[test]
 fn set_body_with_a_body_that_is_not_text_is_corrupt() {
-    assert_eq!(
+    assert_wire_error(
         decoded(EntityType::Task, OpKind::SetBody, r#"{"body":null}"#),
-        Err(Error::WrongForm {
-            member: "body",
-            expected: "a string"
-        })
+        "expected a string",
     );
+}
+
+#[test]
+fn typed_payload_errors_name_the_bad_members_position() {
+    use std::error::Error as _;
+
+    let error = decoded(
+        EntityType::Task,
+        OpKind::SetBody,
+        r#"{"body":{"not":"a string"}}"#,
+    )
+    .unwrap_err();
+    let cause = error.source().unwrap().to_string();
+    assert!(cause.contains("expected a string"), "{cause}");
+    assert!(cause.contains("line 1 column"), "{cause}");
 }
 
 #[test]

@@ -113,6 +113,6 @@ proptest! {
 
         let error = Record::parse(&bytes).unwrap_err();
 
-        prop_assert!(matches!(error, Error::UnknownMember(_)));
+        prop_assert!(matches!(error, Error::Json(trail_jcs::Error::Decode(_))));
     }
 }

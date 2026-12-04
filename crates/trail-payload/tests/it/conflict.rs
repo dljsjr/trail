@@ -2,7 +2,7 @@ use trail_id::OpId;
 use trail_op::{EntityType, OpKind};
 use trail_payload::{Conflict, ConflictPart, Error, Payload};
 
-use crate::support::{decoded, id};
+use crate::support::{assert_wire_error, decoded, id};
 
 fn op_id(n: u8) -> OpId {
     id(n).parse().unwrap()
@@ -68,9 +68,9 @@ fn a_conflict_kind_other_than_concurrent_is_corrupt() {
         let json = concurrent.replace("concurrent", kind);
         assert_eq!(read(&json), wrong("kind", "`concurrent`"), "{kind}");
     }
-    assert_eq!(
+    assert_wire_error(
         read(&concurrent.replace(r#""concurrent""#, "1")),
-        wrong("kind", "a string")
+        "expected a string",
     );
 }
 
@@ -80,21 +80,37 @@ fn a_conflict_requires_its_kind_parents_targets_metadata_and_base() {
     let mut object: std::collections::BTreeMap<String, Value> = as_map(&json);
     for name in ["kind", "parents", "targets", "metadata"] {
         let value = object.remove(name).unwrap();
-        assert_eq!(read(&text(&object)), Err(Error::MissingMember(name)));
+        assert_wire_error(read(&text(&object)), &format!("missing field `{name}`"));
         object.insert(name.to_owned(), value);
     }
-    assert_eq!(
+    assert_wire_error(
         read(&json.replace(&format!(r#"{{"base":"{}"}}"#, id(9)), "{}")),
-        Err(Error::MissingMember("base"))
+        "missing field `base`",
     );
-    assert_eq!(
-        read(&json.replace(&format!(r#"{{"base":"{}"}}"#, id(9)), "[]")),
-        wrong("metadata", "an object")
+    assert_wire_error(
+        read(&json.replace(&format!(r#"{{"base":"{}"}}"#, id(9)), "1")),
+        "expected a JSON object",
     );
     assert_eq!(
         read(&json.replace(&id(9), "invalid")),
         wrong("base", "an ID")
     );
+}
+
+#[test]
+fn the_metadata_and_targets_of_a_conflict_must_be_objects_not_sequences() {
+    let target = target(1, "body");
+    let original = conflict(&[3], std::slice::from_ref(&target));
+    let base = id(9);
+    assert!(
+        read(&original.replace(
+            &format!(r#"{{"base":"{base}"}}"#),
+            &format!(r#"["{base}"]"#)
+        ))
+        .is_err()
+    );
+    let entity = id(1);
+    assert!(read(&original.replace(&target, &format!(r#"["{entity}","body"]"#))).is_err());
 }
 
 #[test]
@@ -149,7 +165,7 @@ fn an_unknown_member_in_a_conflict_or_its_metadata_or_target_is_corrupt() {
             json.replace(r#""part":"body""#, r#""part":"body","x":1"#),
         ),
     ] {
-        assert_eq!(read(&extended), Err(Error::UnknownMember(key.to_owned())));
+        assert_wire_error(read(&extended), &format!("unknown field `{key}`"));
     }
 }
 

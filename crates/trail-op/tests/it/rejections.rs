@@ -16,6 +16,14 @@ fn assert_rejects(members: Members, expected: Error) {
     assert_eq!(Record::parse(&members.bytes()).unwrap_err(), expected);
 }
 
+#[track_caller]
+fn assert_wire_error(members: Members, expected: &str) {
+    let Err(Error::Json(JsonError::Decode(source))) = Record::parse(&members.bytes()) else {
+        panic!("expected an invalid envelope");
+    };
+    assert!(source.to_string().contains(expected), "{source}");
+}
+
 fn set_field(members: Members) -> Members {
     members
         .without("author")
@@ -73,12 +81,16 @@ fn rejects_a_record_that_is_not_canonical_i_json() {
 
 #[test]
 fn rejects_an_understood_operation_that_lacks_a_required_member() {
-    for member in [
-        "v", "type", "op", "lamport", "payload", "ts", "source", "nonce", "author",
-    ] {
+    for member in ["v", "type", "op", "nonce", "author"] {
         assert_rejects(
             Members::task_create().without(member),
             Error::MissingMember(member),
+        );
+    }
+    for member in ["lamport", "payload", "ts", "source"] {
+        assert_wire_error(
+            Members::task_create().without(member),
+            &format!("missing field `{member}`"),
         );
     }
 }
@@ -89,17 +101,21 @@ fn rejects_an_integer_member_outside_0_to_2_to_the_53_minus_1() {
         ("v", "-1"),
         ("v", "1.5"),
         ("v", r#""1""#),
-        ("lamport", "-1"),
         ("lamport", "9007199254740992"),
-        ("ts", "-1"),
         ("ts", "9007199254740992"),
-        ("ts", "1.5"),
-        ("ts", "null"),
     ] {
         assert_rejects(
             Members::task_create().set(member, raw),
             wrong_form(member, INTEGER),
         );
+    }
+    for (member, raw) in [
+        ("lamport", "-1"),
+        ("ts", "-1"),
+        ("ts", "1.5"),
+        ("ts", "null"),
+    ] {
+        assert_wire_error(Members::task_create().set(member, raw), "expected u64");
     }
 }
 
@@ -136,11 +152,30 @@ fn rejects_a_type_that_does_not_match_the_name_pattern() {
 }
 
 #[test]
+fn a_bad_envelope_member_names_its_position_in_the_record() {
+    use std::error::Error as _;
+
+    let bytes = Members::task_create().set("extra", "true").bytes();
+    let error = Record::parse(&bytes).unwrap_err();
+    let cause = error.source().unwrap().to_string();
+    assert!(cause.contains("unknown field `extra`"), "{cause}");
+    assert!(cause.contains("line 1 column"), "{cause}");
+}
+
+#[test]
 fn rejects_an_unexpected_envelope_member_at_a_known_version() {
     for name in ["color", "meta"] {
-        assert_rejects(
-            Members::task_create().set(name, r#"{"tool":"other"}"#),
-            Error::UnknownMember(name.to_owned()),
+        let bytes = Members::task_create()
+            .set(name, r#"{"tool":"other"}"#)
+            .bytes();
+        let Err(Error::Json(JsonError::Decode(source))) = Record::parse(&bytes) else {
+            panic!("expected a shape error for {name}");
+        };
+        assert!(
+            source
+                .to_string()
+                .contains(&format!("unknown field `{name}`")),
+            "{source}"
         );
     }
 }
@@ -164,22 +199,21 @@ fn rejects_a_payload_that_is_not_an_object() {
 
 #[test]
 fn rejects_a_type_an_op_or_a_source_that_is_not_a_string() {
-    for member in ["type", "op", "source"] {
+    for member in ["type", "op"] {
         assert_rejects(
             Members::task_create().set(member, "1"),
             wrong_form(member, "a string"),
         );
     }
+    assert_wire_error(
+        Members::task_create().set("source", "1"),
+        "expected a string",
+    );
 }
 
 #[test]
 fn rejects_an_id_valued_member_that_is_not_a_52_symbol_id() {
-    for raw in [
-        r#""k3x9""#,
-        "1",
-        "null",
-        &format!(r#""{}""#, id(1).to_uppercase()),
-    ] {
+    for raw in [r#""k3x9""#, &format!(r#""{}""#, id(1).to_uppercase())] {
         assert_rejects(
             Members::task_create().set("author", raw),
             wrong_form("author", AN_ID),
@@ -189,16 +223,30 @@ fn rejects_an_id_valued_member_that_is_not_a_52_symbol_id() {
             wrong_form("entity", AN_ID),
         );
     }
+    for raw in ["1", "null"] {
+        assert_wire_error(
+            Members::task_create().set("author", raw),
+            "expected a string",
+        );
+        assert_wire_error(
+            set_field(Members::task_create()).set("entity", raw),
+            "expected a string",
+        );
+    }
 }
 
 #[test]
 fn rejects_a_nonce_that_is_not_a_26_symbol_nonce() {
-    for raw in [r#""abc""#, "1", &format!(r#""{}""#, id(1))] {
+    for raw in [r#""abc""#, &format!(r#""{}""#, id(1))] {
         assert_rejects(
             Members::task_create().set("nonce", raw),
             wrong_form("nonce", "a random value of 26 characters"),
         );
     }
+    assert_wire_error(
+        Members::task_create().set("nonce", "1"),
+        "expected a string",
+    );
 }
 
 #[test]
@@ -222,7 +270,6 @@ fn rejects_resolves_that_is_not_a_sorted_set_of_ids() {
     };
     for raw in [
         "[]".to_owned(),
-        "1".to_owned(),
         r#"["k3x9"]"#.to_owned(),
         format!(r#"["{high}","{low}"]"#),
         format!(r#"["{low}","{low}"]"#),
@@ -232,6 +279,10 @@ fn rejects_resolves_that_is_not_a_sorted_set_of_ids() {
             wrong_form("resolves", IDS),
         );
     }
+    assert_wire_error(
+        Members::task_create().set("resolves", "1"),
+        "expected a sequence",
+    );
 }
 
 #[test]

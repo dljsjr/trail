@@ -108,16 +108,13 @@ fn a_project_or_identity_create_has_no_placement() {
 
 #[test]
 fn a_create_needs_fields_that_are_an_object() {
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Identity, OpKind::Create, "{}"),
-        Err(Error::MissingMember("fields"))
+        "missing field `fields`",
     );
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Identity, OpKind::Create, r#"{"fields":[]}"#),
-        Err(Error::WrongForm {
-            member: "fields",
-            expected: "an object"
-        })
+        "Expected a JSON object",
     );
 }
 
@@ -149,17 +146,12 @@ fn a_create_with_a_field_name_that_is_not_allowed_or_a_null_value_is_corrupt() {
 
 #[test]
 fn a_create_with_a_body_that_is_not_text_is_corrupt() {
-    assert_eq!(
-        decoded(
-            EntityType::Identity,
-            OpKind::Create,
-            r#"{"fields":{},"body":1}"#
-        ),
-        Err(Error::WrongForm {
-            member: "body",
-            expected: "a string"
-        })
-    );
+    for json in [r#"{"fields":{},"body":1}"#, r#"{"fields":{},"body":null}"#] {
+        crate::support::assert_wire_error(
+            decoded(EntityType::Identity, OpKind::Create, json),
+            "expected a string",
+        );
+    }
 }
 
 #[test]
@@ -179,12 +171,12 @@ fn a_task_create_needs_a_placement_and_other_types_must_not_have_one() {
 
 #[test]
 fn a_create_with_an_unknown_member_is_corrupt() {
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(
             EntityType::Identity,
             OpKind::Create,
-            r#"{"fields":{},"labels":[]}"#
+            r#"{"fields":{},"labels":[]}"#,
         ),
-        Err(Error::UnknownMember("labels".to_owned()))
+        "unknown field `labels`",
     );
 }

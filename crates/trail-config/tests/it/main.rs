@@ -115,14 +115,16 @@ fn accepts_only_key_lengths_between_one_and_twelve() {
 }
 
 #[test]
-fn refuses_extra_members() {
+fn a_bad_config_member_names_its_position() {
+    use std::error::Error as _;
+
     let bytes = std::str::from_utf8(GOOD)
         .unwrap()
         .replace('{', "{\"extra\":true,");
-    assert!(matches!(
-        Config::parse(bytes.as_bytes()),
-        Err(Error::ExtraMember)
-    ));
+    let error = Config::parse(bytes.as_bytes()).unwrap_err();
+    let cause = error.source().unwrap().to_string();
+    assert!(cause.contains("unknown field `extra`"), "{cause}");
+    assert!(cause.contains("line 1 column"), "{cause}");
 }
 
 #[test]
@@ -195,11 +197,11 @@ fn each_refusal_says_what_is_wrong_with_config_json() {
         ),
         (
             refusal(&good.replace("}\n", ",\"z\":1}\n")),
-            "config.json has an unknown key",
+            "Couldn't read the JSON",
         ),
         (
             refusal("{\"format\":1,\"min_key_length\":4}\n"),
-            "Key `store` in config.json is missing or not valid",
+            "Couldn't read the JSON",
         ),
         (
             refusal(&good.replace(&"0".repeat(26), &"0".repeat(25))),

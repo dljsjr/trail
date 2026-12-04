@@ -6,8 +6,8 @@ pub enum Error {
     MissingMember(&'static str),
     #[error("The change data has key `{0}`, which isn't allowed")]
     ForbiddenMember(&'static str),
-    #[error("The change data has unexpected key `{}`", .0.escape_debug())]
-    UnknownMember(String),
+    #[error(transparent)]
+    Json(#[from] trail_jcs::Error),
     #[error("Key `{member}` in the change data isn't {expected}")]
     WrongForm {
         member: &'static str,

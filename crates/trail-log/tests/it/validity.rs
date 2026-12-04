@@ -87,17 +87,15 @@ fn a_supported_operation_with_an_invalid_payload_is_rejected_with_its_cause() {
         r#"{"body":1}"#,
     ));
     let error = Log::new(EntityType::Task, [create, broken.clone()]).unwrap_err();
-    assert_eq!(
-        error,
-        Error::InvalidPayload {
-            operation: broken.id(),
-            source: trail_payload::Error::WrongForm {
-                member: "body",
-                expected: "a string"
-            }
-        }
-    );
-    assert!(std::error::Error::source(&error).is_some());
+    let Error::InvalidPayload {
+        operation,
+        source: trail_payload::Error::Json(trail_jcs::Error::Decode(source)),
+    } = error
+    else {
+        panic!("expected a payload error, got {error:?}");
+    };
+    assert_eq!(operation, broken.id());
+    assert!(source.to_string().contains("expected a string"), "{source}");
 }
 
 #[test]

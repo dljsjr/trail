@@ -11,6 +11,8 @@ publish.workspace = true
 layer = "storage"
 
 [dependencies]
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }

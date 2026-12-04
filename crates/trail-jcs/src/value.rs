@@ -1,3 +1,5 @@
+use serde::de::{Deserialize, Deserializer, Error as _};
+
 use crate::Error;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +43,15 @@ impl Number {
 /// name as UTF-16 code units (RFC 8785, 3.2.3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Object(Vec<(String, Value)>);
+
+impl<'de> Deserialize<'de> for Object {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Value::deserialize(deserializer)? {
+            Value::Object(object) => Ok(object),
+            _ => Err(D::Error::custom("Expected a JSON object")),
+        }
+    }
+}
 
 impl Object {
     pub fn new(members: impl IntoIterator<Item = (String, Value)>) -> Result<Self, Error> {

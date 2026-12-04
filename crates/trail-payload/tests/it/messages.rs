@@ -12,10 +12,6 @@ fn every_error_names_the_member_that_is_wrong() {
             "The change data has key `body`, which isn't allowed",
         ),
         (
-            Error::UnknownMember("later".to_owned()),
-            "The change data has unexpected key `later`",
-        ),
-        (
             Error::WrongForm {
                 member: "body",
                 expected: "a string",

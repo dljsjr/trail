@@ -32,6 +32,15 @@ pub fn parse(input: &[u8]) -> Result<Value, Error> {
     Ok(value)
 }
 
+/// Deserializes a present member as `T`; use a Serde default for absence.
+pub fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
 impl<'de> Deserialize<'de> for Value {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Input {

@@ -27,6 +27,14 @@ pub fn operation(entity_type: EntityType, kind: OpKind, payload: &str) -> Operat
     }
 }
 
+#[track_caller]
+pub fn assert_wire_error(result: Result<Payload, Error>, expected: &str) {
+    let Err(Error::Json(trail_jcs::Error::Decode(source))) = result else {
+        panic!("expected JSON decoding failure, got {result:?}");
+    };
+    assert!(source.to_string().contains(expected), "{source}");
+}
+
 pub fn decoded(entity_type: EntityType, kind: OpKind, payload: &str) -> Result<Payload, Error> {
     decode(&operation(entity_type, kind, payload))
 }

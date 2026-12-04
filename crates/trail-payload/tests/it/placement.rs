@@ -33,43 +33,40 @@ fn a_task_create_needs_a_placement_that_is_an_object() {
         decoded(EntityType::Task, OpKind::Create, r#"{"fields":{}}"#),
         Err(Error::MissingMember("placement"))
     );
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(
             EntityType::Task,
             OpKind::Create,
-            r#"{"fields":{},"placement":"TASK"}"#
+            r#"{"fields":{},"placement":"TASK"}"#,
         ),
-        Err(Error::WrongForm {
-            member: "placement",
-            expected: "an object"
-        })
+        "expected a JSON object",
     );
+}
+
+#[test]
+fn placement_is_not_an_array_of_members() {
+    let json = format!(r#"{{"fields":{{}},"placement":["TASK",null,"{}"]}}"#, id(2));
+    assert!(decoded(EntityType::Task, OpKind::Create, &json).is_err());
 }
 
 #[test]
 fn a_placement_needs_a_kind_a_parent_and_a_project() {
     let project = id(2);
-    for (placement, expected) in [
+    for (placement, member) in [
         (
             format!(r#"{{"parent":null,"project":"{project}"}}"#),
-            Error::MissingMember("kind"),
+            "kind",
         ),
         (
             format!(r#"{{"kind":"TASK","project":"{project}"}}"#),
-            Error::MissingMember("parent"),
+            "parent",
         ),
-        (
-            r#"{"kind":"TASK","parent":null}"#.to_owned(),
-            Error::MissingMember("project"),
-        ),
+        (r#"{"kind":"TASK","parent":null}"#.to_owned(), "project"),
     ] {
-        assert_eq!(
-            decoded(
-                EntityType::Task,
-                OpKind::Create,
-                &format!(r#"{{"fields":{{}},"placement":{placement}}}"#)
-            ),
-            Err(expected)
+        let json = format!(r#"{{"fields":{{}},"placement":{placement}}}"#);
+        crate::support::assert_wire_error(
+            decoded(EntityType::Task, OpKind::Create, &json),
+            &format!("missing field `{member}`"),
         );
     }
 }
@@ -77,38 +74,26 @@ fn a_placement_needs_a_kind_a_parent_and_a_project() {
 #[test]
 fn a_placement_with_members_of_the_wrong_form_is_corrupt() {
     let project = id(2);
-    for (placement, expected) in [
-        (
-            format!(r#"{{"kind":1,"parent":null,"project":"{project}"}}"#),
-            Error::WrongForm {
-                member: "kind",
-                expected: "a string",
-            },
-        ),
-        (
-            format!(r#"{{"kind":"TASK","parent":"k3x9","project":"{project}"}}"#),
-            Error::WrongForm {
-                member: "parent",
-                expected: "an ID or null",
-            },
-        ),
-        (
-            r#"{"kind":"TASK","parent":null,"project":null}"#.to_owned(),
-            Error::WrongForm {
-                member: "project",
-                expected: "an ID",
-            },
-        ),
+    for placement in [
+        format!(r#"{{"kind":1,"parent":null,"project":"{project}"}}"#),
+        r#"{"kind":"TASK","parent":null,"project":null}"#.to_owned(),
     ] {
-        assert_eq!(
-            decoded(
-                EntityType::Task,
-                OpKind::Create,
-                &format!(r#"{{"fields":{{}},"placement":{placement}}}"#)
-            ),
-            Err(expected)
+        let json = format!(r#"{{"fields":{{}},"placement":{placement}}}"#);
+        crate::support::assert_wire_error(
+            decoded(EntityType::Task, OpKind::Create, &json),
+            "expected a string",
         );
     }
+    let json = format!(
+        r#"{{"fields":{{}},"placement":{{"kind":"TASK","parent":"k3x9","project":"{project}"}}}}"#
+    );
+    assert_eq!(
+        decoded(EntityType::Task, OpKind::Create, &json),
+        Err(Error::WrongForm {
+            member: "parent",
+            expected: "an ID or null",
+        })
+    );
 }
 
 #[test]
@@ -117,8 +102,8 @@ fn a_placement_with_an_unknown_member_is_corrupt() {
         r#"{{"fields":{{}},"placement":{{"kind":"TASK","parent":null,"project":"{}","rank":1}}}}"#,
         id(2)
     );
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Task, OpKind::Create, &json),
-        Err(Error::UnknownMember("rank".to_owned()))
+        "unknown field `rank`",
     );
 }

@@ -1,3 +1,4 @@
+use serde_json::value::RawValue;
 use trail_jcs::{Object, Value, canonicalize_object, parse_canonical};
 
 use crate::Error;
@@ -16,6 +17,17 @@ impl TryFrom<&Object> for CanonicalObject {
 }
 
 impl CanonicalObject {
+    pub(crate) fn from_member(value: &RawValue) -> Result<Self, Error> {
+        let json = value.get();
+        if !json.starts_with('{') {
+            return Err(Error::WrongForm {
+                member: "payload",
+                expected: "an object",
+            });
+        }
+        Ok(Self(json.as_bytes().to_vec()))
+    }
+
     /// Takes bytes that are the canonical serialization of a JSON object.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         match parse_canonical(bytes)? {

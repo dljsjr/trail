@@ -162,17 +162,17 @@ fn a_resolve_with_a_value_has_exactly_one_target() {
 
 #[test]
 fn a_resolve_needs_parents_and_targets() {
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(
             EntityType::Task,
             OpKind::Resolve,
-            &format!(r#"{{"targets":[{}]}}"#, target("body"))
+            &format!(r#"{{"targets":[{}]}}"#, target("body")),
         ),
-        Err(Error::MissingMember("parents"))
+        "missing field `parents`",
     );
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Task, OpKind::Resolve, r#"{"parents":[]}"#),
-        Err(Error::MissingMember("targets"))
+        "missing field `targets`",
     );
     assert_eq!(
         decoded(EntityType::Task, OpKind::Resolve, &json("", &[], None)),
@@ -196,9 +196,9 @@ fn resolve_parents_are_a_set_of_ids() {
 #[test]
 fn a_resolve_with_an_unknown_member_is_corrupt() {
     let json = json("", &[target("body")], None).replacen('{', r#"{"why":"x","#, 1);
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Task, OpKind::Resolve, &json),
-        Err(Error::UnknownMember("why".to_owned()))
+        "unknown field `why`",
     );
 }
 

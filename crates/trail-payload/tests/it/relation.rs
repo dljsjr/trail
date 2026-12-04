@@ -50,17 +50,17 @@ fn a_relation_type_that_format_1_does_not_define_is_accepted() {
 #[test]
 fn a_relation_needs_a_type_and_a_peer() {
     for kind in [OpKind::AddRelation, OpKind::RemoveRelation] {
-        assert_eq!(
+        crate::support::assert_wire_error(
             decoded(
                 EntityType::Task,
                 kind.clone(),
-                &format!(r#"{{"peer":"{}"}}"#, id(4))
+                &format!(r#"{{"peer":"{}"}}"#, id(4)),
             ),
-            Err(Error::MissingMember("relation"))
+            "missing field `relation`",
         );
-        assert_eq!(
+        crate::support::assert_wire_error(
             decoded(EntityType::Task, kind, r#"{"relation":"related"}"#),
-            Err(Error::MissingMember("peer"))
+            "missing field `peer`",
         );
     }
 }
@@ -90,8 +90,8 @@ fn a_relation_with_a_type_that_is_not_a_name_or_a_peer_that_is_not_an_id_is_corr
 #[test]
 fn a_relation_with_an_unknown_member_is_corrupt() {
     let with_weight = format!(r#"{{"relation":"related","peer":"{}","weight":2}}"#, id(4));
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Task, OpKind::AddRelation, &with_weight),
-        Err(Error::UnknownMember("weight".to_owned()))
+        "unknown field `weight`",
     );
 }

@@ -55,13 +55,13 @@ fn set_field_null_is_a_value_that_removes_the_field() {
 
 #[test]
 fn set_field_needs_a_field_and_a_value() {
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Task, OpKind::SetField, r#"{"value":1}"#),
-        Err(Error::MissingMember("field"))
+        "missing field `field`",
     );
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(EntityType::Task, OpKind::SetField, r#"{"field":"status"}"#),
-        Err(Error::MissingMember("value"))
+        "missing field `value`",
     );
 }
 
@@ -97,16 +97,13 @@ fn set_field_with_a_field_name_that_is_not_allowed_is_corrupt() {
             "{field}"
         );
     }
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(
             EntityType::Task,
             OpKind::SetField,
-            r#"{"field":7,"value":1}"#
+            r#"{"field":7,"value":1}"#,
         ),
-        Err(Error::WrongForm {
-            member: "field",
-            expected: "a field name"
-        })
+        "expected a string",
     );
 }
 
@@ -119,12 +116,12 @@ fn set_field_accepts_the_longest_field_name() {
 
 #[test]
 fn set_field_with_an_unknown_member_is_corrupt() {
-    assert_eq!(
+    crate::support::assert_wire_error(
         decoded(
             EntityType::Task,
             OpKind::SetField,
-            r#"{"field":"status","value":1,"unit":"x"}"#
+            r#"{"field":"status","value":1,"unit":"x"}"#,
         ),
-        Err(Error::UnknownMember("unit".to_owned()))
+        "unknown field `unit`",
     );
 }

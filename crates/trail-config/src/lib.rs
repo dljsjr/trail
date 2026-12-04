@@ -1,3 +1,4 @@
+use serde::{Deserialize, de::IgnoredAny};
 use trail_jcs::{Number, Object, Value, canonicalize_object, parse_canonical};
 use trail_layout::RemoteName;
 use trail_nonce::Nonce;
@@ -87,6 +88,15 @@ pub struct Config {
     pub store: Nonce,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wire {
+    #[serde(rename = "format")]
+    _format: IgnoredAny,
+    min_key_length: u64,
+    store: String,
+}
+
 impl Config {
     pub fn encode(self) -> Vec<u8> {
         let integer = |n| Value::Number(Number::from_safe_integer(n).unwrap());
@@ -117,23 +127,12 @@ impl Config {
             Some(newer) if newer > FORMAT => return Err(Error::NewerFormat(newer)),
             _ => return Err(Error::Member("format")),
         }
-        let Some(Value::Number(length)) = object.get("min_key_length") else {
-            return Err(Error::Member("min_key_length"));
-        };
-        let min_key_length = length
-            .as_safe_integer()
-            .and_then(|value| u8::try_from(value).ok())
-            .ok_or(KeyLengthError)?;
-        let min_key_length = MinKeyLength::try_from(min_key_length)?;
-        let Some(Value::String(store)) = object.get("store") else {
-            return Err(Error::Member("store"));
-        };
-        if object.iter().count() != 3 {
-            return Err(Error::ExtraMember);
-        }
+        let wire = serde_json::from_slice::<Wire>(json).map_err(trail_jcs::Error::Decode)?;
+        let min_key_length =
+            MinKeyLength::try_from(u8::try_from(wire.min_key_length).map_err(|_| KeyLengthError)?)?;
         Ok(Self {
             min_key_length,
-            store: store.parse()?,
+            store: wire.store.parse()?,
         })
     }
 }
@@ -148,8 +147,6 @@ pub enum Error {
     Object,
     #[error("config.json was written by a newer version of Trail (format {0})")]
     NewerFormat(u64),
-    #[error("config.json has an unknown key")]
-    ExtraMember,
     #[error("Key `{0}` in config.json is missing or not valid")]
     Member(&'static str),
     #[error("Key `store` in config.json isn't valid")]
