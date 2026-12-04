@@ -112,7 +112,9 @@ fn updates_fields_and_body_and_runs_workflow() {
         body: Some("one\ntwo\n".parse().unwrap()),
         ..Changes::default()
     };
-    let edited = session.task_update(&reference, changes).unwrap();
+    let edited = session
+        .task_update(&reference, changes, Default::default())
+        .unwrap();
     assert_eq!(edited.title.as_str(), "Updated");
     assert_eq!(edited.priority.as_str(), "HIGH");
     assert_eq!(edited.assignee.id, trail_schema::UNASSIGNED);

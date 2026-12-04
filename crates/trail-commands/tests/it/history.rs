@@ -114,6 +114,7 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
                 priority: Some(Schema::format_1().parse_task_priority("HIGH").unwrap()),
                 ..Changes::default()
             },
+            Default::default(),
         )
         .unwrap();
 

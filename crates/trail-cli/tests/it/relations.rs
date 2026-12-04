@@ -118,3 +118,71 @@ fn create_refuses_two_spellings_of_the_same_peer_without_a_write() {
     assert_eq!(tip(&trail), before);
     assert_no_local_identity(&trail);
 }
+
+#[test]
+fn update_replaces_only_the_named_sets_and_records_only_changed_peers() {
+    let trail = board();
+    let keep = create(&trail, "Keep");
+    let remove = create(&trail, "Remove");
+    let add = create(&trail, "Add");
+    let original = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Original",
+        "--blocked-by",
+        &format!("{},{}", id(&remove), id(&keep)),
+        "--related",
+        id(&remove),
+    ]);
+    let target = key(&original);
+    let [keep, remove, add] = [&keep, &remove, &add].map(|peer| show(&trail, peer));
+    let (keep, remove, add) = (key(&keep), key(&remove), key(&add));
+    let history_before = trail.json(&["task", "history", target]);
+    let before = tip(&trail);
+
+    let updated = trail.json(&[
+        "task",
+        "update",
+        target,
+        "--title",
+        "Updated",
+        "--blocked-by",
+        &format!("{keep},{add}"),
+        "--depends-on",
+        remove,
+    ]);
+
+    let mut blockers = [keep, add];
+    blockers.sort_unstable();
+    assert_eq!(updated["blocked_by"], json!(blockers));
+    assert_eq!(updated["depends_on"], json!([remove]));
+    assert_eq!(updated["related"], json!([remove]));
+    assert_eq!(updated["title"], "Updated");
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data^"]), before);
+    let history = trail.json(&["task", "history", target]);
+    let (old, edits) = history
+        .as_array()
+        .unwrap()
+        .split_at(history_before.as_array().unwrap().len());
+    assert_eq!(json!(old), history_before);
+    let mut changes: Vec<_> = edits
+        .iter()
+        .map(|entry| (entry["op"].as_str().unwrap(), entry["set"].clone()))
+        .collect();
+    changes.sort_by_key(|(_, set)| set.to_string());
+    assert_eq!(
+        changes,
+        [
+            ("add_relation", json!({"blocked_by": {"added": add}})),
+            (
+                "remove_relation",
+                json!({"blocked_by": {"removed": remove}})
+            ),
+            ("add_relation", json!({"depends_on": {"added": remove}})),
+            ("set_field", json!({"title": "Updated"})),
+        ]
+    );
+}

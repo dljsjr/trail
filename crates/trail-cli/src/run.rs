@@ -115,6 +115,7 @@ fn task(
             assignee,
             unassign,
             description,
+            relations,
         } => {
             let changes = Changes {
                 title,
@@ -127,7 +128,10 @@ fn task(
                 },
                 body: description,
             };
-            format.task(&session.task_update(&task, changes)?, session.schema())
+            format.task(
+                &session.task_update(&task, changes, relations.into())?,
+                session.schema(),
+            )
         }
         TaskCommand::Pickup { task } => format.task(&session.task_pickup(&task)?, session.schema()),
         TaskCommand::Complete { task, resolution } => {

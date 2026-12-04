@@ -52,7 +52,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             let create = draft.create(schema, project, parent, author)?;
             Ok(Command {
                 ty: EntityType::Task,
-                change: Change::Create(create, relations.additions(state, schema)?),
+                change: Change::Create(create, relations.plan(state, schema, None)?),
                 message: "Create task",
             })
         })?;
@@ -63,8 +63,9 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         &mut self,
         task: &TaskRef,
         changes: Changes<Assignee>,
+        relations: TaskRelations,
     ) -> Result<TaskView, Error> {
-        self.task_edit(task, "Update task", |state, _| {
+        self.task_edit(task, "Update task", relations, |state, _| {
             let Changes {
                 title,
                 status,
@@ -86,7 +87,12 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     pub fn task_pickup(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        self.task_edit(task, "Pick up task", |_, author| Ok(Edit::Pickup(author)))
+        self.task_edit(
+            task,
+            "Pick up task",
+            TaskRelations::default(),
+            |_, author| Ok(Edit::Pickup(author)),
+        )
     }
 
     pub fn task_complete(
@@ -94,17 +100,22 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         task: &TaskRef,
         resolution: TaskResolution,
     ) -> Result<TaskView, Error> {
-        self.task_edit(task, "Complete task", |_, _| Ok(Edit::Complete(resolution)))
+        self.task_edit(task, "Complete task", TaskRelations::default(), |_, _| {
+            Ok(Edit::Complete(resolution))
+        })
     }
 
     pub fn task_reopen(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        self.task_edit(task, "Reopen task", |_, _| Ok(Edit::Reopen))
+        self.task_edit(task, "Reopen task", TaskRelations::default(), |_, _| {
+            Ok(Edit::Reopen)
+        })
     }
 
     fn task_edit(
         &mut self,
         task: &TaskRef,
         message: &'static str,
+        relations: TaskRelations,
         edit: impl FnOnce(&State, EntityId) -> Result<Edit, Error>,
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
@@ -112,7 +123,8 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             let read = state.task(id).ok_or(Error::Unlisted(id))?;
             let edit = edit(state, author)?;
             let task = &read.entity;
-            let assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
+            let mut assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
+            assignments.extend(relations.plan(state, schema, Some(task))?);
             task_command(read.into(), assignments, message)
         })?;
         take_task(view, id)

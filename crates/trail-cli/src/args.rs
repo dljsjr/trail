@@ -150,6 +150,8 @@ pub enum TaskCommand {
         /// The new task description
         #[arg(long = "desc")]
         description: Option<Body>,
+        #[command(flatten)]
+        relations: RelationArgs,
     },
     /// Start a task and assign it to you
     Pickup {
