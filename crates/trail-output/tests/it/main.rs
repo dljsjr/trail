@@ -3,12 +3,9 @@ mod history;
 mod projects;
 mod tasks;
 
-use std::collections::BTreeMap;
-
 use trail_commands::{Label, ProjectView, TaskView};
 use trail_id::EntityId;
-use trail_jcs::Value;
-use trail_payload::FieldName;
+use trail_schema::Schema;
 
 pub const TASK_ID: &str = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
 pub const USER_ID: &str = "zyxwvtsrqpnmkjhgfedcba9876543210zyxwvtsrqpnmkjhgfed0";
@@ -17,57 +14,49 @@ pub fn id(text: &str) -> EntityId {
     text.parse().unwrap()
 }
 
-fn fields(pairs: &[(&str, &str)]) -> BTreeMap<FieldName, Value> {
-    pairs
-        .iter()
-        .map(|(name, value)| (name.parse().unwrap(), Value::String((*value).into())))
-        .collect()
-}
-
 pub fn task() -> TaskView {
+    let schema = Schema::format_1();
     TaskView {
         id: id(TASK_ID),
         key: "APP-abcd".into(),
-        project: Some(Label {
+        project: Label {
             id: id(USER_ID),
             name: Some("APP".into()),
-        }),
-        kind: Some("TASK".into()),
+        },
+        kind: schema.parse_task_kind("task").unwrap(),
         parent: None,
-        assignee: Some(Label {
+        title: "First task".parse().unwrap(),
+        status: schema.parse_task_status("in progress").unwrap(),
+        priority: schema.parse_task_priority("low").unwrap(),
+        resolution: None,
+        assignee: Label {
             id: id(USER_ID),
             name: Some("Test User".into()),
-        }),
-        reporter: Some(Label {
+        },
+        reporter: Label {
             id: id(USER_ID),
             name: None,
-        }),
-        fields: fields(&[
-            ("title", "First task"),
-            ("status", "IN PROGRESS"),
-            ("priority", "LOW"),
-        ]),
+        },
+        legacy_key: None,
         body: "Body text\nsecond line\n".into(),
         relations: vec![],
         conflicts: vec![],
-        created_at: Some(1_796_000_000_123_u64.try_into().unwrap()),
-        updated_at: Some(1_796_000_060_000_u64.try_into().unwrap()),
+        created_at: 1_796_000_000_123_u64.try_into().unwrap(),
+        updated_at: 1_796_000_060_000_u64.try_into().unwrap(),
     }
 }
 
 pub fn project() -> ProjectView {
     ProjectView {
         id: id(USER_ID),
-        key: Some("APP".parse().unwrap()),
-        fields: fields(&[
-            ("key", "APP"),
-            ("name", "App"),
-            ("description", "Test project"),
-            ("when_to_read", "Tests"),
-        ]),
+        key: "APP".parse().unwrap(),
+        name: "App".parse().unwrap(),
+        description: Some("Test project".parse().unwrap()),
+        when_to_read: Some("Tests".parse().unwrap()),
+        status: None,
         body: String::new(),
         conflicts: vec![],
-        created_at: Some(1_796_000_000_123_u64.try_into().unwrap()),
-        updated_at: Some(1_796_000_000_123_u64.try_into().unwrap()),
+        created_at: 1_796_000_000_123_u64.try_into().unwrap(),
+        updated_at: 1_796_000_000_123_u64.try_into().unwrap(),
     }
 }

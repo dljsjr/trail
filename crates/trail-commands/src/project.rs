@@ -1,12 +1,18 @@
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 
-use crate::{Error, IdentityConfig, ProjectView, Session, TaskFiles, state::State, write};
+use crate::{
+    Error, IdentityConfig, ProjectView, Session, StoreView, TaskFiles, state::State, write,
+};
 
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
         let (id, view) = self.write(|state, _, _| {
-            if state.project_keys.values().any(|key| key == draft.key()) {
+            if state
+                .projects
+                .values()
+                .any(|read| read.entity.key == *draft.key())
+            {
                 return Err(Error::DuplicateProject(draft.key().clone()));
             }
             Ok(write::Command {
@@ -15,21 +21,12 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
                 message: "Create project",
             })
         })?;
-        Ok(view
-            .projects
-            .into_iter()
-            .find(|project| project.id == id)
-            .expect("new project is in the view"))
+        take_project(view, id)
     }
 
     pub fn project_list(&mut self) -> Result<Vec<ProjectView>, Error> {
-        let mut projects = self.read(None, None)?.view().projects;
-        projects.sort_by(|a, b| {
-            a.key
-                .as_ref()
-                .map(ProjectKey::as_str)
-                .cmp(&b.key.as_ref().map(ProjectKey::as_str))
-        });
+        let mut projects = self.read(None, None)?.view()?.projects;
+        projects.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
         Ok(projects)
     }
 
@@ -37,20 +34,22 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let state = State::read(&self.store, &self.schema)?;
         let id = resolve_project(&state, key)?;
         let state = self.read(Some(id), Some(state))?;
-        Ok(state
-            .view()
-            .projects
-            .into_iter()
-            .find(|project| project.id == id)
-            .expect("resolved project is in the view"))
+        take_project(state.view()?, id)
     }
+}
+
+fn take_project(view: StoreView, id: EntityId) -> Result<ProjectView, Error> {
+    view.projects
+        .into_iter()
+        .find(|project| project.id == id)
+        .ok_or(Error::Unlisted(id))
 }
 
 pub(crate) fn resolve_project(state: &State, key: &ProjectKey) -> Result<EntityId, Error> {
     let mut matches = state
-        .project_keys
+        .projects
         .iter()
-        .filter_map(|(&id, candidate)| (candidate == key).then_some(id));
+        .filter_map(|(&id, read)| (read.entity.key == *key).then_some(id));
     let id = matches
         .next()
         .ok_or_else(|| Error::ProjectNotFound(key.clone()))?;

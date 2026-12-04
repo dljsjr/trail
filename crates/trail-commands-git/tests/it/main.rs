@@ -50,7 +50,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
                 },
             )
             .unwrap();
-        assert_eq!(task.reporter.unwrap().id, identity);
+        assert_eq!(task.reporter.id, identity);
         assert_eq!(
             trail_git_config::identity(&checked(path)).unwrap(),
             Some(identity)

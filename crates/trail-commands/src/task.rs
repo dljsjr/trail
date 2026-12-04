@@ -1,16 +1,15 @@
 use trail_id::EntityId;
 use trail_identity_labels::Unresolved;
-use trail_jcs::Value;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_op::EntityType;
 use trail_payload::Assignment;
-use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED, fields};
-use trail_task::{Changes, Draft, Edit};
+use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
+use trail_task::{Changes, Draft, Edit, Parent};
 
 use crate::{
     Error, IdentityConfig, Label, Session, StoreView, TaskFiles, TaskView,
     project::resolve_project,
-    state::{Entity, State},
+    state::{Previous, State},
     write::{Change, Command},
 };
 
@@ -39,12 +38,12 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             let parent = parent
                 .map(|reference| {
                     let id = resolve_task(state, reference)?;
-                    let placement = state.tasks[&id]
-                        .projection
-                        .placement
-                        .as_ref()
-                        .ok_or(Error::ParentPlacement(id))?;
-                    Ok::<_, Error>((id, placement))
+                    let task = &state.tasks.get(&id).ok_or(Error::Unlisted(id))?.entity;
+                    Ok::<_, Error>(Parent {
+                        id,
+                        project: task.placement.project,
+                        kind: &task.placement.kind,
+                    })
                 })
                 .transpose()?;
             let create = draft.create(schema, project, parent, author)?;
@@ -54,7 +53,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
                 message: "Create task",
             })
         })?;
-        Ok(take_task(view, id))
+        take_task(view, id)
     }
 
     pub fn task_update(
@@ -107,14 +106,13 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
             let id = resolve_task(state, task)?;
-            let task = state
-                .tasks
-                .get(&id)
-                .ok_or_else(|| trail_keys::ResolveError::NotFound(task.as_str().to_owned()))?;
+            let read = state.tasks.get(&id).ok_or(Error::Unlisted(id))?;
             let edit = edit(state, author)?;
-            task_command(task, edit.plan(schema, &task.projection.fields)?, message)
+            let task = &read.entity;
+            let assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
+            task_command(read.into(), assignments, message)
         })?;
-        Ok(take_task(view, id))
+        take_task(view, id)
     }
 
     pub(crate) fn read_task(&mut self, task: &TaskRef) -> Result<(State, EntityId), Error> {
@@ -125,7 +123,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
 
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
         let (state, id) = self.read_task(task)?;
-        Ok(take_task(state.view(), id))
+        take_task(state.view()?, id)
     }
 
     pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
@@ -134,20 +132,13 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             .parent
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
-        let mut tasks = state.view().tasks;
+        let mut tasks = state.view()?.tasks;
         tasks.retain(|task| {
-            filter.project.is_none_or(|key| {
-                task.project
-                    .as_ref()
-                    .and_then(|project| state.project_keys.get(&project.id))
-                    == Some(key)
-            }) && filter.status.is_none_or(|wanted| {
-                task.fields
-                    .get(&fields::STATUS)
-                    .and_then(Value::as_str)
-                    .and_then(|word| self.schema.stored_task_status(word))
-                    == Some(wanted)
-            }) && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
+            filter
+                .project
+                .is_none_or(|key| state.project_key(task.project.id) == Some(key))
+                && filter.status.is_none_or(|wanted| task.status == *wanted)
+                && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         });
         tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
         Ok(tasks)
@@ -180,15 +171,15 @@ pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityI
     Ok(DisplayKeys::new(&state.key_entries(), state.min_key_length()).resolve_task(reference)?)
 }
 
-fn take_task(view: StoreView, id: EntityId) -> TaskView {
+fn take_task(view: StoreView, id: EntityId) -> Result<TaskView, Error> {
     view.tasks
         .into_iter()
         .find(|task| task.id == id)
-        .expect("resolved task is in the view")
+        .ok_or(Error::Unlisted(id))
 }
 
 fn task_command<'a>(
-    previous: &'a Entity,
+    previous: Previous<'a>,
     assignments: Vec<Assignment>,
     message: &'static str,
 ) -> Result<Command<'a>, Error> {

@@ -247,12 +247,13 @@ fn reads_valid_references_to_missing_entities() {
         .unwrap();
 
     assert_eq!(view.key, task.to_string());
-    assert_eq!(
-        view.fields[&"status".parse().unwrap()],
-        Value::String("NEEDS REVIEW".into())
-    );
-    for label in [view.project, view.parent, view.assignee, view.reporter] {
-        let label = label.unwrap();
+    assert_eq!(view.status.as_str(), "NEEDS REVIEW");
+    for label in [
+        view.project,
+        view.parent.unwrap(),
+        view.assignee,
+        view.reporter,
+    ] {
         assert_eq!(label.full(), missing.to_string());
         assert!(label.name.is_none());
     }

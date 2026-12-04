@@ -16,16 +16,12 @@ use trail_commands::{
 use trail_file_manifest::{Manifest, ManifestFile};
 use trail_files::TaskDirectory;
 use trail_id::EntityId;
-use trail_jcs::Value;
 use trail_layout::Tips;
+use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_testkit::Fixture;
 
 pub fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
-}
-
-pub fn text(value: &str) -> Value {
-    Value::String(value.to_owned())
 }
 
 pub const CREATED: u64 = 1_795_737_600_000;
@@ -41,40 +37,47 @@ pub fn project_label(key: &str, id_prefix: &str) -> Label {
 /// A task in project `APP` (id `p`) whose id starts with `id_prefix` and whose
 /// display key is `key`.
 pub fn task(key: &str, id_prefix: &str, title: &str) -> TaskView {
+    let schema = Schema::format_1();
+    let nobody = Label {
+        id: UNASSIGNED,
+        name: Some(UNASSIGNED_NAME.to_owned()),
+    };
     TaskView {
         id: id(id_prefix),
         key: key.to_owned(),
-        project: Some(project_label("APP", "p")),
-        kind: Some("TASK".to_owned()),
+        project: project_label("APP", "p"),
+        kind: schema.parse_task_kind("task").unwrap(),
         parent: None,
-        assignee: None,
-        reporter: None,
-        fields: [
-            ("title".parse().unwrap(), text(title)),
-            ("status".parse().unwrap(), text("NOT STARTED")),
-        ]
-        .into(),
+        title: title.parse().unwrap(),
+        status: schema.parse_task_status("not started").unwrap(),
+        priority: schema.parse_task_priority("medium").unwrap(),
+        resolution: None,
+        assignee: nobody,
+        reporter: Label {
+            id: id("r"),
+            name: Some("Reporter".to_owned()),
+        },
+        legacy_key: None,
         body: String::new(),
         relations: vec![],
         conflicts: vec![],
-        created_at: Some(CREATED.try_into().unwrap()),
-        updated_at: Some(UPDATED.try_into().unwrap()),
+        created_at: CREATED.try_into().unwrap(),
+        updated_at: UPDATED.try_into().unwrap(),
     }
 }
 
 pub fn project(key: &str, id_prefix: &str) -> ProjectView {
     ProjectView {
         id: id(id_prefix),
-        key: Some(key.parse().unwrap()),
-        fields: [
-            ("key".parse().unwrap(), text(key)),
-            ("name".parse().unwrap(), text("Application")),
-        ]
-        .into(),
+        key: key.parse().unwrap(),
+        name: "Application".parse().unwrap(),
+        description: None,
+        when_to_read: None,
+        status: None,
         body: String::new(),
         conflicts: vec![],
-        created_at: Some(CREATED.try_into().unwrap()),
-        updated_at: Some(UPDATED.try_into().unwrap()),
+        created_at: CREATED.try_into().unwrap(),
+        updated_at: UPDATED.try_into().unwrap(),
     }
 }
 

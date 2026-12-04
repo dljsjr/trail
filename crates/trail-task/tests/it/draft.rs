@@ -1,11 +1,15 @@
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_payload::Placement;
-use trail_schema::{Schema, UNASSIGNED};
-use trail_task::{Draft, Error};
+use trail_schema::{Schema, TaskKind, UNASSIGNED};
+use trail_task::{Draft, Error, Parent};
 
 fn id(symbol: &str) -> EntityId {
     format!("{symbol:0<52}").parse().unwrap()
+}
+
+fn under(id: EntityId, project: EntityId, kind: &TaskKind) -> Parent<'_> {
+    Parent { id, project, kind }
 }
 
 fn draft() -> Draft {
@@ -52,14 +56,15 @@ fn places_a_subtask_under_a_task_or_bug_in_the_same_project() {
     let parent = id("b");
     let reporter = id("c");
     let schema = Schema::format_1();
-    let placement = Placement {
-        project,
-        kind: "BUG".into(),
-        parent: None,
-    };
+    let bug = schema.parse_task_kind("bug").unwrap();
 
     let create = draft()
-        .create(&schema, project, Some((parent, &placement)), reporter)
+        .create(
+            &schema,
+            project,
+            Some(under(parent, project, &bug)),
+            reporter,
+        )
         .unwrap();
     assert_eq!(
         create.placement,
@@ -77,11 +82,7 @@ fn refuses_subtasks_without_parents_and_top_level_kinds_with_parents() {
     let parent = id("b");
     let reporter = id("c");
     let schema = Schema::format_1();
-    let placement = Placement {
-        project,
-        kind: "TASK".into(),
-        parent: None,
-    };
+    let kind = schema.parse_task_kind("task").unwrap();
 
     let subtask = Draft {
         kind: Some(schema.parse_task_kind("SUBTASK").unwrap()),
@@ -97,7 +98,12 @@ fn refuses_subtasks_without_parents_and_top_level_kinds_with_parents() {
         ..draft()
     };
     assert_eq!(
-        task.create(&schema, project, Some((parent, &placement)), reporter),
+        task.create(
+            &schema,
+            project,
+            Some(under(parent, project, &kind)),
+            reporter
+        ),
         Err(Error::ParentForbidden)
     );
 }
@@ -108,23 +114,25 @@ fn refuses_a_parent_in_another_project_or_a_subtask_parent() {
     let parent = id("b");
     let reporter = id("c");
     let schema = Schema::format_1();
-    let other_project = Placement {
-        project: id("d"),
-        kind: "TASK".into(),
-        parent: None,
-    };
-    let subtask = Placement {
-        project,
-        kind: "SUBTASK".into(),
-        parent: Some(id("e")),
-    };
+    let task = schema.parse_task_kind("task").unwrap();
+    let subtask = schema.parse_task_kind("subtask").unwrap();
 
     assert_eq!(
-        draft().create(&schema, project, Some((parent, &other_project)), reporter),
+        draft().create(
+            &schema,
+            project,
+            Some(under(parent, id("d"), &task)),
+            reporter
+        ),
         Err(Error::ParentProject)
     );
     assert_eq!(
-        draft().create(&schema, project, Some((parent, &subtask)), reporter),
+        draft().create(
+            &schema,
+            project,
+            Some(under(parent, project, &subtask)),
+            reporter
+        ),
         Err(Error::ParentKind)
     );
 }

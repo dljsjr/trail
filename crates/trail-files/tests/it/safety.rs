@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use trail_commands::TaskFiles;
 
-use crate::{Checkout, set_modified, store_view, task, text};
+use crate::{Checkout, set_modified, store_view, task};
 
 const TASK_FILE: &str = "APP/APP-abcd.md";
 
@@ -21,7 +21,7 @@ fn checkout_with_task_files() -> (Checkout, PathBuf) {
 
 fn moved() -> trail_commands::StoreView {
     let mut task = task("APP-abcd", "abcd", "First");
-    task.fields.insert("title".parse().unwrap(), text("Moved"));
+    task.title = "Moved".parse().unwrap();
     store_view(vec![task], vec![])
 }
 

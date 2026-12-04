@@ -1,11 +1,11 @@
-use std::collections::BTreeMap;
-
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
-use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_layout::Tips;
-use trail_payload::{FieldName, RelationType};
+use trail_one_line::{OneLine, Title};
+use trail_op::Timestamp;
+use trail_payload::RelationType;
+use trail_schema::{ProjectStatus, TaskKind, TaskPriority, TaskResolution, TaskStatus};
 
 use crate::ConflictView;
 
@@ -31,28 +31,35 @@ pub struct RelationView {
 pub struct TaskView {
     pub id: EntityId,
     pub key: String,
-    pub project: Option<Label>,
-    pub kind: Option<String>,
+    pub project: Label,
+    pub kind: TaskKind,
     pub parent: Option<Label>,
-    pub assignee: Option<Label>,
-    pub reporter: Option<Label>,
-    pub fields: BTreeMap<FieldName, Value>,
+    pub title: Title,
+    pub status: TaskStatus,
+    pub priority: TaskPriority,
+    pub resolution: Option<TaskResolution>,
+    pub assignee: Label,
+    pub reporter: Label,
+    pub legacy_key: Option<String>,
     pub body: String,
     pub relations: Vec<RelationView>,
     pub conflicts: Vec<ConflictView>,
-    pub created_at: Option<trail_op::Timestamp>,
-    pub updated_at: Option<trail_op::Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectView {
     pub id: EntityId,
-    pub key: Option<ProjectKey>,
-    pub fields: BTreeMap<FieldName, Value>,
+    pub key: ProjectKey,
+    pub name: OneLine,
+    pub description: Option<OneLine>,
+    pub when_to_read: Option<OneLine>,
+    pub status: Option<ProjectStatus>,
     pub body: String,
     pub conflicts: Vec<ConflictView>,
-    pub created_at: Option<trail_op::Timestamp>,
-    pub updated_at: Option<trail_op::Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq)]

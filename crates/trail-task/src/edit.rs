@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_one_line::Title;
@@ -38,13 +36,16 @@ pub enum Edit {
 }
 
 impl Edit {
+    /// The assignments that make the edit to a task that now has `status` and
+    /// `resolution`.
     pub fn plan(
         self,
         schema: &Schema,
-        fields: &BTreeMap<FieldName, Value>,
+        status: &TaskStatus,
+        resolution: Option<&TaskResolution>,
     ) -> Result<Vec<Assignment>, Error> {
         let mut patch = Vec::new();
-        let (changes, resolution) = match self {
+        let (changes, requested) = match self {
             Self::Update(changes) => (changes, None),
             Self::Pickup(author) => (
                 Changes {
@@ -70,7 +71,7 @@ impl Edit {
             ),
         };
         if let Some(status) = changes.status {
-            if let Some(resolution) = resolution {
+            if let Some(resolution) = requested {
                 patch.push(set_text(fields::RESOLUTION, resolution.as_str()));
             }
             patch.push(set_text(fields::STATUS, status.as_str()));
@@ -87,28 +88,34 @@ impl Edit {
         if let Some(body) = changes.body {
             patch.push(Assignment::Body(body.0));
         }
-        if let Some(clear) = plan_resolution_change(schema, |key| fields.get(key), &patch)? {
+        if let Some(clear) = plan_resolution_change(schema, status, resolution, &patch)? {
             patch.insert(0, clear);
         }
         Ok(patch)
     }
 }
 
-/// Checks the requested status and resolution, and returns an implicit clear
-/// when a status change leaves the task open without requesting a resolution.
-pub fn plan_resolution_change<'a>(
+/// Checks the requested status and resolution against what the task has now,
+/// and returns an implicit clear when a status change leaves the task open
+/// without requesting a resolution.
+pub fn plan_resolution_change(
     schema: &Schema,
-    current: impl Fn(&FieldName) -> Option<&'a Value>,
+    status: &TaskStatus,
+    resolution: Option<&TaskResolution>,
     changes: &[Assignment],
 ) -> Result<Option<Assignment>, Error> {
     let (mut requested_status, mut requested_resolution) = (None, None);
     for change in changes {
         match change {
             Assignment::Field { field, value } if field == &fields::STATUS => {
-                requested_status = Some(value)
+                requested_status = Some(read_new(field, value, |word| {
+                    schema.stored_task_status(word)
+                })?);
             }
             Assignment::Field { field, value } if field == &fields::RESOLUTION => {
-                requested_resolution = Some(Some(value))
+                requested_resolution = Some(Some(read_new(field, value, |word| {
+                    schema.stored_task_resolution(word)
+                })?));
             }
             Assignment::UnsetField(field) if field == &fields::RESOLUTION => {
                 requested_resolution = Some(None)
@@ -119,12 +126,7 @@ pub fn plan_resolution_change<'a>(
     if requested_status.is_none() && requested_resolution.is_none() {
         return Ok(None);
     }
-    let status = requested_status
-        .or_else(|| current(&fields::STATUS))
-        .and_then(Value::as_str)
-        .and_then(|word| schema.stored_task_status(word));
-    let closed = status.is_some_and(|status| schema.is_closed(status));
-    let resolution = current(&fields::RESOLUTION);
+    let closed = schema.is_closed(requested_status.unwrap_or(status));
     let clear = requested_status.is_some()
         && !closed
         && requested_resolution.is_none()
@@ -132,13 +134,21 @@ pub fn plan_resolution_change<'a>(
     let next_resolution = if clear {
         None
     } else {
-        requested_resolution
-            .unwrap_or(resolution)
-            .and_then(Value::as_str)
-            .and_then(|word| schema.stored_task_resolution(word))
+        requested_resolution.unwrap_or(resolution)
     };
     check_resolution(closed, next_resolution)?;
     Ok(clear.then_some(Assignment::UnsetField(fields::RESOLUTION)))
+}
+
+fn read_new<'a, T>(
+    field: &FieldName,
+    value: &Value,
+    read: impl FnOnce(&str) -> Option<&'a T>,
+) -> Result<&'a T, Error> {
+    value
+        .as_str()
+        .and_then(read)
+        .ok_or_else(|| Error::UnreadableChange(field.clone()))
 }
 
 fn check_resolution(closed: bool, resolution: Option<&TaskResolution>) -> Result<(), Error> {

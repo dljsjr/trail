@@ -38,52 +38,18 @@ fn a_task_in_json_has_one_member_per_fact() {
 }
 
 #[test]
-fn a_task_in_json_shows_values_of_another_type_as_stored() {
+fn a_task_shown_in_json_has_its_empty_collections_and_empty_body() {
     let mut task = task();
-    task.fields
-        .insert("priority".parse().unwrap(), Stored::Bool(true));
-    task.fields.insert(
-        "resolution".parse().unwrap(),
-        Stored::Array(vec![Stored::Null]),
-    );
-    task.assignee = None;
-    task.parent = Some(trail_commands::Label {
-        id: crate::id(USER_ID),
-        name: Some("APP-ef01".into()),
-    });
-
-    let output = parse(&Format::Json.task(&task, &Schema::format_1()).unwrap());
-
-    assert_eq!(output["priority"], json!(true));
-    assert_eq!(output["resolution"], json!([null]));
-    assert_eq!(output.get("assignee"), None);
-    assert_eq!(output["parent"], json!("APP-ef01"));
-}
-
-#[test]
-fn a_task_in_json_leaves_out_each_single_value_that_it_doesnt_have() {
-    let mut task = task();
-    task.project = None;
-    task.kind = None;
-    task.assignee = None;
-    task.reporter = None;
-    task.created_at = None;
-    task.updated_at = None;
-    task.fields.clear();
     task.body = String::new();
 
-    assert_eq!(
-        parse(&Format::Json.task_show(&task, &Schema::format_1()).unwrap()),
-        json!({
-            "key": "APP-abcd",
-            "id": TASK_ID,
-            "body": "",
-            "blocked_by": [],
-            "depends_on": [],
-            "related": [],
-            "conflicts": [],
-        })
-    );
+    let output = parse(&Format::Json.task_show(&task, &Schema::format_1()).unwrap());
+
+    for key in ["blocked_by", "depends_on", "related", "conflicts"] {
+        assert_eq!(output[key], json!([]), "{key}");
+    }
+    assert_eq!(output["body"], json!(""));
+    assert_eq!(output.get("parent"), None);
+    assert_eq!(output.get("resolution"), None);
 }
 
 /// Peers in the order the store gives them, which isn't the order of their keys.
@@ -165,24 +131,19 @@ second line"
 }
 
 #[test]
-fn a_task_in_text_names_its_parent_and_resolution_and_omits_unset_facts() {
+fn a_task_in_text_names_its_parent_and_resolution() {
     let mut task = task();
-    task.assignee = None;
     task.body = String::new();
     task.parent = Some(trail_commands::Label {
         id: crate::id(USER_ID),
         name: Some("APP-ef01".into()),
     });
-    task.fields.insert(
-        "resolution".parse().unwrap(),
-        Stored::String("WONTFIX".into()),
-    );
+    task.resolution = Some(Schema::format_1().parse_task_resolution("wontfix").unwrap());
 
     let output = Format::Text.task(&task, &Schema::format_1()).unwrap();
 
     assert!(output.contains("\nParent:     APP-ef01\n"), "{output}");
     assert!(output.contains("\nResolution: WONTFIX\n"), "{output}");
-    assert!(!output.contains("Assignee"), "{output}");
     assert!(output.ends_with("Z"), "{output}");
 }
 
@@ -210,15 +171,11 @@ fn a_task_list_in_json_is_an_array_of_task_objects() {
 fn a_task_list_in_text_aligns_one_row_per_task() {
     let mut bug = task();
     bug.key = "APP-ef01".into();
-    bug.kind = Some("BUG".into());
-    bug.fields.insert(
-        "status".parse().unwrap(),
-        Stored::String("NOT STARTED".into()),
-    );
-    bug.fields
-        .insert("priority".parse().unwrap(), Stored::String("HIGH".into()));
-    bug.fields
-        .insert("title".parse().unwrap(), Stored::String("A bug".into()));
+    let schema = Schema::format_1();
+    bug.kind = schema.parse_task_kind("bug").unwrap();
+    bug.status = schema.parse_task_status("not started").unwrap();
+    bug.priority = schema.parse_task_priority("high").unwrap();
+    bug.title = "A bug".parse().unwrap();
 
     let output = Format::Text
         .tasks(&[task(), bug], &Schema::format_1())

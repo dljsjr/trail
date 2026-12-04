@@ -8,11 +8,11 @@ use trail_op::{EntityType, Source, Timestamp};
 use trail_payload::{
     Assignment, ConflictPart, Create, FieldName, Payload, Placement, RelationType,
 };
-use trail_schema::fields;
 
 use crate::{
     Error, IdentityConfig, Label, Session, TaskFiles,
-    state::{State, identity_reference, task_label},
+    conflicts::field_value,
+    state::{State, label},
 };
 
 /// One operation of a task's log.
@@ -85,12 +85,15 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             identities: state.identity_labels(),
             state: &state,
         };
-        Ok(state.tasks[&id]
+        state
+            .tasks
+            .get(&id)
+            .ok_or(Error::Unlisted(id))?
             .log
             .entries()
             .iter()
             .map(|entry| reader.change(entry))
-            .collect())
+            .collect()
     }
 }
 
@@ -102,40 +105,44 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn change(&self, entry: &Entry) -> Change {
+    fn change(&self, entry: &Entry) -> Result<Change, Error> {
         let record = entry.record();
         let operation = record.operation();
-        Change {
+        Ok(Change {
             id: record.id(),
             op: operation.kind().as_str().to_owned(),
             resolves: record.resolves().to_vec(),
             envelope: Envelope {
                 source: operation.origin().source(),
-                author: operation.origin().author().map(|id| self.identity(id)),
+                author: operation
+                    .origin()
+                    .author()
+                    .map(|id| label(id, &self.identities)),
                 time: operation.ts,
             },
-            detail: self.detail(record.entity(), entry.payload()),
-        }
+            detail: self.detail(record.entity(), entry.payload())?,
+        })
     }
 
-    fn detail(&self, entity: EntityId, payload: &Payload) -> Detail {
-        match payload {
-            Payload::Create(create) => Detail::Created(self.initial(create)),
+    fn detail(&self, entity: EntityId, payload: &Payload) -> Result<Detail, Error> {
+        Ok(match payload {
+            Payload::Create(create) => Detail::Created(self.initial(entity, create)?),
             Payload::Conflict(conflict) => Detail::Conflict(ConflictTarget {
-                task: task_label(entity, &self.tasks),
+                task: label(entity, &self.tasks),
                 part: conflict.part.clone(),
             }),
             _ => Detail::Sets(
                 payload
                     .assignment()
-                    .map(|assignment| self.set(assignment))
+                    .map(|assignment| self.set(entity, assignment))
+                    .transpose()?
                     .into_iter()
                     .collect(),
             ),
-        }
+        })
     }
 
-    fn initial(&self, create: &Create) -> Vec<Set> {
+    fn initial(&self, entity: EntityId, create: &Create) -> Result<Vec<Set>, Error> {
         let placement = create
             .placement
             .as_ref()
@@ -143,49 +150,39 @@ impl Reader<'_> {
         let fields = create
             .fields
             .iter()
-            .map(|(name, value)| self.field(name, value));
+            .map(|(name, value)| self.field(entity, name.clone(), value.clone()));
         let body = (!create.body.is_empty()).then(|| Set::Body(create.body.clone()));
-        placement.into_iter().chain(fields).chain(body).collect()
+        placement
+            .into_iter()
+            .map(Ok)
+            .chain(fields)
+            .chain(body.map(Ok))
+            .collect()
     }
 
-    fn set(&self, assignment: Assignment) -> Set {
-        match assignment {
-            Assignment::Field { field, value } => self.field(&field, &value),
+    fn set(&self, entity: EntityId, assignment: Assignment) -> Result<Set, Error> {
+        Ok(match assignment {
+            Assignment::Field { field, value } => self.field(entity, field, value)?,
             Assignment::UnsetField(field) => Set::UnsetField(field),
             Assignment::Body(body) => Set::Body(body),
             Assignment::Relation { relation, present } => Set::Relation {
-                peer: task_label(relation.peer, &self.tasks),
+                peer: label(relation.peer, &self.tasks),
                 relation: relation.relation,
                 present,
             },
-        }
+        })
     }
 
     fn placement(&self, placement: &Placement) -> Set {
         Set::Placement {
             project: self.state.project_label(placement.project),
             kind: placement.kind.clone(),
-            parent: placement.parent.map(|id| task_label(id, &self.tasks)),
+            parent: placement.parent.map(|id| label(id, &self.tasks)),
         }
     }
 
-    fn field(&self, name: &FieldName, value: &Value) -> Set {
-        let identity = if fields::is_identity_reference(EntityType::Task, name) {
-            identity_reference(value, &self.identities)
-        } else {
-            None
-        };
-        let value = identity.map_or_else(|| FieldValue::Value(value.clone()), FieldValue::Identity);
-        Set::Field {
-            name: name.clone(),
-            value,
-        }
-    }
-
-    fn identity(&self, id: EntityId) -> Label {
-        Label {
-            id,
-            name: self.identities.get(&id).cloned(),
-        }
+    fn field(&self, entity: EntityId, name: FieldName, value: Value) -> Result<Set, Error> {
+        let value = field_value(entity, EntityType::Task, &name, value, &self.identities)?;
+        Ok(Set::Field { name, value })
     }
 }

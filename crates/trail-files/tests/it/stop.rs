@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use trail_commands::{ReadCheck, TaskFiles};
 use trail_file_manifest::{Hash, Intended, Manifest};
 
-use crate::{Checkout, modified, set_modified, store_view, task, text};
+use crate::{Checkout, modified, set_modified, store_view, task};
 
 const TASK_FILE: &str = "APP/APP-abcd.md";
 
@@ -95,7 +95,7 @@ fn an_unreadable_manifest_sends_a_read_to_the_lock() {
 fn the_next_command_writes_files_after_an_unrecorded_ref_move() {
     let (mut checkout, _) = checkout_with_task_files();
     let mut moved = task("APP-abcd", "abcd", "First");
-    moved.fields.insert("title".parse().unwrap(), text("Moved"));
+    moved.title = "Moved".parse().unwrap();
     checkout.restart();
 
     assert!(matches!(
@@ -114,7 +114,7 @@ fn the_next_command_writes_files_after_an_unrecorded_ref_move() {
 fn a_file_written_by_an_interrupted_write_is_not_a_hand_edit() {
     let (mut checkout, path) = checkout_with_task_files();
     let mut moved = task("APP-abcd", "abcd", "First");
-    moved.fields.insert("title".parse().unwrap(), text("Moved"));
+    moved.title = "Moved".parse().unwrap();
     let view = store_view(vec![moved], vec![]);
     let before = checkout.manifest().unwrap();
     checkout.write(&view);
@@ -165,9 +165,7 @@ const OTHER_TASK_FILE: &str = "APP/APP-bcde.md";
 
 fn two_tasks(first_title: &str) -> trail_commands::StoreView {
     let mut first = task("APP-abcd", "abcd", "First");
-    first
-        .fields
-        .insert("title".parse().unwrap(), text(first_title));
+    first.title = first_title.parse().unwrap();
     store_view(vec![first, task("APP-bcde", "bcde", "Second")], vec![])
 }
 

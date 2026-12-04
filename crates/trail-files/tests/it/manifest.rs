@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use trail_file_manifest::{Hash, TaskPath};
 use trail_layout::Tips;
 
-use crate::{Checkout, id, modified, project, set_modified, store_view, task, text};
+use crate::{Checkout, id, modified, project, set_modified, store_view, task};
 
 #[test]
 fn the_manifest_holds_the_tips_and_each_written_file() {
@@ -50,9 +50,7 @@ fn a_write_replaces_only_the_files_that_changed() {
     let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     set_modified(&checkout.tasks_dir().join("APP/APP-bcde.md"), long_ago);
 
-    changed
-        .fields
-        .insert("title".parse().unwrap(), text("Renamed"));
+    changed.title = "Renamed".parse().unwrap();
     checkout.write(&store_view(vec![changed, untouched], vec![]));
 
     assert!(

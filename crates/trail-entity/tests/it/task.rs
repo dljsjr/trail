@@ -4,7 +4,7 @@ use trail_op::EntityType;
 use trail_payload::{Conflict, ConflictPart, Relation, RelationType, encode_concurrent_conflict};
 use trail_recovery::Recover;
 use trail_schema::{LogError, Schema, UNASSIGNED, fields};
-use trail_task::Draft;
+use trail_task::{Draft, Parent};
 
 use crate::support::{add, changed, created, id, merged, remove, set};
 
@@ -55,18 +55,17 @@ fn a_new_task_is_read_with_each_value_as_its_type() {
 #[test]
 fn a_task_is_read_with_the_values_that_it_may_have() {
     let schema = Schema::format_1();
-    let parent = trail_payload::Placement {
-        kind: "TASK".into(),
-        parent: None,
+    let kind = schema.parse_task_kind("task").unwrap();
+    let parent = Parent {
+        id: id(3),
         project: id(1),
+        kind: &kind,
     };
     let mut draft = draft();
     draft.kind = Some(schema.parse_task_kind("subtask").unwrap());
     let create = created(
         EntityType::Task,
-        draft
-            .create(&schema, id(1), Some((id(3), &parent)), id(2))
-            .unwrap(),
+        draft.create(&schema, id(1), Some(parent), id(2)).unwrap(),
     );
     let resolution = changed(
         &create,

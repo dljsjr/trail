@@ -24,12 +24,15 @@ pub struct ConflictSides<T> {
 }
 
 impl<T> ConflictSides<T> {
-    pub fn map<U>(self, mut show: impl FnMut(T) -> U) -> ConflictSides<U> {
-        ConflictSides {
+    pub fn try_map<U, E>(
+        self,
+        mut show: impl FnMut(T) -> Result<U, E>,
+    ) -> Result<ConflictSides<U>, E> {
+        Ok(ConflictSides {
             ids: self.ids,
-            base: show(self.base),
-            sides: self.sides.into_iter().map(show).collect(),
-        }
+            base: show(self.base)?,
+            sides: self.sides.into_iter().map(show).collect::<Result<_, _>>()?,
+        })
     }
 }
 

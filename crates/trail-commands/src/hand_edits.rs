@@ -5,7 +5,6 @@ use trail_hand_edits::Written;
 use trail_id::EntityId;
 use trail_identity_labels::Identities;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
-use trail_op::EntityType;
 use trail_payload::Assignment;
 use trail_schema::Schema;
 
@@ -51,13 +50,6 @@ enum FileType {
 }
 
 impl FileType {
-    fn entity_type(self) -> EntityType {
-        match self {
-            Self::Task => EntityType::Task,
-            Self::Project => EntityType::Project,
-        }
-    }
-
     fn parse(
         self,
         bytes: &[u8],
@@ -87,7 +79,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn import_hand_edits(&mut self) -> Result<(), Error> {
         let tip_contents = self
             .task_files
-            .contents(&self.state.view())
+            .contents(&self.state.view()?)
             .map_err(Error::CheckTaskFiles)?;
         let mut found = self.find_edits(&tip_contents)?;
         if let Some(HandEdits {
@@ -115,7 +107,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     let state = State::read_at(self.store, self.schema, base)?;
                     let contents = self
                         .task_files
-                        .contents(&state.view())
+                        .contents(&state.view()?)
                         .map_err(Error::CheckTaskFiles)?;
                     entry.insert((state, contents));
                 }
@@ -153,7 +145,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         self.import(edits)?;
         let rejected = self
             .task_files
-            .write(&self.state.view(), checked)
+            .write(&self.state.view()?, checked)
             .map_err(Error::CheckTaskFiles)?;
         reject(rejected, false)
     }
@@ -216,15 +208,12 @@ fn compare_file(
     tip: &Snapshot<'_>,
     schema: &Schema,
 ) -> Result<FileEdit, FileRefusal> {
-    let file_type = if tip.state.tasks.contains_key(&entity) {
-        FileType::Task
-    } else {
-        FileType::Project
+    let task = tip.state.tasks.get(&entity);
+    let file_type = match task {
+        Some(_) => FileType::Task,
+        None if tip.state.projects.contains_key(&entity) => FileType::Project,
+        None => return Err(FileRefusal::MissingTarget),
     };
-    let latest = tip
-        .state
-        .entity(file_type.entity_type(), entity)
-        .ok_or(FileRefusal::MissingTarget)?;
     let base_contents = base.contents_of(entity).ok_or(FileRefusal::MissingBase)?;
     let tip_contents = tip.contents_of(entity).ok_or(FileRefusal::MissingTarget)?;
     // The edited file started as the base, so it has a body block where that had one.
@@ -232,10 +221,11 @@ fn compare_file(
     let base = base.written(base_contents, file_type, schema)?;
     let tip = tip.written(tip_contents, file_type, schema)?;
     let mut assignments = trail_hand_edits::compare(&edited, &base, &tip, schema)?;
-    if matches!(file_type, FileType::Task)
+    if let Some(read) = task
         && let Some(clear) = trail_task::plan_resolution_change(
             schema,
-            |key| latest.projection.fields.get(key),
+            &read.entity.status,
+            read.entity.resolution.as_ref(),
             &assignments,
         )
         .map_err(trail_hand_edits::EditRefusal::from)?

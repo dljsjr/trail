@@ -78,8 +78,8 @@ impl TaskFiles for BodyBlock {
                     trail_schema::fields::TITLE,
                     trail_jcs::Value::String("Task".into()),
                 )],
-                created_at: task.created_at.unwrap(),
-                updated_at: task.updated_at.unwrap(),
+                created_at: task.created_at,
+                updated_at: task.updated_at,
                 relations: vec![],
                 body: String::new(),
                 conflicts: vec![trail_file_format::ConflictBlock::Body {

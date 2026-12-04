@@ -40,12 +40,9 @@ Updated:      2026-11-30T00:53:20.123Z"
 #[test]
 fn a_project_list_has_one_row_or_object_per_project() {
     let mut other = project();
-    other.key = Some("BUG".parse().unwrap());
-    other.fields.insert(
-        "name".parse().unwrap(),
-        trail_jcs::Value::String("Bugs".into()),
-    );
-    other.fields.remove(&"description".parse().unwrap());
+    other.key = "BUG".parse().unwrap();
+    other.name = "Bugs".parse().unwrap();
+    other.description = None;
 
     assert_eq!(
         Format::Text.projects(&[project(), other.clone()]).unwrap(),

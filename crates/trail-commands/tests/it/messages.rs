@@ -18,10 +18,10 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
     let clock = UNIX_EPOCH.duration_since(SystemTime::now()).unwrap_err();
     let cases = [
         (
-            Error::Log {
+            Error::from(trail_entity::Error::Log {
                 entity: item,
                 source: trail_log::Error::Empty.into(),
-            },
+            }),
             format!("Trail data is damaged: the history of item {item} isn't valid"),
         ),
         (
@@ -55,8 +55,8 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             "More than one project has the key `APP`".to_owned(),
         ),
         (
-            Error::ParentPlacement(item),
-            format!("The parent task {item} has no project to put the subtask in"),
+            Error::Unlisted(item),
+            format!("Couldn't find item {item}, which this command had found"),
         ),
         (
             Error::IdentityNotFound(item),
@@ -111,6 +111,19 @@ fn a_command_failure_has_the_class_of_the_cause_below_it() {
     ];
     for error in wrappers {
         assert_eq!(error.recovery(), Some(Recovery::UpdateTrail), "{error}");
+    }
+    let bugs = [
+        Error::Unlisted(id('0')),
+        Error::from(trail_entity::Error::Unreadable {
+            entity: id('0'),
+            value: trail_entity::Unreadable::Times,
+        }),
+        Error::from(trail_task::Error::UnreadableChange(
+            "status".parse().unwrap(),
+        )),
+    ];
+    for error in bugs {
+        assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
     }
     assert_eq!(Error::EmptyUpdate.recovery(), None);
 }

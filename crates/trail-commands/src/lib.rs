@@ -46,12 +46,10 @@ pub enum Error {
     Store(#[from] trail_store::Error),
     #[error(transparent)]
     Index(#[from] trail_opindex::Error),
-    #[error("Trail data is damaged: the history of item {entity} isn't valid")]
-    Log {
-        entity: EntityId,
-        #[source]
-        source: trail_schema::LogError,
-    },
+    #[error(transparent)]
+    Entity(#[from] trail_entity::Error),
+    #[error("Couldn't find item {0}, which this command had found")]
+    Unlisted(EntityId),
     #[error("Trail prepared an invalid change for item {entity}")]
     StagedLog {
         entity: EntityId,
@@ -78,8 +76,6 @@ pub enum Error {
     ProjectNotFound(trail_keys::ProjectKey),
     #[error("More than one project has the key `{0}`")]
     AmbiguousProject(trail_keys::ProjectKey),
-    #[error("The parent task {0} has no project to put the subtask in")]
-    ParentPlacement(EntityId),
     #[error("No identity has the ID {0}")]
     IdentityNotFound(EntityId),
     #[error("No identity matches `{}`", .0.escape_debug())]
@@ -111,12 +107,13 @@ pub enum Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::StagedLog { .. } => Some(Recovery::Bug),
+            Self::StagedLog { .. } | Self::Unlisted(_) => Some(Recovery::Bug),
+            Self::Entity(error) => error.recovery(),
+            Self::Task(error) => error.recovery(),
             Self::Store(error) => error.recovery(),
             Self::Index(error) => error.recovery(),
             Self::CheckTaskFiles(error) | Self::WriteTaskFiles(error) => error.recovery(),
-            Self::Log { .. }
-            | Self::IdentityConfig(_)
+            Self::IdentityConfig(_)
             | Self::MissingIdentity(_)
             | Self::ReservedAuthor
             | Self::SaveIdentity(_)
@@ -126,13 +123,11 @@ impl Recover for Error {
             | Self::DuplicateProject(_)
             | Self::ProjectNotFound(_)
             | Self::AmbiguousProject(_)
-            | Self::ParentPlacement(_)
             | Self::IdentityNotFound(_)
             | Self::UnknownIdentity(_)
             | Self::AmbiguousIdentity { .. }
             | Self::EmptyUpdate
             | Self::Resolve(_)
-            | Self::Task(_)
             | Self::Rejected { .. } => None,
         }
     }

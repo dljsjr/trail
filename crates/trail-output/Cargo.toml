@@ -16,6 +16,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 trail-commands = { path = "../trail-commands" }
 trail-jcs = { path = "../trail-jcs" }
+trail-one-line = { path = "../trail-one-line" }
 trail-layout = { path = "../trail-layout" }
 trail-payload = { path = "../trail-payload" }
 trail-schema = { path = "../trail-schema" }

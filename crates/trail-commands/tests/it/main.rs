@@ -15,7 +15,6 @@ use trail_commands::{
 };
 use trail_id::EntityId;
 use trail_identity::Identity;
-use trail_jcs::Value;
 use trail_recovery::{Recover, Recovery};
 use trail_testkit::GixFixture;
 
@@ -182,13 +181,9 @@ fn creates_a_project_and_writes_its_file_in_a_new_store() {
 
     let project = session.project_create(project("APP")).unwrap();
 
-    assert_eq!(project.key.unwrap().as_str(), "APP");
-    assert_eq!(
-        project.fields[&"name".parse().unwrap()],
-        Value::String("APP".into())
-    );
+    assert_eq!(project.key.as_str(), "APP");
+    assert_eq!(project.name.as_str(), "APP");
     assert_eq!(project.created_at, project.updated_at);
-    assert!(project.created_at.is_some());
     assert_eq!(task_files.0.len(), 1);
     assert_eq!(task_files.0[0].projects[0].id, project.id);
     assert!(task_files.0[0].tips.projects.is_some());

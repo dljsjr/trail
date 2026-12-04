@@ -1,12 +1,11 @@
 //! Text and JSON formatters for command results. Each method returns the
 //! complete output without a final line feed.
 
-use std::{collections::BTreeMap, path::Path, str::FromStr};
+use std::{path::Path, str::FromStr};
 
 use serde::Serialize;
 use trail_commands::{Change, ProjectView, SyncReport, TaskView};
-use trail_jcs::Value;
-use trail_payload::{FieldName, RelationType};
+use trail_payload::RelationType;
 use trail_schema::Schema;
 
 mod json;
@@ -123,8 +122,4 @@ fn relations(task: &TaskView, schema: &Schema) -> Vec<(RelationType, Vec<String>
             (relation.clone(), peers)
         })
         .collect()
-}
-
-fn field<'a>(fields: &'a BTreeMap<FieldName, Value>, name: &FieldName) -> Option<&'a Value> {
-    fields.get(name)
 }

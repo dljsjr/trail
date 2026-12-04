@@ -18,6 +18,9 @@ fn a_task_file_is_written_under_its_project_key_and_display_key() {
 title: First
 project: APP
 kind: TASK
+assignee: UNASSIGNED
+priority: MEDIUM
+reporter: Reporter
 status: NOT STARTED
 created_at: 2026-11-27T00:00:00.000Z
 updated_at: 2026-11-28T12:00:00.000Z
@@ -68,10 +71,10 @@ fn project_files_with_the_same_key_use_their_shortest_unique_id_prefixes() {
 fn a_task_without_its_project_has_its_file_written_under_the_ids() {
     let mut checkout = Checkout::plain_git();
     let mut orphan = task("unused", "abcd", "Orphan");
-    orphan.project = Some(Label {
+    orphan.project = Label {
         id: id("mmmm"),
         name: None,
-    });
+    };
     orphan.key = orphan.id.to_string();
 
     checkout.write(&store_view(vec![orphan.clone()], vec![]));
@@ -82,30 +85,6 @@ fn a_task_without_its_project_has_its_file_written_under_the_ids() {
             .read_file(&path)
             .contains(&format!("project: {}\n", id("mmmm")))
     );
-}
-
-#[test]
-fn entities_without_placement_times_or_key_get_no_file() {
-    let mut checkout = Checkout::plain_git();
-    let mut unplaced = task("APP-cdef", "cdef", "Unplaced");
-    unplaced.project = None;
-    let mut untimed = task("APP-defg", "defg", "Untimed");
-    untimed.created_at = None;
-    let mut keyless = project("KEY", "k");
-    keyless.key = None;
-    let mut untimed_project = project("TIM", "t");
-    untimed_project.updated_at = None;
-
-    checkout.write(&store_view(
-        vec![unplaced, untimed],
-        vec![keyless, untimed_project],
-    ));
-
-    let written: Vec<_> = fs::read_dir(checkout.tasks_dir())
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .collect();
-    assert_eq!(written, [".gitignore"]);
 }
 
 #[test]

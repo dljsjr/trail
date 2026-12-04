@@ -5,6 +5,14 @@ use trail_schema::{Schema, TaskKind, TaskPriority, UNASSIGNED, fields};
 
 use crate::{Body, Error};
 
+/// The task that a subtask goes under.
+#[derive(Debug, Clone, Copy)]
+pub struct Parent<'a> {
+    pub id: EntityId,
+    pub project: EntityId,
+    pub kind: &'a TaskKind,
+}
+
 #[derive(Debug)]
 pub struct Draft {
     pub title: Title,
@@ -18,7 +26,7 @@ impl Draft {
         self,
         schema: &Schema,
         project: EntityId,
-        parent: Option<(EntityId, &Placement)>,
+        parent: Option<Parent<'_>>,
         reporter: EntityId,
     ) -> Result<Create, Error> {
         let kind = self
@@ -29,14 +37,11 @@ impl Draft {
             (false, true) => return Err(Error::ParentForbidden),
             _ => {}
         }
-        if let Some((_, placement)) = parent {
-            if placement.project != project {
+        if let Some(parent) = &parent {
+            if parent.project != project {
                 return Err(Error::ParentProject);
             }
-            if !schema
-                .stored_task_kind(&placement.kind)
-                .is_some_and(|kind| !schema.is_subtask(kind))
-            {
+            if schema.is_subtask(parent.kind) {
                 return Err(Error::ParentKind);
             }
         }
@@ -57,7 +62,7 @@ impl Draft {
             body: self.body.map_or_else(String::new, |body| body.0),
             placement: Some(Placement {
                 kind: kind.as_str().to_owned(),
-                parent: parent.map(|(id, _)| id),
+                parent: parent.map(|parent| parent.id),
                 project,
             }),
         })

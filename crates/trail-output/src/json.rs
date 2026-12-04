@@ -11,10 +11,11 @@ use trail_commands::{
 };
 use trail_jcs::Value;
 use trail_layout::RemoteName;
-use trail_payload::{FieldName, Part};
-use trail_schema::{Schema, fields};
+use trail_one_line::OneLine;
+use trail_payload::Part;
+use trail_schema::{ProjectStatus, Schema, TaskResolution};
 
-use crate::{field, relations};
+use crate::relations;
 
 #[derive(Serialize)]
 pub struct Initialized {
@@ -51,54 +52,45 @@ pub fn synced(report: &SyncReport) -> Synced<'_> {
 pub struct TaskObject<'a> {
     key: &'a str,
     id: String,
+    title: &'a str,
+    status: &'a str,
+    priority: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    title: Option<Json>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    status: Option<Json>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    priority: Option<Json>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    resolution: Option<Json>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kind: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    project: Option<String>,
+    resolution: Option<&'a str>,
+    kind: &'a str,
+    project: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    assignee: Option<Identity<'a>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reporter: Option<Identity<'a>>,
+    assignee: Identity<'a>,
+    reporter: Identity<'a>,
     /// One array of task keys for each relation type.
     #[serde(flatten)]
     relations: BTreeMap<String, Vec<String>>,
     body: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    created_at: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    updated_at: Option<String>,
+    created_at: String,
+    updated_at: String,
 }
 
 pub fn task<'a>(task: &'a TaskView, schema: &Schema) -> TaskObject<'a> {
     TaskObject {
         key: &task.key,
         id: task.id.to_string(),
-        title: stored(&task.fields, &fields::TITLE),
-        status: stored(&task.fields, &fields::STATUS),
-        priority: stored(&task.fields, &fields::PRIORITY),
-        resolution: stored(&task.fields, &fields::RESOLUTION),
-        kind: task.kind.as_deref(),
-        project: task.project.as_ref().map(Label::full),
+        title: task.title.as_str(),
+        status: task.status.as_str(),
+        priority: task.priority.as_str(),
+        resolution: task.resolution.as_ref().map(TaskResolution::as_str),
+        kind: task.kind.as_str(),
+        project: task.project.full(),
         parent: task.parent.as_ref().map(Label::full),
-        assignee: task.assignee.as_ref().map(identity),
-        reporter: task.reporter.as_ref().map(identity),
+        assignee: identity(&task.assignee),
+        reporter: identity(&task.reporter),
         relations: relations(task, schema)
             .into_iter()
             .map(|(relation, peers)| (relation.as_str().to_owned(), peers))
             .collect(),
         body: &task.body,
-        created_at: task.created_at.map(|time| time.to_string()),
-        updated_at: task.updated_at.map(|time| time.to_string()),
+        created_at: task.created_at.to_string(),
+        updated_at: task.updated_at.to_string(),
     }
 }
 
@@ -164,34 +156,30 @@ fn conflict_sides<'a, T>(
 #[derive(Serialize)]
 pub struct ProjectObject<'a> {
     id: String,
+    key: &'a str,
+    name: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    key: Option<String>,
+    description: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    name: Option<Json>,
+    when_to_read: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    description: Option<Json>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    when_to_read: Option<Json>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    status: Option<Json>,
+    status: Option<&'a str>,
     body: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    created_at: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    updated_at: Option<String>,
+    created_at: String,
+    updated_at: String,
 }
 
 pub fn project(project: &ProjectView) -> ProjectObject<'_> {
     ProjectObject {
         id: project.id.to_string(),
-        key: project.key.as_ref().map(ToString::to_string),
-        name: stored(&project.fields, &fields::NAME),
-        description: stored(&project.fields, &fields::DESCRIPTION),
-        when_to_read: stored(&project.fields, &fields::WHEN_TO_READ),
-        status: stored(&project.fields, &fields::STATUS),
+        key: project.key.as_str(),
+        name: project.name.as_str(),
+        description: project.description.as_ref().map(OneLine::as_str),
+        when_to_read: project.when_to_read.as_ref().map(OneLine::as_str),
+        status: project.status.as_ref().map(ProjectStatus::as_str),
         body: &project.body,
-        created_at: project.created_at.map(|time| time.to_string()),
-        updated_at: project.updated_at.map(|time| time.to_string()),
+        created_at: project.created_at.to_string(),
+        updated_at: project.updated_at.to_string(),
     }
 }
 
@@ -350,8 +338,4 @@ pub fn convert(value: &Value) -> Json {
                 .collect::<Map<_, _>>(),
         ),
     }
-}
-
-fn stored(fields: &BTreeMap<FieldName, Value>, name: &FieldName) -> Option<Json> {
-    field(fields, name).map(convert)
 }

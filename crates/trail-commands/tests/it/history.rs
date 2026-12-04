@@ -117,7 +117,7 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
     let [create, update] = &changes[..] else {
         panic!("expected two changes: {changes:?}");
     };
-    let author = created.reporter.clone().unwrap();
+    let author = created.reporter.clone();
     assert_eq!(author.name.as_deref(), Some("Trail User"));
     for (change, op, time) in [
         (create, "create", created.created_at),
@@ -126,7 +126,7 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
         assert_eq!(change.op, op);
         assert_eq!(envelope(change).source, Source::Command);
         assert_eq!(envelope(change).author.as_ref(), Some(&author));
-        assert_eq!(Some(envelope(change).time), time);
+        assert_eq!(envelope(change).time, time);
     }
     assert_eq!(create.id, created.id.to_string().parse().unwrap());
     assert!(matches!(detail(create), Detail::Created(_)));
@@ -135,7 +135,7 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
         [
             Set::Placement {
                 project: Label {
-                    id: created.project.unwrap().id,
+                    id: created.project.id,
                     name: Some("APP".into()),
                 },
                 kind: "TASK".into(),
@@ -234,7 +234,7 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
     let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn(EntityType::Task).unwrap();
-    let author = task.reporter.as_ref().unwrap().id;
+    let author = task.reporter.id;
     let origin = match source {
         Source::Command => NewOrigin::Command(author),
         Source::ManualEdit => NewOrigin::ManualEdit(author),

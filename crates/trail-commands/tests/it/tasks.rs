@@ -1,6 +1,5 @@
 use std::rc::Rc;
-use trail_commands::{Assignee, Error, Session, TaskFilter, TaskView};
-use trail_jcs::Value;
+use trail_commands::{Assignee, Error, Session, TaskFilter};
 use trail_keys::ProjectKey;
 use trail_task::{Changes, Draft};
 use trail_testkit::GixFixture;
@@ -31,13 +30,6 @@ fn draft(title: &str) -> Draft {
     }
 }
 
-fn text<'a>(task: &'a TaskView, field: &str) -> Option<&'a str> {
-    match task.fields.get(&field.parse().unwrap()) {
-        Some(Value::String(text)) => Some(text.as_str()),
-        _ => None,
-    }
-}
-
 #[test]
 fn creates_subtasks_and_shows_identity_and_parent_labels() {
     let repo = GixFixture::new();
@@ -50,11 +42,11 @@ fn creates_subtasks_and_shows_identity_and_parent_labels() {
         .task_create(&app, Some(&parent), draft("Child"))
         .unwrap();
 
-    assert_eq!(child.project.as_ref().unwrap().full(), "APP");
+    assert_eq!(child.project.full(), "APP");
     assert_eq!(child.parent.as_ref().unwrap().full(), root.key);
-    assert_eq!(child.kind.as_deref(), Some("SUBTASK"));
-    assert_eq!(child.reporter.as_ref().unwrap().full(), "Trail User");
-    assert_eq!(text(&child, "title"), Some("Child"));
+    assert_eq!(child.kind.as_str(), "SUBTASK");
+    assert_eq!(child.reporter.full(), "Trail User");
+    assert_eq!(child.title.as_str(), "Child");
     assert_eq!(child.created_at, child.updated_at);
     assert_eq!(
         session.task_show(&child.key.parse().unwrap()).unwrap(),
@@ -95,11 +87,8 @@ fn updates_fields_and_body_and_runs_workflow() {
     let reference = initial.key.parse().unwrap();
 
     let picked_up = session.task_pickup(&reference).unwrap();
-    assert_eq!(text(&picked_up, "status"), Some("IN PROGRESS"));
-    assert_eq!(
-        picked_up.assignee.as_ref().unwrap().id,
-        initial.reporter.unwrap().id
-    );
+    assert_eq!(picked_up.status.as_str(), "IN PROGRESS");
+    assert_eq!(picked_up.assignee.id, initial.reporter.id);
 
     let changes = Changes {
         title: Some("Updated".parse().unwrap()),
@@ -109,21 +98,21 @@ fn updates_fields_and_body_and_runs_workflow() {
         ..Changes::default()
     };
     let edited = session.task_update(&reference, changes).unwrap();
-    assert_eq!(text(&edited, "title"), Some("Updated"));
-    assert_eq!(text(&edited, "priority"), Some("HIGH"));
-    assert_eq!(edited.assignee.unwrap().id, trail_schema::UNASSIGNED);
+    assert_eq!(edited.title.as_str(), "Updated");
+    assert_eq!(edited.priority.as_str(), "HIGH");
+    assert_eq!(edited.assignee.id, trail_schema::UNASSIGNED);
     assert_eq!(edited.body, "one\ntwo\n");
     assert_eq!(edited.created_at, initial.created_at);
     assert!(edited.updated_at >= edited.created_at);
 
     let resolution = session.schema().parse_task_resolution("wontfix").unwrap();
     let complete = session.task_complete(&reference, resolution).unwrap();
-    assert_eq!(text(&complete, "status"), Some("COMPLETE"));
-    assert_eq!(text(&complete, "resolution"), Some("WONTFIX"));
+    assert_eq!(complete.status.as_str(), "COMPLETE");
+    assert_eq!(complete.resolution.unwrap().as_str(), "WONTFIX");
 
     let reopened = session.task_reopen(&reference).unwrap();
-    assert_eq!(text(&reopened, "status"), Some("IN PROGRESS"));
-    assert_eq!(text(&reopened, "resolution"), None);
+    assert_eq!(reopened.status.as_str(), "IN PROGRESS");
+    assert_eq!(reopened.resolution, None);
 }
 
 #[test]
@@ -206,7 +195,7 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
 
     let labels: Vec<_> = [by_first, by_second]
         .iter()
-        .map(|task| task.reporter.clone().unwrap())
+        .map(|task| task.reporter.clone())
         .collect();
     for label in &labels {
         let id = label.id.to_string();

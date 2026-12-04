@@ -1,34 +1,48 @@
 use std::collections::BTreeMap;
 
 use trail_config::MinKeyLength;
+use trail_entity::{Identity, Project, Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
-use trail_jcs::Value;
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_layout::Tips;
-use trail_log::Log;
-use trail_op::EntityType;
-use trail_payload::FieldName;
-use trail_projection::{Projection, project};
-use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME, fields};
+use trail_log::{Log, ObservedConflict};
+use trail_op::{EntityType, Record};
+use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store};
 
-use crate::{
-    ConflictView, Error, Label, ProjectView, RelationView, StoreView, TaskView, conflicts::labeled,
-};
-
-pub(crate) struct Entity {
-    pub log: Log,
-    pub projection: Projection,
-}
+use crate::{Error, Label, ProjectView, RelationView, StoreView, TaskView, conflicts::labeled};
 
 pub(crate) struct State {
-    pub identities: BTreeMap<EntityId, Entity>,
-    pub projects: BTreeMap<EntityId, Entity>,
-    pub tasks: BTreeMap<EntityId, Entity>,
-    pub project_keys: BTreeMap<EntityId, ProjectKey>,
+    pub identities: BTreeMap<EntityId, Read<Identity>>,
+    pub projects: BTreeMap<EntityId, Read<Project>>,
+    pub tasks: BTreeMap<EntityId, Read<Task>>,
     minimum: MinKeyLength,
     tips: Tips,
+}
+
+/// What a change to a task or a project builds on.
+pub(crate) struct Previous<'a> {
+    pub log: &'a Log,
+    pub conflicts: &'a [ObservedConflict],
+}
+
+impl<'a> From<&'a Read<Task>> for Previous<'a> {
+    fn from(read: &'a Read<Task>) -> Self {
+        Self {
+            log: &read.log,
+            conflicts: &read.entity.conflicts,
+        }
+    }
+}
+
+impl<'a> From<&'a Read<Project>> for Previous<'a> {
+    fn from(read: &'a Read<Project>) -> Self {
+        Self {
+            log: &read.log,
+            conflicts: &read.entity.conflicts,
+        }
+    }
 }
 
 impl State {
@@ -71,30 +85,13 @@ impl State {
             tasks: tasks.tip(),
             projects: projects.tip(),
         };
-        let identities = load(schema, EntityType::Identity, &identities)?;
-        let projects = load(schema, EntityType::Project, &projects)?;
-        let project_keys = projects
-            .iter()
-            .filter_map(|(&id, project)| {
-                Some((id, text(&project.projection, &fields::KEY)?.parse().ok()?))
-            })
-            .collect();
         Ok(Self {
-            identities,
-            projects,
-            tasks: load(schema, EntityType::Task, &tasks)?,
-            project_keys,
+            identities: load(schema, &identities, trail_entity::identity)?,
+            projects: load(schema, &projects, trail_entity::project)?,
+            tasks: load(schema, &tasks, trail_entity::task)?,
             minimum: store.config().min_key_length,
             tips,
         })
-    }
-
-    pub fn entity(&self, ty: EntityType, id: EntityId) -> Option<&Entity> {
-        match ty {
-            EntityType::Identity => self.identities.get(&id),
-            EntityType::Project => self.projects.get(&id),
-            EntityType::Task => self.tasks.get(&id),
-        }
     }
 
     pub fn tips(&self) -> &Tips {
@@ -105,19 +102,18 @@ impl State {
         self.minimum
     }
 
+    /// The key of the project `id`, if this repository has the project.
+    pub fn project_key(&self, id: EntityId) -> Option<&ProjectKey> {
+        self.projects.get(&id).map(|read| &read.entity.key)
+    }
+
     pub fn key_entries(&self) -> Vec<TaskKeyEntry<'_>> {
         self.tasks
             .values()
-            .map(|entity| {
-                let task = &entity.projection;
-                TaskKeyEntry {
-                    id: task.entity,
-                    project_key: task
-                        .placement
-                        .as_ref()
-                        .and_then(|p| self.project_keys.get(&p.project)),
-                    legacy_key: text(task, &fields::LEGACY_KEY),
-                }
+            .map(|read| TaskKeyEntry {
+                id: read.entity.id,
+                project_key: self.project_key(read.entity.placement.project),
+                legacy_key: read.entity.legacy_key.as_deref(),
             })
             .collect()
     }
@@ -129,49 +125,29 @@ impl State {
     pub fn project_label(&self, id: EntityId) -> Label {
         Label {
             id,
-            name: self.project_keys.get(&id).map(ToString::to_string),
+            name: self.project_key(id).map(ToString::to_string),
         }
     }
 
-    pub fn view(&self) -> StoreView {
+    pub fn view(&self) -> Result<StoreView, Error> {
         let keys = self.task_keys();
         let identities = self.identity_labels();
         let tasks = self
             .tasks
             .values()
-            .map(|task| {
-                self.task_view(
-                    &task.projection,
-                    &keys,
-                    &identities,
-                    labeled(
-                        &task.projection.open_conflicts,
-                        EntityType::Task,
-                        &identities,
-                    ),
-                )
-            })
-            .collect();
+            .map(|read| self.task_view(&read.entity, &keys, &identities))
+            .collect::<Result<_, _>>()?;
         let projects = self
             .projects
             .values()
-            .map(|project| {
-                self.project_view(
-                    &project.projection,
-                    labeled(
-                        &project.projection.open_conflicts,
-                        EntityType::Project,
-                        &identities,
-                    ),
-                )
-            })
-            .collect();
-        StoreView {
+            .map(|read| project_view(&read.entity, &identities))
+            .collect::<Result<_, _>>()?;
+        Ok(StoreView {
             tasks,
             projects,
             min_key_length: self.minimum,
             tips: self.tips,
-        }
+        })
     }
 
     /// What each identity can be called, for reading and writing references.
@@ -179,10 +155,10 @@ impl State {
         let known = self
             .identities
             .iter()
-            .map(|(&id, identity)| IdentityNames {
+            .map(|(&id, read)| IdentityNames {
                 id,
-                name: text(&identity.projection, &fields::NAME),
-                aliases: strings(&identity.projection, &fields::ALIASES),
+                name: Some(read.entity.name.as_str()),
+                aliases: read.entity.aliases.iter().map(String::as_str).collect(),
             })
             .chain([IdentityNames {
                 id: UNASSIGNED,
@@ -200,104 +176,81 @@ impl State {
 
     fn task_view(
         &self,
-        task: &Projection,
+        task: &Task,
         keys: &BTreeMap<EntityId, String>,
         identities: &BTreeMap<EntityId, String>,
-        conflicts: Vec<ConflictView>,
-    ) -> TaskView {
-        let identity_label = |name| identity_reference(task.fields.get(&name)?, identities);
-        TaskView {
-            id: task.entity,
-            key: keys[&task.entity].clone(),
-            project: task
-                .placement
-                .as_ref()
-                .map(|p| self.project_label(p.project)),
-            kind: task.placement.as_ref().map(|p| p.kind.clone()),
-            parent: task
-                .placement
-                .as_ref()
-                .and_then(|p| p.parent)
-                .map(|id| task_label(id, keys)),
-            assignee: identity_label(fields::ASSIGNEE),
-            reporter: identity_label(fields::REPORTER),
-            fields: task.fields.clone(),
+    ) -> Result<TaskView, Error> {
+        let identity = |id| label(id, identities);
+        Ok(TaskView {
+            id: task.id,
+            key: keys.get(&task.id).ok_or(Error::Unlisted(task.id))?.clone(),
+            project: self.project_label(task.placement.project),
+            kind: task.placement.kind.clone(),
+            parent: task.placement.parent.map(|id| label(id, keys)),
+            title: task.title.clone(),
+            status: task.status.clone(),
+            priority: task.priority.clone(),
+            resolution: task.resolution.clone(),
+            assignee: identity(task.assignee),
+            reporter: identity(task.reporter),
+            legacy_key: task.legacy_key.clone(),
             body: task.body.clone(),
             relations: task
                 .relations
                 .iter()
-                .map(|link| RelationView {
-                    relation: link.relation.clone(),
-                    peer: task_label(link.peer, keys),
+                .flat_map(|(relation, peers)| {
+                    peers.iter().map(|&peer| RelationView {
+                        relation: relation.clone(),
+                        peer: label(peer, keys),
+                    })
                 })
                 .collect(),
-            conflicts,
+            conflicts: labeled(task.id, &task.conflicts, EntityType::Task, identities)?,
             created_at: task.created_at,
             updated_at: task.updated_at,
-        }
-    }
-
-    fn project_view(&self, project: &Projection, conflicts: Vec<ConflictView>) -> ProjectView {
-        ProjectView {
-            id: project.entity,
-            key: self.project_keys.get(&project.entity).cloned(),
-            fields: project.fields.clone(),
-            body: project.body.clone(),
-            conflicts,
-            created_at: project.created_at,
-            updated_at: project.updated_at,
-        }
+        })
     }
 }
 
-pub(crate) fn task_label(id: EntityId, keys: &BTreeMap<EntityId, String>) -> Label {
-    Label {
-        id,
-        name: keys.get(&id).cloned(),
-    }
-}
-
-/// The label of the id in an identity field (storage spec 5.1).
-pub(crate) fn identity_reference(
-    value: &Value,
-    names: &BTreeMap<EntityId, String>,
-) -> Option<Label> {
-    let id = value.as_str()?.parse().ok()?;
-    Some(Label {
-        id,
-        name: names.get(&id).cloned(),
+fn project_view(
+    project: &Project,
+    identities: &BTreeMap<EntityId, String>,
+) -> Result<ProjectView, Error> {
+    Ok(ProjectView {
+        id: project.id,
+        key: project.key.clone(),
+        name: project.name.clone(),
+        description: project.description.clone(),
+        when_to_read: project.when_to_read.clone(),
+        status: project.status.clone(),
+        body: project.body.clone(),
+        conflicts: labeled(
+            project.id,
+            &project.conflicts,
+            EntityType::Project,
+            identities,
+        )?,
+        created_at: project.created_at,
+        updated_at: project.updated_at,
     })
 }
 
-fn load(
+/// `id` with the name that `names` has for it.
+pub(crate) fn label(id: EntityId, names: &BTreeMap<EntityId, String>) -> Label {
+    Label {
+        id,
+        name: names.get(&id).cloned(),
+    }
+}
+
+fn load<T>(
     schema: &Schema,
-    ty: EntityType,
     snapshot: &Snapshot<'_>,
-) -> Result<BTreeMap<EntityId, Entity>, Error> {
+    read: impl Fn(&Schema, EntityId, Vec<Record>) -> Result<Read<T>, trail_entity::Error>,
+) -> Result<BTreeMap<EntityId, Read<T>>, Error> {
     snapshot
         .logs()?
         .into_iter()
-        .map(|stored| {
-            let log = schema
-                .read_log(ty, stored.entity, stored.records)
-                .map_err(|source| Error::Log {
-                    entity: stored.entity,
-                    source,
-                })?;
-            let projection = project(&log);
-            Ok((stored.entity, Entity { log, projection }))
-        })
+        .map(|stored| Ok((stored.entity, read(schema, stored.entity, stored.records)?)))
         .collect()
-}
-
-pub(crate) fn text<'a>(projection: &'a Projection, field: &FieldName) -> Option<&'a str> {
-    projection.fields.get(field)?.as_str()
-}
-
-/// The strings of a field that holds a list of them.
-fn strings<'a>(projection: &'a Projection, field: &FieldName) -> Vec<&'a str> {
-    match projection.fields.get(field) {
-        Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).collect(),
-        _ => Vec::new(),
-    }
 }

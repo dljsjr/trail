@@ -4,12 +4,12 @@ use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::{Schema, UNASSIGNED, fields};
+use trail_schema::{Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
 
 use crate::{
     Error, IdentityConfig, Session, StoreView, TaskFiles, commit_meta, hand_edits, now,
-    state::{Entity, State, text},
+    state::{Previous, State},
 };
 
 const CREATE_IDENTITY: &str = "Create identity";
@@ -22,7 +22,7 @@ pub(crate) struct Command<'a> {
 
 pub(crate) enum Change<'a> {
     Create(Create),
-    Edit(&'a Entity, Vec<Assignment>),
+    Edit(Previous<'a>, Vec<Assignment>),
 }
 
 impl Change<'_> {
@@ -43,13 +43,13 @@ impl Change<'_> {
                     Default::default(),
                 )],
             ),
-            Self::Edit(entity, assignments) => {
+            Self::Edit(previous, assignments) => {
                 let assignments = assignments.into_iter().map(|assignment| {
-                    let resolves = open_conflicts_for(entity, &assignment.part()).collect();
+                    let resolves = open_conflicts_for(&previous, &assignment.part()).collect();
                     let (kind, payload) = trail_payload::encode_assignment(assignment)?;
                     Ok::<_, trail_op::Error>((kind, payload, resolves))
                 });
-                (Some(&entity.log), assignments.collect::<Result<_, _>>()?)
+                (Some(previous.log), assignments.collect::<Result<_, _>>()?)
             }
         };
         let ops = ops
@@ -67,10 +67,12 @@ impl Change<'_> {
     }
 }
 
-fn open_conflicts_for<'a>(entity: &'a Entity, part: &'a Part) -> impl Iterator<Item = OpId> + 'a {
-    entity
-        .projection
-        .open_conflicts
+fn open_conflicts_for<'a>(
+    previous: &Previous<'a>,
+    part: &'a Part,
+) -> impl Iterator<Item = OpId> + 'a {
+    previous
+        .conflicts
         .iter()
         .filter(move |open| open.targets(part))
         .map(|open| open.id)
@@ -115,27 +117,18 @@ impl<'a, 'store> Author<'a, 'store> {
             if id == UNASSIGNED {
                 return Err(Error::ReservedAuthor);
             }
-            let projection = &state
+            let identity = &state
                 .identities
                 .get(&id)
                 .ok_or(Error::MissingIdentity(id))?
-                .projection;
-            let (name, email) = match text(projection, &fields::NAME) {
-                Some(name) => (
-                    name.to_owned(),
-                    text(projection, &fields::EMAIL)
-                        .unwrap_or_default()
-                        .to_owned(),
-                ),
-                None => {
-                    let user = config.user().map_err(Error::IdentityConfig)?;
-                    (user.name().to_owned(), user.email().to_owned())
-                }
-            };
+                .entity;
             return Ok(Self {
                 id,
-                name,
-                email,
+                name: identity.name.as_str().to_owned(),
+                email: identity
+                    .email
+                    .as_ref()
+                    .map_or_else(String::new, |email| email.as_str().to_owned()),
                 pending: None,
             });
         }
@@ -193,7 +186,7 @@ pub(crate) struct LockedSession<'a, C, R> {
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
         self.state = State::read(self.store, self.schema)?;
-        let view = self.state.view();
+        let view = self.state.view()?;
         let rejected = self
             .task_files
             .write(&view, Vec::new())
@@ -209,20 +202,27 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let ts = now()?;
         let mut author = Author::load(self.config, self.schema, &self.state, &self.lock, ts)?;
         let mut txns = Vec::new();
-        for (ty, group) in [
-            (EntityType::Project, edits.projects),
-            (EntityType::Task, edits.tasks),
+        let projects = edits.projects.into_iter().map(|(id, edits)| {
+            let read = self.state.projects.get(&id).ok_or(Error::Unlisted(id))?;
+            Ok::<_, Error>(Change::Edit(read.into(), edits))
+        });
+        let tasks = edits.tasks.into_iter().map(|(id, edits)| {
+            let read = self.state.tasks.get(&id).ok_or(Error::Unlisted(id))?;
+            Ok::<_, Error>(Change::Edit(read.into(), edits))
+        });
+        for (ty, changes) in [
+            (
+                EntityType::Project,
+                projects.collect::<Result<Vec<_>, _>>()?,
+            ),
+            (EntityType::Task, tasks.collect::<Result<Vec<_>, _>>()?),
         ] {
-            if group.is_empty() {
+            if changes.is_empty() {
                 continue;
             }
             let mut txn = self.lock.txn(ty)?;
-            for (entity, edits) in group {
-                let existing = self
-                    .state
-                    .entity(ty, entity)
-                    .expect("planned file edit has an existing entity");
-                Change::Edit(existing, edits).stage(
+            for change in changes {
+                change.stage(
                     &mut txn,
                     self.schema,
                     ty,
@@ -306,6 +306,7 @@ mod tests {
     use trail_id::OpId;
     use trail_jcs::Value;
     use trail_layout::StoreRef;
+    use trail_schema::fields;
     use trail_store::Store;
     use trail_testkit::GixFixture;
 
