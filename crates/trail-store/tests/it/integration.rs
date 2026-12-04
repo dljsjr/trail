@@ -132,18 +132,24 @@ fn with_a_damaged_log(backend: &Git, parent: Option<ObjectId>) -> ObjectId {
         let tree = backend.write_tree(&guard, entries).unwrap();
         entry(name, trail_backend_gix::TREE_MODE, tree)
     };
-    let entity = format!("zz{}", "0".repeat(50));
-    let shard = directory(
-        "z",
-        vec![directory("z", vec![directory(&entity, vec![chunk])])],
-    );
     let mut types = parent.map_or_else(Vec::new, |parent| {
         backend.tree(backend.commit(parent).unwrap().tree).unwrap()
     });
     let mut shards = types
         .pop()
         .map_or_else(Vec::new, |task| backend.tree(task.id).unwrap());
-    shards.push(shard);
+    // The ids of the parent's tasks are random, so the damaged one gets a first
+    // shard that none of them uses.
+    let letter = "zyxwvtsrqp"
+        .chars()
+        .map(String::from)
+        .find(|letter| shards.iter().all(|shard| shard.name != letter.as_bytes()))
+        .unwrap();
+    let entity = format!("{letter}{letter}{}", "0".repeat(50));
+    shards.push(directory(
+        &letter,
+        vec![directory(&letter, vec![directory(&entity, vec![chunk])])],
+    ));
     shards.sort_by(|a, b| a.name.cmp(&b.name));
     let root = backend
         .write_tree(&guard, vec![directory("task", shards)])
