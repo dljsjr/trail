@@ -1,0 +1,32 @@
+[package]
+name = "trail-entity"
+description = "One entity's log read and checked by the schema, as typed values (SDD 6.1, 6.3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "domain"
+
+[dependencies]
+thiserror.workspace = true
+trail-id = { path = "../trail-id" }
+trail-jcs = { path = "../trail-jcs" }
+trail-keys = { path = "../trail-keys" }
+trail-log = { path = "../trail-log" }
+trail-one-line = { path = "../trail-one-line" }
+trail-op = { path = "../trail-op" }
+trail-payload = { path = "../trail-payload" }
+trail-projection = { path = "../trail-projection" }
+trail-recovery = { path = "../trail-recovery" }
+trail-schema = { path = "../trail-schema" }
+
+[dev-dependencies]
+trail-identity = { path = "../trail-identity" }
+trail-payload = { path = "../trail-payload" }
+trail-nonce = { path = "../trail-nonce" }
+trail-project = { path = "../trail-project" }
+trail-recovery = { path = "../trail-recovery" }
+trail-task = { path = "../trail-task" }

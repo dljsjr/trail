@@ -72,7 +72,7 @@ impl Form {
             Self::ProjectKey => text.is_some_and(|text| text.parse::<ProjectKey>().is_ok()),
             Self::IdentityId => text.is_some_and(|text| text.parse::<EntityId>().is_ok()),
             Self::ReporterId => text.is_some_and(|text| text.parse().is_ok_and(can_report_task)),
-            Self::Aliases => distinct_strings(value),
+            Self::Aliases => aliases(value).is_some(),
             Self::TaskStatus => text
                 .and_then(|word| schema.stored_task_status(word))
                 .is_some(),
@@ -107,15 +107,16 @@ impl fmt::Display for Form {
     }
 }
 
-fn distinct_strings(value: &Value) -> bool {
+/// The names in a value of the form [`Form::Aliases`].
+pub fn aliases(value: &Value) -> Option<Vec<&str>> {
     let Value::Array(values) = value else {
-        return false;
+        return None;
     };
     let mut seen = BTreeSet::new();
-    values.iter().all(|value| match value {
-        Value::String(text) => seen.insert(text),
-        _ => false,
-    })
+    values
+        .iter()
+        .map(|value| value.as_str().filter(|&text| seen.insert(text)))
+        .collect()
 }
 
 static TASK: [Field; 7] = [

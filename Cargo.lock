@@ -1987,6 +1987,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-entity"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-id",
+ "trail-identity",
+ "trail-jcs",
+ "trail-keys",
+ "trail-log",
+ "trail-nonce",
+ "trail-one-line",
+ "trail-op",
+ "trail-payload",
+ "trail-project",
+ "trail-projection",
+ "trail-recovery",
+ "trail-schema",
+ "trail-task",
+]
+
+[[package]]
 name = "trail-file-format"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,90 @@
+//! One entity's log, read and checked by the schema, as typed values.
+
+mod error;
+mod identity;
+mod project;
+mod task;
+mod values;
+
+use trail_id::EntityId;
+use trail_jcs::Value;
+use trail_log::Log;
+use trail_op::{EntityType, Record};
+use trail_payload::FieldName;
+use trail_schema::Schema;
+
+use values::Values;
+
+pub use error::{Error, Unreadable};
+pub use identity::Identity;
+pub use project::Project;
+pub use task::{Placement, Task};
+
+/// An entity's log and what it currently holds.
+#[derive(Debug)]
+pub struct Read<T> {
+    pub log: Log,
+    pub entity: T,
+}
+
+pub fn task(
+    schema: &Schema,
+    entity: EntityId,
+    records: impl IntoIterator<Item = Record>,
+) -> Result<Read<Task>, Error> {
+    read(schema, EntityType::Task, entity, records, |values| {
+        task::build(schema, values)
+    })
+}
+
+pub fn project(
+    schema: &Schema,
+    entity: EntityId,
+    records: impl IntoIterator<Item = Record>,
+) -> Result<Read<Project>, Error> {
+    read(schema, EntityType::Project, entity, records, |values| {
+        project::build(schema, values)
+    })
+}
+
+pub fn identity(
+    schema: &Schema,
+    entity: EntityId,
+    records: impl IntoIterator<Item = Record>,
+) -> Result<Read<Identity>, Error> {
+    read(
+        schema,
+        EntityType::Identity,
+        entity,
+        records,
+        identity::build,
+    )
+}
+
+fn read<T>(
+    schema: &Schema,
+    ty: EntityType,
+    entity: EntityId,
+    records: impl IntoIterator<Item = Record>,
+    build: impl FnOnce(Values) -> Result<T, Error>,
+) -> Result<Read<T>, Error> {
+    let log = schema
+        .read_log(ty, entity, records)
+        .map_err(|source| Error::Log { entity, source })?;
+    let entity = build(Values {
+        projection: trail_projection::project(&log),
+    })?;
+    Ok(Read { log, entity })
+}
+
+/// The identity that a value of the identity field `field` of `entity` names.
+pub fn identity_reference(
+    entity: EntityId,
+    field: &FieldName,
+    value: &Value,
+) -> Result<EntityId, Error> {
+    values::parsed(value).ok_or_else(|| Error::Unreadable {
+        entity,
+        value: Unreadable::Field(field.clone()),
+    })
+}
