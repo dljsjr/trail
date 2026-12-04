@@ -1,7 +1,7 @@
 use trail_backend_gix::{Git, Swap};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
-use trail_layout::StoreRef;
+use trail_layout::{StoreRef, entity_path};
 use trail_object_id::ObjectId;
 use trail_op::{
     CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
@@ -343,12 +343,9 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     assert_eq!(snapshot.log(id).unwrap().unwrap().records, records);
     for (tip, only) in [(remote, remote_only), (local, local_only)] {
         let entity = only.entity();
-        let location = |snap: &trail_store::Snapshot<'_>| {
-            snap.locations().find(|&(id, _)| id == entity).unwrap().1
-        };
         assert_eq!(
-            location(&snapshot),
-            location(&store.snapshot_at(TY, Some(tip)).unwrap())
+            log_tree(&backend, receipt.new, entity),
+            log_tree(&backend, tip, entity)
         );
     }
 }
@@ -370,16 +367,12 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
         .unwrap();
     commit(integrated, &mut ());
 
-    let merged = store.snapshot(TY).unwrap();
+    let merged = store.tip(REF).unwrap().unwrap();
     for (commit, id) in [(remote, first.entity()), (local, second.entity())] {
-        let side = store.snapshot_at(TY, Some(commit)).unwrap();
-        let tree = |snap: &trail_store::Snapshot<'_>| {
-            snap.locations()
-                .find(|&(entity, _)| entity == id)
-                .unwrap()
-                .1
-        };
-        assert_eq!(tree(&merged), tree(&side));
+        assert_eq!(
+            log_tree(&backend, merged, id),
+            log_tree(&backend, commit, id)
+        );
     }
 }
 
@@ -644,4 +637,14 @@ fn write(store: &Store, entity: Option<EntityId>, op: NewOperation) -> (ObjectId
     let mut txn = lock.txn(TY).unwrap();
     let record = txn.append(entity, vec![op]).unwrap()[0].clone();
     (txn.commit(&META, &mut ()).unwrap().new, record)
+}
+
+/// The tree that holds the log of `entity` in `commit`.
+fn log_tree(backend: &Git, commit: ObjectId, entity: EntityId) -> ObjectId {
+    let root = backend.commit(commit).unwrap().tree;
+    entity_path(TY, entity).iter().fold(root, |tree, name| {
+        let entries = backend.tree(tree).unwrap();
+        let found = entries.iter().find(|entry| entry.name == name.as_bytes());
+        found.unwrap().id
+    })
 }

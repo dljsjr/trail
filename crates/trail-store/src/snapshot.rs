@@ -55,11 +55,6 @@ impl Snapshot<'_> {
         self.tip
     }
 
-    /// The log tree ids can be compared without reading the records.
-    pub fn locations(&self) -> impl Iterator<Item = (EntityId, ObjectId)> + '_ {
-        self.locations.iter().map(|(&id, &tree)| (id, tree))
-    }
-
     pub fn log(&self, entity: EntityId) -> Result<Option<StoredLog>, Error> {
         self.locations
             .get(&entity)
@@ -68,8 +63,9 @@ impl Snapshot<'_> {
     }
 
     pub fn logs(&self) -> Result<Vec<StoredLog>, Error> {
-        self.locations()
-            .map(|(id, tree)| stored_log::read(self.backend, id, tree))
+        self.locations
+            .iter()
+            .map(|(&id, &tree)| stored_log::read(self.backend, id, tree))
             .collect()
     }
 }
