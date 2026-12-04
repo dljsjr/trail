@@ -1,6 +1,9 @@
-use std::{path::PathBuf, str::FromStr, sync::LazyLock};
+use std::{ffi::OsStr, path::PathBuf, str::FromStr, sync::Arc};
 
-use clap::{Parser, Subcommand};
+use clap::{
+    Args, FromArgMatches, Subcommand,
+    builder::{PossibleValue, StringValueParser, TypedValueParser},
+};
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_layout::RemoteName;
@@ -9,12 +12,7 @@ use trail_output::Format;
 use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus, UnknownValue};
 use trail_task::{Body, Title};
 
-#[derive(Debug, Parser)]
-#[command(
-    name = "trail",
-    version,
-    about = "A task tracker that keeps its tasks in Git"
-)]
+#[derive(Debug, Args)]
 pub struct Cli {
     /// Run as if Trail was started in <DIR>
     #[arg(
@@ -89,14 +87,14 @@ pub enum TaskCommand {
         /// The task title
         #[arg(short, long)]
         title: Title,
-        /// The kind: TASK, BUG, or SUBTASK [default: SUBTASK with --parent, otherwise TASK]
-        #[arg(short, long, value_parser = kind)]
+        /// The kind
+        #[arg(short, long, value_parser = StringValueParser::new())]
         kind: Option<TaskKind>,
         /// The parent task, for a subtask
         #[arg(long)]
         parent: Option<TaskRef>,
-        /// The priority: LOW, MEDIUM, or HIGH [default: MEDIUM]
-        #[arg(long, value_parser = priority)]
+        /// The priority
+        #[arg(long, value_parser = StringValueParser::new())]
         priority: Option<TaskPriority>,
         /// The task description
         #[arg(long = "desc")]
@@ -112,8 +110,8 @@ pub enum TaskCommand {
         /// Only tasks in this project
         #[arg(short, long)]
         project: Option<ProjectKey>,
-        /// Only tasks with this status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
-        #[arg(short, long, value_parser = status)]
+        /// Only tasks with this status
+        #[arg(short, long, value_parser = StringValueParser::new())]
         status: Option<TaskStatus>,
         /// Only subtasks of this task
         #[arg(long)]
@@ -131,11 +129,11 @@ pub enum TaskCommand {
         /// The new title
         #[arg(short, long)]
         title: Option<Title>,
-        /// The new status: NOT STARTED, IN PROGRESS, NEEDS REVIEW, or COMPLETE
-        #[arg(short, long, value_parser = status)]
+        /// The new status
+        #[arg(short, long, value_parser = StringValueParser::new())]
         status: Option<TaskStatus>,
-        /// The new priority: LOW, MEDIUM, or HIGH
-        #[arg(long, value_parser = priority)]
+        /// The new priority
+        #[arg(long, value_parser = StringValueParser::new())]
         priority: Option<TaskPriority>,
         /// The identity ID to assign, or "none" to unassign
         #[arg(short, long)]
@@ -153,8 +151,8 @@ pub enum TaskCommand {
     Complete {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
-        /// How the task ended: DONE or WONTFIX
-        #[arg(long, value_parser = resolution)]
+        /// How the task ended
+        #[arg(long, value_parser = StringValueParser::new())]
         resolution: TaskResolution,
     },
     /// Put a completed task back in progress
@@ -186,27 +184,118 @@ impl FromStr for Assignee {
     }
 }
 
-static SCHEMA: LazyLock<Schema> = LazyLock::new(Schema::format_1);
+impl Cli {
+    pub fn parse(schema: &Arc<Schema>) -> Self {
+        let mut matches = Self::command(schema).get_matches();
+        Self::from_arg_matches_mut(&mut matches).unwrap_or_else(|error| error.exit())
+    }
 
-fn kind(input: &str) -> Result<TaskKind, UnknownValue> {
-    SCHEMA.parse_task_kind(input)
+    fn command(schema: &Arc<Schema>) -> clap::Command {
+        let status = vocabulary(
+            schema,
+            schema.task_statuses(),
+            TaskStatus::as_str,
+            Schema::parse_task_status,
+        );
+        let priority = vocabulary(
+            schema,
+            schema.task_priorities(),
+            TaskPriority::as_str,
+            Schema::parse_task_priority,
+        );
+        let kind = vocabulary(
+            schema,
+            schema.task_kinds(),
+            TaskKind::as_str,
+            Schema::parse_task_kind,
+        );
+        let resolution = vocabulary(
+            schema,
+            schema.task_resolutions(),
+            TaskResolution::as_str,
+            Schema::parse_task_resolution,
+        );
+        let create_priority = format!(
+            "The priority [default: {}]",
+            schema.default_task_priority().as_str()
+        );
+        let create_kind = format!(
+            "The kind [default: {} with --parent, otherwise {}]",
+            schema.default_task_kind(true).as_str(),
+            schema.default_task_kind(false).as_str(),
+        );
+        let command = clap::Command::new("trail")
+            .version(env!("CARGO_PKG_VERSION"))
+            .about("A task tracker that keeps its tasks in Git");
+        Self::augment_args(command).mut_subcommand("task", |task| {
+            task.mut_subcommand("create", |create| {
+                create
+                    .mut_arg("kind", |arg| arg.help(create_kind).value_parser(kind))
+                    .mut_arg("priority", |arg| {
+                        arg.help(create_priority).value_parser(priority.clone())
+                    })
+            })
+            .mut_subcommand("list", |list| {
+                list.mut_arg("status", |arg| arg.value_parser(status.clone()))
+            })
+            .mut_subcommand("update", |update| {
+                update
+                    .mut_arg("status", |arg| arg.value_parser(status))
+                    .mut_arg("priority", |arg| arg.value_parser(priority))
+            })
+            .mut_subcommand("complete", |complete| {
+                complete.mut_arg("resolution", |arg| arg.value_parser(resolution))
+            })
+        })
+    }
 }
 
-fn priority(input: &str) -> Result<TaskPriority, UnknownValue> {
-    SCHEMA.parse_task_priority(input)
+fn vocabulary<T: Clone + Send + Sync + 'static>(
+    schema: &Arc<Schema>,
+    values: &[T],
+    spelling: fn(&T) -> &str,
+    parse: fn(&Schema, &str) -> Result<T, UnknownValue>,
+) -> impl TypedValueParser<Value = T> {
+    let choices = values
+        .iter()
+        .map(|value| PossibleValue::new(spelling(value).to_owned()))
+        .collect();
+    let schema = Arc::clone(schema);
+    Vocabulary {
+        choices,
+        parser: StringValueParser::new().try_map(move |input: String| parse(&schema, &input)),
+    }
 }
 
-fn status(input: &str) -> Result<TaskStatus, UnknownValue> {
-    SCHEMA.parse_task_status(input)
+#[derive(Clone)]
+struct Vocabulary<P> {
+    choices: Vec<PossibleValue>,
+    parser: P,
 }
 
-fn resolution(input: &str) -> Result<TaskResolution, UnknownValue> {
-    SCHEMA.parse_task_resolution(input)
+impl<P: TypedValueParser> TypedValueParser for Vocabulary<P> {
+    type Value = P::Value;
+
+    fn parse_ref(
+        &self,
+        cmd: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &OsStr,
+    ) -> Result<Self::Value, clap::Error> {
+        self.parser.parse_ref(cmd, arg, value)
+    }
+
+    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        Some(Box::new(self.choices.iter().cloned()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use clap::{Command, CommandFactory};
+    use std::sync::Arc;
+
+    use clap::Command;
+    use trail_schema::Schema;
 
     use super::Cli;
 
@@ -220,7 +309,7 @@ mod tests {
 
     #[test]
     fn every_command_and_argument_in_the_help_has_a_description() {
-        let mut cli = Cli::command();
+        let mut cli = Cli::command(&Arc::new(Schema::format_1()));
         cli.build();
         let mut commands = Vec::new();
         walk(&cli, "trail".to_owned(), &mut commands);

@@ -2,6 +2,80 @@ use serde_json::json;
 
 use crate::Trail;
 
+#[test]
+fn task_help_lists_possible_values_and_defaults_from_the_schema() {
+    let cli = Trail::default();
+    let schema = trail_schema::Schema::format_1();
+    let possible_values = |words: Vec<&str>| {
+        let listed = words
+            .into_iter()
+            .map(|word| {
+                if word.contains(' ') {
+                    format!("{word:?}")
+                } else {
+                    word.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("[possible values: {listed}]")
+    };
+    let kinds = possible_values(
+        schema
+            .task_kinds()
+            .iter()
+            .map(|kind| kind.as_str())
+            .collect(),
+    );
+    let statuses = possible_values(
+        schema
+            .task_statuses()
+            .iter()
+            .map(|status| status.as_str())
+            .collect(),
+    );
+    let priorities = possible_values(
+        schema
+            .task_priorities()
+            .iter()
+            .map(|priority| priority.as_str())
+            .collect(),
+    );
+    let resolutions = possible_values(
+        schema
+            .task_resolutions()
+            .iter()
+            .map(|resolution| resolution.as_str())
+            .collect(),
+    );
+    let kind_default = format!(
+        "[default: {} with --parent, otherwise {}]",
+        schema.default_task_kind(true).as_str(),
+        schema.default_task_kind(false).as_str(),
+    );
+    let priority_default = format!("[default: {}]", schema.default_task_priority().as_str());
+
+    for (command, fragments) in [
+        (
+            "create",
+            vec![&kinds, &kind_default, &priorities, &priority_default],
+        ),
+        ("list", vec![&statuses]),
+        ("update", vec![&statuses, &priorities]),
+        ("complete", vec![&resolutions]),
+    ] {
+        let run = cli.run(&["task", command, "--help"]);
+        assert_eq!(run.code, 0);
+        for fragment in fragments {
+            assert!(
+                run.stdout.contains(fragment),
+                "{fragment:?}: {}",
+                run.stdout
+            );
+        }
+    }
+}
+
 fn session() -> Trail {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);

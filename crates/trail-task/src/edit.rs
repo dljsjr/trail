@@ -42,7 +42,7 @@ impl Edit {
             Self::Update(changes) => (changes, None),
             Self::Pickup(author) => (
                 Changes {
-                    status: Some(schema.in_progress_status()),
+                    status: Some(schema.pickup_status().clone()),
                     assignee: Some(Some(author)),
                     ..Changes::default()
                 },
@@ -50,14 +50,14 @@ impl Edit {
             ),
             Self::Complete(resolution) => (
                 Changes {
-                    status: Some(schema.closed_status()),
+                    status: Some(schema.closed_status().clone()),
                     ..Changes::default()
                 },
                 Some(resolution),
             ),
             Self::Reopen => (
                 Changes {
-                    status: Some(schema.in_progress_status()),
+                    status: Some(schema.pickup_status().clone()),
                     ..Changes::default()
                 },
                 None,

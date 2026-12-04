@@ -5,9 +5,10 @@ use std::{
     io::{self, Write},
     process::ExitCode,
     rc::Rc,
+    sync::Arc,
 };
 
-use clap::Parser;
+use trail_schema::Schema;
 
 mod advice;
 mod args;
@@ -20,7 +21,8 @@ use console::Console;
 use error::Error;
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let schema = Arc::new(Schema::format_1());
+    let cli = Cli::parse(&schema);
     let console = Rc::new(Console::default());
     match run::run(cli, console.clone())
         .and_then(|output| writeln!(io::stdout(), "{output}").map_err(Error::Output))

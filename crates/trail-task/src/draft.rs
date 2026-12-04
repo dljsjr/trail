@@ -22,7 +22,7 @@ impl Draft {
     ) -> Result<Create, Error> {
         let kind = self
             .kind
-            .unwrap_or_else(|| schema.default_task_kind(parent.is_some()));
+            .unwrap_or_else(|| schema.default_task_kind(parent.is_some()).clone());
         match (schema.is_subtask(&kind), parent.is_some()) {
             (true, false) => return Err(Error::ParentRequired),
             (false, true) => return Err(Error::ParentForbidden),
@@ -38,7 +38,7 @@ impl Draft {
         }
         let priority = self
             .priority
-            .unwrap_or_else(|| schema.default_task_priority());
+            .unwrap_or_else(|| schema.default_task_priority().clone());
         let fields = [
             ("title", self.title.0.into()),
             ("status", schema.initial_status().as_str().to_owned()),

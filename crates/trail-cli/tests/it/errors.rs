@@ -437,9 +437,7 @@ fn argument_help_is_one_short_line() {
     for line in [
         "-p, --project <PROJECT>    The project key, for example APP\n",
         "-t, --title <TITLE>        The task title\n",
-        "-k, --kind <KIND>          The kind: TASK, BUG, or SUBTASK [default: SUBTASK with --parent, otherwise TASK]\n",
         "--parent <PARENT>      The parent task, for a subtask\n",
-        "--priority <PRIORITY>  The priority: LOW, MEDIUM, or HIGH [default: MEDIUM]\n",
     ] {
         assert!(create.stdout.contains(line), "{}", create.stdout);
     }

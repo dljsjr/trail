@@ -64,6 +64,37 @@ fn parsers_accept_case_and_space_variants_and_return_canonical_words() {
 }
 
 #[test]
+fn format_1_gives_its_rules_typed_roles_from_the_vocabulary() {
+    let schema = Schema::format_1();
+    assert_eq!(
+        schema.initial_status(),
+        &schema.parse_task_status("NOT STARTED").unwrap()
+    );
+    assert_eq!(
+        schema.pickup_status(),
+        &schema.parse_task_status("IN PROGRESS").unwrap()
+    );
+    assert_eq!(
+        schema.closed_status(),
+        &schema.parse_task_status("COMPLETE").unwrap()
+    );
+    assert_eq!(
+        schema.default_task_priority(),
+        &schema.parse_task_priority("MEDIUM").unwrap()
+    );
+    assert_eq!(
+        schema.default_task_kind(false),
+        &schema.parse_task_kind("TASK").unwrap()
+    );
+    assert_eq!(
+        schema.default_task_kind(true),
+        &schema.parse_task_kind("SUBTASK").unwrap()
+    );
+    assert!(schema.is_subtask(schema.default_task_kind(true)));
+    assert!(!schema.is_subtask(schema.default_task_kind(false)));
+}
+
+#[test]
 fn format_1_accepts_each_builtin_word() {
     let schema = Schema::format_1();
 

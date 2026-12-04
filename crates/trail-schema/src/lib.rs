@@ -7,9 +7,8 @@ pub struct UnknownValue {
 }
 
 impl UnknownValue {
-    fn new<'a>(accepted: impl IntoIterator<Item = &'a str>) -> Self {
-        let mut words: Vec<_> = accepted.into_iter().collect();
-        let last = words.pop().expect("a vocabulary set has at least one word");
+    fn new<'a>(earlier: impl Iterator<Item = &'a str>, last: &str) -> Self {
+        let words: Vec<_> = earlier.collect();
         let accepted = match words.as_slice() {
             [] => last.to_owned(),
             [first] => format!("{first} or {last}"),
@@ -20,21 +19,32 @@ impl UnknownValue {
 }
 
 macro_rules! schema {
-    ($($value:ident, $parse:ident, $values:ident;)*) => {
+    ($($value:ident, $parse:ident, $values:ident: $len:literal;)*) => {
         #[derive(Debug)]
         pub struct Schema {
-            $($values: Vec<$value>,)*
-            closed_task_statuses: Vec<TaskStatus>,
-            task_identity_fields: &'static [&'static str],
+            $($values: [$value; $len],)*
+            initial_status: TaskStatus,
+            pickup_status: TaskStatus,
+            closed_statuses: [TaskStatus; 1],
+            default_kind: TaskKind,
+            subtask_kind: TaskKind,
+            default_priority: TaskPriority,
         }
 
         impl Schema {
             $(pub fn $parse(&self, input: &str) -> Result<$value, UnknownValue> {
-                let spelling = normalize(input);
+                let spelling = input.to_uppercase().replace('_', " ");
                 self.$values.iter()
-                    .find(|value| normalize(value.as_str()) == spelling)
+                    .find(|value| normalized(value.as_str()).eq(spelling.bytes()))
                     .cloned()
-                    .ok_or_else(|| UnknownValue::new(self.$values.iter().map($value::as_str)))
+                    .ok_or_else(|| {
+                        let [earlier @ .., last] = &self.$values;
+                        UnknownValue::new(earlier.iter().map($value::as_str), last.as_str())
+                    })
+            }
+
+            pub fn $values(&self) -> &[$value] {
+                &self.$values
             })*
         }
 
@@ -52,55 +62,45 @@ macro_rules! schema {
 }
 
 schema! {
-    TaskStatus, parse_task_status, task_statuses;
-    TaskKind, parse_task_kind, task_kinds;
-    TaskPriority, parse_task_priority, task_priorities;
-    TaskResolution, parse_task_resolution, task_resolutions;
-    ProjectStatus, parse_project_status, project_statuses;
-    RelationType, parse_relation_type, relation_types;
+    TaskStatus, parse_task_status, task_statuses: 4;
+    TaskKind, parse_task_kind, task_kinds: 3;
+    TaskPriority, parse_task_priority, task_priorities: 3;
+    TaskResolution, parse_task_resolution, task_resolutions: 2;
+    ProjectStatus, parse_project_status, project_statuses: 3;
+    RelationType, parse_relation_type, relation_types: 3;
 }
 
-fn normalize(word: &str) -> String {
-    word.to_uppercase().replace('_', " ")
+fn normalized(word: &str) -> impl Iterator<Item = u8> + '_ {
+    word.bytes().map(|byte| match byte {
+        b'_' => b' ',
+        other => other.to_ascii_uppercase(),
+    })
 }
-
-fn words<T, const N: usize>(values: [&str; N], wrap: impl Fn(String) -> T) -> Vec<T> {
-    values
-        .into_iter()
-        .map(|word| wrap(word.to_owned()))
-        .collect()
-}
-
-const INITIAL_STATUS: &str = "NOT STARTED";
-const IN_PROGRESS_STATUS: &str = "IN PROGRESS";
-const CLOSED_STATUS: &str = "COMPLETE";
-const TASK_KIND: &str = "TASK";
-const SUBTASK_KIND: &str = "SUBTASK";
-const DEFAULT_PRIORITY: &str = "MEDIUM";
 
 impl Schema {
-    pub fn initial_status(&self) -> TaskStatus {
-        self.parse_task_status(INITIAL_STATUS)
-            .expect("built-in initial status")
+    pub fn initial_status(&self) -> &TaskStatus {
+        &self.initial_status
     }
 
-    pub fn in_progress_status(&self) -> TaskStatus {
-        self.parse_task_status(IN_PROGRESS_STATUS)
-            .expect("built-in active status")
+    pub fn pickup_status(&self) -> &TaskStatus {
+        &self.pickup_status
     }
 
-    pub fn closed_status(&self) -> TaskStatus {
-        self.parse_task_status(CLOSED_STATUS)
-            .expect("built-in closed status")
+    pub fn closed_status(&self) -> &TaskStatus {
+        let [status] = &self.closed_statuses;
+        status
     }
 
-    pub fn default_task_kind(&self, has_parent: bool) -> TaskKind {
-        self.parse_task_kind(if has_parent { SUBTASK_KIND } else { TASK_KIND })
-            .expect("built-in task kind")
+    pub fn default_task_kind(&self, has_parent: bool) -> &TaskKind {
+        if has_parent {
+            &self.subtask_kind
+        } else {
+            &self.default_kind
+        }
     }
 
     pub fn is_subtask(&self, kind: &TaskKind) -> bool {
-        kind.as_str() == SUBTASK_KIND
+        kind == &self.subtask_kind
     }
 
     pub fn is_parent_kind(&self, stored_kind: &str) -> bool {
@@ -115,44 +115,55 @@ impl Schema {
             .any(|word| word.as_str() == stored_resolution)
     }
 
-    pub fn default_task_priority(&self) -> TaskPriority {
-        self.parse_task_priority(DEFAULT_PRIORITY)
-            .expect("built-in task priority")
+    pub fn default_task_priority(&self) -> &TaskPriority {
+        &self.default_priority
     }
 
-    /// Tests the stored word without normalizing it as command input.
     pub fn is_closed(&self, stored_status: Option<&str>) -> bool {
-        self.closed_task_statuses
+        self.closed_statuses
             .iter()
-            .any(|closed| Some(closed.as_str()) == stored_status)
-    }
-
-    pub fn relation_types(&self) -> &[RelationType] {
-        &self.relation_types
+            .any(|status| Some(status.as_str()) == stored_status)
     }
 
     pub fn task_identity_fields(&self) -> &[&str] {
-        self.task_identity_fields
+        &["assignee", "reporter"]
     }
 
     pub fn format_1() -> Self {
+        let initial_status = TaskStatus("NOT STARTED".into());
+        let pickup_status = TaskStatus("IN PROGRESS".into());
+        let closed_status = TaskStatus("COMPLETE".into());
+        let default_kind = TaskKind("TASK".into());
+        let subtask_kind = TaskKind("SUBTASK".into());
+        let default_priority = TaskPriority("MEDIUM".into());
         Self {
-            task_statuses: words(
-                [
-                    INITIAL_STATUS,
-                    IN_PROGRESS_STATUS,
-                    "NEEDS REVIEW",
-                    CLOSED_STATUS,
-                ],
-                TaskStatus,
-            ),
-            closed_task_statuses: words([CLOSED_STATUS], TaskStatus),
-            task_identity_fields: &["assignee", "reporter"],
-            task_kinds: words([TASK_KIND, "BUG", SUBTASK_KIND], TaskKind),
-            task_priorities: words(["LOW", DEFAULT_PRIORITY, "HIGH"], TaskPriority),
-            task_resolutions: words(["DONE", "WONTFIX"], TaskResolution),
-            project_statuses: words(["active", "paused", "archived"], ProjectStatus),
-            relation_types: words(["blocked_by", "depends_on", "related"], RelationType),
+            task_statuses: [
+                initial_status.clone(),
+                pickup_status.clone(),
+                TaskStatus("NEEDS REVIEW".into()),
+                closed_status.clone(),
+            ],
+            task_kinds: [
+                default_kind.clone(),
+                TaskKind("BUG".into()),
+                subtask_kind.clone(),
+            ],
+            task_priorities: [
+                TaskPriority("LOW".into()),
+                default_priority.clone(),
+                TaskPriority("HIGH".into()),
+            ],
+            task_resolutions: ["DONE", "WONTFIX"].map(|value| TaskResolution(value.into())),
+            project_statuses: ["active", "paused", "archived"]
+                .map(|value| ProjectStatus(value.into())),
+            relation_types: ["blocked_by", "depends_on", "related"]
+                .map(|value| RelationType(value.into())),
+            initial_status,
+            pickup_status,
+            closed_statuses: [closed_status],
+            default_kind,
+            subtask_kind,
+            default_priority,
         }
     }
 }
