@@ -1,10 +1,9 @@
-use std::{error::Error as _, fmt::Display, iter, path::Path};
+use std::{path::Path, rc::Rc};
 
+use trail_commands::Diagnostics;
 use trail_commands_git::GitSession;
 use trail_config::MinKeyLength;
 use trail_files::TaskDirectory;
-use trail_git_config::PruneExpireWarning;
-use trail_opindex::SaveError;
 use trail_output::Format;
 use trail_repo_check::Checked;
 
@@ -12,14 +11,12 @@ use trail_commands::TaskFilter;
 use trail_task::{Changes, Draft};
 
 use crate::{
-    advice::{Advice, advice},
     args::{Cli, Command, ProjectCommand, TaskCommand},
-    console,
     error::Error,
 };
 
 /// Runs one command and returns the text that goes to stdout.
-pub fn run(cli: Cli) -> Result<String, Error> {
+pub fn run(cli: Cli, diagnostics: Rc<dyn Diagnostics>) -> Result<String, Error> {
     let Cli {
         directory,
         format,
@@ -29,31 +26,16 @@ pub fn run(cli: Cli) -> Result<String, Error> {
         Command::Init => {
             let (checked, task_files) = prepare(&directory)?;
             let repository = checked.location().common_dir().to_owned();
-            let (_, warning) = trail_commands_git::init(
-                checked,
-                MinKeyLength::default(),
-                task_files,
-                notify,
-                warn_unsaved,
-            )?;
-            warn(warning);
+            trail_commands_git::init(checked, MinKeyLength::default(), task_files, diagnostics)?;
             Ok(format.initialized(&repository))
         }
         Command::Sync { remote, push } => {
             let (checked, task_files) = prepare(&directory)?;
-            let report = trail_commands_git::sync(
-                checked,
-                task_files,
-                remote,
-                push,
-                notify,
-                warn_unsaved,
-                warn,
-            )?;
+            let report = trail_commands_git::sync(checked, task_files, remote, push, diagnostics)?;
             Ok(format.synced(&report))
         }
-        Command::Project(command) => project(&mut open(&directory)?, format, command),
-        Command::Task(command) => task(&mut open(&directory)?, format, command),
+        Command::Project(command) => project(&mut open(&directory, diagnostics)?, format, command),
+        Command::Task(command) => task(&mut open(&directory, diagnostics)?, format, command),
     }
 }
 
@@ -141,31 +123,10 @@ fn prepare(directory: &Path) -> Result<(Checked, TaskDirectory), Error> {
     Ok((checked, task_files))
 }
 
-fn open(directory: &Path) -> Result<GitSession<TaskDirectory>, Error> {
+fn open(
+    directory: &Path,
+    diagnostics: Rc<dyn Diagnostics>,
+) -> Result<GitSession<TaskDirectory>, Error> {
     let (checked, task_files) = prepare(directory)?;
-    let (session, warning) = trail_commands_git::open(checked, task_files, notify, warn_unsaved)?;
-    warn(warning);
-    Ok(session)
-}
-
-fn notify(message: &dyn Display) {
-    console::write(&format!("{message}\n"));
-}
-
-fn warn_unsaved(error: &SaveError) {
-    let mut report = format!("Warning: {error}\n");
-    for cause in iter::successors(error.source(), |&cause| cause.source()) {
-        report.push_str(&format!("Caused by: {cause}\n"));
-    }
-    console::write(&report);
-}
-
-fn warn(warning: Option<PruneExpireWarning>) {
-    if let Some(warning) = warning {
-        let mut report = format!("Warning: {warning}\n");
-        if let Some(Advice::Hint(hint)) = advice(&warning) {
-            report.push_str(&format!("Hint: {hint}\n"));
-        }
-        console::write(&report);
-    }
+    Ok(trail_commands_git::open(checked, task_files, diagnostics)?)
 }

@@ -1,17 +1,17 @@
-use std::{error::Error as StdError, fmt::Display, path::PathBuf, sync::Arc};
+use std::{error::Error as StdError, path::PathBuf, rc::Rc, sync::Arc};
 
 mod sync;
 pub use sync::sync;
 
-use trail_commands::{IdentityConfig, Session, TaskFiles};
+use trail_commands::{Diagnostics, IdentityConfig, Session, TaskFiles};
 
 use trail_backend_gix::Git;
 use trail_config::MinKeyLength;
 use trail_fsync::Durability;
-use trail_git_config::PruneExpireWarning;
+use trail_git_config::Settings;
 use trail_id::EntityId;
 use trail_identity::Identity;
-use trail_opindex::{Recorder, SaveError};
+use trail_opindex::Recorder;
 use trail_repo_check::Checked;
 use trail_store::Store;
 
@@ -62,42 +62,45 @@ impl IdentityConfig for GitClone {
     }
 }
 
-/// `unsaved` hears of the operation index if a write can't record itself in it.
 pub fn open<R: TaskFiles>(
     checked: Checked,
     task_files: R,
-    waiting: impl Fn(&dyn Display) + 'static,
-    unsaved: impl Fn(&SaveError) + 'static,
-) -> Result<(GitSession<R>, Option<PruneExpireWarning>), Error> {
-    let recorder = recorder(&checked, unsaved);
-    let (backend, clone, warning) = git_components(checked)?;
-    let session = Session::open(Store::open(backend)?, clone, task_files, waiting);
-    Ok((session.observing(recorder), warning))
+    diagnostics: Rc<dyn Diagnostics>,
+) -> Result<GitSession<R>, Error> {
+    let recorder = recorder(&checked, &diagnostics);
+    let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
+    let session = Session::open(Store::open(backend)?, clone, task_files, diagnostics);
+    Ok(session.observing(recorder))
 }
 
 pub fn init<R: TaskFiles>(
     checked: Checked,
     minimum: MinKeyLength,
     task_files: R,
-    waiting: impl Fn(&dyn Display) + 'static,
-    unsaved: impl Fn(&SaveError) + 'static,
-) -> Result<(GitSession<R>, Option<PruneExpireWarning>), Error> {
-    let recorder = recorder(&checked, unsaved);
-    let (backend, clone, warning) = git_components(checked)?;
-    let session = Session::init(backend, clone, task_files, minimum, waiting)?;
-    Ok((session.observing(recorder), warning))
+    diagnostics: Rc<dyn Diagnostics>,
+) -> Result<GitSession<R>, Error> {
+    let recorder = recorder(&checked, &diagnostics);
+    let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
+    let session = Session::init(backend, clone, task_files, minimum, diagnostics)?;
+    Ok(session.observing(recorder))
 }
 
-fn recorder(checked: &Checked, unsaved: impl Fn(&SaveError) + 'static) -> Box<Recorder> {
-    Box::new(Recorder::new(index_path(checked), unsaved))
+fn recorder(checked: &Checked, diagnostics: &Rc<dyn Diagnostics>) -> Box<Recorder> {
+    let diagnostics = Rc::clone(diagnostics);
+    Box::new(Recorder::new(index_path(checked), move |error| {
+        diagnostics.warn(error)
+    }))
 }
 
 fn index_path(checked: &Checked) -> PathBuf {
     checked.location().common_dir().join("trail/opindex")
 }
 
-fn git_components(checked: Checked) -> Result<(Git, GitClone, Option<PruneExpireWarning>), Error> {
-    let settings = trail_git_config::read(&checked)?;
+fn git_components(
+    checked: Checked,
+    diagnostics: &dyn Diagnostics,
+) -> Result<(Git, GitClone), Error> {
+    let settings = read_settings(&checked, diagnostics)?;
     let backend = Git::open(&checked, settings.durability)?;
     Ok((
         backend,
@@ -105,6 +108,13 @@ fn git_components(checked: Checked) -> Result<(Git, GitClone, Option<PruneExpire
             checked: Arc::new(checked),
             durability: settings.durability,
         },
-        settings.prune_expire_warning,
     ))
+}
+
+fn read_settings(checked: &Checked, diagnostics: &dyn Diagnostics) -> Result<Settings, Error> {
+    let settings = trail_git_config::read(checked)?;
+    if let Some(warning) = &settings.prune_expire_warning {
+        diagnostics.warn(warning);
+    }
+    Ok(settings)
 }

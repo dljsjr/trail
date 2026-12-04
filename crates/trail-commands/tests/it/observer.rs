@@ -30,7 +30,7 @@ fn the_observer_hears_of_every_write_of_a_command() {
         CloneConfig::default(),
         (),
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap()
     .observing(Box::new(writes.clone()));

@@ -40,7 +40,14 @@ impl Error {
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        block(&self.to_string(), &causes, &accepted, advice_of(&errors))
+        let advice = advice_of(&errors);
+        block(
+            label(&advice),
+            &self.to_string(),
+            &causes,
+            &accepted,
+            advice,
+        )
     }
 
     fn rejected(&self) -> Option<(&[RejectedEdit], bool)> {
@@ -106,15 +113,37 @@ fn rejected_edit(edit: &RejectedEdit) -> String {
         "Couldn't import an edit to a task file: {}",
         edit.path.display()
     );
-    block(&headline, &causes, &[], advice)
+    block(label(&advice), &headline, &causes, &[], advice)
 }
 
-fn block(headline: &str, causes: &[String], notes: &[String], advice: Vec<Advice>) -> String {
-    let label = if advice.contains(&Advice::Bug) {
+/// The report of a warning, in the form of an error's.
+pub fn warning(warning: &(dyn StdError + 'static)) -> String {
+    let errors = chain(warning);
+    let causes: Vec<_> = errors[1..].iter().map(ToString::to_string).collect();
+    block(
+        "Warning",
+        &warning.to_string(),
+        &causes,
+        &[],
+        advice_of(&errors),
+    )
+}
+
+fn label(advice: &[Advice]) -> &'static str {
+    if advice.contains(&Advice::Bug) {
         "Internal error"
     } else {
         "Error"
-    };
+    }
+}
+
+fn block(
+    label: &str,
+    headline: &str,
+    causes: &[String],
+    notes: &[String],
+    advice: Vec<Advice>,
+) -> String {
     let mut report = format!("{label}: {headline}\n");
     match causes {
         [] => {}

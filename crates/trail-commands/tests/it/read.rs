@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
@@ -24,7 +25,7 @@ fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
         CloneConfig::default(),
         task_files,
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -170,7 +171,7 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
         CloneConfig::default(),
         (),
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
     let writing = Arc::new(AtomicBool::new(true));
@@ -189,7 +190,7 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
                 Store::open(repo.open()).unwrap(),
                 CloneConfig::default(),
                 task_files,
-                |_| {},
+                Rc::new(()),
             );
             session
                 .task_list(TaskFilter {

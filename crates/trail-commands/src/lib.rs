@@ -3,6 +3,7 @@ use std::{
     error::Error as StdError,
     fmt::Display,
     path::PathBuf,
+    rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -16,6 +17,7 @@ use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
 
 mod conflicts;
+mod diagnostics;
 mod hand_edits;
 mod history;
 mod project;
@@ -26,6 +28,7 @@ mod view;
 mod write;
 
 pub use conflicts::{ConflictSides, ConflictView};
+pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
 pub use history::{Change, ConflictTarget, Detail, Envelope, FieldValue, Set};
 pub use sync::{Integrated, SyncReport, SyncSource};
@@ -33,7 +36,6 @@ pub use task::TaskFilter;
 pub use view::{Label, ProjectView, RelationView, StoreView, TaskView};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
-type Wait = Box<dyn Fn(&dyn Display)>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -186,7 +188,7 @@ pub struct Session<C, R> {
     clone_config: C,
     task_files: R,
     schema: Schema,
-    waiting: Wait,
+    diagnostics: Rc<dyn Diagnostics>,
 }
 
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
@@ -195,20 +197,21 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         clone_config: C,
         task_files: R,
         minimum: MinKeyLength,
-        waiting: impl Fn(&dyn Display) + 'static,
+        diagnostics: Rc<dyn Diagnostics>,
     ) -> Result<Self, Error> {
         let user = clone_config.user().map_err(Error::IdentityConfig)?;
         let now = now()?;
         let meta = commit_meta(user.name(), user.email(), now, "Initialize Trail");
-        let store = Store::init(backend, minimum, &meta, &waiting, &mut ())?;
-        Ok(Self::open(store, clone_config, task_files, waiting))
+        let progress = |message: &dyn Display| diagnostics.progress(message);
+        let store = Store::init(backend, minimum, &meta, progress, &mut ())?;
+        Ok(Self::open(store, clone_config, task_files, diagnostics))
     }
 
     pub fn open(
         store: Store,
         clone_config: C,
         task_files: R,
-        waiting: impl Fn(&dyn Display) + 'static,
+        diagnostics: Rc<dyn Diagnostics>,
     ) -> Self {
         Self {
             store,
@@ -216,7 +219,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             clone_config,
             task_files,
             schema: Schema::format_1(),
-            waiting: Box::new(waiting),
+            diagnostics,
         }
     }
 

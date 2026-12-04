@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use trail_backend_gix::CommitMeta;
 use trail_commands::{
     Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Session, Set, TaskView,
@@ -27,7 +28,7 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         CloneConfig::default(),
         (),
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{path::Path, rc::Rc};
 
 use trail_commands_git::{init, open};
 use trail_repo_check::Checked;
@@ -18,9 +18,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
     const CHILD: &str = "TRAIL_TEST_GIT_SESSION_CHILD";
     if std::env::var_os(CHILD).is_some() {
         let path = Path::new(".");
-        let (mut session, warning) =
-            init(checked(path), Default::default(), (), |_| {}, |_| {}).unwrap();
-        assert!(warning.is_none());
+        let mut session = init(checked(path), Default::default(), (), Rc::new(())).unwrap();
         assert!(
             trail_git_config::read(&checked(path))
                 .unwrap()
@@ -33,7 +31,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
             .unwrap()
             .identity
             .unwrap();
-        let (mut reopened, _) = open(checked(path), (), |_| {}, |_| {}).unwrap();
+        let mut reopened = open(checked(path), (), Rc::new(())).unwrap();
         let task = reopened
             .task_create(
                 &"APP".parse().unwrap(),

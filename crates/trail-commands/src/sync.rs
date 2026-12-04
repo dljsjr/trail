@@ -1,11 +1,11 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, rc::Rc};
 
 use trail_backend_gix::TrackingTips;
 use trail_config::{ConfigMatch, PushPermit};
 use trail_layout::{RemoteName, StoreRef};
 use trail_log::Log;
 use trail_op::{EntityType, Record};
-use trail_opindex::{OpIndex, SaveError};
+use trail_opindex::OpIndex;
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store, StoredLog};
 
 use crate::{BoxError, Error, IdentityConfig, Session, TaskFiles, now};
@@ -43,8 +43,8 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         sources: &[SyncSource],
         destination: Option<&SyncSource>,
         index_path: PathBuf,
-        unsaved: impl Fn(&SaveError) + 'static,
     ) -> Result<Integrated, Error> {
+        let diagnostics = Rc::clone(&self.diagnostics);
         let (mut session, permit) = self.lock_with(|store, _| {
             for source in sources {
                 compare(store, source)?;
@@ -55,7 +55,9 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         })?;
         let store = session.store;
         let mut detector = Detector {
-            load: Some(move || OpIndex::load(index_path, unsaved, store)),
+            load: Some(move || {
+                OpIndex::load(index_path, move |error| diagnostics.warn(error), store)
+            }),
             index: None,
         };
         let mut changed_refs = 0;

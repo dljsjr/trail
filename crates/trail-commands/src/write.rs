@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
@@ -258,7 +260,10 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         &mut self,
         check: impl FnOnce(&trail_store::Store, &Locked<'_>) -> Result<T, Error>,
     ) -> Result<(LockedSession<'_, C, R>, T), Error> {
-        let lock = self.store.lock(&self.waiting)?;
+        let diagnostics = &self.diagnostics;
+        let lock = self
+            .store
+            .lock(|message: &dyn Display| diagnostics.progress(message))?;
         let checked = check(&self.store, &lock)?;
         let state = State::read(&self.store)?;
         let mut session = LockedSession {

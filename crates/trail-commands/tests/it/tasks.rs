@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use trail_commands::{Error, Session, TaskFilter, TaskView};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
@@ -12,7 +13,7 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         CloneConfig::default(),
         (),
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -183,14 +184,14 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
         CloneConfig::default(),
         (),
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
     let app: ProjectKey = "APP".parse().unwrap();
     first.project_create(project("APP")).unwrap();
     let by_first = first.task_create(&app, None, draft("First")).unwrap();
     let store = trail_store::Store::open(repo.open()).unwrap();
-    let mut second = Session::open(store, CloneConfig::default(), (), |_| {});
+    let mut second = Session::open(store, CloneConfig::default(), (), Rc::new(()));
     let by_second = second.task_create(&app, None, draft("Second")).unwrap();
 
     let by_first = second.task_show(&by_first.key.parse().unwrap()).unwrap();

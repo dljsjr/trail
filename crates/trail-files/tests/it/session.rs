@@ -24,9 +24,13 @@ fn session(fixture: &Fixture, root: &std::path::Path) -> GitSession<TaskDirector
     let location = trail_discover::discover(root).unwrap();
     let task_files = TaskDirectory::for_working_tree(&location);
     let checked = trail_repo_check::check(location).unwrap();
-    trail_commands_git::init(checked, Default::default(), task_files, |_| {}, |_| {})
-        .unwrap()
-        .0
+    trail_commands_git::init(
+        checked,
+        Default::default(),
+        task_files,
+        std::rc::Rc::new(()),
+    )
+    .unwrap()
 }
 
 #[test]

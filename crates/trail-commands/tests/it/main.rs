@@ -1,3 +1,4 @@
+use std::rc::Rc;
 mod durability;
 mod history;
 mod messages;
@@ -65,7 +66,7 @@ fn refuses_a_duplicate_project_key_without_writing_task_files_again() {
         CloneConfig::default(),
         &mut task_files,
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -101,7 +102,7 @@ fn a_file_that_changed_during_a_write_fails_the_command_whose_change_is_saved() 
         CloneConfig::default(),
         ChangedDuringWrite,
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
 
@@ -138,7 +139,7 @@ fn creates_a_project_and_writes_its_file_in_a_new_store() {
         CloneConfig::default(),
         &mut task_files,
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap();
 

@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use trail_commands::{Error, Session};
 use trail_testkit::GixFixture;
 
@@ -9,7 +10,7 @@ fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
         CloneConfig::default(),
         (),
         Default::default(),
-        |_| {},
+        Rc::new(()),
     )
     .unwrap()
 }
