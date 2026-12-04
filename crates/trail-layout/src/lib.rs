@@ -26,11 +26,9 @@ impl RemoteName {
         format!("{}data", self.tracking_prefix())
     }
 
-    pub fn of_tracking_ref(name: &str) -> Result<Self, RemoteNameError> {
-        name.strip_prefix(TRACKING_ROOT)
-            .and_then(|name| name.strip_suffix("/data"))
-            .ok_or(RemoteNameError)?
-            .parse()
+    pub fn of_tracking_ref(name: &str) -> Option<Result<Self, RemoteNameError>> {
+        let (remote, suffix) = name.strip_prefix(TRACKING_ROOT)?.split_once('/')?;
+        (suffix == "data").then(|| remote.parse())
     }
 }
 

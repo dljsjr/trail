@@ -250,12 +250,10 @@ impl Git {
         let refs = self.repo.references().map_err(Error::TrackingRefs)?;
         refs.prefixed(TRACKING_ROOT.as_bytes())
             .map_err(Error::TrackingRefs)?
-            .filter_map(|reference| match reference {
-                Ok(reference) if reference.name().as_bstr().ends_with(b"/data") => {
-                    Some(Ok(reference.name().as_bstr().to_string()))
-                }
-                Ok(_) => None,
-                Err(error) => Some(Err(Error::TrackingRefs(error))),
+            .map(|reference| {
+                reference
+                    .map(|reference| reference.name().as_bstr().to_string())
+                    .map_err(Error::TrackingRefs)
             })
             .collect()
     }

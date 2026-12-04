@@ -252,12 +252,15 @@ fn git_refuses_a_tracking_ref_that_names_no_remote_trail_can_sync_with() {
 fn git_ignores_a_reserved_ref_during_init_and_open() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
-    let name = "refs/trail/reserved";
-    fixture.git(&path, &["update-ref", name, "HEAD"]);
-    let old = fixture.git(&path, &["rev-parse", name]).stdout;
+    let names = ["refs/trail/reserved", "refs/trail-remotes/fork/future/data"];
+    for name in names {
+        fixture.git(&path, &["update-ref", name, "HEAD"]);
+    }
+    let before = names.map(|name| fixture.git(&path, &["rev-parse", name]).stdout);
     creates_only_the_immutable_config_ref(|| open_git(&path));
     assert!(Store::open(open_git(&path)).is_ok());
-    assert_eq!(fixture.git(&path, &["rev-parse", name]).stdout, old);
+    let after = names.map(|name| fixture.git(&path, &["rev-parse", name]).stdout);
+    assert_eq!(before, after);
 }
 
 #[test]

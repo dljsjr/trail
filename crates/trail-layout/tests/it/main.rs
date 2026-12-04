@@ -23,10 +23,12 @@ fn data_and_tracking_refs_have_fixed_names() {
     let fork: RemoteName = "fork".parse().unwrap();
     assert_eq!(fork.tracking_ref(), "refs/trail-remotes/fork/data");
     assert_eq!(
-        RemoteName::of_tracking_ref(&fork.tracking_ref()).unwrap(),
+        RemoteName::of_tracking_ref(&fork.tracking_ref())
+            .unwrap()
+            .unwrap(),
         fork
     );
-    assert!(RemoteName::of_tracking_ref("refs/trail-remotes/fork/tasks").is_err());
+    assert!(RemoteName::of_tracking_ref("refs/trail-remotes/fork/tasks").is_none());
 }
 
 #[test]

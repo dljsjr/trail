@@ -31,10 +31,11 @@ pub(crate) fn refuse_unjoined_data(backend: &Git) -> Result<(), Error> {
     let mut unnamed = None;
     for name in backend.tracking_refs()? {
         match RemoteName::of_tracking_ref(&name) {
-            Ok(remote) => {
+            Some(Ok(remote)) => {
                 remotes.insert(remote);
             }
-            Err(_) => unnamed = Some(name),
+            Some(Err(_)) => unnamed = Some(name),
+            None => {}
         }
     }
     let mut remotes = remotes.into_iter();
