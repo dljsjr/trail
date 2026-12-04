@@ -1,16 +1,16 @@
+//! A task's changes as shown.
+
 use std::collections::BTreeMap;
 
+use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
-use trail_keys::TaskRef;
 use trail_log::Entry;
 use trail_op::{EntityType, Source, Timestamp};
 use trail_payload::{
     Assignment, ConflictPart, Create, FieldName, Payload, Placement, RelationType,
 };
-use trail_views::{FieldValue, Label, State, field_value};
-
-use crate::{Error, IdentityConfig, Session, TaskFiles};
+use trail_views::{Error, FieldValue, Label, State, field_value};
 
 /// One operation of a task's log.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,24 +67,19 @@ pub enum Set {
     },
 }
 
-impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
-    /// The changes of a task in log order (storage spec 7.1).
-    pub fn task_history(&mut self, task: &TaskRef) -> Result<Vec<Change>, Error> {
-        let (state, id) = self.read_task(task)?;
-        let reader = Reader {
-            tasks: state.task_keys(),
-            identities: state.identity_labels(),
-            state: &state,
-        };
-        state
-            .task(id)
-            .ok_or(Error::Unlisted(id))?
-            .log
-            .entries()
-            .iter()
-            .map(|entry| reader.change(entry))
-            .collect()
-    }
+/// The changes of `task` in log order (storage spec 7.1), with things named as
+/// `state` names them.
+pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
+    let reader = Reader {
+        tasks: state.task_keys(),
+        identities: state.identity_labels(),
+        state,
+    };
+    task.log
+        .entries()
+        .iter()
+        .map(|entry| reader.change(entry))
+        .collect()
 }
 
 /// Turns operations into changes that name things by their current labels.

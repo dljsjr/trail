@@ -5,7 +5,8 @@ use std::{collections::BTreeMap, path::Path};
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
-use trail_commands::{Change, ConflictTarget, Detail, Set, SyncReport};
+use trail_commands::SyncReport;
+use trail_history::{Change, ConflictTarget, Detail, Set};
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_one_line::OneLine;

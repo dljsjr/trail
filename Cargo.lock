@@ -1899,6 +1899,7 @@ dependencies = [
  "trail-entity",
  "trail-file-format",
  "trail-hand-edits",
+ "trail-history",
  "trail-id",
  "trail-identity",
  "trail-identity-labels",
@@ -2123,6 +2124,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-history"
+version = "0.0.0"
+dependencies = [
+ "trail-entity",
+ "trail-id",
+ "trail-jcs",
+ "trail-log",
+ "trail-op",
+ "trail-payload",
+ "trail-views",
+]
+
+[[package]]
 name = "trail-id"
 version = "0.0.0"
 dependencies = [
@@ -2305,6 +2319,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "trail-commands",
+ "trail-history",
  "trail-id",
  "trail-jcs",
  "trail-layout",

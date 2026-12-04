@@ -1,4 +1,5 @@
-use trail_commands::{Change, ConflictTarget, Detail, Envelope, Set, SyncReport};
+use trail_commands::SyncReport;
+use trail_history::{Change, ConflictTarget, Detail, Envelope, Set};
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::ConflictPart;

@@ -21,7 +21,6 @@ use trail_views::{Label, State, StoreView};
 
 mod diagnostics;
 mod hand_edits;
-mod history;
 mod project;
 mod sync;
 mod task;
@@ -29,7 +28,6 @@ mod write;
 
 pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
-pub use history::{Change, ConflictTarget, Detail, Envelope, Set};
 pub use sync::{Integrated, SyncReport};
 pub use task::{Assignee, TaskFilter};
 

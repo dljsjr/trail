@@ -4,7 +4,8 @@
 use std::{path::Path, str::FromStr};
 
 use serde::Serialize;
-use trail_commands::{Change, SyncReport};
+use trail_commands::SyncReport;
+use trail_history::Change;
 use trail_payload::RelationType;
 use trail_schema::Schema;
 use trail_views::{Label, ProjectView, TaskView};

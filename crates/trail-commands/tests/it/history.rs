@@ -1,6 +1,7 @@
 use std::rc::Rc;
 use trail_backend_gix::CommitMeta;
-use trail_commands::{Change, ConflictTarget, Detail, Envelope, Session, Set};
+use trail_commands::Session;
+use trail_history::{Change, ConflictTarget, Detail, Envelope, Set};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;

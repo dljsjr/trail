@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use trail_commands::{Change, ConflictTarget, Detail, Envelope, Set};
+use trail_history::{Change, ConflictTarget, Detail, Envelope, Set};
 use trail_id::OpId;
 use trail_jcs::Value as Stored;
 use trail_op::Source;

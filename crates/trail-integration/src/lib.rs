@@ -32,7 +32,7 @@ pub enum Error<E> {
     Author(E),
 }
 
-/// Dependencies come first (SDD D13).
+/// A type comes after the types whose entities it names.
 const ORDER: [EntityType; 3] = [EntityType::Identity, EntityType::Project, EntityType::Task];
 
 /// Takes each of `sources` into the store of `lock`, in order, and returns how

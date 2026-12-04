@@ -121,6 +121,12 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         Ok((self.read(Some(id), Some(state))?, id))
     }
 
+    pub fn task_history(&mut self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
+        let (state, id) = self.read_task(task)?;
+        let task = state.task(id).ok_or(Error::Unlisted(id))?;
+        Ok(trail_history::history(&state, task)?)
+    }
+
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
         let (state, id) = self.read_task(task)?;
         take_task(state.view()?, id)
