@@ -89,8 +89,8 @@ impl Log {
         if records.is_empty() {
             return Err(Error::EmptyLog);
         }
-        records.sort_unstable_by_key(order);
-        records.dedup_by_key(|record| order(record));
+        records.sort_unstable_by_key(Record::log_order);
+        records.dedup_by_key(|record| record.log_order());
         let entries = index::arrange(chunks(&records))?;
         Ok(Self { entries, records })
     }
@@ -119,10 +119,6 @@ impl Log {
     pub fn records(&self) -> &[Record] {
         &self.records
     }
-}
-
-fn order(record: &Record) -> (u64, OpId) {
-    (record.lamport(), record.id())
 }
 
 fn chunks(records: &[Record]) -> Vec<Entry> {

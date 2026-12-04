@@ -98,3 +98,17 @@ proptest! {
         prop_assert!(in_order);
     }
 }
+
+#[test]
+fn records_given_in_any_order_make_the_same_log() {
+    let ordered = [record(1, 1, 0), record(2, 2, 0), record(2, 3, 0)];
+    let mut given = ordered.to_vec();
+    given.sort_by_key(|record| (record.lamport(), record.id()));
+    let expected = Log::build(given.clone()).unwrap();
+    given.reverse();
+
+    let log = Log::build(given).unwrap();
+
+    assert_eq!(log.records(), expected.records());
+    assert_eq!(log.entries(), expected.entries());
+}

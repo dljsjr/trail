@@ -2,7 +2,7 @@ use trail_id::OpId;
 use trail_op::Record;
 
 use crate::chunk::ends_after;
-use crate::{ChunkName, Entry, Error, Log, check_distinct, fill_chunk, index, name_of, order};
+use crate::{ChunkName, Entry, Error, Log, check_distinct, fill_chunk, index, name_of};
 
 #[derive(Clone)]
 struct Level {
@@ -43,7 +43,7 @@ impl Tail {
             levels,
             open_chunk: (!complete).then_some(bytes),
             root_first,
-            tip: order(tip),
+            tip: tip.log_order(),
         })
     }
 }
@@ -105,7 +105,7 @@ pub fn append(tail: Option<&Tail>, records: &[Record]) -> Result<Append, Error> 
     let first = records.first().ok_or(Error::EmptyAppend)?;
     let mut previous = tail.map(|tail| tail.tip);
     for record in records {
-        let current = order(record);
+        let current = record.log_order();
         if previous.is_some_and(|tip| current <= tip) {
             return Err(Error::OutOfOrder(record.id()));
         }

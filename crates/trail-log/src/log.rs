@@ -41,7 +41,7 @@ impl Log {
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
         let mut records: Vec<Record> = records.into_iter().collect();
-        records.sort_by_key(|record| (record.lamport(), record.id()));
+        records.sort_by_key(Record::log_order);
         if let Some(pair) = records.windows(2).find(|pair| pair[0].id() == pair[1].id()) {
             return Err(Error::Duplicate(pair[0].id()));
         }

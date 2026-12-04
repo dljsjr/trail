@@ -42,6 +42,12 @@ impl Record {
         self.operation.lamport().get()
     }
 
+    /// The place of this record in a log: by Lamport time, then by ID (storage
+    /// spec 7.1).
+    pub fn log_order(&self) -> (u64, OpId) {
+        (self.lamport(), self.id)
+    }
+
     pub fn resolves(&self) -> &[OpId] {
         self.operation.resolves()
     }

@@ -83,6 +83,7 @@ pub struct MergeLog<'a> {
     pub entity_type: EntityType,
     pub entity: EntityId,
     pub tips: [ObjectId; 2],
+    /// The records of both sides, in no particular order.
     pub records: &'a [Record],
     pub added: [&'a BTreeSet<OpId>; 2],
 }
@@ -245,7 +246,6 @@ fn union(
                 .into_iter()
                 .filter(|record| their_additions.contains(&record.id())),
         );
-        ours.sort_unstable_by_key(|record| (record.lamport(), record.id()));
         let appended = merge
             .augment(
                 store,

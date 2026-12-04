@@ -259,7 +259,7 @@ impl History<'_> {
 impl Causality for History<'_> {
     fn precedes(&self, a: &Record, b: &Record) -> Result<bool, NotIntroduced> {
         let (of_a, of_b) = (self.introducers(a)?, self.introducers(b)?);
-        let first_in_log_order = (a.lamport(), a.id()) < (b.lamport(), b.id());
+        let first_in_log_order = a.log_order() < b.log_order();
         Ok(of_b.iter().all(|&later| {
             of_a.iter().any(|&earlier| {
                 if earlier == later {

@@ -76,3 +76,15 @@ fn a_merge_made_operation_has_neither_nonce_nor_author() {
     assert_eq!(operation.origin().source(), Source::Merge);
     assert_eq!(*operation.kind(), OpKind::Conflict);
 }
+
+#[test]
+fn a_record_takes_its_place_in_a_log_by_lamport_time_and_then_by_id() {
+    let at = |lamport: u64| {
+        let members = Members::task_create().set("lamport", lamport.to_string());
+        Record::parse(&members.bytes()).unwrap()
+    };
+    let (early, late) = (at(1), at(2));
+
+    assert_eq!(early.log_order(), (1, early.id()));
+    assert!(early.log_order() < late.log_order());
+}
