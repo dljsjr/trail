@@ -17,6 +17,7 @@ trail-name-grammar = { path = "../trail-name-grammar" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 trail-schema = { path = "../trail-schema" }
+trail-yaml = { path = "../trail-yaml" }
 
 [dev-dependencies]
 proptest.workspace = true

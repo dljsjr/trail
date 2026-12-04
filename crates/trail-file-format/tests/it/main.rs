@@ -5,6 +5,7 @@ mod parse;
 mod roundtrip;
 mod structure;
 mod write;
+mod yaml;
 
 fn parse(
     text: &str,

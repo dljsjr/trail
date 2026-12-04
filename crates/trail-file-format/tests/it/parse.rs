@@ -69,7 +69,7 @@ fn number(n: f64) -> Entry {
 }
 
 #[test]
-fn a_plain_json_number_is_a_number() {
+fn a_plain_number_is_a_number() {
     assert_eq!(value_of("42"), number(42.0));
     assert_eq!(value_of("-1.5e3"), number(-1500.0));
 }
@@ -81,15 +81,10 @@ fn a_plain_true_or_false_is_a_boolean() {
 }
 
 #[test]
-fn a_plain_null_is_null() {
-    assert_eq!(value_of("null"), Entry::Value(Value::Null));
-}
-
-#[test]
-fn other_plain_text_that_looks_like_a_number_is_a_string() {
-    assert_eq!(value_of("01"), string("01"));
-    assert_eq!(value_of("0x1F"), string("0x1F"));
-    assert_eq!(value_of("True"), string("True"));
+fn numbers_are_read_by_the_core_schema() {
+    assert_eq!(value_of("012"), number(12.0));
+    assert_eq!(value_of("0x1F"), number(31.0));
+    assert_eq!(value_of("1_000"), string("1_000"));
 }
 
 #[test]
@@ -107,7 +102,7 @@ fn a_single_quoted_value_is_a_yaml_single_quoted_string() {
 }
 
 #[test]
-fn a_value_that_starts_with_a_bracket_or_brace_is_json() {
+fn a_value_that_starts_with_a_bracket_or_brace_is_a_collection() {
     let Entry::Value(Value::Array(items)) = value_of(r#"["a", 1, null]"#) else {
         panic!("not an array");
     };

@@ -4,7 +4,7 @@ use trail_commands::RejectedEdit;
 use trail_recovery::{Recover, Recovery};
 use trail_transport::{GitExit, PushRef};
 
-use crate::advice::{Advice, advice, warning_advice};
+use crate::advice::{Advice, advice, rejection_advice, warning_advice};
 
 const BUG: &str = "This is a bug in Trail. Please report it.";
 
@@ -122,7 +122,12 @@ fn rejected_edit(edit: &RejectedEdit) -> String {
         "Couldn't import an edit to a task file: {}",
         edit.path.display()
     );
-    block(&headline, &causes, &[], Some(saved))
+    // A hint about the reason comes before the one about the file (SDD 10).
+    let about_reason: Vec<_> = rejection_advice(&edit.reason)
+        .map(|hint| format!("Hint: {hint}"))
+        .into_iter()
+        .collect();
+    block(&headline, &causes, &about_reason, Some(saved))
 }
 
 /// The report of a warning, in the form of an error's.

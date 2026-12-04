@@ -165,11 +165,14 @@ fn write_file(
     let mut text = String::from("---\n");
     for item in items.into_values() {
         match item {
+            // A part without a value has no line (spec 13.4).
+            Item::Entry(_, Entry::Value(Value::Null)) => {}
             Item::Entry(key, Entry::Value(value)) => text.push_str(&field_line(key, value)?),
             Item::Entry(key, Entry::List(items)) => {
                 text.push_str(&format!("{key}:\n"));
                 for item in items {
-                    text.push_str(&format!("  - {}\n", scalar::write_string(item)));
+                    let item = scalar::write_string(item).map_err(unwritable(key))?;
+                    text.push_str(&format!("  - {item}\n"));
                 }
             }
             Item::Block(block) => text.push_str(&write_block(block)?),
@@ -211,11 +214,13 @@ fn body_lines(body: &str) -> String {
 }
 
 fn field_line(key: &str, value: &Value) -> Result<String, Error> {
-    let value = scalar::write_value(value).map_err(|source| Error::UnwritableValue {
-        key: key.to_owned(),
-        source,
-    })?;
+    let value = scalar::write_value(value).map_err(unwritable(key))?;
     Ok(format!("{key}: {value}\n"))
+}
+
+fn unwritable(key: &str) -> impl FnOnce(trail_jcs::Error) -> Error {
+    let key = key.to_owned();
+    |source| Error::UnwritableValue { key, source }
 }
 
 fn write_sides(label: &BlockPart, base: &str, sides: &[String]) -> Result<String, Error> {

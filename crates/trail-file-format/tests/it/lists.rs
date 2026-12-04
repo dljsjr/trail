@@ -21,15 +21,11 @@ fn a_block_list_holds_one_item_per_line() {
 #[test]
 fn a_block_list_item_may_be_quoted_or_followed_by_a_comment() {
     assert_eq!(
-        list_of("depends_on:\n  - \"APP-k3x9\" # first\n  - 'APP-7hd2'\n  - 42 # a number-like id"),
+        list_of(
+            "depends_on:\n  - \"APP-k3x9\" # first\n  - 'APP-7hd2'\n  - \"42\" # an id of digits"
+        ),
         ["APP-k3x9", "APP-7hd2", "42"]
     );
-}
-
-#[test]
-fn a_relation_key_with_no_items_is_an_empty_list() {
-    assert_eq!(list_of("depends_on:"), Vec::<String>::new());
-    assert_eq!(list_of("depends_on: # none"), Vec::<String>::new());
 }
 
 #[test]
@@ -46,41 +42,34 @@ fn a_flow_list_holds_items_between_brackets() {
 }
 
 #[test]
-fn a_relation_key_with_a_scalar_is_refused() {
-    let error = parse("---\ndepends_on: APP-k3x9\n---\n", &relation_types()).unwrap_err();
-
-    assert_eq!(
-        error,
-        Error::InvalidValue {
-            line: 2,
-            key: "depends_on".to_owned(),
-            source: ValueError::NotAList
-        }
-    );
-}
-
-#[test]
-fn a_flow_list_with_an_empty_item_or_no_end_is_refused() {
-    for text in ["[a,,b]", "[a, b", "[a, b] c", "[a b c"] {
+fn a_relation_key_with_anything_but_a_list_of_text_is_refused() {
+    for value in ["APP-k3x9", "[42]", "[[a]]", "[~]", "{a: b}"] {
         let result = parse(
-            &format!("---\ndepends_on: {text}\n---\n"),
+            &format!("---\ndepends_on: {value}\n---\n"),
             &relation_types(),
         );
+
         assert!(
-            matches!(result, Err(Error::InvalidValue { .. })),
-            "{text}: {result:?}"
+            matches!(
+                &result,
+                Err(Error::InvalidValue {
+                    line: 2,
+                    source: ValueError::NotAList,
+                    ..
+                })
+            ),
+            "{value}: {result:?}"
         );
     }
 }
 
 #[test]
-fn a_list_item_outside_a_list_is_refused() {
-    assert_eq!(
-        parse("---\ntitle: x\n  - a\n---\n", &relation_types()).unwrap_err(),
-        Error::ItemOutsideList { line: 3 }
-    );
-    assert_eq!(
-        parse("---\n- a\n---\n", &relation_types()).unwrap_err(),
-        Error::ItemOutsideList { line: 2 }
-    );
+fn a_flow_list_with_an_empty_item_or_no_end_is_refused() {
+    for text in ["[a,,b]", "[a, b", "[a, b] c"] {
+        let result = parse(
+            &format!("---\ndepends_on: {text}\n---\n"),
+            &relation_types(),
+        );
+        assert!(matches!(result, Err(Error::Yaml(_))), "{text}: {result:?}");
+    }
 }

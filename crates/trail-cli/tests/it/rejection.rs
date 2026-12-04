@@ -344,3 +344,48 @@ fn a_manifest_that_names_a_path_outside_the_task_directory_is_not_followed() {
         assert_eq!(fs::read(&victim).unwrap(), contents, "{outside}");
     }
 }
+
+#[test]
+fn a_whole_value_of_null_is_refused_with_how_to_say_what_was_meant() {
+    let trail = repository();
+    for (line, key, hint) in [
+        (
+            "title: ~",
+            "title",
+            "If you meant that text, quote it, such as `\"~\"`. To remove a field that can be left out, delete its line.",
+        ),
+        (
+            "title: Second\ndepends_on:",
+            "depends_on",
+            "To remove these relations, delete the line or write `[]`.",
+        ),
+    ] {
+        let (_, path) = new_task(&trail, "Second");
+        replace(&path, "title: Second", line);
+
+        let run = trail.run(&["task", "list"]);
+
+        assert_eq!(run.code, 1, "{line}: {}", run.stdout);
+        let number = if key == "title" { 2 } else { 3 };
+        let expected = format!(
+            "Caused by: Field `{key}` on line {number} has no value\nHint: {hint}\nHint: The task file shows the stored values again."
+        );
+        assert!(run.stderr.contains(&expected), "{line}: {}", run.stderr);
+    }
+}
+
+#[test]
+fn a_comment_in_a_title_line_follows_yaml() {
+    let trail = repository();
+    let (key, path) = new_task(&trail, "First");
+    replace(&path, "title: First", "title: Fix crash #12");
+
+    let shown = trail.json(&["task", "show", &key]);
+
+    assert_eq!(shown["title"], "Fix crash");
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("title: Fix crash\n")
+    );
+}

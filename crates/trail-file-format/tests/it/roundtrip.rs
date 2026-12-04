@@ -81,7 +81,28 @@ const AWKWARD: &[&str] = &[
     "@a",
     "`a",
     "a\\nb",
+    "\u{80}",
+    "\u{9f}",
+    "\u{feff}",
+    "\u{fffe}",
+    "\u{ffff}",
+    "0b101",
+    "0B101",
+    "0X1F",
+    "0O17",
+    "inf",
+    "nan",
+    ".inf",
+    "-.Inf",
+    ".NaN",
+    "1_000",
+    "<<",
 ];
+
+/// Text that a YAML reader might take for a number.
+fn number_like() -> impl Strategy<Value = String> {
+    "[+-]?(0[bBoOxX])?[0-9a-fA-F_.:eE+-]{0,6}"
+}
 
 fn task_file_with(title: &str, field: Value, peers: Vec<String>) -> TaskFile {
     TaskFile {
@@ -151,7 +172,6 @@ fn json_values_read_back_unchanged() {
         number(0.000001),
         Value::Bool(true),
         Value::Bool(false),
-        Value::Null,
         Value::Array(vec![]),
         Value::Object(Object::new([]).unwrap()),
         object,
@@ -182,6 +202,7 @@ fn value() -> impl Strategy<Value = Value> {
             .prop_map(Value::Number),
         any::<String>().prop_map(Value::String),
         "[ -~]{0,6}".prop_map(Value::String),
+        number_like().prop_map(Value::String),
     ];
     leaf.prop_recursive(3, 24, 4, |inner| {
         prop_oneof![
@@ -222,7 +243,7 @@ proptest! {
 
     #[test]
     fn any_task_file_reads_back_unchanged(
-        title in any::<String>(),
+        title in prop_oneof![any::<String>(), number_like()],
         fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_key", "reporter", "assignee", "resolution"]), value(), 0..5),
         peers in prop::collection::btree_set("[ -~]{0,8}", 0..4),
         body in "[^\r]*",
@@ -245,7 +266,8 @@ proptest! {
         prop_assert_eq!(read.body, body);
         prop_assert_eq!(read.frontmatter.get("title"), Some(&Entry::Value(Value::String(title))));
         for (name, value) in &fields {
-            prop_assert_eq!(read.frontmatter.get(name), Some(&Entry::Value(value.clone())));
+            let expected = (value != &Value::Null).then(|| Entry::Value(value.clone()));
+            prop_assert_eq!(read.frontmatter.get(name), expected.as_ref());
         }
         if peers.is_empty() {
             prop_assert_eq!(read.frontmatter.get("depends_on"), None);

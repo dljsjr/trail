@@ -291,7 +291,7 @@ fn a_field_that_repeats_a_fixed_key_is_refused() {
         ..task()
     };
 
-    assert_eq!(file.write(), Err(Error::DuplicateKey("title".to_owned())));
+    assert!(matches!(file.write(), Err(Error::DuplicateKey(key)) if key == "title"));
 }
 
 #[test]
@@ -384,16 +384,19 @@ fn other_values_are_written_as_one_line_of_canonical_json() {
 
     assert_eq!(field_line(number(42.0)), "42");
     assert_eq!(field_line(Value::Bool(true)), "true");
-    assert_eq!(field_line(Value::Null), "null");
     assert_eq!(field_line(object), r#"{"a":"x","b":[1,null]}"#);
 }
 
 #[test]
-fn a_title_that_is_not_a_string_is_shown_as_it_is() {
+fn a_part_without_a_value_has_no_line() {
     let file = TaskFile {
         title: Value::Null,
+        fields: vec![(field("note"), Value::Null)],
         ..task()
     };
 
-    assert!(file.write().unwrap().starts_with("---\ntitle: null\n"));
+    let text = file.write().unwrap();
+
+    assert!(text.starts_with("---\nproject: "), "{text}");
+    assert!(!text.contains("note"), "{text}");
 }

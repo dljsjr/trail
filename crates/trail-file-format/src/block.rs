@@ -1,15 +1,13 @@
 use std::fmt;
 
 use trail_jcs::Value;
-use trail_name_grammar::Name;
 use trail_payload::FieldName;
 use trail_schema::fields;
 
 use crate::{
     Error,
     lines::{Line, Lines},
-    parse::{invalid_value, key_value},
-    scalar,
+    yaml,
 };
 
 pub(crate) const MIN_MARKER: usize = 7;
@@ -122,7 +120,6 @@ fn read_part(title: &str) -> Option<BlockPart> {
 }
 
 fn read_value(part: &BlockPart, lines: Vec<Line<'_>>, opening: usize) -> Result<BlockValue, Error> {
-    let bad = || Error::InvalidConflictValue { line: opening };
     Ok(match part {
         BlockPart::Body => BlockValue::Body(
             lines
@@ -131,27 +128,21 @@ fn read_value(part: &BlockPart, lines: Vec<Line<'_>>, opening: usize) -> Result<
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
-        BlockPart::Field(name) => match scalar_entries(lines)?.as_slice() {
+        BlockPart::Field(name) => match yaml::read(&lines)?.as_slice() {
             [] => BlockValue::Field(Value::Null),
-            [(key, value)] if key == name.as_ref() => BlockValue::Field(value.clone()),
-            _ => return Err(bad()),
+            [entry] if entry.key == name.as_str() => match &entry.value {
+                Value::Null => {
+                    return Err(Error::NoValue {
+                        line: entry.line,
+                        key: entry.key.clone(),
+                        list: false,
+                    });
+                }
+                value => BlockValue::Field(value.clone()),
+            },
+            _ => return Err(Error::InvalidConflictValue { line: opening }),
         },
     })
-}
-
-fn scalar_entries(lines: Vec<Line<'_>>) -> Result<Vec<(Name, Value)>, Error> {
-    lines
-        .into_iter()
-        .filter(|line| {
-            let text = line.text.trim();
-            !text.is_empty() && !text.starts_with('#')
-        })
-        .map(|line| {
-            let (key, raw) = key_value(line)?;
-            let value = scalar::value(raw).map_err(invalid_value(line.number, key.as_str()))?;
-            Ok((key, value))
-        })
-        .collect()
 }
 
 fn until<'a>(lines: &mut Lines<'a>, expected: &str, width: usize) -> Option<Vec<Line<'a>>> {

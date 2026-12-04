@@ -8,6 +8,7 @@ mod model;
 mod parse;
 mod scalar;
 mod write;
+mod yaml;
 
 pub use block::{BlockPart, BlockValue, ParsedBlock};
 pub use error::{Error, ValueError};

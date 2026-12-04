@@ -5,6 +5,7 @@
 
 use std::error::Error as StdError;
 
+use trail_commands::FileRefusal;
 use trail_git_config::PruneExpireWarning;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
@@ -31,6 +32,20 @@ pub fn advice(error: &Error) -> Option<Advice> {
         Some(Recovery::UpdateTrail) => hint(UPDATE_TRAIL),
         Some(Recovery::Bug) => Some(Advice::Bug),
         None => suggestion(error),
+    }
+}
+
+/// The advice for why an edit to a task file can't be imported.
+pub fn rejection_advice(reason: &FileRefusal) -> Option<String> {
+    match reason {
+        FileRefusal::Page(trail_file_format::Error::NoValue { list: true, .. }) => {
+            Some("To remove these relations, delete the line or write `[]`.".to_owned())
+        }
+        FileRefusal::Page(trail_file_format::Error::NoValue { list: false, .. }) => Some(
+            "If you meant that text, quote it, such as `\"~\"`. To remove a field that can be left out, delete its line."
+                .to_owned(),
+        ),
+        _ => None,
     }
 }
 

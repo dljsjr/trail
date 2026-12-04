@@ -1,5 +1,14 @@
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(transparent)]
+    Yaml(#[from] trail_yaml::Error),
+    #[error("Field `{key}` on line {line} has no value")]
+    NoValue {
+        line: usize,
+        key: String,
+        /// Whether the key holds a list of task references.
+        list: bool,
+    },
     #[error("`{}` isn't a valid field name", .0.escape_debug())]
     InvalidKey(String),
     #[error("Unknown field `{0}`")]
@@ -12,16 +21,12 @@ pub enum Error {
     NoClosingRule,
     #[error("The fields must be followed by a blank line")]
     NoBlankLine,
-    #[error("Line {line} isn't a field, a list item, a comment, or blank")]
-    InvalidLine { line: usize },
     #[error("The conflict block on line {line} has invalid markers")]
     MalformedConflict { line: usize },
     #[error("The conflict block on line {line} is in the wrong place")]
     MisplacedConflict { line: usize },
     #[error("The conflict block on line {line} has an invalid value")]
     InvalidConflictValue { line: usize },
-    #[error("Line {line} is a list item outside a list")]
-    ItemOutsideList { line: usize },
     #[error("A conflict block needs at least two sides, but has {count}")]
     ConflictSideCount { count: usize },
     #[error("Couldn't write the value of field `{key}`")]
@@ -41,16 +46,6 @@ pub enum Error {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ValueError {
-    #[error("The field has no value")]
-    Empty,
-    #[error("A quoted string isn't closed")]
-    UnterminatedString,
-    #[error("There's text after the value on the same line")]
-    TextAfterValue,
-    #[error("The value must be a list")]
+    #[error("The value must be a list of task keys or IDs")]
     NotAList,
-    #[error("A list isn't closed")]
-    UnterminatedList,
-    #[error("The value isn't valid JSON")]
-    Json(#[source] trail_jcs::Error),
 }

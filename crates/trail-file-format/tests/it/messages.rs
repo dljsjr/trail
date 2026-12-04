@@ -25,8 +25,12 @@ fn every_error_names_the_problem_in_plain_words() {
             "The fields must be followed by a blank line",
         ),
         (
-            Error::InvalidLine { line: 4 },
-            "Line 4 isn't a field, a list item, a comment, or blank",
+            Error::NoValue {
+                line: 4,
+                key: "title".to_owned(),
+                list: false,
+            },
+            "Field `title` on line 4 has no value",
         ),
         (
             Error::MalformedConflict { line: 2 },
@@ -45,10 +49,6 @@ fn every_error_names_the_problem_in_plain_words() {
             "A conflict block needs at least two sides, but has 1",
         ),
         (
-            Error::ItemOutsideList { line: 5 },
-            "Line 5 is a list item outside a list",
-        ),
-        (
             Error::UnwritableValue {
                 key: "title".to_owned(),
                 source: JsonError::TooDeep,
@@ -59,7 +59,7 @@ fn every_error_names_the_problem_in_plain_words() {
             Error::InvalidValue {
                 line: 2,
                 key: "title".to_owned(),
-                source: ValueError::Empty,
+                source: ValueError::NotAList,
             },
             "Couldn't read the value of field `title` on line 2",
         ),
@@ -71,26 +71,10 @@ fn every_error_names_the_problem_in_plain_words() {
 
 #[test]
 fn every_value_error_names_the_problem_in_plain_words() {
-    let cases = [
-        (ValueError::Empty, "The field has no value"),
-        (
-            ValueError::UnterminatedString,
-            "A quoted string isn't closed",
-        ),
-        (
-            ValueError::TextAfterValue,
-            "There's text after the value on the same line",
-        ),
-        (ValueError::NotAList, "The value must be a list"),
-        (ValueError::UnterminatedList, "A list isn't closed"),
-        (
-            ValueError::Json(JsonError::InvalidUtf8),
-            "The value isn't valid JSON",
-        ),
-    ];
-    for (error, message) in cases {
-        assert_eq!(error.to_string(), message);
-    }
+    assert_eq!(
+        ValueError::NotAList.to_string(),
+        "The value must be a list of task keys or IDs"
+    );
 }
 
 #[test]

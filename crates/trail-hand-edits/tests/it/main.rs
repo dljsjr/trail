@@ -84,24 +84,61 @@ fn a_field_is_an_edit_only_if_it_differs_from_base_and_tip() {
     }
 }
 
+fn unset(field: &str) -> Assignment {
+    Assignment::Field {
+        field: field.parse().unwrap(),
+        value: Value::Null,
+    }
+}
+
 #[test]
-fn null_unsets_a_field_but_deleting_its_line_holds_the_whole_edit() {
-    let base = task("title: Original\nlegacy_key: TRAIL-12", "");
-    let missing = task("title: Edited", "");
-    let null = task("title: Edited\nlegacy_key: null", "");
+fn deleting_the_line_of_a_field_unsets_it() {
+    let base = task(
+        "title: Original\nlegacy_key: TRAIL-12\nresolution: DONE",
+        "",
+    );
+    let edited = task("title: Original\nresolution: DONE", "");
 
     assert_eq!(
-        compare(&missing, &base, &base).unwrap_err(),
-        EditRefusal::MissingField("legacy_key".into())
+        compare(&edited, &base, &base).unwrap(),
+        [unset("legacy_key")]
     );
-    assert!(
-        compare(&null, &base, &base)
-            .unwrap()
-            .contains(&Assignment::Field {
-                field: "legacy_key".parse().unwrap(),
-                value: Value::Null,
-            })
-    );
+}
+
+#[test]
+fn a_deleted_line_is_no_edit_if_the_tip_has_no_value_either() {
+    let base = task("title: Original\nlegacy_key: TRAIL-12", "");
+    let without = task("title: Original", "");
+
+    assert_eq!(compare(&without, &base, &without).unwrap(), []);
+}
+
+#[test]
+fn a_line_that_the_file_never_had_is_no_edit_when_the_tip_gains_it() {
+    let base = task("title: Original", "");
+    let tip = task("title: Original\nlegacy_key: TRAIL-12", "");
+
+    assert_eq!(compare(&base, &base, &tip).unwrap(), []);
+}
+
+#[test]
+fn deleting_the_line_of_a_field_that_must_have_a_value_is_refused() {
+    let base = task("title: Original\nstatus: NOT STARTED", "");
+    for (edited, field) in [
+        ("status: NOT STARTED", "title"),
+        ("title: Original", "status"),
+    ] {
+        let refusal = compare(&task(edited, ""), &base, &base).unwrap_err();
+
+        assert!(
+            matches!(
+                &refusal,
+                EditRefusal::TaskField { field: found, source: trail_task::FieldValueError::Required }
+                    if found.as_str() == field
+            ),
+            "{field}: {refusal:?}"
+        );
+    }
 }
 
 #[test]
@@ -345,7 +382,7 @@ fn changed_values_must_match_the_schema_and_are_stored_in_their_standard_form() 
 }
 
 #[test]
-fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
+fn only_an_unambiguous_identity_can_replace_a_reference() {
     let identities = known(
         ["abcd", "abce"]
             .map(|prefix| IdentityNames {
@@ -379,18 +416,15 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
         assert_eq!(compare(input).unwrap_err(), expected);
     }
     let full = id("abcd").to_string();
-    for (input, value) in [
-        ("null", Value::Null),
-        (full.as_str(), Value::String(full.clone())),
-    ] {
-        assert_eq!(
-            compare(input).unwrap().assignments,
-            [Assignment::Field {
-                field: assignee.clone(),
-                value
-            }]
-        );
-    }
+    assert_eq!(
+        compare(&full).unwrap().assignments,
+        [Assignment::Field {
+            field: assignee.clone(),
+            value: Value::String(full.clone()),
+        }]
+    );
+    let deleted = trail_hand_edits::compare(&task("title: First", ""), &base, &base, &context);
+    assert_eq!(deleted.unwrap().assignments, [unset("assignee")]);
 }
 
 #[test]

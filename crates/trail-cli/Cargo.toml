@@ -32,6 +32,7 @@ trail-lock = { path = "../trail-lock" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
 trail-files = { path = "../trail-files" }
+trail-file-format = { path = "../trail-file-format" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-one-line = { path = "../trail-one-line" }

@@ -1,3 +1,4 @@
+use trail_jcs::Value;
 use trail_name_grammar::Name;
 use trail_op::EntityType;
 use trail_payload::RelationType;
@@ -7,7 +8,7 @@ use crate::{
     BlockPart, Entry, Error, Frontmatter, ParsedBlock, ParsedFile, ValueError, block,
     lines::{Line, Lines},
     model::Slot,
-    scalar,
+    yaml,
 };
 
 /// Reads a task file. `relation_types` are the keys that hold lists of task references.
@@ -79,93 +80,97 @@ fn parse_body(
     Ok(body.strip_suffix('\n').unwrap_or(&body).to_owned())
 }
 
+/// Reads the lines up to the closing `---`. A conflict block stands for a key,
+/// so the lines between two blocks are a mapping of their own.
 fn parse_frontmatter(
     lines: &mut Lines<'_>,
     ty: EntityType,
     relation_types: &[RelationType],
 ) -> Result<(Frontmatter, Vec<ParsedBlock>), Error> {
-    let mut entries: Vec<(Name, Entry)> = Vec::new();
+    let mut entries = Vec::new();
     let mut blocks: Vec<ParsedBlock> = Vec::new();
-    let mut list_is_open = false;
+    let mut between = Vec::new();
+    let mut read_between = |between: &mut Vec<Line<'_>>| -> Result<(), Error> {
+        for found in yaml::read(between)? {
+            entries.push(entry(ty, relation_types, found)?);
+        }
+        between.clear();
+        Ok(())
+    };
     while let Some(line) = lines.next() {
         if line.text == "---" {
+            read_between(&mut between)?;
             let keys = blocks.iter().filter_map(|block| match &block.part {
                 BlockPart::Field(name) => Some(name.as_str()),
                 BlockPart::Body => None,
             });
             return Ok((Frontmatter::new(entries, keys)?, blocks));
         }
-        let (text, line_number) = (line.text, line.number);
-        if let Some(block) = block::read(line, lines) {
-            let block = block?;
-            match &block.part {
-                BlockPart::Body => return Err(Error::MisplacedConflict { line: line.number }),
-                BlockPart::Field(name) if !fields::is_known(ty, name.as_str()) => {
-                    return Err(Error::UnknownKey(name.as_str().to_owned()));
-                }
-                BlockPart::Field(_) => {}
-            }
-            blocks.push(block);
-            list_is_open = false;
+        let Some(block) = block::read(line, lines) else {
+            between.push(line);
             continue;
-        }
-        let trimmed = text.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if let Some(item) = trimmed.strip_prefix("- ") {
-            let Some((key, Entry::List(items))) = entries.last_mut().filter(|_| list_is_open)
-            else {
-                return Err(Error::ItemOutsideList { line: line_number });
-            };
-            let item =
-                scalar::block_item(item).map_err(invalid_value(line_number, key.as_str()))?;
-            items.push(item);
-            continue;
-        }
-        let (key, value) = key_value(line)?;
-        let name = key.as_str();
-        let invalid_value = invalid_value(line_number, name);
-        let relation = relation_types
-            .iter()
-            .any(|relation| relation.as_ref() == &key);
-        let entry = match Slot::of(name, ty == EntityType::Task, relation) {
-            Slot::Relation(_) => match scalar::list(value).map_err(invalid_value)? {
-                scalar::List::Block => {
-                    list_is_open = true;
-                    Entry::List(Vec::new())
-                }
-                scalar::List::Flow(items) => {
-                    list_is_open = false;
-                    Entry::List(items)
-                }
-            },
-            Slot::Field(name) if !fields::is_known(ty, name) => {
-                return Err(Error::UnknownKey(name.to_owned()));
-            }
-            _ => {
-                list_is_open = false;
-                Entry::Value(scalar::value(value).map_err(invalid_value)?)
-            }
         };
-        entries.push((key, entry));
+        let block = block?;
+        match &block.part {
+            BlockPart::Body => return Err(Error::MisplacedConflict { line: line.number }),
+            BlockPart::Field(name) if !fields::is_known(ty, name.as_str()) => {
+                return Err(Error::UnknownKey(name.as_str().to_owned()));
+            }
+            BlockPart::Field(_) => {}
+        }
+        read_between(&mut between)?;
+        blocks.push(block);
     }
     Err(Error::NoClosingRule)
 }
 
-pub(crate) fn key_value(line: Line<'_>) -> Result<(Name, &str), Error> {
-    let (name, value) = line
-        .text
-        .split_once(':')
-        .filter(|(_, value)| value.is_empty() || value.starts_with(' '))
-        .ok_or(Error::InvalidLine { line: line.number })?;
-    let key = name
-        .parse()
-        .map_err(|_| Error::InvalidKey(name.to_owned()))?;
-    Ok((key, value))
+fn entry(
+    ty: EntityType,
+    relation_types: &[RelationType],
+    found: trail_yaml::Entry,
+) -> Result<(Name, Entry), Error> {
+    let trail_yaml::Entry { line, key, value } = found;
+    let name: Name = match key.parse() {
+        Ok(name) => name,
+        Err(_) => return Err(Error::InvalidKey(key)),
+    };
+    let relation = relation_types
+        .iter()
+        .any(|relation| relation.as_ref() == &name);
+    if let Slot::Field(field) = Slot::of(&key, ty == EntityType::Task, relation)
+        && !fields::is_known(ty, field)
+    {
+        return Err(Error::UnknownKey(key));
+    }
+    if value == Value::Null {
+        return Err(Error::NoValue {
+            line,
+            key,
+            list: relation,
+        });
+    }
+    if !relation {
+        return Ok((name, Entry::Value(value)));
+    }
+    match references(value) {
+        Some(items) => Ok((name, Entry::List(items))),
+        None => Err(Error::InvalidValue {
+            line,
+            key,
+            source: ValueError::NotAList,
+        }),
+    }
 }
 
-pub(crate) fn invalid_value(line: usize, key: &str) -> impl FnOnce(ValueError) -> Error {
-    let key = key.to_owned();
-    move |source| Error::InvalidValue { line, key, source }
+fn references(value: Value) -> Option<Vec<String>> {
+    let Value::Array(items) = value else {
+        return None;
+    };
+    items
+        .into_iter()
+        .map(|item| match item {
+            Value::String(text) => Some(text),
+            _ => None,
+        })
+        .collect()
 }

@@ -429,6 +429,12 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
     )
     .unwrap();
     assert_eq!(trail.json(&show)["resolution"], "DONE");
+    let unresolved = read_task_file(&trail, &task).replace("resolution: DONE\n", "");
+    std::fs::write(&file, unresolved).unwrap();
+    let refused = trail.run(&show);
+    assert_eq!(refused.code, 1);
+    assert!(refused.stderr.contains(&format!("Caused by: {reason}")));
+    assert!(read_task_file(&trail, &task).contains("resolution: DONE\n"));
     let reopened = read_task_file(&trail, &task)
         .replace("status: COMPLETE\n", "status: IN PROGRESS\n")
         .replace("resolution: DONE\n", "resolution: WONTFIX\n");
@@ -437,11 +443,7 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
     assert_eq!(refused.code, 1);
     assert!(refused.stderr.contains("resolution"));
 
-    std::fs::write(
-        &file,
-        reopened.replace("resolution: WONTFIX\n", "resolution: null\n"),
-    )
-    .unwrap();
+    std::fs::write(&file, reopened.replace("resolution: WONTFIX\n", "")).unwrap();
     let shown = trail.json(&show);
     assert_eq!(shown["status"], "IN PROGRESS");
     assert_eq!(shown.get("resolution"), None);
@@ -511,7 +513,7 @@ fn a_replacement_names_conflicts_that_are_open_at_the_tip_not_the_written_ones()
 }
 
 #[test]
-fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
+fn a_deleted_line_and_an_emptied_body_in_a_second_worktree_survive_conflicts_at_the_tip() {
     let trail = repo();
     let created = trail.json(&[
         "task",
@@ -576,7 +578,7 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     assert_eq!(read_file(&linked), original);
 
     let edited = original
-        .replace("legacy_key: TRAIL-12\n", "legacy_key: null\n")
+        .replace("legacy_key: TRAIL-12\n", "")
         .replace("\n\nOriginal body\n", "\n");
     std::fs::write(linked.join(&path), edited).unwrap();
     let shown: serde_json::Value =

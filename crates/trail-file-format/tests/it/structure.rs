@@ -1,4 +1,4 @@
-use trail_file_format::{Entry, Error, ValueError};
+use trail_file_format::{Entry, Error};
 use trail_jcs::Value;
 
 use crate::{parse, relation_types};
@@ -13,8 +13,8 @@ fn crlf_line_ends_read_as_line_feeds() {
     let crlf = lf.replace('\n', "\r\n");
 
     assert_eq!(
-        parse(&crlf, &relation_types()),
-        parse(lf, &relation_types())
+        parse(&crlf, &relation_types()).unwrap(),
+        parse(lf, &relation_types()).unwrap()
     );
 }
 
@@ -66,78 +66,48 @@ fn the_body_is_read_verbatim_whatever_lines_it_holds() {
 
 #[test]
 fn a_key_that_occurs_twice_is_refused() {
-    assert_eq!(
-        refused("---\ntitle: a\ntitle: b\n---\n"),
-        Error::DuplicateKey("title".to_owned())
-    );
-    assert_eq!(
-        refused("---\ndepends_on: [a]\ndepends_on:\n  - b\n---\n"),
-        Error::DuplicateKey("depends_on".to_owned())
-    );
-}
-
-#[test]
-fn a_file_must_open_and_close_its_frontmatter() {
-    assert_eq!(refused("title: a\n---\n"), Error::NoOpeningRule);
-    assert_eq!(refused("---\ntitle: a\n"), Error::NoClosingRule);
-}
-
-#[test]
-fn text_must_follow_the_closing_rule_after_a_blank_line() {
-    assert_eq!(refused("---\ntitle: a\n---\ntext\n"), Error::NoBlankLine);
-}
-
-#[test]
-fn a_line_that_is_not_a_key_and_value_is_refused() {
     for text in [
-        "title",
-        "title:a",
-        "Title: a",
-        "my-key: a",
-        "title: a\n  nested: b",
-        ": a",
+        "---\ntitle: a\ntitle: b\n---\n",
+        "---\ndepends_on: [a]\ndepends_on:\n  - b\n---\n",
     ] {
-        let result = parse(&format!("---\n{text}\n---\n"), &relation_types());
+        let result = refused(text);
+
         assert!(
             matches!(
                 result,
-                Err(Error::InvalidLine { .. } | Error::InvalidKey(_))
+                Error::Yaml(trail_yaml::Error::DuplicateKey { line: 3, .. })
             ),
-            "{text}: {result:?}"
+            "{result:?}"
         );
     }
 }
 
 #[test]
-fn an_error_names_the_line_of_a_value_that_cannot_be_read() {
-    assert_eq!(
-        refused("---\ntitle: a\nstatus: \"open\nkind: TASK\n---\n"),
-        Error::InvalidValue {
-            line: 3,
-            key: "status".to_owned(),
-            source: ValueError::UnterminatedString
-        }
-    );
+fn a_file_must_open_and_close_its_frontmatter() {
+    assert!(matches!(refused("title: a\n---\n"), Error::NoOpeningRule));
+    assert!(matches!(refused("---\ntitle: a\n"), Error::NoClosingRule));
 }
 
 #[test]
-fn values_that_are_empty_or_followed_by_text_are_refused() {
-    let cause = |value: &str| {
-        let Error::InvalidValue { source, .. } =
-            refused(&format!("---\nlegacy_key:{value}\n---\n"))
-        else {
-            panic!("not a value error");
-        };
-        source
-    };
+fn text_must_follow_the_closing_rule_after_a_blank_line() {
+    assert!(matches!(
+        refused("---\ntitle: a\n---\ntext\n"),
+        Error::NoBlankLine
+    ));
+}
 
-    assert_eq!(cause(""), ValueError::Empty);
-    assert_eq!(cause(" # only a comment"), ValueError::Empty);
-    assert_eq!(cause(" \"a\" b"), ValueError::TextAfterValue);
-    assert_eq!(cause(" 'a'b"), ValueError::TextAfterValue);
-    assert!(matches!(cause(" [1,"), ValueError::Json(_)));
-    assert!(matches!(cause(" \"\\x\""), ValueError::Json(_)));
-    assert!(matches!(cause(" 1e999"), ValueError::Json(_)));
+#[test]
+fn text_that_is_not_keys_and_values_is_refused() {
+    for text in ["title", "title:a", "- a", "title: a\n  nested: b", ": a"] {
+        let result = refused(&format!("---\n{text}\n---\n"));
+
+        assert!(matches!(result, Error::Yaml(_)), "{text}: {result:?}");
+    }
+    for text in ["Title: a", "my-key: a"] {
+        let result = refused(&format!("---\n{text}\n---\n"));
+
+        assert!(matches!(result, Error::InvalidKey(_)), "{text}: {result:?}");
+    }
 }
 
 #[test]

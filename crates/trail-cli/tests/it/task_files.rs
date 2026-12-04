@@ -168,7 +168,7 @@ fn a_hand_edit_cannot_unset_the_required_task_fields() {
             .lines()
             .find(|line| line.starts_with(&prefix))
             .unwrap();
-        let edited = original.replacen(line, &format!("{prefix}null"), 1);
+        let edited = original.replacen(&format!("{line}\n"), "", 1);
         fs::write(&path, &edited).unwrap();
 
         let refused = trail.run(&["task", "show", &key]);
@@ -202,7 +202,7 @@ fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description
     ]);
     let path = trail.dir.join(".trail/tasks/APP/PROJECT.md");
     let original = fs::read_to_string(&path).unwrap();
-    let invalid = original.replace("name: App", "name: null");
+    let invalid = original.replace("name: App\n", "");
     fs::write(&path, &invalid).unwrap();
 
     let refused = trail.run(&["project", "show", "APP"]);
@@ -214,7 +214,7 @@ fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
 
-    let cleared = original.replace("description: Description", "description: null");
+    let cleared = original.replace("description: Description\n", "");
     fs::write(&path, cleared).unwrap();
     let shown = trail.json(&["project", "show", "APP"]);
     assert_eq!(shown["name"], "App");

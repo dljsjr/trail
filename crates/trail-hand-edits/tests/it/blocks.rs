@@ -18,23 +18,26 @@ priority: LOW
 >>>>>>> conflict field priority: side 2 of 2";
 
 #[test]
-fn removing_a_field_block_without_a_plain_line_is_refused() {
+fn removing_the_block_of_a_field_that_must_have_a_value_is_refused() {
     let base = task(PRIORITY, "");
     let edited = task("title: First", "");
 
-    assert_eq!(
-        plan(&edited, &base, &base).unwrap_err(),
-        EditRefusal::MissingField("priority".into())
-    );
+    assert!(matches!(
+        plan(&edited, &base, &base),
+        Err(EditRefusal::TaskField {
+            field,
+            source: trail_task::FieldValueError::Required,
+        }) if field.as_str() == "priority"
+    ));
 }
 
 #[test]
-fn an_explicit_null_replaces_an_optional_field_block_with_one_unsetting_assignment() {
+fn a_removed_block_with_no_line_chooses_no_value() {
     let fields = PRIORITY
         .replace("field priority", "field legacy_key")
         .replace("priority:", "legacy_key:");
     let base = task(&fields, "");
-    let edited = task("title: First\nlegacy_key: null", "");
+    let edited = task("title: First", "");
 
     let edits = plan(&edited, &base, &base).unwrap();
     assert!(edits.assignments.is_empty());

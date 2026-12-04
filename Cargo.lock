@@ -1862,6 +1862,7 @@ dependencies = [
  "trail-commands",
  "trail-commands-git",
  "trail-config",
+ "trail-file-format",
  "trail-file-manifest",
  "trail-files",
  "trail-fsync",
@@ -1996,6 +1997,7 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-schema",
+ "trail-yaml",
 ]
 
 [[package]]

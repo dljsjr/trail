@@ -11,8 +11,6 @@ use trail_schema::{Schema, fields};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EditRefusal {
-    #[error("Field `{0}` was removed from the file")]
-    MissingField(String),
     #[error("`{0}` is set by Trail and can't be changed in the file")]
     Timestamp(&'static str),
     #[error("Moving a task by editing its project, kind, or parent isn't supported yet")]
@@ -110,24 +108,10 @@ pub fn compare(
             return Err(EditRefusal::Timestamp(key));
         }
     }
-    for (name, entry) in base.frontmatter.iter() {
-        let key = name.as_str();
-        if edited.frontmatter.get(key).is_none()
-            && matches!(entry, Entry::Value(_))
-            && key.parse::<FieldName>().is_ok()
-        {
-            return Err(EditRefusal::MissingField(key.to_owned()));
-        }
-    }
-
     let mut plan = ImportPlan::default();
-    for (name, entry) in edited.frontmatter.iter() {
-        let Entry::Value(value) = entry else { continue };
-        let key = name.as_str();
-        if ["project", "kind", "parent", "created_at", "updated_at"].contains(&key) {
-            continue;
-        }
-        let field: FieldName = key.parse()?;
+    for field in fields_to_compare(edited, base, &replaced)? {
+        let key = field.as_str();
+        let value = value_at(edited, key);
         let part = BlockPart::Field(field.clone());
         let replacement = replaced.contains(&part);
         let known = [
@@ -224,6 +208,29 @@ fn has_part(file: &ParsedFile, part: &BlockPart) -> bool {
     file.blocks.iter().any(|block| &block.part == part)
 }
 
+/// The fields that an edit can change: those with a line in the edited file,
+/// and those that lost the line or the conflict block they had.
+fn fields_to_compare(
+    edited: &ParsedFile,
+    base: &ParsedFile,
+    replaced: &BTreeSet<&BlockPart>,
+) -> Result<BTreeSet<FieldName>, EditRefusal> {
+    let lines = [edited, base]
+        .into_iter()
+        .flat_map(|file| file.frontmatter.iter())
+        .filter(|(name, entry)| {
+            matches!(entry, Entry::Value(_))
+                && !["project", "kind", "parent", "created_at", "updated_at"]
+                    .contains(&name.as_str())
+        })
+        .map(|(name, _)| name.as_str().parse());
+    let blocks = replaced.iter().filter_map(|part| match part {
+        BlockPart::Field(name) => Some(Ok(name.clone())),
+        BlockPart::Body => None,
+    });
+    Ok(lines.chain(blocks).collect::<Result<_, _>>()?)
+}
+
 fn replaced_blocks<'a>(
     edited: &ParsedFile,
     base: &'a ParsedFile,
@@ -236,15 +243,9 @@ fn replaced_blocks<'a>(
     }
     let mut replaced = BTreeSet::new();
     for block in &base.blocks {
-        if kept.contains(&block.part) {
-            continue;
+        if !kept.contains(&block.part) {
+            replaced.insert(&block.part);
         }
-        if let BlockPart::Field(name) = &block.part
-            && !matches!(edited.frontmatter.get(name.as_str()), Some(Entry::Value(_)))
-        {
-            return Err(EditRefusal::MissingField(name.to_string()));
-        }
-        replaced.insert(&block.part);
     }
     Ok(replaced)
 }
