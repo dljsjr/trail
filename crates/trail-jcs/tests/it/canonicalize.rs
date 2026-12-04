@@ -84,3 +84,12 @@ fn canonicalizes_an_object_without_wrapping_it_in_a_value() {
         br#"{"a":"x","b":[1]}"#
     );
 }
+
+#[test]
+fn the_text_form_is_the_canonical_bytes() {
+    let value = trail_jcs::parse(r#"{"b":["é",1.5,null],"a":"\u0001"}"#.as_bytes()).unwrap();
+
+    let text = trail_jcs::canonical_text(&value).unwrap();
+
+    assert_eq!(text.as_bytes(), trail_jcs::canonicalize(&value).unwrap());
+}

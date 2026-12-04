@@ -22,10 +22,9 @@ pub(crate) fn write_string(text: &str) -> Result<String, trail_jcs::Error> {
 /// Canonical JSON, with the characters escaped that YAML doesn't allow in a
 /// file and JSON leaves as they are.
 fn json(value: &Value) -> Result<String, trail_jcs::Error> {
-    let bytes = trail_jcs::canonicalize(value)?;
     let mut text = String::new();
-    // Canonical JSON is UTF-8, and has these characters only inside strings.
-    for character in String::from_utf8_lossy(&bytes).chars() {
+    // Canonical JSON has these characters only inside strings.
+    for character in trail_jcs::canonical_text(value)?.chars() {
         match character {
             '\u{7f}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}' => {
                 text.push_str(&format!("\\u{:04x}", u32::from(character)));
