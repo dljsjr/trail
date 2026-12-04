@@ -5,7 +5,7 @@ use trail_hand_edits::{FileContext, FileKeys, FileKind};
 use trail_id::EntityId;
 use trail_keys::DisplayKeys;
 use trail_op::EntityType;
-use trail_payload::{Assignment, RelationType};
+use trail_payload::Assignment;
 use trail_schema::Schema;
 
 use crate::{
@@ -166,38 +166,14 @@ fn compare_file(
         (EntityType::Project, FileKind::Project)
     };
     let latest = tip.entity(ty, entity).ok_or(FileRefusal::MissingTarget)?;
-    let ancestor = base.entity(ty, entity).ok_or(FileRefusal::MissingBase)?;
     let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
     let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;
-    let relations: Vec<RelationType> = if matches!(kind, FileKind::Task) {
-        let mut types: Vec<_> = schema
-            .relation_types()
-            .iter()
-            .map(|relation| {
-                relation
-                    .as_str()
-                    .parse()
-                    .expect("vocabulary names are valid")
-            })
-            .collect();
-        types.extend(
-            ancestor
-                .projection
-                .relations
-                .iter()
-                .chain(&latest.projection.relations)
-                .map(|link| link.relation.clone()),
-        );
-        types.sort_unstable();
-        types.dedup();
-        types
-    } else {
-        Vec::new()
-    };
     let parse = |bytes: &[u8], body_in_conflict| -> Result<ParsedFile, FileRefusal> {
         let text = std::str::from_utf8(bytes)?;
         Ok(match kind {
-            FileKind::Task => trail_file_format::parse_task(text, &relations, body_in_conflict)?,
+            FileKind::Task => {
+                trail_file_format::parse_task(text, schema.relation_types(), body_in_conflict)?
+            }
             FileKind::Project => trail_file_format::parse_project(text, body_in_conflict)?,
         })
     };

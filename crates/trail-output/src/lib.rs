@@ -6,8 +6,8 @@ use std::{collections::BTreeMap, path::Path, str::FromStr};
 use serde::Serialize;
 use trail_commands::{Change, ProjectView, SyncReport, TaskView};
 use trail_jcs::Value;
-use trail_payload::FieldName;
-use trail_schema::{RelationType, Schema};
+use trail_payload::{FieldName, RelationType};
+use trail_schema::Schema;
 
 mod json;
 mod text;
@@ -116,7 +116,7 @@ fn relations(task: &TaskView, schema: &Schema) -> Vec<(RelationType, Vec<String>
             let mut peers: Vec<_> = task
                 .relations
                 .iter()
-                .filter(|link| link.relation.as_str() == relation.as_str())
+                .filter(|link| &link.relation == relation)
                 .map(|link| link.peer.full())
                 .collect();
             peers.sort();

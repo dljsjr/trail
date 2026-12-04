@@ -10,7 +10,7 @@ use trail_op::{EntityType, OpKind, Operation};
 
 use crate::{
     Assignment, Conflict, ConflictPart, Create, Error, Part, Payload, Placement, Relation,
-    Resolution, Resolve, Target,
+    Resolution, Resolve, Target, payload::ConflictKind,
 };
 
 #[derive(Deserialize)]
@@ -68,7 +68,7 @@ struct ConcurrentMetadata {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConflictWire {
-    kind: String,
+    kind: ConflictKind,
     parents: Vec<String>,
     targets: Vec<OnlyObject<TargetWire>>,
     metadata: OnlyObject<ConcurrentMetadata>,
@@ -177,20 +177,20 @@ fn relation(wire: RelationWire) -> Result<Relation, Error> {
 }
 
 fn conflict(wire: ConflictWire, own: Option<EntityId>) -> Result<Conflict, Error> {
-    if wire.kind != "concurrent" {
-        return Err(Error::WrongForm {
-            member: "kind",
-            expected: "`concurrent`",
-        });
-    }
-    let parents = ids(wire.parents, "a non-empty set of IDs")?;
+    let ConflictWire {
+        kind: ConflictKind::Concurrent,
+        parents,
+        targets: named_targets,
+        metadata,
+    } = wire;
+    let parents = ids(parents, "a non-empty set of IDs")?;
     if parents.is_empty() {
         return Err(Error::WrongForm {
             member: "parents",
             expected: "a non-empty set of IDs",
         });
     }
-    let targets = targets(wire.targets)?;
+    let targets = targets(named_targets)?;
     let [target] = targets.as_slice() else {
         return Err(Error::WrongForm {
             member: "targets",
@@ -208,7 +208,7 @@ fn conflict(wire: ConflictWire, own: Option<EntityId>) -> Result<Conflict, Error
             });
         }
     };
-    let base = named(&wire.metadata.0.base, "base", "an ID")?;
+    let base = named(&metadata.0.base, "base", "an ID")?;
     Ok(Conflict {
         parents,
         base,

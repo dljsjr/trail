@@ -4,11 +4,22 @@ use trail_nonce::Nonce;
 use trail_op::{
     Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
 };
-use trail_payload::{Create, Placement, encode_create, encode_set_field};
+use trail_payload::{
+    Assignment, Conflict, ConflictPart, Create, Part, Placement, Relation, Resolution, Resolve,
+    Target, encode_concurrent_conflict, encode_create, encode_relation, encode_resolve,
+    encode_set_field,
+};
 use trail_schema::{FieldError, LogError, Schema};
 
 fn id(seed: u8) -> EntityId {
     OpId::of(&[seed]).into()
+}
+
+fn task() -> Record {
+    let reporter = id(0);
+    task_create(&format!(
+        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+    ))
 }
 
 fn task_create(fields: &str) -> Record {
@@ -23,8 +34,16 @@ fn create(ty: EntityType, fields: &str) -> Record {
         .iter()
         .map(|(field, value)| (field.parse().unwrap(), value.clone()))
         .collect();
+    make_create(ty, fields, "TASK")
+}
+
+fn make_create(
+    ty: EntityType,
+    fields: std::collections::BTreeMap<trail_payload::FieldName, Value>,
+    kind: &str,
+) -> Record {
     let placement = (ty == EntityType::Task).then(|| Placement {
-        kind: "TASK".into(),
+        kind: kind.into(),
         parent: None,
         project: id(1),
     });
@@ -193,7 +212,7 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
             [initial.clone(), change],
         );
         assert!(
-            matches!(result, Err(LogError::InvalidOperation { operation: failed, .. }) if failed == operation),
+            matches!(result, Err(LogError::InvalidOperation { operation: failed, source: FieldError::WrongForm { field: name, .. } }) if failed == operation && name.as_str() == field),
             "{field}: {value} was not rejected"
         );
     }
@@ -202,6 +221,179 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
     ));
     assert!(matches!(
         schema.read_log(EntityType::Task, create.entity(), [create]),
+        Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, expected: trail_schema::fields::Form::Title }, .. }) if field.as_str() == "title"
+    ));
+}
+
+#[test]
+fn adding_or_removing_a_relation_requires_a_type_the_schema_knows() {
+    let schema = Schema::format_1();
+    let reporter = id(0);
+    let task = task_create(&format!(
+        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+    ));
+    for op in [OpKind::AddRelation, OpKind::RemoveRelation] {
+        let payload = encode_relation(Relation {
+            relation: "follows".parse().unwrap(),
+            peer: id(2),
+        })
+        .unwrap();
+        let changed = change(&task, op, payload);
+        let operation = changed.id();
+        assert!(
+            matches!(schema.read_log(EntityType::Task, task.entity(), [task.clone(), changed]),
+            Err(LogError::InvalidOperation { operation: failed, .. }) if failed == operation)
+        );
+    }
+}
+
+#[test]
+fn resolve_checks_each_target_and_the_value_it_sets() {
+    let schema = Schema::format_1();
+    let task = task();
+    let entity = task.entity();
+    let field = |name: &str| name.parse().unwrap();
+    let unknown_relation = Relation {
+        relation: "follows".parse().unwrap(),
+        peer: id(2),
+    };
+    for resolution in [
+        Resolution::Sets {
+            entity,
+            assignment: Assignment::Field {
+                field: field("unlisted"),
+                value: Value::Null,
+            },
+        },
+        Resolution::Sets {
+            entity,
+            assignment: Assignment::Field {
+                field: field("title"),
+                value: Value::Bool(false),
+            },
+        },
+        Resolution::Sets {
+            entity,
+            assignment: Assignment::Relation {
+                relation: unknown_relation.clone(),
+                held: true,
+            },
+        },
+        Resolution::Closes(vec![Target {
+            entity,
+            part: Part::Field(field("email")),
+        }]),
+        Resolution::Closes(vec![Target {
+            entity: id(2),
+            part: Part::Field(field("unlisted")),
+        }]),
+        Resolution::Closes(vec![Target {
+            entity,
+            part: Part::Relation(unknown_relation),
+        }]),
+    ] {
+        let payload = encode_resolve(&Resolve {
+            parents: vec![],
+            resolution: resolution.clone(),
+        })
+        .unwrap();
+        let changed = change(&task, OpKind::Resolve, payload);
+        let operation = changed.id();
+        assert!(
+            matches!(schema.read_log(EntityType::Task, entity, [task.clone(), changed]),
+            Err(LogError::InvalidOperation { operation: failed, .. }) if failed == operation),
+            "{resolution:?}"
+        );
+    }
+    let payload = encode_resolve(&Resolve {
+        parents: vec![],
+        resolution: Resolution::Closes(vec![Target {
+            entity: id(2),
+            part: Part::Field(field("email")),
+        }]),
+    })
+    .unwrap();
+    let changed = change(&task, OpKind::Resolve, payload);
+    schema
+        .read_log(EntityType::Task, entity, [task, changed])
+        .unwrap();
+}
+
+#[test]
+fn conflict_targets_cannot_name_a_field_of_another_entity_type() {
+    let schema = Schema::format_1();
+    let task = task();
+    let entity = task.entity();
+    let field: trail_payload::FieldName = "email".parse().unwrap();
+    let side = |lamport, text: &str| {
+        operation(
+            EntityType::Task,
+            Subject::Change(entity),
+            OpKind::SetField,
+            lamport,
+            encode_set_field(field.clone(), Value::String(text.to_owned())).unwrap(),
+        )
+    };
+    let sides = [side(3, "first"), side(4, "second")];
+    let conflict = change(
+        &task,
+        OpKind::Conflict,
+        encode_concurrent_conflict(
+            entity,
+            &Conflict {
+                parents: sides.iter().map(Record::id).collect(),
+                base: task.id(),
+                part: ConflictPart::Field(field),
+            },
+        )
+        .unwrap(),
+    );
+    let operation = conflict.id();
+    assert!(
+        matches!(schema.read_log(EntityType::Task, entity, [task, conflict].into_iter().chain(sides)),
+        Err(LogError::InvalidOperation { operation: failed, source: FieldError::Unknown(field) })
+            if failed == operation && field.as_str() == "email")
+    );
+}
+
+#[test]
+fn stored_vocabularies_require_exact_members_not_normalized_user_spellings() {
+    let schema = Schema::format_1();
+    let reporter = id(0);
+    let task = task_create(&format!(
+        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+    ));
+    let project = create(EntityType::Project, r#"{"name":"App","key":"APP"}"#);
+    for (initial, field, text) in [
+        (&task, "status", "not_started"),
+        (&task, "priority", "high"),
+        (&task, "resolution", "done"),
+        (&project, "status", "ACTIVE"),
+    ] {
+        let payload = encode_set_field(field.parse().unwrap(), Value::String(text.into())).unwrap();
+        let changed = change(initial, OpKind::SetField, payload);
+        let operation = changed.id();
+        assert!(
+            matches!(schema.read_log(initial.entity_type(), initial.entity(), [initial.clone(), changed]),
+            Err(LogError::InvalidOperation { operation: failed, .. }) if failed == operation),
+            "{field}: {text}"
+        );
+    }
+    let invalid_kind = make_create(
+        EntityType::Task,
+        [
+            ("title", "A task".to_owned()),
+            ("status", "NOT STARTED".into()),
+            ("reporter", reporter.to_string()),
+            ("priority", "HIGH".into()),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.parse().unwrap(), Value::String(text)))
+        .collect(),
+        "task",
+    );
+    assert!(matches!(
+        schema.read_log(EntityType::Task, invalid_kind.entity(), [invalid_kind]),
         Err(LogError::InvalidOperation { .. })
     ));
 }

@@ -67,6 +67,11 @@ impl fmt::Display for FieldName {
 pub struct RelationType(Name);
 
 impl RelationType {
+    #[doc(hidden)]
+    pub const fn from_literal(name: LiteralIdent<64>) -> Self {
+        Self(name.into_ident())
+    }
+
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
@@ -110,6 +115,19 @@ impl FieldNameLiteral {
     pub const fn into_name(self) -> FieldName {
         FieldName(self.0.into_ident())
     }
+}
+
+/// A relation name whose spelling the compiler checks.
+#[macro_export]
+macro_rules! relation_type {
+    ($name:literal) => {
+        const {
+            match $crate::LiteralIdent::parse($name) {
+                Some(name) => $crate::RelationType::from_literal(name),
+                None => panic!("invalid relation name"),
+            }
+        }
+    };
 }
 
 /// A field name whose spelling the compiler checks.

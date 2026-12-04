@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt};
 
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -7,7 +7,7 @@ use trail_one_line::OneLine;
 use trail_op::EntityType;
 use trail_payload::{FieldName, field_name};
 
-use crate::Title;
+use crate::{Schema, Title};
 
 pub const TITLE: FieldName = field_name!("title");
 pub const STATUS: FieldName = field_name!("status");
@@ -47,45 +47,66 @@ impl Field {
     }
 }
 
-pub(crate) enum Form {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
     Title,
     Text,
     Line,
     ProjectKey,
     IdentityId,
     Aliases,
+    TaskStatus,
+    TaskPriority,
+    TaskResolution,
+    ProjectStatus,
 }
 
 impl Form {
-    pub fn check(&self, value: &Value) -> Result<(), &'static str> {
+    pub(crate) fn accepts(self, schema: &Schema, value: &Value) -> bool {
         if value == &Value::Null {
-            return Ok(());
+            return true;
         }
         let text = match value {
             Value::String(text) => Some(text.as_str()),
             _ => None,
         };
-        let (valid, expected) = match self {
-            Self::Title => (
-                text.is_some_and(|text| text.parse::<Title>().is_ok()),
-                "nonempty text on one line",
-            ),
-            Self::Text => (text.is_some(), "text"),
-            Self::Line => (
-                text.is_some_and(|text| text.parse::<OneLine>().is_ok()),
-                "text on one line",
-            ),
-            Self::ProjectKey => (
-                text.is_some_and(|text| text.parse::<ProjectKey>().is_ok()),
-                "a project key",
-            ),
-            Self::IdentityId => (
-                text.is_some_and(|text| text.parse::<EntityId>().is_ok()),
-                "an identity ID",
-            ),
-            Self::Aliases => (distinct_strings(value), "a list of distinct strings"),
-        };
-        valid.then_some(()).ok_or(expected)
+        match self {
+            Self::Title => text.is_some_and(|text| text.parse::<Title>().is_ok()),
+            Self::Text => text.is_some(),
+            Self::Line => text.is_some_and(|text| text.parse::<OneLine>().is_ok()),
+            Self::ProjectKey => text.is_some_and(|text| text.parse::<ProjectKey>().is_ok()),
+            Self::IdentityId => text.is_some_and(|text| text.parse::<EntityId>().is_ok()),
+            Self::Aliases => distinct_strings(value),
+            Self::TaskStatus => text
+                .and_then(|word| schema.stored_task_status(word))
+                .is_some(),
+            Self::TaskPriority => text
+                .and_then(|word| schema.stored_task_priority(word))
+                .is_some(),
+            Self::TaskResolution => text
+                .and_then(|word| schema.stored_task_resolution(word))
+                .is_some(),
+            Self::ProjectStatus => text
+                .and_then(|word| schema.stored_project_status(word))
+                .is_some(),
+        }
+    }
+}
+
+impl fmt::Display for Form {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Title => "nonempty text on one line",
+            Self::Text => "text",
+            Self::Line => "text on one line",
+            Self::ProjectKey => "a project key",
+            Self::IdentityId => "an identity ID",
+            Self::Aliases => "a list of distinct strings",
+            Self::TaskStatus => "a task status",
+            Self::TaskPriority => "a task priority",
+            Self::TaskResolution => "a task resolution",
+            Self::ProjectStatus => "a project status",
+        })
     }
 }
 
@@ -102,9 +123,9 @@ fn distinct_strings(value: &Value) -> bool {
 
 static TASK: [Field; 7] = [
     Field::required(TITLE, Form::Title),
-    Field::required(STATUS, Form::Text),
-    Field::required(PRIORITY, Form::Text),
-    Field::optional(RESOLUTION, Form::Text),
+    Field::required(STATUS, Form::TaskStatus),
+    Field::required(PRIORITY, Form::TaskPriority),
+    Field::optional(RESOLUTION, Form::TaskResolution),
     Field::optional(ASSIGNEE, Form::IdentityId),
     Field::required(REPORTER, Form::IdentityId),
     Field::optional(LEGACY_KEY, Form::Text),
@@ -114,7 +135,7 @@ static PROJECT: [Field; 5] = [
     Field::required(NAME, Form::Line),
     Field::optional(DESCRIPTION, Form::Line),
     Field::optional(WHEN_TO_READ, Form::Line),
-    Field::optional(STATUS, Form::Text),
+    Field::optional(STATUS, Form::ProjectStatus),
 ];
 static IDENTITY: [Field; 3] = [
     Field::required(NAME, Form::Line),

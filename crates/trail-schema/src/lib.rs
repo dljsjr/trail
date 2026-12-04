@@ -4,6 +4,8 @@ pub mod fields;
 mod history;
 mod title;
 
+use trail_payload::{RelationType, relation_type};
+
 pub use history::{FieldError, LogError};
 pub use title::{InvalidTitle, Title};
 
@@ -26,10 +28,11 @@ impl UnknownValue {
 }
 
 macro_rules! schema {
-    ($($value:ident, $parse:ident, $values:ident: $len:literal;)*) => {
+    ($($value:ident, $parse:ident, $stored:ident, $values:ident: $len:literal;)*) => {
         #[derive(Debug)]
         pub struct Schema {
             $($values: [$value; $len],)*
+            relation_types: [RelationType; 3],
             initial_status: TaskStatus,
             pickup_status: TaskStatus,
             closed_statuses: [TaskStatus; 1],
@@ -40,14 +43,12 @@ macro_rules! schema {
 
         impl Schema {
             $(pub fn $parse(&self, input: &str) -> Result<$value, UnknownValue> {
-                let spelling = input.to_uppercase().replace('_', " ");
-                self.$values.iter()
-                    .find(|value| normalized(value.as_str()).eq(spelling.bytes()))
-                    .cloned()
-                    .ok_or_else(|| {
-                        let [earlier @ .., last] = &self.$values;
-                        UnknownValue::new(earlier.iter().map($value::as_str), last.as_str())
-                    })
+                let [earlier @ .., last] = &self.$values;
+                parse_word(input, earlier, last, $value::as_str)
+            }
+
+            pub fn $stored(&self, word: &str) -> Option<&$value> {
+                self.$values.iter().find(|value| value.as_str() == word)
             }
 
             pub fn $values(&self) -> &[$value] {
@@ -69,12 +70,26 @@ macro_rules! schema {
 }
 
 schema! {
-    TaskStatus, parse_task_status, task_statuses: 4;
-    TaskKind, parse_task_kind, task_kinds: 3;
-    TaskPriority, parse_task_priority, task_priorities: 3;
-    TaskResolution, parse_task_resolution, task_resolutions: 2;
-    ProjectStatus, parse_project_status, project_statuses: 3;
-    RelationType, parse_relation_type, relation_types: 3;
+    TaskStatus, parse_task_status, stored_task_status, task_statuses: 4;
+    TaskKind, parse_task_kind, stored_task_kind, task_kinds: 3;
+    TaskPriority, parse_task_priority, stored_task_priority, task_priorities: 3;
+    TaskResolution, parse_task_resolution, stored_task_resolution, task_resolutions: 2;
+    ProjectStatus, parse_project_status, stored_project_status, project_statuses: 3;
+}
+
+fn parse_word<T: Clone>(
+    input: &str,
+    earlier: &[T],
+    last: &T,
+    as_str: fn(&T) -> &str,
+) -> Result<T, UnknownValue> {
+    let spelling = input.to_uppercase().replace('_', " ");
+    earlier
+        .iter()
+        .chain([last])
+        .find(|word| normalized(as_str(word)).eq(spelling.bytes()))
+        .cloned()
+        .ok_or_else(|| UnknownValue::new(earlier.iter().map(as_str), as_str(last)))
 }
 
 fn normalized(word: &str) -> impl Iterator<Item = u8> + '_ {
@@ -85,6 +100,15 @@ fn normalized(word: &str) -> impl Iterator<Item = u8> + '_ {
 }
 
 impl Schema {
+    pub fn parse_relation_type(&self, input: &str) -> Result<RelationType, UnknownValue> {
+        let [earlier @ .., last] = &self.relation_types;
+        parse_word(input, earlier, last, RelationType::as_str)
+    }
+
+    pub fn relation_types(&self) -> &[RelationType] {
+        &self.relation_types
+    }
+
     pub fn initial_status(&self) -> &TaskStatus {
         &self.initial_status
     }
@@ -111,15 +135,12 @@ impl Schema {
     }
 
     pub fn is_parent_kind(&self, stored_kind: &str) -> bool {
-        self.task_kinds
-            .iter()
-            .any(|kind| kind.as_str() == stored_kind && !self.is_subtask(kind))
+        self.stored_task_kind(stored_kind)
+            .is_some_and(|kind| !self.is_subtask(kind))
     }
 
     pub fn is_task_resolution(&self, stored_resolution: &str) -> bool {
-        self.task_resolutions
-            .iter()
-            .any(|word| word.as_str() == stored_resolution)
+        self.stored_task_resolution(stored_resolution).is_some()
     }
 
     pub fn default_task_priority(&self) -> &TaskPriority {
@@ -163,8 +184,11 @@ impl Schema {
             task_resolutions: ["DONE", "WONTFIX"].map(|value| TaskResolution(value.into())),
             project_statuses: ["active", "paused", "archived"]
                 .map(|value| ProjectStatus(value.into())),
-            relation_types: ["blocked_by", "depends_on", "related"]
-                .map(|value| RelationType(value.into())),
+            relation_types: [
+                relation_type!("blocked_by"),
+                relation_type!("depends_on"),
+                relation_type!("related"),
+            ],
             initial_status,
             pickup_status,
             closed_statuses: [closed_status],

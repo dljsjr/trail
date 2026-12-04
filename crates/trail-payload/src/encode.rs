@@ -6,6 +6,7 @@ use trail_op::CanonicalObject;
 
 use crate::{
     Conflict, Create, FieldName, Part, PartValue, Placement, Relation, Resolution, Resolve, Target,
+    payload::ConflictKind,
 };
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
@@ -47,7 +48,10 @@ pub fn encode_concurrent_conflict(
         part: Part::from(&conflict.part),
     };
     encode_object(object([
-        ("kind", Value::String("concurrent".into())),
+        (
+            "kind",
+            Value::String(ConflictKind::Concurrent.as_str().into()),
+        ),
         ("parents", id_set(&conflict.parents)),
         ("targets", target_set(&[target])),
         (

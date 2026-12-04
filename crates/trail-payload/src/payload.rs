@@ -111,6 +111,37 @@ impl From<Assignment> for PartValue {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(try_from = "String")]
+pub(crate) enum ConflictKind {
+    Concurrent,
+}
+
+impl ConflictKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Concurrent => "concurrent",
+        }
+    }
+}
+
+impl TryFrom<String> for ConflictKind {
+    type Error = String;
+
+    fn try_from(word: String) -> Result<Self, Self::Error> {
+        let kind = Self::Concurrent;
+        if word == kind.as_str() {
+            Ok(kind)
+        } else {
+            Err(format!(
+                "Expected `{}` as the conflict kind, not `{}`",
+                kind.as_str(),
+                word.escape_debug()
+            ))
+        }
+    }
+}
+
 /// A recorded disagreement (storage spec 4.9). It changes no part.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conflict {

@@ -21,3 +21,5 @@ pub use payload::{
     Assignment, Conflict, ConflictPart, Create, Part, PartValue, Payload, Placement, Relation,
     Resolution, Resolve, Target,
 };
+#[doc(hidden)]
+pub use trail_name_grammar::LiteralIdent;

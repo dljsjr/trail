@@ -66,10 +66,19 @@ fn a_conflict_kind_other_than_concurrent_is_corrupt() {
     let concurrent = conflict(&[3], &[target(1, "body")]);
     for kind in ["rule", "future", ""] {
         let json = concurrent.replace("concurrent", kind);
-        assert_eq!(read(&json), wrong("kind", "`concurrent`"), "{kind}");
+        assert_wire_error(read(&json), "Expected `concurrent` as the conflict kind");
     }
     assert_wire_error(
         read(&concurrent.replace(r#""concurrent""#, "1")),
+        "expected a string",
+    );
+}
+
+#[test]
+fn a_conflict_kind_must_be_a_string_not_an_enum_object() {
+    let concurrent = conflict(&[3], &[target(1, "body")]);
+    assert_wire_error(
+        read(&concurrent.replace(r#""concurrent""#, r#"{"concurrent":null}"#)),
         "expected a string",
     );
 }

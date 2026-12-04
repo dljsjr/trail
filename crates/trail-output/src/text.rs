@@ -5,7 +5,8 @@ use trail_commands::{
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
-use trail_schema::{RelationType, Schema};
+use trail_payload::RelationType;
+use trail_schema::Schema;
 
 use crate::{field, json, relations};
 
