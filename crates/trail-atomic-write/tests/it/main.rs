@@ -68,6 +68,27 @@ fn a_failed_write_names_the_path_and_leaves_no_temporary_file() {
 }
 
 #[test]
+fn a_write_does_not_use_a_temporary_name_that_another_writer_could_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    fs::create_dir(dir.path().join(".file.tmp")).unwrap();
+
+    write(&path, b"x").unwrap();
+
+    assert_eq!(fs::read(&path).unwrap(), b"x");
+}
+
+#[test]
+fn a_bare_file_name_is_written_in_the_current_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+
+    write("file".as_ref(), b"x").unwrap();
+
+    assert_eq!(fs::read(dir.path().join("file")).unwrap(), b"x");
+}
+
+#[test]
 fn writers_of_one_path_at_once_all_succeed_and_one_whole_content_stays() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file");
