@@ -16,6 +16,7 @@ trail-jcs = { path = "../trail-jcs" }
 trail-name-grammar = { path = "../trail-name-grammar" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
+trail-schema = { path = "../trail-schema" }
 
 [dev-dependencies]
 proptest.workspace = true

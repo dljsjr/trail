@@ -2,6 +2,8 @@
 pub enum Error {
     #[error("`{}` isn't a valid field name", .0.escape_debug())]
     InvalidKey(String),
+    #[error("Unknown field `{0}`")]
+    UnknownKey(String),
     #[error("Field `{0}` appears twice")]
     DuplicateKey(String),
     #[error("The file doesn't start with a `---` line")]

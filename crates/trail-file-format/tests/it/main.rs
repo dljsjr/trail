@@ -10,7 +10,7 @@ fn parse(
     text: &str,
     types: &[trail_payload::RelationType],
 ) -> Result<trail_file_format::ParsedFile, trail_file_format::Error> {
-    trail_file_format::parse(text, types, false)
+    trail_file_format::parse_task(text, types, false)
 }
 
 fn relation_types() -> Vec<trail_payload::RelationType> {

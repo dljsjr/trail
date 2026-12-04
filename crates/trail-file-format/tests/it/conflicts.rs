@@ -1,4 +1,4 @@
-use trail_file_format::{BlockPart, BlockValue, Entry, Error, ParsedBlock};
+use trail_file_format::{BlockPart, BlockValue, Entry, Error, ParsedBlock, parse_task};
 use trail_jcs::Value;
 
 use crate::{parse, relation_types};
@@ -27,8 +27,8 @@ Their body
 #[test]
 fn only_a_body_that_was_in_conflict_is_read_as_a_body_block() {
     let text = format!("---\n---\n\n{DIFF3_BODY}");
-    let ordinary = trail_file_format::parse(&text, &relation_types(), false).unwrap();
-    let conflicted = trail_file_format::parse(&text, &relation_types(), true).unwrap();
+    let ordinary = parse_task(&text, &relation_types(), false).unwrap();
+    let conflicted = parse_task(&text, &relation_types(), true).unwrap();
 
     assert_eq!(ordinary.body, DIFF3_BODY.trim_end_matches('\n'));
     assert!(ordinary.blocks.is_empty());
@@ -55,13 +55,13 @@ fn plain_text_beside_a_body_block_does_not_replace_the_block() {
     ] {
         let text = format!("---\n---\n\n{body}");
         assert!(matches!(
-            trail_file_format::parse(&text, &relation_types(), true),
+            parse_task(&text, &relation_types(), true),
             Err(Error::MisplacedConflict { .. })
         ));
     }
     let text =
         "---\n---\n\nA plain replacement, even with literal markers\n<<<<<<<<< ordinary text\n";
-    let plain = trail_file_format::parse(text, &relation_types(), true).unwrap();
+    let plain = parse_task(text, &relation_types(), true).unwrap();
     assert!(plain.blocks.is_empty());
     assert_eq!(
         plain.body,
@@ -94,7 +94,7 @@ fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
     ] {
         let text = format!("---\n---\n\n{body}");
         assert_eq!(
-            trail_file_format::parse(&text, &relation_types(), true),
+            parse_task(&text, &relation_types(), true),
             Err(Error::MalformedConflict { line: 4 }),
             "{text}"
         );
@@ -104,8 +104,8 @@ fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
 #[test]
 fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
     let text = format!("---\n---\n\n{SNAPSHOT_BODY}");
-    let lf = trail_file_format::parse(&text, &relation_types(), true).unwrap();
-    let crlf = trail_file_format::parse(
+    let lf = parse_task(&text, &relation_types(), true).unwrap();
+    let crlf = parse_task(
         &text.trim_end_matches('\n').replace('\n', "\r\n"),
         &relation_types(),
         true,
@@ -264,6 +264,20 @@ fn a_field_side_cannot_show_another_field_or_more_than_one_value() {
             Err(Error::InvalidConflictValue { line: 2 })
         );
     }
+}
+
+#[test]
+fn a_conflict_block_cannot_name_a_field_outside_the_file_types_schema() {
+    let text = format!("---\n{}---\n", DIFF3_FIELD.replace("priority", "email"));
+    assert_eq!(
+        parse(&text, &relation_types()),
+        Err(Error::UnknownKey("email".into()))
+    );
+    let text = format!("---\n{DIFF3_FIELD}---\n");
+    assert_eq!(
+        trail_file_format::parse_project(&text, false),
+        Err(Error::UnknownKey("priority".into()))
+    );
 }
 
 #[test]

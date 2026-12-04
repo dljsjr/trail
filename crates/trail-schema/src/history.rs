@@ -63,10 +63,7 @@ impl Schema {
     }
 
     fn check_field(&self, entity_type: EntityType, field: &FieldName) -> Result<(), FieldError> {
-        if fields::for_type(entity_type)
-            .iter()
-            .any(|entry| &entry.name == field)
-        {
+        if fields::is_known(entity_type, field.as_str()) {
             Ok(())
         } else {
             Err(FieldError::Unknown(field.clone()))

@@ -58,6 +58,16 @@ static IDENTITY: [Field; 3] = [
     Field::optional(ALIASES),
 ];
 
+pub fn is_known(entity_type: EntityType, name: &str) -> bool {
+    find(entity_type, name).is_some()
+}
+
+pub(crate) fn find(entity_type: EntityType, name: &str) -> Option<&'static Field> {
+    for_type(entity_type)
+        .iter()
+        .find(|field| field.name.as_str() == name)
+}
+
 pub(crate) fn for_type(entity_type: EntityType) -> &'static [Field] {
     match entity_type {
         EntityType::Task => &TASK,

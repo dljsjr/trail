@@ -31,17 +31,17 @@ fn removing_a_field_block_without_a_plain_line_is_refused() {
 #[test]
 fn an_explicit_null_replaces_an_optional_field_block_with_one_unsetting_assignment() {
     let fields = PRIORITY
-        .replace("field priority", "field memo")
-        .replace("priority:", "memo:");
+        .replace("field priority", "field legacy_key")
+        .replace("priority:", "legacy_key:");
     let base = task(&fields, "");
-    let edited = task("title: First\nmemo: null", "");
+    let edited = task("title: First\nlegacy_key: null", "");
 
     let edits = plan(&edited, &base, &base).unwrap();
     assert!(edits.assignments.is_empty());
     assert_eq!(
         edits.replacements,
         [Assignment::Field {
-            field: "memo".parse().unwrap(),
+            field: "legacy_key".parse().unwrap(),
             value: Value::Null,
         }]
     );

@@ -89,7 +89,7 @@ fn task_file_with(title: &str, field: Value, peers: Vec<String>) -> TaskFile {
         project: "APP".to_owned(),
         kind: "TASK".to_owned(),
         parent: None,
-        fields: vec![("note".parse::<FieldName>().unwrap(), field)],
+        fields: vec![("legacy_key".parse::<FieldName>().unwrap(), field)],
         created_at: 0_u64.try_into().unwrap(),
         updated_at: 0_u64.try_into().unwrap(),
         relations: vec![("related".parse::<RelationType>().unwrap(), peers)],
@@ -122,7 +122,7 @@ fn an_awkward_string_reads_back_unchanged_as_a_title_a_field_or_a_list_item() {
             "title {text:?}"
         );
         assert_eq!(
-            file.frontmatter.get("note"),
+            file.frontmatter.get("legacy_key"),
             Some(&Entry::Value(string(text))),
             "field {text:?}"
         );
@@ -159,7 +159,7 @@ fn json_values_read_back_unchanged() {
         let file = read_back(&task_file_with("t", value.clone(), vec![]));
 
         assert_eq!(
-            file.frontmatter.get("note"),
+            file.frontmatter.get("legacy_key"),
             Some(&Entry::Value(value.clone())),
             "{value:?}"
         );
@@ -209,7 +209,7 @@ proptest! {
         file.conflicts.push(ConflictBlock::Body { base: base.clone(), sides: text.clone() });
 
         let bytes = file.write().unwrap();
-        let read = trail_file_format::parse(&bytes, &relation_types(), true).unwrap();
+        let read = trail_file_format::parse_task(&bytes, &relation_types(), true).unwrap();
         prop_assert_eq!(&read.blocks[0], &ParsedBlock {
             part: BlockPart::Body,
             base: BlockValue::Body(base),
@@ -223,7 +223,7 @@ proptest! {
     #[test]
     fn any_task_file_reads_back_unchanged(
         title in any::<String>(),
-        fields in prop::collection::btree_map("f_[a-z0-9_]{0,10}", value(), 0..5),
+        fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_key", "reporter", "assignee", "resolution"]), value(), 0..5),
         peers in prop::collection::btree_set("[ -~]{0,8}", 0..4),
         body in "[^\r]*",
     ) {

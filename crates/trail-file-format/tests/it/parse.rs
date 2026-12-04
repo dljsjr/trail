@@ -56,8 +56,12 @@ fn the_spec_example_file_reads_as_its_entries_and_body() {
 }
 
 fn value_of(line: &str) -> Entry {
-    let file = parse(&format!("---\nfield: {line}\n---\n"), &relation_types()).unwrap();
-    file.frontmatter.get("field").unwrap().clone()
+    let file = parse(
+        &format!("---\nlegacy_key: {line}\n---\n"),
+        &relation_types(),
+    )
+    .unwrap();
+    file.frontmatter.get("legacy_key").unwrap().clone()
 }
 
 fn number(n: f64) -> Entry {

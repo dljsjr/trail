@@ -471,19 +471,7 @@ fn several_causes_print_as_a_numbered_list_under_caused_by() {
 fn a_stored_change_to_an_unknown_field_is_damaged() {
     let trail = Trail::initialized();
     let key = crate::sync::new_task(&trail, "First");
-    let task = trail.json(&["task", "show", &key]);
-    let entity = task["id"].as_str().unwrap().parse().unwrap();
-    let author = task["reporter"]["id"].as_str().unwrap();
-    let nonce = trail_nonce::Nonce::generate();
-    let record = format!(
-        r#"{{"author":"{author}","entity":"{entity}","lamport":2,"nonce":"{nonce}","op":"set_field","payload":{{"field":"unlisted","value":"No"}},"source":"command","ts":0,"type":"task","v":1}}"#
-    );
-    trail_testkit::append_unchecked_record(
-        || trail.backend(),
-        trail_op::EntityType::Task,
-        entity,
-        record.as_bytes(),
-    );
+    let entity = crate::sync::append_unknown_task_field(&trail, &key).entity();
 
     let run = trail.run(&["task", "show", &key]);
 

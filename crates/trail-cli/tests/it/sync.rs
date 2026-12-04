@@ -1,6 +1,8 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
-use trail_op::{EntityType, Record};
+use trail_jcs::Value;
+use trail_nonce::Nonce;
+use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
 use trail_testkit::{append_records, append_unchecked_record};
 
 use crate::Trail;
@@ -112,6 +114,86 @@ fn a_sync_does_not_move_to_a_remote_history_that_has_no_create() {
     );
     assert_eq!(store_refs(&ours, &ours.dir), before);
     ours.ok(&["task", "list"]);
+}
+
+#[test]
+fn sync_rejects_a_remote_change_to_an_unknown_field_before_moving_refs() {
+    for diverged in [false, true] {
+        let ours = Trail::initialized();
+        let upstream = bare_remote(&ours, "origin");
+        let key = new_task(&ours, "First");
+        ours.ok(&["sync", "--push"]);
+        let theirs = Trail::default();
+        theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+        theirs.ok(&["sync"]);
+        if diverged {
+            ours.ok(&["task", "update", &key, "--priority", "HIGH"]);
+        }
+        let bad = append_unknown_task_field(&theirs, &key);
+        theirs.git(&["push", "origin", "refs/trail/tasks:refs/trail/tasks"]);
+        let before = store_refs(&ours, &ours.dir);
+
+        let result = ours.run(&["sync"]);
+
+        assert_eq!(result.code, 1, "diverged = {diverged}: {}", result.stderr);
+        assert!(result.stdout.is_empty());
+        let entity = bad.entity();
+        let message = if diverged {
+            format!("Couldn't combine changes for {entity}")
+        } else {
+            format!(
+                "Trail data is damaged: the history of item {entity} from the Git remote isn't valid"
+            )
+        };
+        assert!(
+            result.stderr.starts_with(&format!("Error: {message}\n")),
+            "{}",
+            result.stderr
+        );
+        assert!(
+            result
+                .stderr
+                .contains(&format!("Change {} has invalid data", bad.id())),
+            "{}",
+            result.stderr
+        );
+        assert!(
+            result.stderr.contains("Unknown field `unlisted`"),
+            "{}",
+            result.stderr
+        );
+        assert_eq!(store_refs(&ours, &ours.dir), before);
+        ours.ok(&["task", "show", &key]);
+    }
+}
+
+pub(super) fn append_unknown_task_field(trail: &Trail, key: &str) -> Record {
+    let task = trail.json(&["task", "show", key]);
+    let entity = task["id"].as_str().unwrap().parse().unwrap();
+    let author = task["reporter"]["id"].as_str().unwrap().parse().unwrap();
+    let payload =
+        trail_payload::encode_set_field("unlisted".parse().unwrap(), Value::String("No".into()))
+            .unwrap();
+    let record = Operation::new(
+        EntityType::Task,
+        OpKind::SetField,
+        Subject::Change(entity),
+        Origin::Command {
+            nonce: Nonce::generate(),
+            author: Author::Identity(author),
+        },
+        OperationData {
+            lamport: 2_u64.try_into().unwrap(),
+            resolves: Default::default(),
+            ts: 1_u64.try_into().unwrap(),
+            payload,
+        },
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+    append_records(|| trail.backend(), std::slice::from_ref(&record));
+    record
 }
 
 #[test]

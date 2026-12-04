@@ -1,5 +1,7 @@
 use trail_name_grammar::Name;
+use trail_op::EntityType;
 use trail_payload::RelationType;
+use trail_schema::fields;
 
 use crate::{
     BlockPart, Entry, Error, Frontmatter, ParsedBlock, ParsedFile, ValueError, block,
@@ -7,11 +9,21 @@ use crate::{
     scalar,
 };
 
-/// Reads a task or project file. `relation_types` names the keys whose values are lists of
-/// task references. When the last write had a body block, read that block
-/// separately from the body text.
-pub fn parse(
+pub fn parse_task(
     text: &str,
+    relation_types: &[RelationType],
+    body_in_conflict: bool,
+) -> Result<ParsedFile, Error> {
+    parse(text, EntityType::Task, relation_types, body_in_conflict)
+}
+
+pub fn parse_project(text: &str, body_in_conflict: bool) -> Result<ParsedFile, Error> {
+    parse(text, EntityType::Project, &[], body_in_conflict)
+}
+
+fn parse(
+    text: &str,
+    ty: EntityType,
     relation_types: &[RelationType],
     body_in_conflict: bool,
 ) -> Result<ParsedFile, Error> {
@@ -20,7 +32,7 @@ pub fn parse(
         .next()
         .filter(|line| line.text == "---")
         .ok_or(Error::NoOpeningRule)?;
-    let (frontmatter, mut blocks) = parse_frontmatter(&mut lines, relation_types)?;
+    let (frontmatter, mut blocks) = parse_frontmatter(&mut lines, ty, relation_types)?;
     let body = parse_body(lines, body_in_conflict, &mut blocks)?;
     Ok(ParsedFile {
         frontmatter,
@@ -65,6 +77,7 @@ fn parse_body(
 
 fn parse_frontmatter(
     lines: &mut Lines<'_>,
+    ty: EntityType,
     relation_types: &[RelationType],
 ) -> Result<(Frontmatter, Vec<ParsedBlock>), Error> {
     let mut entries: Vec<(Name, Entry)> = Vec::new();
@@ -81,8 +94,12 @@ fn parse_frontmatter(
         let (text, line_number) = (line.text, line.number);
         if let Some(block) = block::read(line, lines) {
             let block = block?;
-            if block.part == BlockPart::Body {
-                return Err(Error::MisplacedConflict { line: line.number });
+            match &block.part {
+                BlockPart::Body => return Err(Error::MisplacedConflict { line: line.number }),
+                BlockPart::Field(name) if !fields::is_known(ty, name.as_str()) => {
+                    return Err(Error::UnknownKey(name.as_str().to_owned()));
+                }
+                BlockPart::Field(_) => {}
             }
             blocks.push(block);
             list_is_open = false;
@@ -120,6 +137,12 @@ fn parse_frontmatter(
                 }
             }
         } else {
+            if !(matches!(name, "created_at" | "updated_at")
+                || ty == EntityType::Task && matches!(name, "project" | "kind" | "parent")
+                || fields::is_known(ty, name))
+            {
+                return Err(Error::UnknownKey(name.to_owned()));
+            }
             list_is_open = false;
             Entry::Value(scalar::value(value).map_err(invalid_value)?)
         };

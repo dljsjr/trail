@@ -251,7 +251,7 @@ updated_at: 2026-11-28T12:00:00.000Z
 ---
 "#
     );
-    let parsed = crate::parse(&text, &[]).unwrap();
+    let parsed = trail_file_format::parse_project(&text, false).unwrap();
     assert_eq!(parsed.blocks.len(), 1);
 }
 

@@ -12,5 +12,5 @@ mod write;
 pub use block::{BlockPart, BlockValue, ParsedBlock};
 pub use error::{Error, ValueError};
 pub use model::{Entry, Frontmatter, ParsedFile};
-pub use parse::parse;
+pub use parse::{parse_project, parse_task};
 pub use write::{ConflictBlock, ProjectFile, TaskFile};

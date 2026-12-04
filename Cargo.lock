@@ -1793,6 +1793,7 @@ dependencies = [
  "trail-git-config",
  "trail-id",
  "trail-identity",
+ "trail-jcs",
  "trail-keys",
  "trail-layout",
  "trail-lock",
@@ -1800,6 +1801,7 @@ dependencies = [
  "trail-one-line",
  "trail-op",
  "trail-output",
+ "trail-payload",
  "trail-project",
  "trail-recovery",
  "trail-repository",
@@ -1917,6 +1919,7 @@ dependencies = [
  "trail-name-grammar",
  "trail-op",
  "trail-payload",
+ "trail-schema",
 ]
 
 [[package]]

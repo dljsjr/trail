@@ -106,6 +106,52 @@ fn a_read_rejects_a_whole_file_that_holds_a_refused_value() {
 }
 
 #[test]
+fn a_key_outside_the_file_types_schema_is_rejected_without_writing_a_change() {
+    for project in [false, true] {
+        let trail = repository();
+        let (key, path) = new_task(&trail, "First");
+        let (path, original_line, field, show) = if project {
+            (
+                trail.dir.join(".trail/tasks/APP/PROJECT.md"),
+                "name: App\n",
+                "title",
+                ["project", "show", "APP"],
+            )
+        } else {
+            (path, "title: First\n", "memo", ["task", "show", &key])
+        };
+        let written = fs::read_to_string(&path).unwrap();
+        let edited = replace(
+            &path,
+            original_line,
+            &format!("{original_line}{field}: Added\n"),
+        );
+        let refs = || trail.git(&["for-each-ref", "refs/trail/"]);
+        let before = refs();
+
+        let run = trail.run(&show);
+
+        assert_eq!(run.code, 1, "{show:?}: {}", run.stderr);
+        assert!(run.stdout.is_empty());
+        assert!(
+            run.stderr
+                .contains(&format!("Caused by: Unknown field `{field}`")),
+            "{}",
+            run.stderr
+        );
+        let [saved] = saved_copies(&trail).try_into().unwrap();
+        assert!(run.stderr.contains(&format!(
+            "Your edited file is saved in {}.",
+            saved.display()
+        )));
+        assert_eq!(fs::read_to_string(saved).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&path).unwrap(), written);
+        assert_eq!(refs(), before);
+        trail.ok(&show);
+    }
+}
+
+#[test]
 fn a_hand_edit_that_a_rule_refuses_is_rejected() {
     let trail = repository();
     let (key, path) = new_task(&trail, "First");

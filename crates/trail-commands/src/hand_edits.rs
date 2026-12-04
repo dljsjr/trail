@@ -194,13 +194,16 @@ fn compare_file(
     } else {
         Vec::new()
     };
-    let edited = trail_file_format::parse(
-        std::str::from_utf8(bytes)?,
-        &relations,
-        base_file.body_in_conflict,
-    )?;
-    let base_file = parse_written(base_file, &relations)?;
-    let tip_file = parse_written(tip_file, &relations)?;
+    let parse = |bytes: &[u8], body_in_conflict| -> Result<ParsedFile, FileRefusal> {
+        let text = std::str::from_utf8(bytes)?;
+        Ok(match kind {
+            FileKind::Task => trail_file_format::parse_task(text, &relations, body_in_conflict)?,
+            FileKind::Project => trail_file_format::parse_project(text, body_in_conflict)?,
+        })
+    };
+    let edited = parse(bytes, base_file.body_in_conflict)?;
+    let base_file = parse(&base_file.bytes, base_file.body_in_conflict)?;
+    let tip_file = parse(&tip_file.bytes, tip_file.body_in_conflict)?;
     let base_entries = base.key_entries();
     let tip_entries = tip.key_entries();
     let base_tasks = DisplayKeys::new(&base_entries, base.min_key_length());
@@ -249,15 +252,4 @@ fn compare_file(
 
 fn contents_of(contents: &FilesByPath, entity: EntityId) -> Option<&FileContents> {
     contents.values().find(|file| file.entity == entity)
-}
-
-fn parse_written(
-    file: &FileContents,
-    relations: &[RelationType],
-) -> Result<ParsedFile, FileRefusal> {
-    Ok(trail_file_format::parse(
-        std::str::from_utf8(&file.bytes)?,
-        relations,
-        file.body_in_conflict,
-    )?)
 }

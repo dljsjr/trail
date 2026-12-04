@@ -41,7 +41,9 @@ trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 trail-file-manifest = { path = "../trail-file-manifest" }
+trail-jcs = { path = "../trail-jcs" }
 trail-op = { path = "../trail-op" }
+trail-payload = { path = "../trail-payload" }
 trail-fsync = { path = "../trail-fsync" }
 trail-nonce = { path = "../trail-nonce" }
 serde_json.workspace = true

@@ -1,6 +1,6 @@
 mod blocks;
 
-use trail_file_format::{ParsedFile, parse};
+use trail_file_format::{ParsedFile, parse_project, parse_task};
 use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind, ImportPlan};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
@@ -49,7 +49,7 @@ fn task(fields: &str, body: &str) -> ParsedFile {
 }
 
 fn read(text: &str) -> ParsedFile {
-    parse(text, &["related".parse().unwrap()], false).unwrap()
+    parse_task(text, &["related".parse().unwrap()], false).unwrap()
 }
 
 fn task_text(fields: &str, body: &str) -> String {
@@ -285,6 +285,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
 #[test]
 fn project_details_can_be_edited_but_the_key_is_refused() {
     let text = "---\nkey: APP\nname: Application\ncreated_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z\n---\n";
+    let read = |text: &str| parse_project(text, false).unwrap();
     let base = read(text);
     let new_name = read(&text.replace("name: Application", "name: Program"));
     let new_key = read(&text.replace("key: APP", "key: XYZ"));
@@ -450,10 +451,11 @@ fn editing_inside_conflict_markers_holds_the_file() {
 #[test]
 fn replacing_a_project_key_block_is_refused_as_a_rename() {
     let times = "created_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z";
-    let base = read(&format!(
+    let base = parse_project(&format!(
         "---\n<<<<<<< conflict field key: side 1 of 2\nkey: APP\n||||||| base\nkey: AAA\n=======\nkey: WEB\n>>>>>>> conflict field key: side 2 of 2\nname: App\n{times}\n---\n"
-    ));
-    let edited = read(&format!("---\nkey: APP\nname: App\n{times}\n---\n"));
+    ), false).unwrap();
+    let edited =
+        parse_project(&format!("---\nkey: APP\nname: App\n{times}\n---\n"), false).unwrap();
     let no_keys = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &no_keys,

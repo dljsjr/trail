@@ -123,7 +123,8 @@ fn an_error_names_the_line_of_a_value_that_cannot_be_read() {
 #[test]
 fn values_that_are_empty_or_followed_by_text_are_refused() {
     let cause = |value: &str| {
-        let Error::InvalidValue { source, .. } = refused(&format!("---\nfield:{value}\n---\n"))
+        let Error::InvalidValue { source, .. } =
+            refused(&format!("---\nlegacy_key:{value}\n---\n"))
         else {
             panic!("not a value error");
         };
@@ -141,10 +142,10 @@ fn values_that_are_empty_or_followed_by_text_are_refused() {
 
 #[test]
 fn a_hand_written_line_after_a_value_does_not_change_it() {
-    let file = parse("---\nfield: \"a\" # b\n---\n", &relation_types()).unwrap();
+    let file = parse("---\nlegacy_key: \"a\" # b\n---\n", &relation_types()).unwrap();
 
     assert_eq!(
-        file.frontmatter.get("field"),
+        file.frontmatter.get("legacy_key"),
         Some(&Entry::Value(Value::String("a".to_owned())))
     );
 }
