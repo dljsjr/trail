@@ -19,7 +19,7 @@ fn checkout_with_task_files() -> (Checkout, PathBuf) {
     (checkout, path)
 }
 
-fn moved() -> trail_commands::StoreView {
+fn moved() -> trail_views::StoreView {
     let mut task = task("APP-abcd", "abcd", "First");
     task.title = "Moved".parse().unwrap();
     store_view(vec![task], vec![])

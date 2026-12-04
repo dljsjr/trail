@@ -8,12 +8,9 @@ use trail_op::{EntityType, Source, Timestamp};
 use trail_payload::{
     Assignment, ConflictPart, Create, FieldName, Payload, Placement, RelationType,
 };
+use trail_views::{FieldValue, Label, State, field_value};
 
-use crate::{
-    Error, IdentityConfig, Label, Session, TaskFiles,
-    conflicts::field_value,
-    state::{State, label},
-};
+use crate::{Error, IdentityConfig, Session, TaskFiles};
 
 /// One operation of a task's log.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,12 +67,6 @@ pub enum Set {
     },
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum FieldValue {
-    Identity(Label),
-    Value(Value),
-}
-
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     /// The changes of a task in log order (storage spec 7.1).
     pub fn task_history(&mut self, task: &TaskRef) -> Result<Vec<Change>, Error> {
@@ -86,8 +77,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             state: &state,
         };
         state
-            .tasks
-            .get(&id)
+            .task(id)
             .ok_or(Error::Unlisted(id))?
             .log
             .entries()
@@ -117,7 +107,7 @@ impl Reader<'_> {
                 author: operation
                     .origin()
                     .author()
-                    .map(|id| label(id, &self.identities)),
+                    .map(|id| Label::of(id, &self.identities)),
                 time: operation.ts,
             },
             detail: self.detail(record.entity(), entry.payload())?,
@@ -128,7 +118,7 @@ impl Reader<'_> {
         Ok(match payload {
             Payload::Create(create) => Detail::Created(self.initial(entity, create)?),
             Payload::Conflict(conflict) => Detail::Conflict(ConflictTarget {
-                task: label(entity, &self.tasks),
+                task: Label::of(entity, &self.tasks),
                 part: conflict.part.clone(),
             }),
             _ => Detail::Sets(
@@ -166,7 +156,7 @@ impl Reader<'_> {
             Assignment::UnsetField(field) => Set::UnsetField(field),
             Assignment::Body(body) => Set::Body(body),
             Assignment::Relation { relation, present } => Set::Relation {
-                peer: label(relation.peer, &self.tasks),
+                peer: Label::of(relation.peer, &self.tasks),
                 relation: relation.relation,
                 present,
             },
@@ -177,7 +167,7 @@ impl Reader<'_> {
         Set::Placement {
             project: self.state.project_label(placement.project),
             kind: placement.kind.clone(),
-            parent: placement.parent.map(|id| label(id, &self.tasks)),
+            parent: placement.parent.map(|id| Label::of(id, &self.tasks)),
         }
     }
 

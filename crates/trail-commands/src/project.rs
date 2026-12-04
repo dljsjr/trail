@@ -1,18 +1,14 @@
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 
-use crate::{
-    Error, IdentityConfig, ProjectView, Session, StoreView, TaskFiles, state::State, write,
-};
+use trail_views::{ProjectView, State, StoreView};
+
+use crate::{Error, IdentityConfig, Session, TaskFiles, write};
 
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
         let (id, view) = self.write(|state, _, _| {
-            if state
-                .projects
-                .values()
-                .any(|read| read.entity.key == *draft.key())
-            {
+            if state.projects().any(|read| read.entity.key == *draft.key()) {
                 return Err(Error::DuplicateProject(draft.key().clone()));
             }
             Ok(write::Command {
@@ -47,9 +43,8 @@ fn take_project(view: StoreView, id: EntityId) -> Result<ProjectView, Error> {
 
 pub(crate) fn resolve_project(state: &State, key: &ProjectKey) -> Result<EntityId, Error> {
     let mut matches = state
-        .projects
-        .iter()
-        .filter_map(|(&id, read)| (read.entity.key == *key).then_some(id));
+        .projects()
+        .filter_map(|read| (read.entity.key == *key).then_some(read.entity.id));
     let id = matches
         .next()
         .ok_or_else(|| Error::ProjectNotFound(key.clone()))?;

@@ -1897,7 +1897,6 @@ dependencies = [
  "trail-backend-gix",
  "trail-config",
  "trail-conflict-detect",
- "trail-conflict-view",
  "trail-entity",
  "trail-file-format",
  "trail-hand-edits",
@@ -1908,9 +1907,7 @@ dependencies = [
  "trail-keys",
  "trail-layout",
  "trail-log",
- "trail-nonce",
  "trail-object-id",
- "trail-one-line",
  "trail-op",
  "trail-opindex",
  "trail-payload",
@@ -1920,6 +1917,7 @@ dependencies = [
  "trail-store",
  "trail-task",
  "trail-testkit",
+ "trail-views",
 ]
 
 [[package]]
@@ -2067,6 +2065,7 @@ dependencies = [
  "trail-store",
  "trail-task",
  "trail-testkit",
+ "trail-views",
 ]
 
 [[package]]
@@ -2291,6 +2290,7 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-schema",
+ "trail-views",
 ]
 
 [[package]]
@@ -2437,6 +2437,28 @@ dependencies = [
  "trail-recovery",
  "trail-repository",
  "trail-testkit",
+]
+
+[[package]]
+name = "trail-views"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-config",
+ "trail-conflict-view",
+ "trail-entity",
+ "trail-id",
+ "trail-identity-labels",
+ "trail-jcs",
+ "trail-keys",
+ "trail-layout",
+ "trail-log",
+ "trail-one-line",
+ "trail-op",
+ "trail-payload",
+ "trail-recovery",
+ "trail-schema",
+ "trail-store",
 ]
 
 [[package]]

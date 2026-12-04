@@ -5,15 +5,13 @@ use std::{collections::BTreeMap, path::Path};
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
-use trail_commands::{
-    Change, ConflictSides, ConflictTarget, ConflictView, Detail, FieldValue, Label, ProjectView,
-    Set, SyncReport, TaskView,
-};
+use trail_commands::{Change, ConflictTarget, Detail, Set, SyncReport};
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_one_line::OneLine;
 use trail_payload::Part;
 use trail_schema::{ProjectStatus, Schema, TaskResolution};
+use trail_views::{ConflictSides, ConflictView, FieldValue, Label, ProjectView, TaskView};
 
 use crate::relations;
 

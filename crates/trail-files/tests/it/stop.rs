@@ -163,7 +163,7 @@ fn an_edit_of_a_file_that_only_an_interrupted_write_created_is_detected() {
 
 const OTHER_TASK_FILE: &str = "APP/APP-bcde.md";
 
-fn two_tasks(first_title: &str) -> trail_commands::StoreView {
+fn two_tasks(first_title: &str) -> trail_views::StoreView {
     let mut first = task("APP-abcd", "abcd", "First");
     first.title = first_title.parse().unwrap();
     store_view(vec![first, task("APP-bcde", "bcde", "Second")], vec![])
@@ -264,7 +264,7 @@ fn a_rejected_file_that_trail_no_longer_writes_is_removed_after_saving() {
 
 /// Writes `view`, then puts the manifest back as a crash after the files and
 /// before the final save leaves it.
-fn write_interrupted(checkout: &mut Checkout, view: &trail_commands::StoreView, new_file: &str) {
+fn write_interrupted(checkout: &mut Checkout, view: &trail_views::StoreView, new_file: &str) {
     let before = checkout.manifest().unwrap();
     checkout.write(view);
     let written = Hash::of(

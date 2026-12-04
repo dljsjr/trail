@@ -11,6 +11,7 @@ publish.workspace = true
 layer = "domain"
 
 [dependencies]
+trail-views = { path = "../trail-views" }
 trail-layout = { path = "../trail-layout" }
 thiserror.workspace = true
 trail-atomic-write = { path = "../trail-atomic-write" }

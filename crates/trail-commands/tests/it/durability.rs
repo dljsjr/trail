@@ -1,7 +1,7 @@
 use std::{cell::RefCell, io, rc::Rc};
 
 use trail_backend_gix::CommitMeta;
-use trail_commands::{Error, IdentityConfig, Session, StoreView, TaskFiles, TaskFilesError};
+use trail_commands::{Error, IdentityConfig, Session, TaskFiles, TaskFilesError};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
@@ -10,6 +10,7 @@ use trail_op::{EntityType, OpKind};
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::Draft;
 use trail_testkit::GixFixture;
+use trail_views::StoreView;
 
 use crate::{BoxError, CloneConfig, Failure, project};
 

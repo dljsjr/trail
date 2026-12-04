@@ -133,12 +133,8 @@ fn a_task_file_lists_the_peers_of_each_relation_in_the_order_of_their_labels() {
     let mut session = session(&fixture, &root);
     let (app, zed) = ("APP".parse().unwrap(), "ZED".parse().unwrap());
     session.project_create(app_project()).unwrap();
-    let zed_project = trail_project::Draft::new(
-        "ZED".parse().unwrap(),
-        "Zed".parse().unwrap(),
-        None,
-        None,
-    );
+    let zed_project =
+        trail_project::Draft::new("ZED".parse().unwrap(), "Zed".parse().unwrap(), None, None);
     session.project_create(zed_project).unwrap();
     let task = session.task_create(&app, None, draft("First")).unwrap();
     // Peers whose labels sort another way than their ids do.

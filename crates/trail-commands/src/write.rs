@@ -1,18 +1,41 @@
 use std::fmt::Display;
 
+use trail_entity::{Project, Read, Task};
 use trail_id::{EntityId, OpId};
-use trail_log::Log;
+use trail_log::{Log, ObservedConflict};
 use trail_op::{EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
+use trail_views::{State, StoreView};
 
-use crate::{
-    Error, IdentityConfig, Session, StoreView, TaskFiles, commit_meta, hand_edits, now,
-    state::{Previous, State},
-};
+use crate::{Error, IdentityConfig, Session, TaskFiles, commit_meta, hand_edits, now};
 
 const CREATE_IDENTITY: &str = "Create identity";
+
+/// What a change to a task or a project builds on.
+pub(crate) struct Previous<'a> {
+    pub log: &'a Log,
+    pub conflicts: &'a [ObservedConflict],
+}
+
+impl<'a> From<&'a Read<Task>> for Previous<'a> {
+    fn from(read: &'a Read<Task>) -> Self {
+        Self {
+            log: &read.log,
+            conflicts: &read.entity.conflicts,
+        }
+    }
+}
+
+impl<'a> From<&'a Read<Project>> for Previous<'a> {
+    fn from(read: &'a Read<Project>) -> Self {
+        Self {
+            log: &read.log,
+            conflicts: &read.entity.conflicts,
+        }
+    }
+}
 
 pub(crate) struct Command<'a> {
     pub ty: EntityType,
@@ -117,11 +140,7 @@ impl<'a, 'store> Author<'a, 'store> {
             if id == UNASSIGNED {
                 return Err(Error::ReservedAuthor);
             }
-            let identity = &state
-                .identities
-                .get(&id)
-                .ok_or(Error::MissingIdentity(id))?
-                .entity;
+            let identity = &state.identity(id).ok_or(Error::MissingIdentity(id))?.entity;
             return Ok(Self {
                 id,
                 name: identity.name.as_str().to_owned(),
@@ -203,11 +222,11 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let mut author = Author::load(self.config, self.schema, &self.state, &self.lock, ts)?;
         let mut txns = Vec::new();
         let projects = edits.projects.into_iter().map(|(id, edits)| {
-            let read = self.state.projects.get(&id).ok_or(Error::Unlisted(id))?;
+            let read = self.state.project(id).ok_or(Error::Unlisted(id))?;
             Ok::<_, Error>(Change::Edit(read.into(), edits))
         });
         let tasks = edits.tasks.into_iter().map(|(id, edits)| {
-            let read = self.state.tasks.get(&id).ok_or(Error::Unlisted(id))?;
+            let read = self.state.task(id).ok_or(Error::Unlisted(id))?;
             Ok::<_, Error>(Change::Edit(read.into(), edits))
         });
         for (ty, changes) in [

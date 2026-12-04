@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
-use trail_commands::{ConflictSides, ConflictView, FieldValue, Label, RelationView};
 use trail_jcs::Value as Stored;
 use trail_output::Format;
 use trail_schema::Schema;
+use trail_views::{ConflictSides, ConflictView, FieldValue, Label, RelationView};
 
 use crate::{TASK_ID, USER_ID, task};
 
@@ -53,7 +53,7 @@ fn a_task_shown_in_json_has_its_empty_collections_and_empty_body() {
 }
 
 /// Peers in the order the store gives them, which isn't the order of their keys.
-fn task_with_relations() -> trail_commands::TaskView {
+fn task_with_relations() -> trail_views::TaskView {
     let link = |relation: &str, name: Option<&str>| RelationView {
         relation: relation.parse().unwrap(),
         peer: Label {
@@ -134,7 +134,7 @@ second line"
 fn a_task_in_text_names_its_parent_and_resolution() {
     let mut task = task();
     task.body = String::new();
-    task.parent = Some(trail_commands::Label {
+    task.parent = Some(trail_views::Label {
         id: crate::id(USER_ID),
         name: Some("APP-ef01".into()),
     });
@@ -193,7 +193,7 @@ APP-ef01  BUG   NOT STARTED  HIGH  A bug"
     );
 }
 
-fn task_with_conflicts() -> trail_commands::TaskView {
+fn task_with_conflicts() -> trail_views::TaskView {
     let id = |digit: char| format!("{digit:0<52}").parse().unwrap();
     let value = |text: &str| Some(FieldValue::Value(Stored::String(text.into())));
     let mut task = task();

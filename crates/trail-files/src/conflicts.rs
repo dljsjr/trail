@@ -1,6 +1,6 @@
-use trail_commands::{ConflictView, FieldValue};
 use trail_file_format::ConflictBlock;
 use trail_jcs::Value;
+use trail_views::{ConflictView, FieldValue};
 
 pub(crate) fn conflict_block(conflict: &ConflictView) -> ConflictBlock {
     match conflict {

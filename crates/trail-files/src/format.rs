@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_commands::{FileContents, FilesByPath, ProjectView, StoreView, TaskView};
+use trail_commands::{FileContents, FilesByPath};
 use trail_config::MinKeyLength;
 use trail_file_format::{ConflictBlock, ProjectFile, TaskFile};
 use trail_id::EntityId;
@@ -8,6 +8,7 @@ use trail_jcs::Value;
 use trail_keys::unique_prefixes;
 use trail_payload::{FieldName, RelationType};
 use trail_schema::fields;
+use trail_views::{ProjectView, StoreView, TaskView};
 
 use crate::{Error, conflicts::conflict_block};
 

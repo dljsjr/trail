@@ -1,12 +1,10 @@
-use trail_commands::{
-    Change, ConflictSides, ConflictTarget, ConflictView, Detail, Envelope, FieldValue, Label,
-    ProjectView, Set, SyncReport, TaskView,
-};
+use trail_commands::{Change, ConflictTarget, Detail, Envelope, Set, SyncReport};
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
 use trail_payload::RelationType;
 use trail_schema::Schema;
+use trail_views::{ConflictSides, ConflictView, FieldValue, Label, ProjectView, TaskView};
 
 use crate::{json, relations};
 

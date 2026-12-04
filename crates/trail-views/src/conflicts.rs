@@ -8,7 +8,7 @@ use trail_op::EntityType;
 use trail_payload::{ConflictPart, FieldName};
 use trail_schema::fields;
 
-use crate::{Error, FieldValue, state::label};
+use crate::{Error, FieldValue, Label};
 
 pub use trail_conflict_view::ConflictSides;
 
@@ -54,7 +54,7 @@ pub(crate) fn labeled(
 
 /// A stored value of the field `name` as it is shown, with an identity labeled
 /// (storage spec 5.1).
-pub(crate) fn field_value(
+pub fn field_value(
     entity: EntityId,
     entity_type: EntityType,
     name: &FieldName,
@@ -65,5 +65,5 @@ pub(crate) fn field_value(
         return Ok(FieldValue::Value(value));
     }
     let id = trail_entity::identity_reference(entity, name, &value)?;
-    Ok(FieldValue::Identity(label(id, identities)))
+    Ok(FieldValue::Identity(Label::of(id, identities)))
 }

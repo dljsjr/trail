@@ -8,7 +8,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use state::State;
 use trail_backend_gix::{CommitMeta, Git};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
@@ -18,25 +17,21 @@ use trail_op::Timestamp;
 use trail_recovery::{Classified, Recover, Recovery};
 use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
+use trail_views::{Label, State, StoreView};
 
-mod conflicts;
 mod diagnostics;
 mod hand_edits;
 mod history;
 mod project;
-mod state;
 mod sync;
 mod task;
-mod view;
 mod write;
 
-pub use conflicts::{ConflictSides, ConflictView};
 pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
-pub use history::{Change, ConflictTarget, Detail, Envelope, FieldValue, Set};
+pub use history::{Change, ConflictTarget, Detail, Envelope, Set};
 pub use sync::{Integrated, SyncReport, SyncSource};
 pub use task::{Assignee, TaskFilter};
-pub use view::{Label, ProjectView, RelationView, StoreView, TaskView};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
 
@@ -48,6 +43,8 @@ pub enum Error {
     Index(#[from] trail_opindex::Error),
     #[error(transparent)]
     Entity(#[from] trail_entity::Error),
+    #[error(transparent)]
+    Views(trail_views::Error),
     #[error("Couldn't find item {0}, which this command had found")]
     Unlisted(EntityId),
     #[error("Trail prepared an invalid change for item {entity}")]
@@ -104,11 +101,22 @@ pub enum Error {
     WriteTaskFiles(#[source] TaskFilesError),
 }
 
+impl From<trail_views::Error> for Error {
+    fn from(error: trail_views::Error) -> Self {
+        match error {
+            trail_views::Error::Store(error) => Self::Store(error),
+            trail_views::Error::Entity(error) => Self::Entity(error),
+            error @ trail_views::Error::Unnamed(_) => Self::Views(error),
+        }
+    }
+}
+
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
             Self::StagedLog { .. } | Self::Unlisted(_) => Some(Recovery::Bug),
             Self::Entity(error) => error.recovery(),
+            Self::Views(error) => error.recovery(),
             Self::Task(error) => error.recovery(),
             Self::Store(error) => error.recovery(),
             Self::Index(error) => error.recovery(),
@@ -305,7 +313,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         {
             ReadCheck::Unchanged => match state {
                 Some(state) => Ok(state),
-                None => State::read(&self.store, &self.schema),
+                None => Ok(State::read(&self.store, &self.schema)?),
             },
             ReadCheck::Changed => Ok(self.lock()?.state),
         }

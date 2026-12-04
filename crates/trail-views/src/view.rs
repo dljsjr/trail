@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
+
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
+use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_layout::Tips;
 use trail_one_line::{OneLine, Title};
@@ -16,9 +19,24 @@ pub struct Label {
 }
 
 impl Label {
+    /// `id` with the name that `names` has for it.
+    pub fn of(id: EntityId, names: &BTreeMap<EntityId, String>) -> Self {
+        Self {
+            id,
+            name: names.get(&id).cloned(),
+        }
+    }
+
     pub fn full(&self) -> String {
         self.name.clone().unwrap_or_else(|| self.id.to_string())
     }
+}
+
+/// A stored value of a field as it is shown.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldValue {
+    Identity(Label),
+    Value(Value),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

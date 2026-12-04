@@ -1,6 +1,6 @@
 [package]
 name = "trail-commands"
-description = "Commands and views of the Trail store (SDD 6.5)."
+description = "The commands of Trail, each in the order of SDD 6.5."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,7 +18,6 @@ thiserror.workspace = true
 trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }
 trail-conflict-detect = { path = "../trail-conflict-detect" }
-trail-conflict-view = { path = "../trail-conflict-view" }
 trail-entity = { path = "../trail-entity" }
 trail-hand-edits = { path = "../trail-hand-edits" }
 trail-id = { path = "../trail-id" }
@@ -28,7 +27,6 @@ trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
-trail-one-line = { path = "../trail-one-line" }
 trail-opindex = { path = "../trail-opindex" }
 trail-file-format = { path = "../trail-file-format" }
 trail-payload = { path = "../trail-payload" }
@@ -37,9 +35,9 @@ trail-recovery = { path = "../trail-recovery" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-schema = { path = "../trail-schema" }
+trail-views = { path = "../trail-views" }
 
 [dev-dependencies]
 trail-object-id = { path = "../trail-object-id" }
 
-trail-nonce = { path = "../trail-nonce" }
 trail-testkit = { path = "../trail-testkit" }

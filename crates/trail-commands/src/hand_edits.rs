@@ -8,10 +8,11 @@ use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_payload::Assignment;
 use trail_recovery::Recover;
 use trail_schema::{Schema, TaskResolution, TaskStatus};
+use trail_views::State;
 
 use crate::{
     CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
-    TaskFiles, state::State, write::LockedSession,
+    TaskFiles, write::LockedSession,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -120,7 +121,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             } else {
                 Err(FileRefusal::MissingBase)
             };
-            let result = match (result, self.state.tasks.get(&file.entity)) {
+            let result = match (result, self.state.task(file.entity)) {
                 (Ok(edit), Some(read)) => with_implied_clear(
                     self.schema,
                     &read.entity.status,
@@ -239,9 +240,9 @@ fn compare_file(
     tip: &Snapshot<'_>,
     schema: &Schema,
 ) -> Result<FileEdit, FileRefusal> {
-    let file_type = if tip.state.tasks.contains_key(&entity) {
+    let file_type = if tip.state.task(entity).is_some() {
         FileType::Task
-    } else if tip.state.projects.contains_key(&entity) {
+    } else if tip.state.project(entity).is_some() {
         FileType::Project
     } else {
         return Err(FileRefusal::MissingTarget);

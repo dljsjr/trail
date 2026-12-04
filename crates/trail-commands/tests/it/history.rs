@@ -1,8 +1,6 @@
 use std::rc::Rc;
 use trail_backend_gix::CommitMeta;
-use trail_commands::{
-    Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Session, Set, TaskView,
-};
+use trail_commands::{Change, ConflictTarget, Detail, Envelope, Session, Set};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
@@ -14,6 +12,7 @@ use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::{Changes, Draft};
 use trail_testkit::{GixFixture, append_records};
+use trail_views::{FieldValue, Label, TaskView};
 
 use crate::{CloneConfig, project};
 

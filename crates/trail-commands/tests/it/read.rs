@@ -5,12 +5,13 @@ use std::time::Duration;
 use std::{error::Error, fmt::Display};
 
 use trail_commands::{
-    CheckedFile, Diagnostics, FilesByPath, HandEdits, ReadCheck, RejectedEdit, Session, StoreView,
-    TaskFiles, TaskFilesError, TaskFilter,
+    CheckedFile, Diagnostics, FilesByPath, HandEdits, ReadCheck, RejectedEdit, Session, TaskFiles,
+    TaskFilesError, TaskFilter,
 };
 use trail_id::EntityId;
 use trail_store::Store;
 use trail_testkit::GixFixture;
+use trail_views::StoreView;
 
 use crate::{CloneConfig, Failure, project};
 

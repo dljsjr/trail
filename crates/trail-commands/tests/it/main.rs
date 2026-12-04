@@ -11,12 +11,13 @@ use std::cell::RefCell;
 use std::error::Error;
 
 use trail_commands::{
-    CheckedFile, IdentityConfig, RejectedEdit, Session, StoreView, TaskFiles, TaskFilesError,
+    CheckedFile, IdentityConfig, RejectedEdit, Session, TaskFiles, TaskFilesError,
 };
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_recovery::{Recover, Recovery};
 use trail_testkit::GixFixture;
+use trail_views::StoreView;
 
 type BoxError = Box<dyn Error + Send + Sync>;
 

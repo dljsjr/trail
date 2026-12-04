@@ -1,10 +1,11 @@
 use serde_json::{Value, json};
-use trail_commands::{Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Set};
+use trail_commands::{Change, ConflictTarget, Detail, Envelope, Set};
 use trail_id::OpId;
 use trail_jcs::Value as Stored;
 use trail_op::Source;
 use trail_output::Format;
 use trail_payload::ConflictPart;
+use trail_views::{FieldValue, Label};
 
 use crate::{TASK_ID, USER_ID, id};
 

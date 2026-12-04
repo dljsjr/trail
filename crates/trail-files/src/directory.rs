@@ -5,12 +5,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
     CheckedFile, EditedFile, FileContents, FileRefusal, FilesByPath, HandEdits, ReadCheck,
-    RejectedEdit, StoreView, TaskFiles, TaskFilesError,
+    RejectedEdit, TaskFiles, TaskFilesError,
 };
 use trail_file_manifest::{FileEntry, Hash, Intended, Manifest, ManifestFile, TaskPath};
 use trail_id::EntityId;
 use trail_layout::Tips;
 use trail_repository::Checked;
+use trail_views::StoreView;
 
 use crate::Error;
 use crate::format::format_contents;

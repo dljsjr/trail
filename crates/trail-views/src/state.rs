@@ -6,43 +6,18 @@ use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_layout::Tips;
-use trail_log::{Log, ObservedConflict};
 use trail_op::{EntityType, Record};
 use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store};
 
 use crate::{Error, Label, ProjectView, RelationView, StoreView, TaskView, conflicts::labeled};
 
-pub(crate) struct State {
-    pub identities: BTreeMap<EntityId, Read<Identity>>,
-    pub projects: BTreeMap<EntityId, Read<Project>>,
-    pub tasks: BTreeMap<EntityId, Read<Task>>,
+pub struct State {
+    identities: BTreeMap<EntityId, Read<Identity>>,
+    projects: BTreeMap<EntityId, Read<Project>>,
+    tasks: BTreeMap<EntityId, Read<Task>>,
     minimum: MinKeyLength,
     tips: Tips,
-}
-
-/// What a change to a task or a project builds on.
-pub(crate) struct Previous<'a> {
-    pub log: &'a Log,
-    pub conflicts: &'a [ObservedConflict],
-}
-
-impl<'a> From<&'a Read<Task>> for Previous<'a> {
-    fn from(read: &'a Read<Task>) -> Self {
-        Self {
-            log: &read.log,
-            conflicts: &read.entity.conflicts,
-        }
-    }
-}
-
-impl<'a> From<&'a Read<Project>> for Previous<'a> {
-    fn from(read: &'a Read<Project>) -> Self {
-        Self {
-            log: &read.log,
-            conflicts: &read.entity.conflicts,
-        }
-    }
 }
 
 impl State {
@@ -92,6 +67,22 @@ impl State {
             minimum: store.config().min_key_length,
             tips,
         })
+    }
+
+    pub fn identity(&self, id: EntityId) -> Option<&Read<Identity>> {
+        self.identities.get(&id)
+    }
+
+    pub fn project(&self, id: EntityId) -> Option<&Read<Project>> {
+        self.projects.get(&id)
+    }
+
+    pub fn projects(&self) -> impl Iterator<Item = &Read<Project>> {
+        self.projects.values()
+    }
+
+    pub fn task(&self, id: EntityId) -> Option<&Read<Task>> {
+        self.tasks.get(&id)
     }
 
     pub fn tips(&self) -> &Tips {
@@ -180,13 +171,13 @@ impl State {
         keys: &BTreeMap<EntityId, String>,
         identities: &BTreeMap<EntityId, String>,
     ) -> Result<TaskView, Error> {
-        let identity = |id| label(id, identities);
+        let identity = |id| Label::of(id, identities);
         Ok(TaskView {
             id: task.id,
-            key: keys.get(&task.id).ok_or(Error::Unlisted(task.id))?.clone(),
+            key: keys.get(&task.id).ok_or(Error::Unnamed(task.id))?.clone(),
             project: self.project_label(task.placement.project),
             kind: task.placement.kind.clone(),
-            parent: task.placement.parent.map(|id| label(id, keys)),
+            parent: task.placement.parent.map(|id| Label::of(id, keys)),
             title: task.title.clone(),
             status: task.status.clone(),
             priority: task.priority.clone(),
@@ -201,7 +192,7 @@ impl State {
                 .flat_map(|(relation, peers)| {
                     peers.iter().map(|&peer| RelationView {
                         relation: relation.clone(),
-                        peer: label(peer, keys),
+                        peer: Label::of(peer, keys),
                     })
                 })
                 .collect(),
@@ -233,14 +224,6 @@ fn project_view(
         created_at: project.created_at,
         updated_at: project.updated_at,
     })
-}
-
-/// `id` with the name that `names` has for it.
-pub(crate) fn label(id: EntityId, names: &BTreeMap<EntityId, String>) -> Label {
-    Label {
-        id,
-        name: names.get(&id).cloned(),
-    }
 }
 
 fn load<T>(

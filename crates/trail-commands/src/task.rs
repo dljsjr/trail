@@ -5,12 +5,12 @@ use trail_op::EntityType;
 use trail_payload::Assignment;
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
+use trail_views::{Label, State, StoreView, TaskView};
 
 use crate::{
-    Error, IdentityConfig, Label, Session, StoreView, TaskFiles, TaskView,
+    Error, IdentityConfig, Session, TaskFiles,
     project::resolve_project,
-    state::{Previous, State},
-    write::{Change, Command},
+    write::{Change, Command, Previous},
 };
 
 #[derive(Debug)]
@@ -38,7 +38,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             let parent = parent
                 .map(|reference| {
                     let id = resolve_task(state, reference)?;
-                    let task = &state.tasks.get(&id).ok_or(Error::Unlisted(id))?.entity;
+                    let task = &state.task(id).ok_or(Error::Unlisted(id))?.entity;
                     Ok::<_, Error>(Parent {
                         id,
                         project: task.placement.project,
@@ -106,7 +106,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
             let id = resolve_task(state, task)?;
-            let read = state.tasks.get(&id).ok_or(Error::Unlisted(id))?;
+            let read = state.task(id).ok_or(Error::Unlisted(id))?;
             let edit = edit(state, author)?;
             let task = &read.entity;
             let assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
@@ -151,7 +151,7 @@ fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> 
     };
     let names = state.identity_names();
     match names.resolve(&name) {
-        Ok(id) if id == UNASSIGNED || state.identities.contains_key(&id) => Ok(id),
+        Ok(id) if id == UNASSIGNED || state.identity(id).is_some() => Ok(id),
         Ok(id) => Err(Error::IdentityNotFound(id)),
         Err(Unresolved::Unknown) => Err(Error::UnknownIdentity(name)),
         Err(Unresolved::Ambiguous(ids)) => Err(Error::AmbiguousIdentity {

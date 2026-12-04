@@ -9,16 +9,14 @@ mod stop;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trail_commands::{
-    CheckedFile, EditedFile, FileRefusal, Label, ProjectView, RejectedEdit, StoreView, TaskFiles,
-    TaskView,
-};
+use trail_commands::{CheckedFile, EditedFile, FileRefusal, RejectedEdit, TaskFiles};
 use trail_file_manifest::{Manifest, ManifestFile};
 use trail_files::TaskDirectory;
 use trail_id::EntityId;
 use trail_layout::Tips;
 use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_testkit::Fixture;
+use trail_views::{Label, ProjectView, StoreView, TaskView};
 
 pub fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()

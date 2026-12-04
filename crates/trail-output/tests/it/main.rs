@@ -3,9 +3,9 @@ mod history;
 mod projects;
 mod tasks;
 
-use trail_commands::{Label, ProjectView, TaskView};
 use trail_id::EntityId;
 use trail_schema::Schema;
+use trail_views::{Label, ProjectView, TaskView};
 
 pub const TASK_ID: &str = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
 pub const USER_ID: &str = "zyxwvtsrqpnmkjhgfedcba9876543210zyxwvtsrqpnmkjhgfed0";

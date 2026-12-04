@@ -1,8 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trail_commands::{Label, TaskFiles};
+use trail_commands::TaskFiles;
 use trail_testkit::Fixture;
+use trail_views::Label;
 
 use crate::{Checkout, id, project, store_view, task};
 
