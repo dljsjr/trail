@@ -66,6 +66,13 @@ impl<'a> Snapshot<'a> {
         self.location(ty, entity).is_some()
     }
 
+    pub(crate) fn contains_all_from(&self, other: &Self) -> bool {
+        other
+            .locations
+            .iter()
+            .all(|(&kind, locations)| locations.keys().all(|&entity| self.contains(kind, entity)))
+    }
+
     pub fn log(&self, ty: EntityType, entity: EntityId) -> Result<Option<StoredLog>, Error> {
         self.location(ty, entity)
             .map(|tree| stored_log::read(self.backend, entity, tree))

@@ -11,7 +11,7 @@ fn tasks() -> impl Strategy<Value = Vec<TaskSpec>> {
     prop::collection::vec(
         (
             "[01ab]{0,6}",
-            0usize..3,
+            0usize..2,
             prop::collection::vec((0usize..3, 0usize..12, 1usize..13), 0..3),
         ),
         1..12,
@@ -41,7 +41,7 @@ proptest! {
         let tasks: Vec<_> = specs.iter().zip(&legacy)
             .map(|((id, project, _), legacy_keys)| TaskKeyEntry {
                 id: *id,
-                project_key: projects.get(*project),
+                project_key: &projects[*project],
                 legacy_keys,
             })
             .collect();

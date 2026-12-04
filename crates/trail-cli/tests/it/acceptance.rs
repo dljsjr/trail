@@ -25,7 +25,6 @@ fn sprint_02_script_passes_between_clones() {
 }
 
 #[test]
-#[ignore = "red until sprint 3 is built; run with `--run-ignored only`"]
 fn sprint_03_script_passes() {
     assert_script_passes(3);
 }

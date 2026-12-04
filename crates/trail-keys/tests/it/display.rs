@@ -11,7 +11,7 @@ fn keys_ten_thousand_tasks_quickly() {
     let tasks: Vec<_> = (0..10_000_u32)
         .map(|n| TaskKeyEntry {
             id: EntityId::from(OpId::of(&n.to_le_bytes())),
-            project_key: Some(&project),
+            project_key: &project,
             legacy_keys: &[],
         })
         .collect();
@@ -40,7 +40,7 @@ fn skips_every_prefix_another_tasks_legacy_keys_reserve() {
         first,
         TaskKeyEntry {
             id: id("b"),
-            project_key: None,
+            project_key: &project,
             legacy_keys: &["APP-abcd".to_owned(), "APP-abcdx".to_owned()],
         },
     ];
@@ -54,25 +54,10 @@ fn skips_every_prefix_another_tasks_legacy_keys_reserve() {
     );
 }
 
-#[test]
-fn shows_the_full_id_when_the_project_is_missing() {
-    let tasks = [TaskKeyEntry {
-        id: id("abcdx1"),
-        project_key: None,
-        legacy_keys: &[],
-    }];
-    let task = tasks[0].id;
-
-    assert_eq!(
-        DisplayKeys::new(&tasks).display_keys()[&task],
-        task.to_string()
-    );
-}
-
 fn task<'a>(prefix: &str, project: &'a ProjectKey) -> TaskKeyEntry<'a> {
     TaskKeyEntry {
         id: id(prefix),
-        project_key: Some(project),
+        project_key: project,
         legacy_keys: &[],
     }
 }

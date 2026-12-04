@@ -127,7 +127,10 @@ impl Schema {
                 Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
                     check(EntityType::Task, relation.peer)?;
                 }
-                _ => {}
+                Payload::UnsetField { .. }
+                | Payload::SetBody(_)
+                | Payload::Conflict(_)
+                | Payload::Resolve(_) => {}
             }
         }
         Ok(())

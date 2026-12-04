@@ -9,6 +9,8 @@ pub enum Error {
     Entity(#[from] trail_entity::Error),
     #[error("Couldn't give task {0} a key")]
     Unnamed(EntityId),
+    #[error("Couldn't find the key of project {0}")]
+    UnnamedProject(EntityId),
 }
 
 impl Recover for Error {
@@ -16,7 +18,7 @@ impl Recover for Error {
         match self {
             Self::Store(error) => error.recovery(),
             Self::Entity(error) => error.recovery(),
-            Self::Unnamed(_) => Some(Recovery::Bug),
+            Self::Unnamed(_) | Self::UnnamedProject(_) => Some(Recovery::Bug),
         }
     }
 }

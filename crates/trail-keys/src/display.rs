@@ -36,10 +36,10 @@ impl fmt::Display for ResolveError {
 
 impl std::error::Error for ResolveError {}
 
-/// A projected task. Its project key can be absent in a partial clone.
+/// The keys that refer to a task.
 pub struct TaskKeyEntry<'a> {
     pub id: EntityId,
-    pub project_key: Option<&'a ProjectKey>,
+    pub project_key: &'a ProjectKey,
     pub legacy_keys: &'a [String],
 }
 
@@ -76,7 +76,7 @@ impl<'a> DisplayKeys<'a> {
         let mut candidates = BTreeSet::new();
         let mut legacy_matches = Vec::new();
         for task in self.tasks {
-            if project.is_none_or(|key| task.project_key.map(ProjectKey::as_str) == Some(key)) {
+            if project.is_none_or(|key| task.project_key.as_str() == key) {
                 let encoded = task.id.to_string();
                 // A full id must resolve even if every shorter spelling is reserved.
                 if encoded == prefix {
@@ -102,11 +102,10 @@ impl<'a> DisplayKeys<'a> {
         let mut projects: BTreeMap<&str, Vec<EntityId>> = BTreeMap::new();
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
         for task in self.tasks {
-            if let Some(project) = task.project_key {
-                projects.entry(project.as_str()).or_default().push(task.id);
-            } else {
-                keys.insert(task.id, task.id.to_string());
-            }
+            projects
+                .entry(task.project_key.as_str())
+                .or_default()
+                .push(task.id);
             for key in task.legacy_keys {
                 legacy_owners.entry(key).or_default().push(task.id);
             }

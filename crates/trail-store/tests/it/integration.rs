@@ -514,7 +514,12 @@ struct RefuseBrought;
 impl MergeObserver for RefuseBrought {
     type Error = Refused;
 
-    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(
+        &mut self,
+        _: &trail_store::Snapshot<'_>,
+        _: EntityType,
+        _: &StoredLog,
+    ) -> Result<(), Self::Error> {
         Err(Refused)
     }
 

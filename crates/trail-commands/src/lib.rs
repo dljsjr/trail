@@ -103,7 +103,9 @@ impl From<trail_views::Error> for Error {
         match error {
             trail_views::Error::Store(error) => Self::Store(error),
             trail_views::Error::Entity(error) => Self::Entity(error),
-            error @ trail_views::Error::Unnamed(_) => Self::Views(error),
+            error @ (trail_views::Error::Unnamed(_) | trail_views::Error::UnnamedProject(_)) => {
+                Self::Views(error)
+            }
         }
     }
 }

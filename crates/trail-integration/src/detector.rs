@@ -4,7 +4,7 @@ use trail_op::{EntityType, Record};
 use trail_opindex::{OpIndex, SaveError};
 use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
-use trail_store::{MergeLog, MergeObserver, Store, StoredLog};
+use trail_store::{MergeLog, MergeObserver, Snapshot, Store, StoredLog};
 
 /// Why a brought log can't be judged or combined.
 #[derive(Debug, thiserror::Error)]
@@ -60,9 +60,17 @@ impl<'a, F: Fn(&SaveError) + Clone + 'static> Detector<'a, F> {
 impl<F: Fn(&SaveError) + Clone + 'static> MergeObserver for Detector<'_, F> {
     type Error = DetectorError;
 
-    fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), DetectorError> {
-        self.schema
+    fn check(
+        &mut self,
+        candidate: &Snapshot<'_>,
+        ty: EntityType,
+        log: &StoredLog,
+    ) -> Result<(), DetectorError> {
+        let log = self
+            .schema
             .read_log(ty, log.entity, log.records.iter().cloned())?;
+        self.schema
+            .check_references(&log, |kind, id| candidate.contains(kind, id))?;
         Ok(())
     }
 

@@ -9,7 +9,7 @@ use trail_prolly::{Entry, Log};
 use trail_recovery::Classified;
 
 use crate::{
-    Error, Locked, Movement, Receipt, RefObserver, Store, StoredLog, move_ref, shared,
+    Error, Locked, Movement, Receipt, RefObserver, Snapshot, Store, StoredLog, move_ref, shared,
     snapshot::changed_logs, stored_log, tree_edits::TreeEdits,
 };
 
@@ -89,7 +89,7 @@ pub trait MergeObserver {
 
     /// Judges a log that an integration brings in as the remote holds it.
     /// Refusing it leaves the local ref where it is.
-    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: &Snapshot<'_>, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -129,15 +129,9 @@ impl Locked<'_> {
                 .advance(local, tracking, moved)
                 .map(Integration::FastForwarded);
         }
-        let roots = |commit| {
-            backend
-                .commit(commit)
-                .map(|commit| commit.tree)
-                .map_err(Error::from)
-        };
-        let left = roots(local)?;
-        let right = roots(tracking)?;
-        let edits = union(self.store, [local, tracking], [left, right], merge)?;
+        let left = backend.commit(local)?.tree;
+        let remote = self.store.snapshot_at(tracking)?;
+        let edits = union(self.store, local, left, &remote, merge)?;
         Ok(Integration::Diverged(PendingMerge {
             locked: self,
             local,
@@ -174,37 +168,49 @@ pub(crate) fn check_brought(
     observer: &mut impl MergeObserver,
 ) -> Result<(), Error> {
     let backend = &store.backend;
-    let tree = |id| backend.commit(id).map(|commit| commit.tree);
-    let old = old.map(tree).transpose()?;
-    for change in changed_logs(backend, old, tree(new)?)? {
+    let candidate = store.snapshot_at(new)?;
+    let previous = old.map(|id| store.snapshot_at(id)).transpose()?;
+    // A removed entity can invalidate a reference in a log that did not change.
+    let base = previous
+        .filter(|prior| candidate.contains_all_from(prior))
+        .map(|prior| prior.root);
+    for change in changed_logs(backend, base, candidate.root)? {
         let log = stored_log::read(backend, change.entity, change.new)?;
-        judge(observer, change.ty, &log)?;
+        judge(observer, &candidate, change.ty, &log)?;
     }
     Ok(())
 }
 
-fn judge(observer: &mut impl MergeObserver, ty: EntityType, log: &StoredLog) -> Result<(), Error> {
-    observer.check(ty, log).map_err(|source| Error::BroughtLog {
-        entity: log.entity,
-        source: source.into(),
-    })
+fn judge(
+    observer: &mut impl MergeObserver,
+    candidate: &Snapshot<'_>,
+    ty: EntityType,
+    log: &StoredLog,
+) -> Result<(), Error> {
+    observer
+        .check(candidate, ty, log)
+        .map_err(|source| Error::BroughtLog {
+            entity: log.entity,
+            source: source.into(),
+        })
 }
 
 fn union(
     store: &Store,
-    tips: [ObjectId; 2],
-    [left, right]: [ObjectId; 2],
+    local: ObjectId,
+    left: ObjectId,
+    remote: &Snapshot<'_>,
     merge: &mut impl MergeObserver,
 ) -> Result<TreeEdits, Error> {
     let backend = &store.backend;
     let mut edits = TreeEdits::new();
-    for change in changed_logs(backend, Some(left), right)? {
+    for change in changed_logs(backend, Some(left), remote.root)? {
         let ty = change.ty;
         let path = entity_path(ty, change.entity);
         let path = || path.each_ref().map(String::as_bytes);
         let Some(old) = change.old else {
             let theirs = stored_log::read(backend, change.entity, change.new)?;
-            judge(merge, ty, &theirs)?;
+            judge(merge, remote, ty, &theirs)?;
             edits.descend(path())?.graft([], change.new)?;
             continue;
         };
@@ -219,7 +225,7 @@ fn union(
         }
         // Judged as the remote holds it, so that damage in it isn't reported
         // as a failure to combine.
-        judge(merge, ty, &brought)?;
+        judge(merge, remote, ty, &brought)?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
             edits.descend(path())?.graft([], change.new)?;
@@ -237,7 +243,7 @@ fn union(
                 MergeLog {
                     entity_type: ty,
                     entity: change.entity,
-                    tips,
+                    tips: [local, remote.tip()],
                     records: &ours,
                     added: [&our_additions, &their_additions],
                 },

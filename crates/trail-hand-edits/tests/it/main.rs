@@ -226,12 +226,12 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
     let remote_added = id("abcd1");
     let base_entries = [old_peer, retained, added].map(|id| TaskKeyEntry {
         id,
-        project_key: Some(&project),
+        project_key: &project,
         legacy_keys: &[],
     });
     let tip_entries = [old_peer, retained, added, remote_added].map(|id| TaskKeyEntry {
         id,
-        project_key: Some(&project),
+        project_key: &project,
         legacy_keys: &[],
     });
     let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
@@ -538,7 +538,7 @@ fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
     let project = "APP".parse().unwrap();
     let peers = [TaskKeyEntry {
         id: peer,
-        project_key: Some(&project),
+        project_key: &project,
         legacy_keys: &[],
     }];
     let identities = known(vec![]);

@@ -100,7 +100,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         };
         let mut bases = BTreeMap::new();
         let mut plans = Vec::new();
-        let tip = Snapshot::new(&self.state, &tip_contents);
+        let tip = Snapshot::new(&self.state, &tip_contents)?;
         for file in found.changed {
             let result = if let Some(base) = &file.base {
                 if *base != self.state.tip()
@@ -115,7 +115,8 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                 }
                 let earlier = bases
                     .get(base)
-                    .map(|(state, contents)| Snapshot::new(state, contents));
+                    .map(|(state, contents)| Snapshot::new(state, contents))
+                    .transpose()?;
                 let base = earlier.as_ref().unwrap_or(&tip);
                 compare_file(&file.bytes, file.entity, base, &tip, self.schema)
             } else {
@@ -205,13 +206,13 @@ struct Snapshot<'a> {
 }
 
 impl<'a> Snapshot<'a> {
-    fn new(state: &'a State, contents: &'a FilesByPath) -> Self {
-        Self {
+    fn new(state: &'a State, contents: &'a FilesByPath) -> Result<Self, trail_views::Error> {
+        Ok(Self {
             state,
             contents,
-            task_keys: state.key_entries(),
+            task_keys: state.key_entries()?,
             identities: state.identity_names(),
-        }
+        })
     }
 
     fn contents_of(&self, entity: EntityId) -> Option<&'a FileContents> {

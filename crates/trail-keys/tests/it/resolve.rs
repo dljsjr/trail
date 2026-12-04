@@ -11,17 +11,17 @@ fn a_unique_legacy_key_wins_over_id_prefixes() {
     let tasks = [
         TaskKeyEntry {
             id: first,
-            project_key: Some(&project),
+            project_key: &project,
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: second,
-            project_key: Some(&project),
+            project_key: &project,
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: legacy_owner,
-            project_key: Some(&project),
+            project_key: &project,
             legacy_keys: &["TRAIL-1".to_owned()],
         },
     ];
@@ -40,12 +40,12 @@ fn a_task_matching_via_prefix_and_legacy_key_is_only_one_candidate() {
     let tasks = [
         TaskKeyEntry {
             id: id("a"),
-            project_key: Some(&app),
+            project_key: &app,
             legacy_keys: &["APP-a".to_owned()],
         },
         TaskKeyEntry {
             id: id("b"),
-            project_key: None,
+            project_key: &app,
             legacy_keys: &["APP-a".to_owned()],
         },
     ];
@@ -73,12 +73,12 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
     let tasks = [
         TaskKeyEntry {
             id: first,
-            project_key: Some(&app),
+            project_key: &app,
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: last,
-            project_key: Some(&app),
+            project_key: &app,
             legacy_keys: std::slice::from_ref(&first_key),
         },
     ];
@@ -91,13 +91,14 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
 
 #[test]
 fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve_as_mentions() {
+    let app = "APP".parse().unwrap();
     let invalid = [
         "A-1", "1A-1", "app-1", "APP-", "APP-İ", "APP-i", "APP-u", "APP-12-3",
     ];
     for key in invalid {
         let tasks = [TaskKeyEntry {
             id: id("a"),
-            project_key: None,
+            project_key: &app,
             legacy_keys: &[key.to_owned()],
         }];
         assert_eq!(
@@ -112,7 +113,7 @@ fn legacy_keys_follow_the_task_after_a_project_change_and_ignore_the_minimum() {
     let app = "APP".parse().unwrap();
     let tasks = [TaskKeyEntry {
         id: id("ab12"),
-        project_key: Some(&app),
+        project_key: &app,
         legacy_keys: &["OLD-1".to_owned()],
     }];
     let keys = DisplayKeys::new(&tasks);
@@ -133,7 +134,7 @@ fn mentions_only_resolve_qualified_prefixes_at_the_configured_minimum() {
     let app = "APP".parse().unwrap();
     let tasks = [TaskKeyEntry {
         id: id("ab12"),
-        project_key: Some(&app),
+        project_key: &app,
         legacy_keys: &[],
     }];
     let keys = DisplayKeys::new(&tasks);
@@ -156,12 +157,12 @@ fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
     let tasks = [
         TaskKeyEntry {
             id: id("ab1"),
-            project_key: Some(&app),
+            project_key: &app,
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("ab2"),
-            project_key: Some(&bug),
+            project_key: &bug,
             legacy_keys: &[],
         },
     ];
@@ -184,20 +185,21 @@ fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
 
 #[test]
 fn ambiguous_prefix_lists_every_candidate() {
+    let app = "APP".parse().unwrap();
     let tasks = [
         TaskKeyEntry {
             id: id("a1"),
-            project_key: None,
+            project_key: &app,
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("a0"),
-            project_key: None,
+            project_key: &app,
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("b"),
-            project_key: None,
+            project_key: &app,
             legacy_keys: &[],
         },
     ];
@@ -215,15 +217,16 @@ fn ambiguous_prefix_lists_every_candidate() {
 
 #[test]
 fn command_resolves_a_unique_bare_prefix_or_full_id() {
+    let app = "APP".parse().unwrap();
     let tasks = [
         TaskKeyEntry {
             id: id("a"),
-            project_key: None,
+            project_key: &app,
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("b"),
-            project_key: None,
+            project_key: &app,
             legacy_keys: &[],
         },
     ];

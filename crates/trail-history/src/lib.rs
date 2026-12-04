@@ -71,7 +71,7 @@ pub enum Set {
 /// `state` names them.
 pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
     let reader = Reader {
-        tasks: state.task_keys(),
+        tasks: state.task_keys()?,
         identities: state.identity_labels(),
         state,
     };
@@ -131,7 +131,8 @@ impl Reader<'_> {
         let placement = create
             .placement
             .as_ref()
-            .map(|placement| self.placement(placement));
+            .map(|placement| self.placement(placement))
+            .transpose()?;
         let fields = create
             .fields
             .iter()
@@ -158,12 +159,12 @@ impl Reader<'_> {
         })
     }
 
-    fn placement(&self, placement: &Placement) -> Set {
-        Set::Placement {
-            project: self.state.project_label(placement.project),
+    fn placement(&self, placement: &Placement) -> Result<Set, Error> {
+        Ok(Set::Placement {
+            project: self.state.project_label(placement.project)?,
             kind: placement.kind.clone(),
             parent: placement.parent.map(|id| Label::of(id, &self.tasks)),
-        }
+        })
     }
 
     fn field(&self, entity: EntityId, name: FieldName, value: Value) -> Result<Set, Error> {

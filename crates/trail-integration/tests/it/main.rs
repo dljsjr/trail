@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use trail_backend_gix::{CommitMeta, Git, Swap};
 use trail_fsync::Durability;
-use trail_id::{EntityId, OpId};
+use trail_id::EntityId;
 use trail_integration::{Error, SyncSource, integrate};
 use trail_jcs::Value;
 use trail_layout::RemoteName;
@@ -14,7 +14,7 @@ use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{Part, encode_create, encode_set_field};
 use trail_projection::project;
 use trail_schema::{Schema, fields};
-use trail_store::{MergeAuthor, NewOperation, NewOrigin, Store};
+use trail_store::{MergeAuthor, NewOperation, NewOrigin, Store, Txn};
 use trail_testkit::Fixture;
 
 const TASKS: EntityType = EntityType::Task;
@@ -25,13 +25,14 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Write",
 };
 
-/// A repository whose tasks ref and whose copy of the remote `origin` hold
+/// A repository whose data ref and whose copy of the remote `origin` hold
 /// histories of one task.
 struct Histories {
     fixture: Fixture,
     repository: PathBuf,
     store: Store,
     task: EntityId,
+    author: EntityId,
     base: ObjectId,
 }
 
@@ -46,26 +47,62 @@ impl Histories {
             priority: None,
             body: None,
         };
-        let create = draft
-            .create(&Schema::format_1(), author(), None, author())
-            .unwrap();
-        let (base, task) = write(
-            &store,
-            None,
-            (OpKind::Create, encode_create(create).unwrap()),
-        );
+        let (base, task, author) = {
+            let lock = store.lock(|_| {}).unwrap();
+            let mut txn = lock.txn().unwrap();
+            let author = append(
+                &mut txn,
+                EntityType::Identity,
+                None,
+                OpKind::Create,
+                CanonicalObject::from_bytes(br#"{"fields":{"name":"Test User"}}"#).unwrap(),
+                NewOrigin::CreateIdentity,
+            );
+            let origin = NewOrigin::Command(author);
+            let project = append(
+                &mut txn,
+                EntityType::Project,
+                None,
+                OpKind::Create,
+                CanonicalObject::from_bytes(br#"{"fields":{"key":"APP","name":"App"}}"#).unwrap(),
+                origin,
+            );
+            let create = draft
+                .create(&Schema::format_1(), project, None, author)
+                .unwrap();
+            let task = append(
+                &mut txn,
+                TASKS,
+                None,
+                OpKind::Create,
+                encode_create(create).unwrap(),
+                origin,
+            );
+            (txn.commit(&META, &mut ()).unwrap().new, task, author)
+        };
         Self {
             fixture,
             repository,
             store,
             task,
+            author,
             base,
         }
     }
 
     fn set_priority(&self, word: &str) -> ObjectId {
         let payload = encode_set_field(fields::PRIORITY, Value::String(word.into())).unwrap();
-        write(&self.store, Some(self.task), (OpKind::SetField, payload)).0
+        let lock = self.store.lock(|_| {}).unwrap();
+        let mut txn = lock.txn().unwrap();
+        append(
+            &mut txn,
+            TASKS,
+            Some(self.task),
+            OpKind::SetField,
+            payload,
+            NewOrigin::Command(self.author),
+        );
+        txn.commit(&META, &mut ()).unwrap().new
     }
 
     fn reset(&self, to: ObjectId) {
@@ -117,10 +154,6 @@ fn backend(repository: &std::path::Path) -> Git {
     Git::open(&checked, Durability::Off).unwrap()
 }
 
-fn author() -> EntityId {
-    OpId::of(b"author").into()
-}
-
 fn signature() -> MergeAuthor {
     MergeAuthor {
         name: "Test User".to_owned(),
@@ -129,24 +162,22 @@ fn signature() -> MergeAuthor {
     }
 }
 
-/// Commits a change to the task `entity`, or a new one, and gives the tasks
-/// ref's new tip and the task.
-fn write(
-    store: &Store,
+fn append(
+    txn: &mut Txn<'_, '_>,
+    ty: EntityType,
     entity: Option<EntityId>,
-    (kind, payload): (OpKind, CanonicalObject),
-) -> (ObjectId, EntityId) {
-    let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn().unwrap();
+    kind: OpKind,
+    payload: CanonicalObject,
+    origin: NewOrigin,
+) -> EntityId {
     let operation = NewOperation {
         kind,
         payload,
-        origin: NewOrigin::Command(author()),
+        origin,
         ts: 100_u64.try_into().unwrap(),
         resolves: Default::default(),
     };
-    let entity = txn.append(TASKS, entity, vec![operation]).unwrap()[0].entity();
-    (txn.commit(&META, &mut ()).unwrap().new, entity)
+    txn.append(ty, entity, vec![operation]).unwrap()[0].entity()
 }
 
 #[test]

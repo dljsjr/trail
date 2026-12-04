@@ -68,30 +68,36 @@ impl State {
         self.projects.get(&id).map(|read| &read.entity.key)
     }
 
-    pub fn key_entries(&self) -> Vec<TaskKeyEntry<'_>> {
+    pub fn key_entries(&self) -> Result<Vec<TaskKeyEntry<'_>>, Error> {
         self.tasks
             .values()
-            .map(|read| TaskKeyEntry {
-                id: read.entity.id,
-                project_key: self.project_key(read.entity.placement.project),
-                legacy_keys: read.entity.legacy_keys.as_deref().unwrap_or_default(),
+            .map(|read| {
+                Ok(TaskKeyEntry {
+                    id: read.entity.id,
+                    project_key: self.require_project_key(read.entity.placement.project)?,
+                    legacy_keys: read.entity.legacy_keys.as_deref().unwrap_or_default(),
+                })
             })
             .collect()
     }
 
-    pub fn task_keys(&self) -> BTreeMap<EntityId, String> {
-        DisplayKeys::new(&self.key_entries()).display_keys()
+    pub fn task_keys(&self) -> Result<BTreeMap<EntityId, String>, Error> {
+        Ok(DisplayKeys::new(&self.key_entries()?).display_keys())
     }
 
-    pub fn project_label(&self, id: EntityId) -> Label {
-        Label {
+    fn require_project_key(&self, id: EntityId) -> Result<&ProjectKey, Error> {
+        self.project_key(id).ok_or(Error::UnnamedProject(id))
+    }
+
+    pub fn project_label(&self, id: EntityId) -> Result<Label, Error> {
+        Ok(Label {
             id,
-            name: self.project_key(id).map(ToString::to_string),
-        }
+            name: Some(self.require_project_key(id)?.to_string()),
+        })
     }
 
     pub fn view(&self) -> Result<StoreView, Error> {
-        let keys = self.task_keys();
+        let keys = self.task_keys()?;
         let identities = self.identity_labels();
         let tasks = self
             .tasks
@@ -144,7 +150,7 @@ impl State {
         Ok(TaskView {
             id: task.id,
             key: keys.get(&task.id).ok_or(Error::Unnamed(task.id))?.clone(),
-            project: self.project_label(task.placement.project),
+            project: self.project_label(task.placement.project)?,
             kind: task.placement.kind.clone(),
             parent: task.placement.parent.map(|id| Label::of(id, keys)),
             title: task.title.clone(),

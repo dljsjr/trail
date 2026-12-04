@@ -6,7 +6,10 @@ use trail_payload::{Payload, Relation, encode_create, encode_relation, encode_se
 use trail_schema::{UNASSIGNED, fields};
 use trail_testkit::append_records;
 
-use crate::{Trail, sync::new_task};
+use crate::{
+    Trail,
+    sync::{bare_remote, new_task},
+};
 
 fn missing() -> EntityId {
     EntityId::from_bytes([0; 32])
@@ -82,7 +85,7 @@ fn record(
         op,
         subject,
         Origin::Command {
-            nonce: Nonce::generate(),
+            nonce: Nonce::generate().unwrap(),
             author: Author::Identity(author),
         },
         OperationData {
@@ -95,6 +98,97 @@ fn record(
     .unwrap()
     .encode()
     .unwrap()
+}
+
+#[test]
+fn a_bad_remote_reference_leaves_adoption_fast_forward_and_merge_unchanged() {
+    for scenario in ["join", "fast-forward", "merge"] {
+        let seed = Trail::initialized();
+        let upstream = bare_remote(&seed, "origin");
+        let key = new_task(&seed, "First");
+        let task = Task::read(&seed, &key);
+        seed.ok(&["sync", "--push"]);
+        let local = Trail::default();
+        local.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+        let task_file = local.dir.join(format!(".trail/tasks/APP/{key}.md"));
+        if scenario != "join" {
+            local.ok(&["sync"]);
+        }
+        if scenario == "merge" {
+            local.ok(&["task", "update", &key, "--priority", "HIGH"]);
+        }
+        let refs = || {
+            local.git(&[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/trail/",
+            ])
+        };
+        let before = refs();
+        let file_before = std::fs::read(&task_file).ok();
+        append_records(
+            || seed.backend(),
+            &[task.set_identity(fields::ASSIGNEE, missing(), 2)],
+        );
+        seed.git(&["push", "origin", "refs/trail/data"]);
+
+        assert_damage(local.run(&["sync", "--push"]), task.id, missing());
+
+        assert_eq!(refs(), before, "{scenario}");
+        assert_eq!(std::fs::read(&task_file).ok(), file_before, "{scenario}");
+    }
+}
+
+#[test]
+fn a_fast_forward_cannot_remove_an_identity_referenced_by_an_unchanged_log() {
+    use trail_backend_gix::{Commit, CommitMeta};
+    let seed = Trail::initialized();
+    let upstream = bare_remote(&seed, "origin");
+    let key = new_task(&seed, "First");
+    let task = Task::read(&seed, &key);
+    seed.ok(&["sync", "--push"]);
+    let local = Trail::default();
+    local.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    local.ok(&["sync"]);
+    let before = local.git(&["rev-parse", "refs/trail/data"]);
+    let damaged = {
+        let git = seed.backend();
+        let lock = git.lock(|_| {}).unwrap();
+        let old = git.tip().unwrap().unwrap();
+        let mut entries = git.tree(git.commit(old).unwrap().tree).unwrap();
+        entries.retain(|entry| entry.name != b"identity");
+        let tree = git.write_tree(&lock, entries).unwrap();
+        git.write_commit(
+            &lock,
+            Commit {
+                tree,
+                parents: vec![old],
+            },
+            &CommitMeta {
+                name: "Test User",
+                email: "test@example.com",
+                seconds: 1,
+                message: "Remove referenced identity directory",
+            },
+        )
+        .unwrap()
+    };
+    seed.git(&["push", "origin", &format!("{damaged}:refs/trail/data")]);
+
+    let refused = local.run(&["sync"]);
+
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.starts_with("Error: Trail data is damaged:"),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stderr.contains(&task.author.to_string()),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(local.git(&["rev-parse", "refs/trail/data"]), before);
 }
 
 fn assert_damage(result: crate::Run, id: EntityId, target: EntityId) {
@@ -131,13 +225,21 @@ fn an_old_assignee_that_never_existed_is_damage() {
 
 #[test]
 fn a_reference_to_an_entity_of_the_wrong_type_is_damage() {
+    enum Case {
+        Author,
+        Reporter,
+        Parent,
+        Project,
+        AddRelation,
+        RemoveRelation,
+    }
     for case in [
-        "author",
-        "reporter",
-        "parent",
-        "project",
-        "add relation",
-        "remove relation",
+        Case::Author,
+        Case::Reporter,
+        Case::Parent,
+        Case::Project,
+        Case::AddRelation,
+        Case::RemoveRelation,
     ] {
         let trail = Trail::initialized();
         let key = new_task(&trail, "First");
@@ -152,7 +254,7 @@ fn a_reference_to_an_entity_of_the_wrong_type_is_damage() {
             .unwrap()
         };
         let (damage, target) = match case {
-            "author" => (
+            Case::Author => (
                 task.change(
                     OpKind::SetBody,
                     trail_payload::encode_set_body("Body".into()).unwrap(),
@@ -161,27 +263,26 @@ fn a_reference_to_an_entity_of_the_wrong_type_is_damage() {
                 ),
                 task_where_an_identity_belongs,
             ),
-            "reporter" => (
+            Case::Reporter => (
                 task.set_identity(fields::REPORTER, task_where_an_identity_belongs, 2),
                 task_where_an_identity_belongs,
             ),
-            "parent" => (
+            Case::Parent => (
                 task.placement(|p| p.parent = Some(identity_where_a_task_belongs)),
                 identity_where_a_task_belongs,
             ),
-            "project" => (
+            Case::Project => (
                 task.placement(|p| p.project = identity_where_a_task_belongs),
                 identity_where_a_task_belongs,
             ),
-            "add relation" => (
+            Case::AddRelation => (
                 task.change(OpKind::AddRelation, relation(), task.author, 2),
                 identity_where_a_task_belongs,
             ),
-            "remove relation" => (
+            Case::RemoveRelation => (
                 task.change(OpKind::RemoveRelation, relation(), task.author, 2),
                 identity_where_a_task_belongs,
             ),
-            _ => unreachable!(),
         };
         let id = damage.entity();
         append_records(|| trail.backend(), &[damage]);
