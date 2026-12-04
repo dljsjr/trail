@@ -162,7 +162,7 @@ fn a_hand_edit_cannot_unset_the_required_task_fields() {
     let (trail, key, path) = task_file("First");
     let original = fs::read_to_string(&path).unwrap();
     let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
-    for field in ["title", "status", "priority", "reporter"] {
+    for field in ["title", "status", "priority", "reporter", "assignee"] {
         let prefix = format!("{field}: ");
         let line = original
             .lines()
@@ -186,6 +186,55 @@ fn a_hand_edit_cannot_unset_the_required_task_fields() {
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
         assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
     }
+}
+
+#[test]
+fn a_hand_edit_cannot_make_the_reserved_identity_the_reporter() {
+    let (trail, key, path) = task_file("First");
+    let original = fs::read_to_string(&path).unwrap();
+    let edited = original.replace("reporter: Test User\n", "reporter: UNASSIGNED\n");
+    assert_ne!(edited, original);
+    fs::write(&path, edited).unwrap();
+
+    let refused = trail.run(&["task", "show", &key]);
+
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused
+            .stderr
+            .starts_with("Error: Couldn't import an edit to a task file:"),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused
+            .stderr
+            .contains("Caused by: The reserved `UNASSIGNED` identity can't be the reporter"),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+}
+
+#[test]
+fn a_hand_edit_can_set_the_assignee_to_unassigned() {
+    let (trail, key, path) = task_file("First");
+    trail.ok(&["task", "pickup", &key]);
+    let original = fs::read_to_string(&path).unwrap();
+    let edited = original.replace("assignee: Test User\n", "assignee: UNASSIGNED\n");
+    assert_ne!(edited, original);
+    fs::write(&path, edited).unwrap();
+
+    let shown = trail.json(&["task", "show", &key]);
+    assert_eq!(
+        shown["assignee"]["id"],
+        trail_schema::UNASSIGNED.to_string()
+    );
+    let changes = trail.json(&["task", "history", &key]);
+    let last = changes.as_array().unwrap().last().unwrap();
+    assert_eq!(last["source"], "manual_edit");
+    assert_eq!(last["op"], "set_field");
+    assert_eq!(last["set"]["assignee"], shown["assignee"]);
 }
 
 #[test]

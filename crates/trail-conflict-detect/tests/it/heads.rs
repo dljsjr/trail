@@ -80,6 +80,61 @@ fn a_side_that_went_back_to_the_base_leaves_the_other_side_to_win() {
 }
 
 #[test]
+fn a_clean_merge_to_no_value_appends_an_unset_field() {
+    let mut scene = Scene::new();
+    let value = r#"{"field":"estimate","value":1}"#;
+    let base = scene.write(2, OpKind::SetField, value, &[]);
+    let unset = scene.write(3, OpKind::UnsetField, r#"{"field":"estimate"}"#, &[base]);
+    let same = scene.write(4, OpKind::SetField, value, &[base]);
+
+    let appended = scene.merge(&[unset], &[same]).unwrap();
+
+    let [setter] = appended.as_slice() else {
+        panic!("{appended:?}");
+    };
+    assert_eq!(
+        payload(setter),
+        Payload::UnsetField {
+            field: "estimate".parse().unwrap()
+        }
+    );
+    assert_eq!(setter.lamport(), 5);
+}
+
+#[test]
+fn a_clean_merge_to_a_removed_relation_appends_remove_relation() {
+    let mut scene = Scene::new();
+    let relation = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(7));
+    let base = scene.write(2, OpKind::AddRelation, &relation, &[]);
+    let remove = scene.write(3, OpKind::RemoveRelation, &relation, &[base]);
+    let same = scene.write(4, OpKind::AddRelation, &relation, &[base]);
+
+    let appended = scene.merge(&[remove], &[same]).unwrap();
+
+    let [setter] = appended.as_slice() else {
+        panic!("{appended:?}");
+    };
+    assert!(
+        matches!(payload(setter), Payload::RemoveRelation(_)),
+        "{setter:?}"
+    );
+}
+
+#[test]
+fn a_clean_merge_to_new_body_text_appends_set_body() {
+    let mut scene = Scene::new();
+    let write = scene.write(2, OpKind::SetBody, r#"{"body":"New body"}"#, &[]);
+    let same = scene.write(3, OpKind::SetBody, r#"{"body":""}"#, &[]);
+
+    let appended = scene.merge(&[write], &[same]).unwrap();
+
+    let [setter] = appended.as_slice() else {
+        panic!("{appended:?}");
+    };
+    assert_eq!(payload(setter), Payload::SetBody("New body".to_owned()));
+}
+
+#[test]
 fn a_side_that_the_projection_already_shows_needs_no_setter() {
     let mut scene = Scene::new();
     let doing = scene.status(2, r#""doing""#, &[]);

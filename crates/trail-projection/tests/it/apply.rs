@@ -86,6 +86,15 @@ fn unset_field_removes_the_key_from_the_projection() {
 }
 
 #[test]
+fn an_unset_of_an_already_absent_field_leaves_the_fields_alone() {
+    let mut build = Build::new(create_op("First", None));
+    let before = build.project().fields;
+    build.add(Op::new(OpKind::UnsetField, 2, r#"{"field":"resolution"}"#));
+
+    assert_eq!(build.project().fields, before);
+}
+
+#[test]
 fn a_field_has_the_value_of_the_last_operation_in_log_order() {
     let mut build = Build::new(create_op("First", None));
     let a = build.add(set_field(2, "status", r#""A""#));

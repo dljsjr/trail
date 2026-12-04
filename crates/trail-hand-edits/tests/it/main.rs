@@ -387,8 +387,6 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
             value: Value::String(full.clone()),
         }]
     );
-    let deleted = compare_knowing(&identities, &task("title: First", ""), &base, &base);
-    assert_eq!(deleted.unwrap(), [unset("assignee")]);
 }
 
 #[test]

@@ -62,6 +62,8 @@ pub enum Error {
     IdentityConfig(BoxError),
     #[error("Git setting `trail.identity` names an identity that isn't in this repository: {0}")]
     MissingIdentity(EntityId),
+    #[error("Git setting `trail.identity` can't name the reserved `UNASSIGNED` identity")]
+    ReservedAuthor,
     #[error("Couldn't save your new identity in Git setting `trail.identity`")]
     SaveIdentity(#[source] BoxError),
     #[error("Couldn't read the system clock")]
@@ -116,6 +118,7 @@ impl Recover for Error {
             Self::Log { .. }
             | Self::IdentityConfig(_)
             | Self::MissingIdentity(_)
+            | Self::ReservedAuthor
             | Self::SaveIdentity(_)
             | Self::Time(_)
             | Self::TimeRange(_)

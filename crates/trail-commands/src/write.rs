@@ -4,7 +4,7 @@ use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::{Schema, fields};
+use trail_schema::{Schema, UNASSIGNED, fields};
 use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
 
 use crate::{
@@ -112,6 +112,9 @@ impl<'a, 'store> Author<'a, 'store> {
         ts: Timestamp,
     ) -> Result<Self, Error> {
         if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
+            if id == UNASSIGNED {
+                return Err(Error::ReservedAuthor);
+            }
             let projection = &state
                 .identities
                 .get(&id)

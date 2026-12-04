@@ -23,6 +23,8 @@ pub enum EditRefusal {
     Resolve(#[from] ResolveError),
     #[error("Field `{0}` must name an identity")]
     IdentityValue(FieldName),
+    #[error("The reserved `UNASSIGNED` identity can't be the reporter")]
+    UnassignedReporter,
     #[error("No identity matches `{0}`")]
     UnknownIdentity(String),
     #[error("More than one identity matches `{0}`")]
@@ -190,6 +192,9 @@ fn field_edit(
         // Each file names identities as its own state does.
         let [base, _] = written;
         let id = identity_id(label(&field, value.as_ref())?, base.identities)?;
+        if field == fields::REPORTER && id.is_some_and(|id| !fields::can_report_task(id)) {
+            return Err(EditRefusal::UnassignedReporter);
+        }
         // Trail wrote these labels, so one that can't be read stops the import.
         let shown = |written: &Written<'_>| {
             let label = written.file.fields.get(&field).and_then(Value::as_str);

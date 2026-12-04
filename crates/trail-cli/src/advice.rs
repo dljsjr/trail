@@ -142,7 +142,7 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
             hint(format!("Use one of these identity labels:{lines}"))
         }
         trail_commands::Error::IdentityConfig(error) => identity_config(error.as_ref()),
-        trail_commands::Error::MissingIdentity(_) => hint(
+        trail_commands::Error::MissingIdentity(_) | trail_commands::Error::ReservedAuthor => hint(
             "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",
         ),
         trail_commands::Error::SaveIdentity(_) => {

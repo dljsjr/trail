@@ -318,6 +318,38 @@ fn waiting_for_the_lock_is_announced_on_stderr() {
 }
 
 #[test]
+fn git_configuration_cannot_select_the_reserved_identity_as_author() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = trail.json(&["task", "create", "-p", "APP", "-t", "Test"]);
+    let key = task["key"].as_str().unwrap();
+    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    trail.git(&[
+        "config",
+        "trail.identity",
+        &trail_schema::UNASSIGNED.to_string(),
+    ]);
+
+    let run = trail.run(&["task", "update", key, "--title", "Changed"]);
+
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.starts_with(
+            "Error: Git setting `trail.identity` can't name the reserved `UNASSIGNED` identity\n"
+        ),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr
+            .contains("Hint: Run `git config --unset trail.identity`"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+}
+
+#[test]
 fn an_unknown_assignee_name_is_a_command_error() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);

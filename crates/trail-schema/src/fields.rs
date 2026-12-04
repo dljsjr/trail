@@ -7,7 +7,7 @@ use trail_one_line::{OneLine, Title};
 use trail_op::EntityType;
 use trail_payload::{FieldName, field_name};
 
-use crate::Schema;
+use crate::{Schema, UNASSIGNED};
 
 pub const TITLE: FieldName = field_name!("title");
 pub const STATUS: FieldName = field_name!("status");
@@ -54,6 +54,7 @@ pub enum Form {
     Line,
     ProjectKey,
     IdentityId,
+    ReporterId,
     Aliases,
     TaskStatus,
     TaskPriority,
@@ -70,6 +71,7 @@ impl Form {
             Self::Line => text.is_some_and(|text| text.parse::<OneLine>().is_ok()),
             Self::ProjectKey => text.is_some_and(|text| text.parse::<ProjectKey>().is_ok()),
             Self::IdentityId => text.is_some_and(|text| text.parse::<EntityId>().is_ok()),
+            Self::ReporterId => text.is_some_and(|text| text.parse().is_ok_and(can_report_task)),
             Self::Aliases => distinct_strings(value),
             Self::TaskStatus => text
                 .and_then(|word| schema.stored_task_status(word))
@@ -95,6 +97,7 @@ impl fmt::Display for Form {
             Self::Line => "text on one line",
             Self::ProjectKey => "a project key",
             Self::IdentityId => "an identity ID",
+            Self::ReporterId => "an identity ID other than the reserved `UNASSIGNED` identity",
             Self::Aliases => "a list of distinct strings",
             Self::TaskStatus => "a task status",
             Self::TaskPriority => "a task priority",
@@ -120,8 +123,8 @@ static TASK: [Field; 7] = [
     Field::required(STATUS, Form::TaskStatus),
     Field::required(PRIORITY, Form::TaskPriority),
     Field::optional(RESOLUTION, Form::TaskResolution),
-    Field::optional(ASSIGNEE, Form::IdentityId),
-    Field::required(REPORTER, Form::IdentityId),
+    Field::required(ASSIGNEE, Form::IdentityId),
+    Field::required(REPORTER, Form::ReporterId),
     Field::optional(LEGACY_KEY, Form::Text),
 ];
 static PROJECT: [Field; 5] = [
@@ -146,7 +149,12 @@ pub fn is_required_on_create(entity_type: EntityType, name: &FieldName) -> bool 
 }
 
 pub fn is_identity_reference(entity_type: EntityType, name: &FieldName) -> bool {
-    find(entity_type, name.as_str()).is_some_and(|field| field.form == Form::IdentityId)
+    find(entity_type, name.as_str())
+        .is_some_and(|field| matches!(field.form, Form::IdentityId | Form::ReporterId))
+}
+
+pub fn can_report_task(identity: EntityId) -> bool {
+    identity != UNASSIGNED
 }
 
 pub(crate) fn find(entity_type: EntityType, name: &str) -> Option<&'static Field> {

@@ -24,7 +24,7 @@ fn id(seed: u8) -> EntityId {
 fn task() -> Record {
     let reporter = id(0);
     task_create(&format!(
-        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+        r#"{{"assignee":"{UNASSIGNED}","title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
     ))
 }
 
@@ -105,7 +105,7 @@ fn create_rejects_fields_outside_its_entity_type() {
     let reporter = id(0);
     for field in ["unknown", "email"] {
         let record = task_create(&format!(
-            r#"{{"{field}":"value","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED","title":"A task"}}"#
+            r#"{{"{field}":"value","assignee":"{UNASSIGNED}","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED","title":"A task"}}"#
         ));
         let operation = record.id();
         assert!(matches!(
@@ -117,6 +117,95 @@ fn create_rejects_fields_outside_its_entity_type() {
 }
 
 #[test]
+fn the_reserved_identity_cannot_have_stored_changes() {
+    let payload =
+        encode_set_field("name".parse().unwrap(), Value::String("Someone".into())).unwrap();
+    let record = operation(
+        EntityType::Identity,
+        Subject::Change(UNASSIGNED),
+        OpKind::SetField,
+        2,
+        payload,
+    );
+
+    let error = Schema::format_1()
+        .read_log(EntityType::Identity, UNASSIGNED, [record])
+        .unwrap_err();
+    assert!(matches!(error, LogError::ReservedEntity));
+    assert_eq!(
+        error.to_string(),
+        "The reserved `UNASSIGNED` identity can't have a history"
+    );
+}
+
+#[test]
+fn a_stored_author_cannot_be_unassigned() {
+    let task = task();
+    let payload = encode_set_field(
+        "title".parse().unwrap(),
+        Value::String("Other title".into()),
+    )
+    .unwrap();
+    let edit = Operation::new(
+        EntityType::Task,
+        OpKind::SetField,
+        Subject::Change(task.entity()),
+        Origin::Command {
+            nonce: Nonce::generate(),
+            author: Author::Identity(UNASSIGNED),
+        },
+        OperationData {
+            lamport: 2_u64.try_into().unwrap(),
+            resolves: Default::default(),
+            ts: 1_u64.try_into().unwrap(),
+            payload,
+        },
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+
+    let id = edit.id();
+    assert!(
+        matches!(Schema::format_1().read_log(EntityType::Task, task.entity(), [task, edit]), Err(LogError::ReservedAuthor { operation }) if operation == id)
+    );
+}
+
+#[test]
+fn a_stored_reporter_cannot_be_unassigned() {
+    let schema = Schema::format_1();
+    let initial = task_create(&format!(
+        r#"{{"assignee":"{UNASSIGNED}","title":"A task","priority":"HIGH","reporter":"{UNASSIGNED}","status":"NOT STARTED"}}"#
+    ));
+    assert!(
+        matches!(schema.read_log(EntityType::Task, initial.entity(), [initial]), Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. }) if field.as_str() == "reporter")
+    );
+
+    let task = task();
+    let payload = encode_set_field(
+        "reporter".parse().unwrap(),
+        Value::String(UNASSIGNED.to_string()),
+    )
+    .unwrap();
+    let changed = change(&task, OpKind::SetField, payload);
+    assert!(
+        matches!(schema.read_log(EntityType::Task, task.entity(), [task, changed]), Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. }) if field.as_str() == "reporter")
+    );
+}
+
+#[test]
+fn a_stored_task_create_needs_an_assignee() {
+    let reporter = id(0);
+    let task = task_create(&format!(
+        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+    ));
+    assert!(
+        matches!(Schema::format_1().read_log(EntityType::Task, task.entity(), [task]),
+        Err(LogError::InvalidOperation { source: FieldError::Missing(field), .. }) if field.as_str() == "assignee")
+    );
+}
+
+#[test]
 fn creates_require_each_field_designated_for_the_entity_type() {
     let schema = Schema::format_1();
     let reporter = id(0);
@@ -124,26 +213,28 @@ fn creates_require_each_field_designated_for_the_entity_type() {
         (
             EntityType::Task,
             task_create(&format!(
-                r#"{{"priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+                r#"{{"assignee":"{UNASSIGNED}","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
             )),
             "title",
         ),
         (
             EntityType::Task,
             task_create(&format!(
-                r#"{{"title":"A task","reporter":"{reporter}","status":"NOT STARTED"}}"#
+                r#"{{"assignee":"{UNASSIGNED}","title":"A task","reporter":"{reporter}","status":"NOT STARTED"}}"#
             )),
             "priority",
         ),
         (
             EntityType::Task,
-            task_create(r#"{"title":"A task","priority":"HIGH","status":"NOT STARTED"}"#),
+            task_create(&format!(
+                r#"{{"assignee":"{UNASSIGNED}","title":"A task","priority":"HIGH","status":"NOT STARTED"}}"#
+            )),
             "reporter",
         ),
         (
             EntityType::Task,
             task_create(&format!(
-                r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}"}}"#
+                r#"{{"assignee":"{UNASSIGNED}","title":"A task","priority":"HIGH","reporter":"{reporter}"}}"#
             )),
             "status",
         ),
@@ -181,7 +272,7 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
     let schema = Schema::format_1();
     let reporter = id(0);
     let task = task_create(&format!(
-        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+        r#"{{"assignee":"{UNASSIGNED}","title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
     ));
     let project = create(EntityType::Project, r#"{"name":"App","key":"APP"}"#);
     let identity = create(EntityType::Identity, r#"{"name":"Agent"}"#);
@@ -223,7 +314,7 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
         );
     }
     let create = task_create(&format!(
-        r#"{{"title":false,"priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+        r#"{{"assignee":"{UNASSIGNED}","title":false,"priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
     ));
     assert!(matches!(
         schema.read_log(EntityType::Task, create.entity(), [create]),
@@ -242,6 +333,7 @@ fn unsetting_a_required_field_is_corruption() {
         (&task, "priority"),
         (&task, "status"),
         (&task, "reporter"),
+        (&task, "assignee"),
         (&project, "name"),
         (&project, "key"),
         (&identity, "name"),
@@ -257,6 +349,21 @@ fn unsetting_a_required_field_is_corruption() {
                 Err(LogError::InvalidOperation { operation, .. }) if operation == id),
             "{field} is required"
         );
+    }
+}
+
+#[test]
+fn an_unset_must_name_a_field_of_its_entity_type() {
+    let schema = Schema::format_1();
+    let task = task();
+    for field in ["unknown", "email"] {
+        let field = field.parse().unwrap();
+        let unset = change(
+            &task,
+            OpKind::UnsetField,
+            encode_unset_field(&field).unwrap(),
+        );
+        assert_rejected(&schema, &task, unset, FieldError::Unknown(field));
     }
 }
 
@@ -350,7 +457,7 @@ fn stored_vocabularies_require_exact_members_not_normalized_user_spellings() {
     let schema = Schema::format_1();
     let reporter = id(0);
     let task = task_create(&format!(
-        r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
+        r#"{{"assignee":"{UNASSIGNED}","title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
     ));
     let project = create(EntityType::Project, r#"{"name":"App","key":"APP"}"#);
     for (initial, field, text, expected) in [
@@ -375,6 +482,7 @@ fn stored_vocabularies_require_exact_members_not_normalized_user_spellings() {
             ("title", "A task".to_owned()),
             ("status", "NOT STARTED".into()),
             ("reporter", reporter.to_string()),
+            ("assignee", UNASSIGNED.to_string()),
             ("priority", "HIGH".into()),
         ]
         .into_iter()

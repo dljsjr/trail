@@ -24,7 +24,7 @@ impl Members {
             (
                 "payload",
                 format!(
-                    r#"{{"fields":{{"priority":"MEDIUM","reporter":"{author}","status":"NOT STARTED","title":"Import progress indicator"}},"placement":{{"kind":"TASK","project":"{project}"}}}}"#,
+                    r#"{{"fields":{{"assignee":"{author}","priority":"MEDIUM","reporter":"{author}","status":"NOT STARTED","title":"Import progress indicator"}},"placement":{{"kind":"TASK","project":"{project}"}}}}"#,
                     author = id(1),
                     project = id(2)
                 ),

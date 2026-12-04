@@ -4,12 +4,16 @@ use trail_log::Log;
 use trail_op::{EntityType, Record};
 use trail_payload::{ConflictPart, FieldName, Part, Payload, RelationType};
 
-use crate::{Schema, fields};
+use crate::{Schema, UNASSIGNED, fields};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LogError {
     #[error(transparent)]
     Structure(#[from] trail_log::Error),
+    #[error("The reserved `UNASSIGNED` identity can't have a history")]
+    ReservedEntity,
+    #[error("Change {operation} names the reserved `UNASSIGNED` identity as its author")]
+    ReservedAuthor { operation: OpId },
     #[error("Change {operation} has invalid data")]
     InvalidOperation {
         operation: OpId,
@@ -44,8 +48,16 @@ impl Schema {
         entity: EntityId,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Log, LogError> {
+        if entity == UNASSIGNED {
+            return Err(LogError::ReservedEntity);
+        }
         let log = Log::at(entity_type, entity, records)?;
         for entry in log.entries() {
+            if entry.record().operation().origin().author() == Some(UNASSIGNED) {
+                return Err(LogError::ReservedAuthor {
+                    operation: entry.record().id(),
+                });
+            }
             self.check_payload(entity_type, entry.payload())
                 .map_err(|source| LogError::InvalidOperation {
                     operation: entry.record().id(),
