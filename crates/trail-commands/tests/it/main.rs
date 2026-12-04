@@ -102,6 +102,7 @@ impl TaskFiles for ChangedDuringWrite {
             path: "tasks/APP/PROJECT.md".into(),
             saved: "tasks/.rejected/PROJECT.1.md".into(),
             reason: trail_commands::FileRefusal::LateEdit,
+            current: None,
         }])
     }
 }

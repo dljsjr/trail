@@ -388,3 +388,42 @@ fn a_task_file_that_cites_a_task_whose_key_grew_is_written_again() {
     assert!(directory.join(format!("{long}.md")).exists());
     assert!(!directory.join(format!("{short}.md")).exists());
 }
+
+#[test]
+fn a_rejected_edit_of_a_file_whose_key_grew_says_where_the_task_file_is_now() {
+    let (trail, key, _) = task_file("Template");
+    let template = trail.json(&["task", "show", &key]);
+    let template = template["id"].as_str().unwrap().parse().unwrap();
+    let store = trail_store::Store::open(trail.backend()).unwrap();
+    let tasks = store.snapshot(EntityType::Task).unwrap();
+    let [first, twin] = colliding(&tasks.log(template).unwrap().unwrap().records[0]);
+    append_records(|| trail.backend(), std::slice::from_ref(&first));
+    trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
+    let first = first.entity().to_string();
+    let short = trail.json(&["task", "show", &first])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let directory = trail.dir.join(".trail/tasks/APP");
+    let old = directory.join(format!("{short}.md"));
+    append_records(|| trail.backend(), &[twin]);
+    fs::write(&old, "not a task file\n").unwrap();
+
+    let run = trail.run(&["task", "list"]);
+
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    let long = trail.json(&["task", "show", &first])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let new = directory.join(format!("{long}.md"));
+    assert!(new.exists() && !old.exists());
+    assert!(
+        run.stderr.contains(&format!(
+            "Hint: The stored values are now in the task file {}. Your edited file is saved in ",
+            new.canonicalize().unwrap().display()
+        )),
+        "{}",
+        run.stderr
+    );
+}

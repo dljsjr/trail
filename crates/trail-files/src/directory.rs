@@ -190,11 +190,14 @@ impl Target {
         let old = previous.unwrap_or_else(empty_manifest);
         let mut rejected = Vec::new();
         let mut examined = BTreeMap::new();
+        let mut owners = BTreeMap::new();
         for CheckedFile { file, refusal } in checked {
             if let Some(reason) = refusal {
-                rejected.push(self.set_aside(&file.relative, &file.bytes, reason)?);
+                let current = self.file_of(&contents, file.entity)?;
+                rejected.push(self.set_aside(&file.relative, &file.bytes, reason, current)?);
             }
-            examined.insert(file.relative, Hash::of(&file.bytes));
+            examined.insert(file.relative.clone(), Hash::of(&file.bytes));
+            owners.insert(file.relative, file.entity);
         }
         let checked: BTreeMap<&str, Hash> = examined
             .iter()
@@ -225,7 +228,11 @@ impl Target {
         })?;
         for path in plan.removed {
             let examined = checked.get(path).copied();
-            rejected.extend(self.save_unexplained(&old, path, [examined, None])?);
+            let current = match owner(&old, path).or_else(|| owners.get(path).copied()) {
+                Some(entity) => self.file_of(&contents, entity)?,
+                None => None,
+            };
+            rejected.extend(self.save_unexplained(&old, path, [examined, None], current)?);
             self.remove(path)?;
         }
         let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
@@ -236,8 +243,10 @@ impl Target {
             .collect();
         for (path, (hash, content)) in plan.to_write {
             let examined = checked.get(path.as_str()).copied();
-            rejected.extend(self.save_unexplained(&old, path.as_str(), [examined, Some(hash)])?);
             let file = self.locate(path.as_str())?;
+            let accounted = [examined, Some(hash)];
+            let current = Some(file.clone());
+            rejected.extend(self.save_unexplained(&old, path.as_str(), accounted, current)?);
             trail_atomic_write::write(&file, &content.bytes)?;
             files.insert(
                 path,
@@ -260,15 +269,16 @@ impl Target {
         old: &Manifest,
         path: &str,
         accounted: [Option<Hash>; 2],
+        current: Option<PathBuf>,
     ) -> Result<Option<RejectedEdit>, Error> {
         let Some(bytes) = read(&self.locate(path)?)? else {
             return Ok(None);
         };
-        let current = Hash::of(&bytes);
-        if known_hash(old, path, current) || accounted.contains(&Some(current)) {
+        let hash = Hash::of(&bytes);
+        if known_hash(old, path, hash) || accounted.contains(&Some(hash)) {
             return Ok(None);
         }
-        self.set_aside(path, &bytes, FileRefusal::LateEdit)
+        self.set_aside(path, &bytes, FileRefusal::LateEdit, current)
             .map(Some)
     }
 
@@ -279,6 +289,7 @@ impl Target {
         path: &str,
         bytes: &[u8],
         reason: FileRefusal,
+        current: Option<PathBuf>,
     ) -> Result<RejectedEdit, Error> {
         let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
         let stem = name.strip_suffix(".md").unwrap_or(name);
@@ -287,11 +298,21 @@ impl Target {
             path: self.locate(path)?,
             saved: save_new(&self.locate(REJECTED)?, stem, now_ns, bytes)?,
             reason,
+            current,
         })
     }
 
     /// The file at `path` below the task directory, which is not reached
     /// through a symbolic link: one could lead outside the directory.
+    /// The file that `contents` has for `entity`, if it has one.
+    fn file_of(&self, contents: &FilesByPath, entity: EntityId) -> Result<Option<PathBuf>, Error> {
+        contents
+            .iter()
+            .find(|(_, file)| file.entity == entity)
+            .map(|(path, _)| self.locate(path))
+            .transpose()
+    }
+
     fn locate(&self, path: &str) -> Result<PathBuf, Error> {
         let mut file = self.tasks_dir.clone();
         for component in path.split('/') {

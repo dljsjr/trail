@@ -133,6 +133,7 @@ impl TaskFiles for BodyBlock {
                     path: checked.file.relative.into(),
                     saved: "saved".into(),
                     reason: checked.refusal?,
+                    current: None,
                 })
             })
             .collect())

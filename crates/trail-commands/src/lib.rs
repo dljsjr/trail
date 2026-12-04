@@ -167,6 +167,9 @@ pub struct RejectedEdit {
     /// Where the edited file is saved.
     pub saved: PathBuf,
     pub reason: FileRefusal,
+    /// The file that Trail now writes for what the edited file showed, if it
+    /// writes one. Another path than `path` once the display key changed.
+    pub current: Option<PathBuf>,
 }
 
 /// The session scans and updates files under the lock. Reads check for a

@@ -221,6 +221,7 @@ fn a_file_edited_during_a_write_is_saved_aside_before_it_is_replaced() {
         panic!("expected one saved file");
     };
     assert_eq!(aside.path, path);
+    assert_eq!(aside.current.as_ref(), Some(&path));
     assert_eq!(fs::read_to_string(&aside.saved).unwrap(), "hand edit\n");
     assert!(checkout.read_file(TASK_FILE).contains("title: Moved"));
 }
@@ -241,6 +242,7 @@ fn a_file_edited_during_a_write_is_saved_aside_before_it_is_removed() {
         .unwrap();
 
     assert_eq!(fs::read_to_string(&aside[0].saved).unwrap(), "hand edit\n");
+    assert_eq!(aside[0].current, None);
     assert!(!other.exists());
 }
 
@@ -339,4 +341,53 @@ fn an_edit_of_an_interrupted_write_s_file_stays_attributable_after_its_key_chang
     assert_eq!(edited.relative, OTHER_TASK_FILE);
     assert_eq!(edited.entity, crate::id("bcde"));
     assert_eq!(edited.base, None);
+}
+
+#[test]
+fn a_file_edited_during_a_write_that_moves_it_is_saved_with_the_path_it_moved_to() {
+    let mut checkout = checkout_with_two_task_files();
+    checkout.task_files.check_unchanged(None).unwrap();
+    fs::write(checkout.tasks_dir().join(OTHER_TASK_FILE), "hand edit\n").unwrap();
+    let grown = store_view(
+        vec![
+            task("APP-abcd", "abcd", "First"),
+            task("APP-bcdef", "bcde", "Second"),
+        ],
+        vec![],
+    );
+
+    let aside = checkout.task_files.write(&grown, Vec::new()).unwrap();
+
+    let [aside] = aside.as_slice() else {
+        panic!("expected one saved file");
+    };
+    assert_eq!(
+        aside.current,
+        Some(checkout.tasks_dir().join("APP/APP-bcdef.md"))
+    );
+}
+
+#[test]
+fn a_rejected_file_whose_key_changed_is_saved_with_the_path_it_moved_to() {
+    let mut checkout = checkout_with_two_task_files();
+    let other = checkout.tasks_dir().join(OTHER_TASK_FILE);
+    fs::write(&other, "hand edit\n").unwrap();
+    let grown = store_view(
+        vec![
+            task("APP-abcd", "abcd", "First"),
+            task("APP-bcdef", "bcde", "Second"),
+        ],
+        vec![],
+    );
+
+    let aside = checkout.reject(&grown, OTHER_TASK_FILE);
+
+    let [aside] = aside.as_slice() else {
+        panic!("expected one saved file");
+    };
+    assert_eq!(aside.path, other);
+    assert_eq!(
+        aside.current,
+        Some(checkout.tasks_dir().join("APP/APP-bcdef.md"))
+    );
 }

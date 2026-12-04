@@ -101,8 +101,18 @@ fn chain<'a>(error: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'st
 fn rejected_edit(edit: &RejectedEdit) -> String {
     let errors = chain(&edit.reason);
     let causes: Vec<_> = errors.iter().map(ToString::to_string).collect();
+    let restored = match &edit.current {
+        Some(current) if *current == edit.path => {
+            "The task file shows the stored values again.".to_owned()
+        }
+        Some(current) => format!(
+            "The stored values are now in the task file {}.",
+            current.display()
+        ),
+        None => "Trail no longer writes this task file.".to_owned(),
+    };
     let saved = Advice::Hint(format!(
-        "The task file shows the stored values again. Your edited file is saved in {}.",
+        "{restored} Your edited file is saved in {}.",
         edit.saved.display()
     ));
     let headline = format!(
@@ -203,6 +213,7 @@ mod tests {
             path: "/tasks/APP/APP-9dv4.md".into(),
             saved: "/tasks/.rejected/APP-9dv4.1.md".into(),
             reason: trail_commands::FileRefusal::LateEdit,
+            current: Some("/tasks/APP/APP-9dv4.md".into()),
         };
         let error = Error::Session(trail_commands::Error::Rejected {
             edits: vec![rejected],
@@ -213,6 +224,34 @@ mod tests {
             error.report(),
             "Error: Couldn't import an edit to a task file: /tasks/APP/APP-9dv4.md\nCaused by: The file changed while Trail was writing it\nHint: The task file shows the stored values again. Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md.\nHint: Your change was saved.\n"
         );
+    }
+
+    fn late_edit(current: Option<&str>) -> String {
+        let rejected = trail_commands::RejectedEdit {
+            path: "/tasks/APP/APP-9dv4.md".into(),
+            saved: "/tasks/.rejected/APP-9dv4.1.md".into(),
+            reason: trail_commands::FileRefusal::LateEdit,
+            current: current.map(Into::into),
+        };
+        Error::Session(trail_commands::Error::Rejected {
+            edits: vec![rejected],
+            change_saved: false,
+        })
+        .report()
+    }
+
+    #[test]
+    fn a_rejected_edit_of_a_file_that_moved_names_where_the_stored_values_are() {
+        assert!(late_edit(Some("/tasks/APP/APP-9dv4k.md")).ends_with(
+            "\nHint: The stored values are now in the task file /tasks/APP/APP-9dv4k.md. Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md.\n"
+        ));
+    }
+
+    #[test]
+    fn a_rejected_edit_of_a_file_that_trail_no_longer_writes_says_so() {
+        assert!(late_edit(None).ends_with(
+            "\nHint: Trail no longer writes this task file. Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md.\n"
+        ));
     }
 
     #[test]
