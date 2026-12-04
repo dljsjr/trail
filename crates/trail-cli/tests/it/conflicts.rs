@@ -788,8 +788,15 @@ fn an_identity_conflict_shows_the_two_identity_labels() {
     refresh_task_files(&trail);
 
     let contents = read_task_file(&trail, &task);
-    assert!(contents.contains("assignee: Test User\n"), "{contents}");
-    assert!(contents.contains("assignee: Second User\n"), "{contents}");
+    let text = trail.ok(&["task", "show", &task.key]);
+    let (_, conflicts) = text.split_once("\n\nConflicts:\n").unwrap();
+    for label in ["Test User", "Second User"] {
+        assert!(
+            contents.contains(&format!("assignee: {label}\n")),
+            "{contents}"
+        );
+        assert!(conflicts.contains(&format!(": {label}\n")), "{text}");
+    }
     let shown = trail.json(&["task", "show", &task.key]);
     let sides = shown["conflicts"][0]["sides"].as_array().unwrap();
     assert!(sides.contains(&json!({"value": {"id": known, "name": "Test User"}})));

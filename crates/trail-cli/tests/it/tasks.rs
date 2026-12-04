@@ -112,7 +112,7 @@ fn task_create_prints_the_new_task() {
         ),
         "{stdout}"
     );
-    assert!(stdout.contains("\nReporter:   Test User ("), "{stdout}");
+    assert!(stdout.contains("\nReporter:   Test User\n"), "{stdout}");
 }
 
 #[test]

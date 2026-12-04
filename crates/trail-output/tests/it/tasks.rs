@@ -118,7 +118,7 @@ Status:     IN PROGRESS
 Priority:   LOW
 Kind:       TASK
 Project:    APP
-Assignee:   Test User ({USER_ID})
+Assignee:   Test User
 Reporter:   {USER_ID}
 Created:    2026-11-30T00:53:20.123Z
 Updated:    2026-11-30T00:54:20.000Z

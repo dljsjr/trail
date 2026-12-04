@@ -29,8 +29,8 @@ Status:     NOT STARTED
 Priority:   HIGH
 Kind:       BUG
 Project:    APP
-Assignee:   UNASSIGNED (t47aydk7td6sm2cejvn2zq4jvke7vtveava6nnxx3ghvhq0e1f80)
-Reporter:   Ada Lovelace (6ee4snn68nynybv9n1xxe5kbwajg8h235tph4z3290ccwppm0q2g)
+Assignee:   UNASSIGNED
+Reporter:   Ada Lovelace
 Created:    2026-12-04T20:49:39.925Z
 Updated:    2026-12-04T20:49:39.925Z
 $ git status --short
@@ -75,7 +75,11 @@ $ trail task list
 APP-hwec  BUG  NOT STARTED  HIGH  Import crashes on empty files
 ```
 
-`APP-hwec` is the task's display key: the project key and the shortest unique prefix of the task's id. Trail records each change under an identity that it creates from your Git `user.name` and `user.email` on your first write. Identities show with their ids; `UNASSIGNED` is a reserved identity that means nobody owns the task.
+`APP-hwec` is the task's display key: the project key and the shortest unique prefix of the task's ID.
+
+Trail creates your identity from your Git `user.name` and `user.email` on your first write. It records your changes under that identity. `UNASSIGNED` means nobody owns the task.
+
+Text output uses the same labels as task files. If the name is unambiguous, Trail shows it alone. Otherwise, Trail adds a short ID prefix or shows the full ID. JSON output always includes the full ID.
 
 Trail writes every task as a file under `.trail/tasks/`. A `.gitignore` in that directory makes Git and jj ignore the files, so search tools that honor ignore files skip them too; search `.trail/tasks/` directly or use `trail task list`.
 
@@ -101,7 +105,7 @@ $ trail task list
 APP-hwec  BUG  IN PROGRESS  HIGH  Import crashes on empty files
 $ trail task history APP-hwec
 …
-2026-12-04T20:49:50.475Z  manual_edit  Ada Lovelace (6ee4snn68nynybv9n1xxe5kbwajg8h235tph4z3290ccwppm0q2g)
+2026-12-04T20:49:50.475Z  manual_edit  Ada Lovelace
   status: IN PROGRESS
 ```
 

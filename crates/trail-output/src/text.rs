@@ -68,8 +68,8 @@ pub fn task(task: &TaskView, schema: &Schema) -> String {
             .map(|(label, line)| (label.as_str(), line.clone())),
     );
     facts.extend([
-        ("Assignee", Some(identity(&task.assignee))),
-        ("Reporter", Some(identity(&task.reporter))),
+        ("Assignee", Some(task.assignee.full())),
+        ("Reporter", Some(task.reporter.full())),
         ("Created", Some(task.created_at.to_string())),
         ("Updated", Some(task.updated_at.to_string())),
     ]);
@@ -190,7 +190,7 @@ fn conflict(target: &ConflictTarget) -> String {
 fn heading(envelope: &Envelope) -> String {
     let mut heading = format!("{}  {}", envelope.time, envelope.source.as_str());
     if let Some(author) = &envelope.author {
-        heading = format!("{heading}  {}", identity(author));
+        heading = format!("{heading}  {}", author.full());
     }
     heading
 }
@@ -336,15 +336,8 @@ fn table<const COLUMNS: usize>(rows: Vec<[String; COLUMNS]>, empty: &str) -> Str
 
 fn field_value(value: &FieldValue) -> String {
     match value {
-        FieldValue::Identity(label) => identity(label),
+        FieldValue::Identity(label) => label.full(),
         FieldValue::Value(value) => shown(value),
-    }
-}
-
-fn identity(label: &Label) -> String {
-    match &label.name {
-        Some(name) => format!("{name} ({})", label.id),
-        None => label.id.to_string(),
     }
 }
 

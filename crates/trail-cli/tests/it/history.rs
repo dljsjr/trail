@@ -56,7 +56,7 @@ fn task_history_prints_text_by_default() {
 
     let mut lines = stdout.lines();
     let heading = lines.next().unwrap();
-    assert!(heading.contains("  command  Test User ("), "{stdout}");
+    assert!(heading.ends_with("  command  Test User"), "{stdout}");
     assert_eq!(lines.next(), Some("  Created the task"));
     assert_eq!(lines.next(), Some("  project: APP"));
     assert!(stdout.ends_with("  title: First\n"), "{stdout}");
@@ -183,7 +183,7 @@ fn task_history_marks_a_hand_edit_and_what_a_merge_appended() {
     assert_eq!(history[4].get("author"), None);
     assert_eq!(history[4]["conflict"]["kind"], "concurrent");
     assert_eq!(history[5]["resolves"], json!([history[4]["id"]]));
-    assert!(text.contains("  manual_edit  Test User ("), "{text}");
+    assert!(text.contains("  manual_edit  Test User\n"), "{text}");
     assert!(text.contains(&format!("\n  Recorded a conflict: {key} priority\n\n")));
     assert!(
         text.ends_with("  merge\n  priority: LOW\n  Resolved a conflict\n"),

@@ -77,17 +77,31 @@ impl SharedName {
 }
 
 #[test]
+fn task_show_uses_bare_names_for_unambiguous_identities() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = trail.json(&["task", "create", "-p", "APP", "-t", "First"]);
+    let key = task["key"].as_str().unwrap();
+
+    let text = trail.ok(&["task", "show", key]);
+
+    assert!(text.contains("\nAssignee:   UNASSIGNED\n"), "{text}");
+    assert!(text.contains("\nReporter:   Test User\n"), "{text}");
+}
+
+#[test]
 fn a_name_that_another_identity_has_as_an_alias_is_shown_and_written_with_an_id_prefix() {
     let shared = shared_name();
 
     let label = format!("{} ({})", shared.name, &shared.reporter[..4]);
 
-    assert_eq!(shared.label(), label);
+    let shown = shared.trail.json(&["task", "show", &shared.key]);
+    let listed = shared.trail.json(&["task", "list"]);
+    let reporter = json!({"id": shared.reporter, "name": label});
+    assert_eq!(shown["reporter"], reporter);
+    assert_eq!(listed[0]["reporter"], reporter);
     let text = shared.trail.ok(&["task", "show", &shared.key]);
-    assert!(
-        text.contains(&format!("{label} ({})", shared.reporter)),
-        "{text}"
-    );
+    assert!(text.contains(&format!("\nReporter:   {label}\n")), "{text}");
     assert!(
         shared.file().contains(&format!("\nreporter: {label}\n")),
         "{}",

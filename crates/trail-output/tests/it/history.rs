@@ -195,25 +195,23 @@ fn changes_in_text_say_when_from_where_and_by_whom_then_what_they_set() {
 
     assert_eq!(
         output,
-        format!(
-            "\
-2026-11-30T00:53:20.123Z  command  Test User ({USER_ID})
+        "\
+2026-11-30T00:53:20.123Z  command  Test User
   Created the task
   project: APP
   kind: SUBTASK
   parent: APP-ef01
-  reporter: Test User ({USER_ID})
+  reporter: Test User
   title: First task
   body:
     Line one
     Line two
 
-2026-11-30T00:53:20.123Z  manual_edit  Test User ({USER_ID})
+2026-11-30T00:53:20.123Z  manual_edit  Test User
   resolution: (none)
   body: (none)
   Added depends_on APP-ef01
   Removed related APP-gh23"
-        )
     );
 }
 
