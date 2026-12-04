@@ -58,6 +58,10 @@ fn repository(error: &trail_repository::Error) -> Option<Advice> {
         trail_repository::Error::ObjectFormat { .. } => {
             hint("Create the repository with `git init --object-format=sha1`.")
         }
+        trail_repository::Error::Untrusted { path, .. } => hint(format!(
+            "If you trust it, run `git config --global --add safe.directory {}`.",
+            path.display()
+        )),
         _ => None,
     }
 }
@@ -270,6 +274,19 @@ mod tests {
             hint(format!(
                 "Use more characters of the ID. These tasks match:\n  {first}\n  {second}"
             ))
+        );
+    }
+
+    #[test]
+    fn a_repository_that_another_user_owns_says_how_to_trust_it() {
+        let given = advice(&Error::Repository(trail_repository::Error::Untrusted {
+            path: PathBuf::from("/srv/shared"),
+            source: "bad".into(),
+        }));
+
+        assert_eq!(
+            given,
+            hint("If you trust it, run `git config --global --add safe.directory /srv/shared`.")
         );
     }
 

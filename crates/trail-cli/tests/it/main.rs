@@ -9,6 +9,7 @@ mod init;
 mod opindex;
 mod projects;
 mod rejection;
+mod repository;
 mod sharing;
 mod sync;
 mod task_files;
@@ -16,7 +17,7 @@ mod tasks;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 use trail_testkit::Fixture;
@@ -30,6 +31,17 @@ pub struct Run {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
+}
+
+impl Run {
+    pub fn of(mut command: Command) -> Self {
+        let output = command.output().unwrap();
+        Self {
+            code: output.status.code().unwrap(),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
 }
 
 impl Default for Trail {
@@ -53,17 +65,9 @@ impl Trail {
     }
 
     pub fn run_in(&self, cwd: &Path, args: &[&str]) -> Run {
-        let output: Output = self
-            .fixture
-            .command(env!("CARGO_BIN_EXE_trail"), cwd)
-            .args(args)
-            .output()
-            .unwrap();
-        Run {
-            code: output.status.code().unwrap(),
-            stdout: String::from_utf8(output.stdout).unwrap(),
-            stderr: String::from_utf8(output.stderr).unwrap(),
-        }
+        let mut command = self.fixture.command(env!("CARGO_BIN_EXE_trail"), cwd);
+        command.args(args);
+        Run::of(command)
     }
 
     pub fn run(&self, args: &[&str]) -> Run {

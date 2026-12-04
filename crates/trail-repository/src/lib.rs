@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::path::{Path, PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
+
+use gix::sec::Trust;
+use gix_discover::{repository, upwards};
 
 /// A repository that Trail can use.
 #[derive(Debug, PartialEq, Eq)]
@@ -28,8 +34,26 @@ impl Checked {
 pub enum Error {
     #[error("Not in a Git repository: {0}")]
     NotRepository(PathBuf),
-    #[error("Couldn't read the .git file: {path}")]
-    GitLink {
+    #[error("`GIT_DIR` doesn't name a Git repository: {path}")]
+    GitDir {
+        path: PathBuf,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("Couldn't look for a Git repository from {path}")]
+    Search {
+        path: PathBuf,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("Trail can't use a repository that another user owns: {path}")]
+    Untrusted {
+        path: PathBuf,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("Couldn't open the Git repository: {path}")]
+    Open {
         path: PathBuf,
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
@@ -54,12 +78,155 @@ pub enum Error {
     },
 }
 
-/// The repository that `directory` belongs to.
+/// The repository that a command run in `directory` works on: the one that
+/// `GIT_DIR` names, or the nearest one at or above `directory`.
 pub fn open(directory: &Path) -> Result<Checked, Error> {
-    check(discover(directory)?)
+    let start = canonicalize(directory)?;
+    match env::var_os("GIT_DIR") {
+        Some(git_dir) => named(&start, &start.join(git_dir)),
+        None => search(&start),
+    }
 }
 
-fn check(repository: Checked) -> Result<Checked, Error> {
+/// The repository that the user names. As Git does, Trail takes it without a
+/// search and without asking who owns it.
+fn named(start: &Path, git_dir: &Path) -> Result<Checked, Error> {
+    let kind = gix_discover::is_git(git_dir).map_err(|source| Error::GitDir {
+        path: git_dir.to_owned(),
+        source: Box::new(source),
+    })?;
+    let work_tree = match env::var_os("GIT_WORK_TREE") {
+        Some(work_tree) => Some(start.join(work_tree)),
+        None => repository::Path::from_dot_git_dir(git_dir.to_owned(), kind, start)
+            .and_then(|path| path.into_repository_and_work_tree_directories().1),
+    };
+    let work_tree = work_tree.as_deref().map(canonicalize).transpose()?;
+    check_format(location(git_dir, work_tree)?)
+}
+
+/// Searches upwards as Git does, within `GIT_CEILING_DIRECTORIES`. A jj
+/// workspace, which Git doesn't know, hides what lies above it.
+fn search(start: &Path) -> Result<Checked, Error> {
+    let workspace = jj_workspace(start)?;
+    let options = upwards::Options {
+        match_ceiling_dir_or_error: false,
+        cross_fs: true,
+        ..Default::default()
+    }
+    .apply_environment();
+    let ceilings = options.ceiling_dirs.clone();
+    let found = match gix_discover::upwards_opts(start, options) {
+        Ok((path, trust)) => {
+            let (git_dir, work_tree) = path.into_repository_and_work_tree_directories();
+            let work_tree = work_tree.as_deref().map(canonicalize).transpose()?;
+            Some((location(&git_dir, work_tree)?, trust))
+        }
+        Err(error) if found_nothing(&error) => None,
+        Err(source) => {
+            return Err(Error::Search {
+                path: start.to_owned(),
+                source: Box::new(source),
+            });
+        }
+    };
+    let hidden = |repository: &Checked| {
+        let directory = repository.work_tree().unwrap_or(repository.git_dir());
+        // gix searches a ceiling directory itself, which Git doesn't unless
+        // the search starts there.
+        ceilings
+            .iter()
+            .any(|ceiling| ceiling != start && directory == ceiling)
+            || workspace.is_some_and(|workspace| !directory.starts_with(workspace))
+    };
+    match (found, workspace) {
+        (Some((repository, trust)), _) if !hidden(&repository) => admit(repository, trust),
+        (_, Some(workspace)) => jj_repository(workspace),
+        (_, None) => Err(Error::NotRepository(start.to_owned())),
+    }
+}
+
+fn found_nothing(error: &gix::Error) -> bool {
+    matches!(
+        error.downcast_any_ref::<upwards::Error>(),
+        Some(
+            upwards::Error::NoGitRepository { .. }
+                | upwards::Error::NoGitRepositoryWithinCeiling { .. }
+                | upwards::Error::NoGitRepositoryWithinFs { .. }
+        )
+    )
+}
+
+fn jj_workspace(start: &Path) -> Result<Option<&Path>, Error> {
+    for directory in start.ancestors() {
+        if is_dir(&directory.join(".jj"))? {
+            return Ok(Some(directory));
+        }
+    }
+    Ok(None)
+}
+
+/// The Git repository behind a jj workspace that has none of its own.
+fn jj_repository(workspace: &Path) -> Result<Checked, Error> {
+    let repo = workspace.join(".jj/repo");
+    let repo = if is_dir(&repo)? {
+        repo
+    } else {
+        required_link(&repo)?
+    };
+    let target = required_link(&repo.join("store/git_target"))?;
+    let found = location(&target, Some(workspace.to_owned()))?;
+    let trust = repository::trust(
+        found.git_dir(),
+        found.work_tree(),
+        workspace,
+        (found.git_dir(), None),
+    )
+    .map_err(|source| Error::Open {
+        path: found.git_dir().to_owned(),
+        source: Box::new(source),
+    })?;
+    admit(found, trust)
+}
+
+/// Refuses a repository that Trail found and can't use. `trust` says whether
+/// the current user owns it.
+fn admit(repository: Checked, trust: Trust) -> Result<Checked, Error> {
+    let repository = check_format(repository)?;
+    if trust < Trust::Full {
+        require_safe_directory(&repository, trust)?;
+    }
+    Ok(repository)
+}
+
+/// Git's rule for a repository that another user owns: it is used only if the
+/// Git setting `safe.directory` lists it. gix applies the rule when it opens one.
+fn require_safe_directory(repository: &Checked, trust: Trust) -> Result<(), Error> {
+    let opened = gix::open::Options::default()
+        .with_trust(trust)
+        .bail_if_untrusted(true)
+        .open_path_as_is(true)
+        .open(repository.git_dir());
+    let Err(source) = opened else {
+        return Ok(());
+    };
+    let path = repository
+        .work_tree()
+        .unwrap_or(repository.git_dir())
+        .to_owned();
+    Err(if source.is_permission_denied() {
+        Error::Untrusted {
+            path,
+            source: Box::new(source),
+        }
+    } else {
+        Error::Open {
+            path,
+            source: Box::new(source),
+        }
+    })
+}
+
+fn check_format(repository: Checked) -> Result<Checked, Error> {
     let path = repository.common_dir().join("config");
     // Inspect the format before gix tries to interpret the object store or refs.
     let config = gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)
@@ -82,46 +249,6 @@ fn check(repository: Checked) -> Result<Checked, Error> {
         });
     }
     Ok(repository)
-}
-
-fn discover(start: &Path) -> Result<Checked, Error> {
-    let start = canonicalize(start)?;
-    for dir in start.ancestors() {
-        let dot_git = dir.join(".git");
-        if let Some(metadata) = metadata(&dot_git)? {
-            let git_dir = if metadata.is_dir() {
-                dot_git
-            } else {
-                gix_discover::path::from_gitdir_file(&dot_git).map_err(|source| Error::GitLink {
-                    path: dot_git,
-                    source: Box::new(source),
-                })?
-            };
-            return location(&git_dir, Some(dir.to_owned()));
-        }
-        if is_dir(&dir.join(".jj"))? {
-            let repo = dir.join(".jj/repo");
-            let repo = if is_dir(&repo)? {
-                repo
-            } else {
-                required_link(&repo)?
-            };
-            let target = required_link(&repo.join("store/git_target"))?;
-            return location(&target, Some(dir.to_owned()));
-        }
-        if dir.file_name().is_some_and(|name| name == ".git") {
-            // The Git directory of a repository that has a working tree looks
-            // like a bare repository; the parent's `.git` finds the tree.
-            continue;
-        }
-        if metadata(&dir.join("HEAD"))?.is_some_and(|m| m.is_file())
-            && is_dir(&dir.join("objects"))?
-            && is_dir(&dir.join("refs"))?
-        {
-            return location(dir, None);
-        }
-    }
-    Err(Error::NotRepository(start))
 }
 
 fn location(git_dir: &Path, work_tree: Option<PathBuf>) -> Result<Checked, Error> {
@@ -167,5 +294,67 @@ fn io_error(path: &Path, source: std::io::Error) -> Error {
     Error::Io {
         path: path.to_owned(),
         source,
+    }
+}
+
+/// No test can give a directory to another user, so these hand
+/// `require_safe_directory` the trust that discovery reports for one.
+#[cfg(test)]
+mod tests {
+    use trail_testkit::Fixture;
+
+    use super::*;
+
+    const REPOSITORY: &str = "TRAIL_TEST_FOREIGN_REPOSITORY";
+    const LISTED: &str = "TRAIL_TEST_LISTED";
+
+    #[test]
+    fn a_repository_that_another_user_owns_needs_a_safe_directory_entry() {
+        if let Some(directory) = env::var_os(REPOSITORY) {
+            let repository = open(Path::new(&directory)).unwrap();
+            let result = require_safe_directory(&repository, Trust::Reduced);
+            if env::var_os(LISTED).is_some() {
+                result.unwrap();
+            } else {
+                assert!(
+                    matches!(&result, Err(Error::Untrusted { path, .. }) if Some(path.as_path()) == repository.work_tree()),
+                    "{result:?}"
+                );
+            }
+            return;
+        }
+        let fixture = Fixture::new();
+        let directory = fixture.git_repo("repo");
+        let child = |listed: bool| {
+            let mut command = fixture.command(env::current_exe().unwrap(), &directory);
+            command
+                .args([
+                    "--exact",
+                    "tests::a_repository_that_another_user_owns_needs_a_safe_directory_entry",
+                ])
+                .env(REPOSITORY, &directory);
+            if listed {
+                command.env(LISTED, "1");
+            }
+            let output = command.output().unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}"
+            );
+        };
+
+        child(false);
+        fixture.git(
+            &directory,
+            &[
+                "config",
+                "--global",
+                "--add",
+                "safe.directory",
+                directory.to_str().unwrap(),
+            ],
+        );
+        child(true);
     }
 }

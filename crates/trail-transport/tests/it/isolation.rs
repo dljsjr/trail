@@ -7,9 +7,11 @@ use trail_transport::{PushRef, fetch, push};
 
 use crate::{checked, git_stdout, permit};
 
+/// `git` would read the relative `GIT_DIR` that it inherits from another
+/// directory than Trail did.
 #[test]
-fn fetch_uses_the_checked_repo_even_when_git_dir_points_elsewhere() {
-    const CHILD: &str = "TRAIL_TRANSPORT_TEST_ALTERNATE_GIT_DIR";
+fn fetch_uses_the_checked_repo_when_a_relative_git_dir_named_it() {
+    const CHILD: &str = "TRAIL_TRANSPORT_TEST_RELATIVE_GIT_DIR";
     if std::env::var_os(CHILD).is_some() {
         let repo = checked(Path::new("."));
         let origin = remote(&repo, &"origin".parse().unwrap()).unwrap();
@@ -18,20 +20,20 @@ fn fetch_uses_the_checked_repo_even_when_git_dir_points_elsewhere() {
     }
     let f = Fixture::new();
     let local = f.git_repo("local");
-    let alternate = f.git_repo("alternate");
     f.bare_repo("upstream");
     f.git(&local, &["remote", "add", "origin", "../upstream"]);
-    f.git(&alternate, &["remote", "add", "origin", "../upstream"]);
     f.git(&local, &["push", "origin", "HEAD:refs/trail/config"]);
+    let below = local.join("a");
+    fs::create_dir(&below).unwrap();
 
     let output = f
-        .command(std::env::current_exe().unwrap(), &local)
+        .command(std::env::current_exe().unwrap(), &below)
         .args([
             "--exact",
-            "isolation::fetch_uses_the_checked_repo_even_when_git_dir_points_elsewhere",
+            "isolation::fetch_uses_the_checked_repo_when_a_relative_git_dir_named_it",
         ])
         .env(CHILD, "1")
-        .env("GIT_DIR", alternate.join(".git"))
+        .env("GIT_DIR", "../.git")
         .output()
         .unwrap();
 
@@ -49,7 +51,6 @@ fn fetch_uses_the_checked_repo_even_when_git_dir_points_elsewhere() {
         git_stdout(&f, &local, &tracking),
         "refs/trail-remotes/origin/config"
     );
-    assert!(git_stdout(&f, &alternate, &tracking).is_empty());
 }
 
 #[test]

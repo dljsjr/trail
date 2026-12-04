@@ -113,11 +113,32 @@ fn each_error_names_the_path_and_what_failed() {
             "Not in a Git repository: /work/repo",
         ),
         (
-            Error::GitLink {
+            Error::GitDir {
                 path: path.clone(),
                 source: "bad".into(),
             },
-            "Couldn't read the .git file: /work/repo",
+            "`GIT_DIR` doesn't name a Git repository: /work/repo",
+        ),
+        (
+            Error::Search {
+                path: path.clone(),
+                source: "bad".into(),
+            },
+            "Couldn't look for a Git repository from /work/repo",
+        ),
+        (
+            Error::Untrusted {
+                path: path.clone(),
+                source: "bad".into(),
+            },
+            "Trail can't use a repository that another user owns: /work/repo",
+        ),
+        (
+            Error::Open {
+                path: path.clone(),
+                source: "bad".into(),
+            },
+            "Couldn't open the Git repository: /work/repo",
         ),
         (
             Error::Io {
@@ -130,4 +151,14 @@ fn each_error_names_the_path_and_what_failed() {
     for (error, message) in cases {
         assert_eq!(error.to_string(), message);
     }
+}
+
+#[test]
+fn a_jj_workspace_inside_a_git_repository_is_its_own_repository() {
+    let fixture = Fixture::new();
+    let outer = fixture.git_repo("outer");
+    fixture.jj(&outer, &["git", "init", "--no-colocate", "inner"]);
+    let inner = outer.join("inner");
+    let store = inner.join(".jj/repo/store/git");
+    assert_location(&inner, &store, &store, Some(&inner));
 }
