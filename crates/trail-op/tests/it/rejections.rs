@@ -280,16 +280,18 @@ fn rejects_a_record_nested_deeper_than_128_levels() {
 }
 
 #[test]
-fn a_json_error_is_shown_as_its_own_message() {
+fn a_json_error_keeps_the_decoder_as_its_cause() {
+    use std::error::Error as _;
+
     let error = Record::parse(b"[").unwrap_err();
 
-    assert_eq!(
-        error.to_string(),
-        JsonError::Syntax {
-            offset: 1,
-            expected: "a value"
-        }
-        .to_string()
+    assert_eq!(error.to_string(), "Couldn't read the JSON");
+    assert!(
+        error
+            .source()
+            .unwrap()
+            .to_string()
+            .contains("line 1 column 1")
     );
 }
 

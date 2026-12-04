@@ -5,19 +5,8 @@ fn every_error_names_the_problem_in_plain_words() {
     let cases = [
         (Error::InvalidUtf8, "The text isn't valid UTF-8"),
         (
-            Error::Syntax {
-                offset: 7,
-                expected: "a digit",
-            },
-            "Invalid JSON at byte 7: expected a digit",
-        ),
-        (
-            Error::LoneSurrogate { offset: 3 },
-            "The \\u escape at byte 3 is half of a surrogate pair",
-        ),
-        (
-            Error::NumberOutOfRange { offset: 5 },
-            "The number at byte 5 is too large",
+            trail_jcs::parse(b"[").unwrap_err(),
+            "Couldn't read the JSON",
         ),
         (
             Error::DuplicateMember {

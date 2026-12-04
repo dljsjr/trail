@@ -7,3 +7,4 @@ mod numbers;
 mod object;
 mod parse;
 mod properties;
+mod serde;

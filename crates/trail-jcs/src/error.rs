@@ -1,16 +1,9 @@
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("The text isn't valid UTF-8")]
     InvalidUtf8,
-    #[error("Invalid JSON at byte {offset}: expected {expected}")]
-    Syntax {
-        offset: usize,
-        expected: &'static str,
-    },
-    #[error("The \\u escape at byte {offset} is half of a surrogate pair")]
-    LoneSurrogate { offset: usize },
-    #[error("The number at byte {offset} is too large")]
-    NumberOutOfRange { offset: usize },
+    #[error("Couldn't read the JSON")]
+    Decode(#[source] serde_json::Error),
     #[error("Key `{}` appears twice", name.escape_debug())]
     DuplicateMember { name: String },
     #[error("The JSON is nested more than {} levels deep", crate::MAX_DEPTH)]
@@ -18,3 +11,20 @@ pub enum Error {
     #[error("The JSON isn't in the exact form Trail writes")]
     NotCanonical,
 }
+
+impl PartialEq for Error {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::InvalidUtf8, Self::InvalidUtf8)
+            | (Self::TooDeep, Self::TooDeep)
+            | (Self::NotCanonical, Self::NotCanonical) => true,
+            (Self::DuplicateMember { name }, Self::DuplicateMember { name: other }) => {
+                name == other
+            }
+            (Self::Decode(error), Self::Decode(other)) => error.to_string() == other.to_string(),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Error {}

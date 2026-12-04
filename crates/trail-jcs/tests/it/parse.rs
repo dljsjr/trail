@@ -70,7 +70,7 @@ fn rejects_a_lone_surrogate() {
         r#""\ude02\ud83d""#,
     ] {
         assert!(
-            matches!(parse(text.as_bytes()), Err(Error::LoneSurrogate { .. })),
+            matches!(parse(text.as_bytes()), Err(Error::Decode(_))),
             "{text}"
         );
     }
@@ -93,7 +93,7 @@ fn rejects_duplicate_member_names() {
 fn rejects_a_number_that_is_not_a_finite_double() {
     for text in ["1e999", "-1e999", "[1e400]"] {
         assert!(
-            matches!(parse(text.as_bytes()), Err(Error::NumberOutOfRange { .. })),
+            matches!(parse(text.as_bytes()), Err(Error::Decode(_))),
             "{text}"
         );
     }
@@ -130,7 +130,7 @@ fn rejects_text_that_is_not_one_json_value() {
         "\"\u{1f}\"",
     ] {
         assert!(
-            matches!(parse(text.as_bytes()), Err(Error::Syntax { .. })),
+            matches!(parse(text.as_bytes()), Err(Error::Decode(_))),
             "{text:?}: {:?}",
             parse(text.as_bytes())
         );
