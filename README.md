@@ -1,14 +1,18 @@
 # Trail
 
-Trail is a task tracker for people and coding agents that keeps its tasks in Git. Each task is a Markdown file you can read and edit, and the task data lives in the repository it belongs to.
+Trail is a task tracker that lives in your Git repository, for anyone who works in one: alone, with a team, or alongside coding agents. You work on tasks with the `trail` command or by editing their Markdown files, and both change the same data.
 
 This repository's home is at <https://git.dougstephen.dev/trail/trail>; other hosts like GitHub are read-only mirrors.
 
 ## Why Trail
 
-When coding agents do much of the work in a repository, the tasks belong next to the code, in plain files that any agent can read and edit without an integration or an account. Committing those files to the code branches has a cost: every status change becomes a change in your commits, and two clones can hand out the same task number before they sync.
+Tasks belong next to the code they describe: versioned with the project, there when you are offline, and readable without an account on some service. Committing task files to your code branches gets you that, at a cost. Every status change becomes a change in your commits, and two clones can hand out the same task number before they sync.
 
-Trail keeps the files and moves the data out of your branches. Tasks live in a Git ref of their own, `refs/trail/data`, so they never show up in your commits or your diffs. Task ids are random, so clones and forks create tasks without colliding. `trail sync` merges their changes, and when two edits change the same value, both survive as a visible conflict rather than one silently replacing the other. It also has the work-management rules a project needs: statuses with a review step, bugs and subtasks, blockers, and resolutions.
+Trail keeps its data in a Git ref of its own, `refs/trail/data`, so tasks never show up in your commits or your diffs. The idea comes from tools such as [git-bug](https://github.com/git-bug/git-bug), [git-appraise](https://github.com/google/git-appraise), and [git-pad](https://github.com/kwhkim/git-pad), which keep issues and reviews in custom refs. Task ids are random, so clones and forks create tasks without colliding. `trail sync` merges their changes, and when two edits change the same value, both survive as a visible conflict rather than one silently replacing the other.
+
+The task files are the part I care about most, and the reason is Emacs. Magit turns Git into buffers that you read and edit: a status buffer, a commit message, a rebase list that you rearrange and save. Trail's task files work the same way. Change a status, rewrite a title, or resolve a conflict in your editor, and the next `trail` command records the edit. The task files are to `trail` what Magit is to `git`: a text interface over the same data that the command line works on. Plain text is also the easiest thing for a coding agent to read, but Trail doesn't need an agent to be useful; I use it without one in some of my projects.
+
+On top of that sit the work-management rules a project needs: statuses with a review step, bugs and subtasks, blockers, and resolutions.
 
 ```text
 $ trail task create -p APP -t "Import crashes on empty files" -k BUG --priority HIGH
@@ -132,7 +136,7 @@ Every command takes `-f json`, which is also the easiest form for an agent to re
 - Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
 - There is no web or terminal board. The task files and `-f json` are the interfaces.
 
-If you want different trade-offs: [git-bug](https://github.com/git-bug/git-bug) also keeps its data in Git refs and merges without conflicts, but it adds no files to the project and has no subtasks, blockers, or review step. [Backlog.md](https://github.com/MrLesk/Backlog.md) keeps tasks as files in your code branches. [Beads](https://github.com/steveyegge/beads) stores its data in Dolt rather than Git.
+If you want different trade-offs: [git-bug](https://github.com/git-bug/git-bug) keeps its data in Git refs and merges without conflicts, but it has no files to edit and no subtasks, blockers, or review step. [Backlog.md](https://github.com/MrLesk/Backlog.md) keeps tasks as files in your code branches. [Beads](https://github.com/steveyegge/beads) is built for coding agents and stores its data in Dolt rather than Git; Trail aims to be a conventional tool instead: one binary, plain Git, no services, and as useful to a person working alone as to an agent.
 
 ## Documentation
 
