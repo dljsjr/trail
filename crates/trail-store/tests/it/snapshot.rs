@@ -1,5 +1,4 @@
 use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap, TREE_MODE};
-
 use trail_id::EntityId;
 use trail_layout::{StoreRef, entity_path};
 use trail_op::{EntityType, Record};

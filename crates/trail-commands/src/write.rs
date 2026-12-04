@@ -5,7 +5,6 @@ mod tests;
 
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
-
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_payload::{Assignment, Create, Part, Resolution, Resolve, Target};
 use trail_schema::Schema;

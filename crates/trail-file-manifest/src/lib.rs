@@ -11,4 +11,4 @@ mod manifest;
 pub use entry::{FileEntry, Hash};
 pub use error::{DecodeError, Error};
 pub use file::ManifestFile;
-pub use manifest::{FileBase, Held, Manifest, PinState, Pinned, Tips, WriteIntent};
+pub use manifest::{FileBase, Held, Manifest, PinState, Pinned, WriteIntent};

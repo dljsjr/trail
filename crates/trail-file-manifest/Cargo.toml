@@ -17,6 +17,8 @@ trail-atomic-write = { path = "../trail-atomic-write" }
 trail-held-reason = { path = "../trail-held-reason" }
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
+trail-layout = { path = "../trail-layout" }
+trail-object-id = { path = "../trail-object-id" }
 
 [dev-dependencies]
 tempfile.workspace = true

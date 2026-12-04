@@ -2,8 +2,9 @@ mod codec;
 mod entry;
 mod file;
 
-use trail_file_manifest::{FileEntry, Hash, Manifest, Tips, WriteIntent};
+use trail_file_manifest::{FileEntry, Hash, Manifest, WriteIntent};
 use trail_id::EntityId;
+use trail_layout::Tips;
 
 fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
@@ -22,15 +23,15 @@ fn entry(entity: &str, content: &[u8]) -> FileEntry {
 fn manifest() -> Manifest {
     Manifest {
         tips: Tips {
-            identities: Some("d".repeat(40)),
-            tasks: Some("a".repeat(40)),
+            identities: Some([0xdd; 20].into()),
+            tasks: Some([0xaa; 20].into()),
             projects: None,
         },
         intent: Some(WriteIntent {
             tips: Tips {
                 identities: None,
-                tasks: Some("b".repeat(40)),
-                projects: Some("c".repeat(40)),
+                tasks: Some([0xbb; 20].into()),
+                projects: Some([0xcc; 20].into()),
             },
             files: [("APP/APP-abcd.md".to_owned(), Hash::of(b"new"))].into(),
         }),

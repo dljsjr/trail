@@ -410,15 +410,15 @@ fn a_locked_command_refuses_a_manifest_with_an_unreadable_tip() {
     let manifest = manifest_file(&trail);
     let mut current = manifest.load().unwrap().unwrap();
     let before = trail.git(&["rev-parse", "refs/trail/tasks"]);
-    let missing = "f".repeat(40);
-    current.tips.tasks = Some(missing.clone());
+    let missing = [0xff; 20].into();
+    current.tips.tasks = Some(missing);
     manifest.save(&current).unwrap();
 
     let run = trail.run(&["task", "update", &key, "--priority", "HIGH"]);
 
     assert_eq!(run.code, 1);
     assert_eq!(run.stdout, "");
-    assert!(run.stderr.contains(&missing));
+    assert!(run.stderr.contains(&missing.to_string()));
     assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), before);
 }
 

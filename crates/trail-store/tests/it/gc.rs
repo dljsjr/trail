@@ -10,7 +10,6 @@ use std::{
 
 use trail_config::MinKeyLength;
 use trail_layout::StoreRef;
-
 use trail_op::{EntityType, OpKind};
 use trail_store::{Error, NewOperation, Receipt, Store};
 use trail_testkit::Fixture;

@@ -2,12 +2,21 @@ use std::{fmt, str::FromStr};
 
 use trail_id::EntityId;
 use trail_name_grammar::TypeName;
+use trail_object_id::ObjectId;
 use trail_op::EntityType;
 
 pub const STORE_REF_PREFIX: &str = "refs/trail/";
 
 /// Where fetches put the refs of remotes (storage spec 9.6).
 pub const TRACKING_ROOT: &str = "refs/trail-remotes/";
+
+/// The commit at each entity ref, if the ref exists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Tips {
+    pub identities: Option<ObjectId>,
+    pub tasks: Option<ObjectId>,
+    pub projects: Option<ObjectId>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RemoteName(String);

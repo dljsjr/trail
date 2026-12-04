@@ -13,7 +13,6 @@ layer = "storage"
 [dependencies]
 gix.workspace = true
 thiserror.workspace = true
-
 trail-fsync = { path = "../trail-fsync" }
 trail-layout = { path = "../trail-layout" }
 trail-lock = { path = "../trail-lock" }
@@ -23,5 +22,4 @@ trail-repo-check = { path = "../trail-repo-check" }
 
 [dev-dependencies]
 trail-discover = { path = "../trail-discover" }
-
 trail-testkit = { path = "../trail-testkit" }

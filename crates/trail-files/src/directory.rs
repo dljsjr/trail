@@ -5,13 +5,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
     CheckedFile, EditedFile, FileBase as EditBase, FilesByPath, HandEdits, ReadCheck, ReadHeld,
-    StoreTips, StoreView, TaskFiles, TaskFilesError,
+    StoreView, TaskFiles, TaskFilesError,
 };
 use trail_discover::Location;
 use trail_file_manifest::{
-    FileBase, FileEntry, Hash, Held, Manifest, ManifestFile, PinState, Pinned, Tips, WriteIntent,
+    FileBase, FileEntry, Hash, Held, Manifest, ManifestFile, PinState, Pinned, WriteIntent,
 };
 use trail_id::EntityId;
+use trail_layout::Tips;
 
 use crate::Error;
 use crate::format::format_contents;
@@ -99,8 +100,8 @@ impl TaskFiles for TaskDirectory {
                             Pinned {
                                 entity,
                                 base: base.map(|base| FileBase {
-                                    written: manifest_tips(&base.written),
-                                    interrupted: base.interrupted.as_ref().map(manifest_tips),
+                                    written: base.written,
+                                    interrupted: base.interrupted,
                                 }),
                                 state: PinState::Held(Held {
                                     hash,
@@ -202,8 +203,8 @@ impl Target {
                 .as_ref()
                 .and_then(|manifest| file_base(manifest, path))
                 .map(|base| EditBase {
-                    written: store_tips(&base.written),
-                    interrupted: base.interrupted.as_ref().map(store_tips),
+                    written: base.written,
+                    interrupted: base.interrupted,
                 });
             match std::fs::read(&file) {
                 Ok(bytes) => changed.push(EditedFile {
@@ -232,7 +233,7 @@ impl Target {
                             .flat_map(|base| [&base.written].into_iter().chain(&base.interrupted)),
                     )
             })
-            .map(store_tips)
+            .copied()
             .collect();
         Ok(HandEdits {
             directory: self.tasks_dir.clone(),
@@ -263,7 +264,7 @@ impl Target {
     /// manifest that explains every file on disk.
     fn write(&self, view: &StoreView, update: Option<WriteUpdate>) -> Result<(), Error> {
         let contents = format_contents(view)?;
-        let tips = manifest_tips(&view.tips);
+        let tips = view.tips;
         let previous = self.manifest.load()?;
         let first_write = previous.is_none();
         let old = previous.unwrap_or_else(empty_manifest);
@@ -297,7 +298,7 @@ impl Target {
 
         self.manifest.save(&Manifest {
             intent: Some(WriteIntent {
-                tips: tips.clone(),
+                tips,
                 files: plan.to_write.clone(),
             }),
             pinned: old
@@ -434,14 +435,14 @@ fn file_base(manifest: &Manifest, path: &str) -> Option<FileBase> {
     if manifest.files.contains_key(path) {
         let interrupted = intent
             .filter(|intent| intent.tips != manifest.tips)
-            .map(|intent| intent.tips.clone());
+            .map(|intent| intent.tips);
         Some(FileBase {
-            written: manifest.tips.clone(),
+            written: manifest.tips,
             interrupted,
         })
     } else {
         intent.map(|intent| FileBase {
-            written: intent.tips.clone(),
+            written: intent.tips,
             interrupted: None,
         })
     }
@@ -484,22 +485,6 @@ fn current_hash(
     }
 }
 
-fn store_tips(tips: &Tips) -> StoreTips {
-    StoreTips {
-        identities: tips.identities.clone(),
-        tasks: tips.tasks.clone(),
-        projects: tips.projects.clone(),
-    }
-}
-
-fn manifest_tips(tips: &StoreTips) -> Tips {
-    Tips {
-        identities: tips.identities.clone(),
-        tasks: tips.tasks.clone(),
-        projects: tips.projects.clone(),
-    }
-}
-
 #[derive(Default)]
 struct WriteUpdate {
     accepted: BTreeMap<String, Hash>,
@@ -516,11 +501,7 @@ struct Plan<'a> {
 
 fn empty_manifest() -> Manifest {
     Manifest {
-        tips: Tips {
-            identities: None,
-            tasks: None,
-            projects: None,
-        },
+        tips: Tips::default(),
         intent: None,
         files: BTreeMap::new(),
         pinned: BTreeMap::new(),

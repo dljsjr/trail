@@ -1,5 +1,4 @@
 use trail_backend_gix::CommitMeta;
-
 use trail_commands::{
     Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, Session, Set, TargetPart,
     TaskView,

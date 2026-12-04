@@ -2,17 +2,9 @@ use std::collections::BTreeMap;
 
 use trail_held_reason::Diagnostic;
 use trail_id::EntityId;
+use trail_layout::Tips;
 
 use crate::{FileEntry, Hash};
-
-/// The tips of the entity refs that task files show, as the backend
-/// prints them. `None` means the ref does not exist.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Tips {
-    pub identities: Option<String>,
-    pub tasks: Option<String>,
-    pub projects: Option<String>,
-}
 
 /// What a write in progress will leave on disk: the tips it shows and the
 /// hash of each file's new bytes, by path.

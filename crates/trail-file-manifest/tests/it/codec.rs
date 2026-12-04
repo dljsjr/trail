@@ -21,7 +21,7 @@ fn encoding_is_deterministic_and_starts_with_the_header() {
 
 fn pinned_record() -> Manifest {
     let mut record = manifest();
-    record.tips = record.intent.as_ref().unwrap().tips.clone();
+    record.tips = record.intent.as_ref().unwrap().tips;
     let path = "APP/APP-abcd.md";
     let entity = record.files[path].entity;
     let base = crate::manifest().tips;
@@ -31,7 +31,7 @@ fn pinned_record() -> Manifest {
             entity,
             base: Some(FileBase {
                 written: base,
-                interrupted: Some(record.tips.clone()),
+                interrupted: Some(record.tips),
             }),
             state: PinState::Held(Held {
                 hash: Hash::of(b"a bad edit"),
@@ -157,6 +157,22 @@ fn damaged_record(record: Manifest, replace: (&str, &str)) -> DecodeError {
     let text = String::from_utf8(record.encode()).unwrap();
     assert!(text.contains(replace.0), "{text}");
     Manifest::decode(text.replacen(replace.0, replace.1, 1).as_bytes()).unwrap_err()
+}
+
+#[test]
+fn malformed_git_tip_text_is_refused_when_the_manifest_is_decoded() {
+    let recorded = format!(r#""tasks":"{}""#, "a".repeat(40));
+    for invalid in [
+        "not a Git object ID".to_owned(),
+        "A".repeat(40),
+        "a".repeat(64),
+    ] {
+        let replacement = format!(r#""tasks":"{invalid}""#);
+        assert_eq!(
+            damaged((&recorded, &replacement)),
+            DecodeError::Member("tasks")
+        );
+    }
 }
 
 #[test]

@@ -10,13 +10,14 @@ use trail_held_reason::{Diagnostic, RefusalKind};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
+use trail_layout::Tips;
 use trail_op::EntityType;
 use trail_payload::{Assignment, RelationType, Target};
 use trail_schema::Schema;
 
 use crate::{
     CheckedFile, EditedFile, Error, FileContents, FilesByPath, IdentityConfig, Notice, ReadHeld,
-    StoreTips, TaskFiles,
+    TaskFiles,
     state::{State, task_label, text},
     write::{EntityEdits, LockedSession, open_conflicts_for},
 };
@@ -264,7 +265,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                 for tips in [&base.written].into_iter().chain(&base.interrupted) {
                     if tips != self.state.tips()
                         && let std::collections::btree_map::Entry::Vacant(entry) =
-                            bases.entry(tips.clone())
+                            bases.entry(*tips)
                     {
                         let state = State::read_at(self.store, tips)?;
                         let contents = self
@@ -274,7 +275,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                         entry.insert((state, contents));
                     }
                 }
-                let snapshot = |tips: &StoreTips| {
+                let snapshot = |tips: &Tips| {
                     if tips == self.state.tips() {
                         tip
                     } else {

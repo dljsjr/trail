@@ -5,7 +5,6 @@ use trail_config::{Config, ConfigMismatch};
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_store::{Error, Store};
-
 use trail_testkit::{Fixture, GixFixture};
 
 use crate::{GOOD_CONFIG, META, Observer, open_git, raw_ref};

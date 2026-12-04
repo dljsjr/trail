@@ -12,7 +12,7 @@ use trail_backend_gix::{CommitMeta, Git};
 use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_identity::Identity;
-
+use trail_layout::Tips;
 use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
 
@@ -31,7 +31,7 @@ pub use hand_edits::FileRefusal;
 pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
 pub use sync::{Integrated, SyncReport};
 pub use task::TaskFilter;
-pub use view::{Label, ProjectView, RelationView, StoreTips, StoreView, TaskView};
+pub use view::{Label, ProjectView, RelationView, StoreView, TaskView};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
 type Wait = Box<dyn Fn(&dyn Display)>;
@@ -76,8 +76,7 @@ pub enum Error {
     Task(#[from] trail_task::Error),
     #[error(transparent)]
     CheckTaskFiles(TaskFilesError),
-    #[error("Trail's record of the task files has an invalid Git commit ID: {0}")]
-    RecordedTip(String),
+
     #[error("Can't {action} `{key}` while its file has an edit Trail can't import: {}", path.display())]
     HeldEdit {
         action: &'static str,
@@ -128,13 +127,13 @@ pub struct EditedFile {
 }
 
 pub struct FileBase {
-    pub written: StoreTips,
-    pub interrupted: Option<StoreTips>,
+    pub written: Tips,
+    pub interrupted: Option<Tips>,
 }
 
 pub struct HandEdits {
     pub directory: PathBuf,
-    pub recorded_tips: Vec<StoreTips>,
+    pub recorded_tips: Vec<Tips>,
     pub changed: Vec<EditedFile>,
 }
 

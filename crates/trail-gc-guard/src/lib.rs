@@ -15,7 +15,6 @@ use rustix::{
     process::{Pid, test_kill_process},
 };
 use trail_backend_gix::{Git, Guard};
-
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 

@@ -50,7 +50,7 @@ fn a_hand_edit_to_a_body_conflict_block_is_held() {
 
 struct BodyBlock {
     editing: Arc<AtomicBool>,
-    tips: Option<trail_commands::StoreTips>,
+    tips: Option<trail_layout::Tips>,
 }
 
 impl TaskFiles for BodyBlock {
@@ -103,7 +103,7 @@ impl TaskFiles for BodyBlock {
                 relative: relative.clone(),
                 entity: contents.entity,
                 bytes,
-                base: self.tips.clone().map(|written| trail_commands::FileBase {
+                base: self.tips.map(|written| trail_commands::FileBase {
                     written,
                     interrupted: None,
                 }),
@@ -112,7 +112,7 @@ impl TaskFiles for BodyBlock {
     }
 
     fn write(&mut self, view: &StoreView) -> Result<(), TaskFilesError> {
-        self.tips = Some(view.tips.clone());
+        self.tips = Some(view.tips);
         Ok(())
     }
 }

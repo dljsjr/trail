@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use trail_held_reason::Diagnostic;
 use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
+use trail_layout::Tips;
+use trail_object_id::ObjectId;
 
-use crate::{
-    DecodeError, FileBase, FileEntry, Held, Manifest, PinState, Pinned, Tips, WriteIntent,
-};
+use crate::{DecodeError, FileBase, FileEntry, Held, Manifest, PinState, Pinned, WriteIntent};
 
 const MAGIC: &str = "trail-render-record";
 const FORMAT: u64 = 3;
@@ -95,15 +95,15 @@ fn text(value: impl ToString) -> Value {
     Value::String(value.to_string())
 }
 
-fn optional_text(value: &Option<String>) -> Value {
-    value.as_ref().map_or(Value::Null, text)
+fn tip_text(value: Option<ObjectId>) -> Value {
+    value.map_or(Value::Null, text)
 }
 
 fn tips(tips: &Tips) -> Value {
     object([
-        ("identities", optional_text(&tips.identities)),
-        ("projects", optional_text(&tips.projects)),
-        ("tasks", optional_text(&tips.tasks)),
+        ("identities", tip_text(tips.identities)),
+        ("projects", tip_text(tips.projects)),
+        ("tasks", tip_text(tips.tasks)),
     ])
 }
 
@@ -271,10 +271,13 @@ fn parsed<T: std::str::FromStr>(object: &Object, name: &'static str) -> Result<T
         .map_err(|_| DecodeError::Member(name))
 }
 
-fn optional_string(object: &Object, name: &'static str) -> Result<Option<String>, DecodeError> {
+fn optional_tip(object: &Object, name: &'static str) -> Result<Option<ObjectId>, DecodeError> {
     match member(object, name)? {
         Value::Null => Ok(None),
-        Value::String(text) => Ok(Some(text.clone())),
+        Value::String(text) => text
+            .parse()
+            .map(Some)
+            .map_err(|_| DecodeError::Member(name)),
         _ => Err(DecodeError::Member(name)),
     }
 }
@@ -282,9 +285,9 @@ fn optional_string(object: &Object, name: &'static str) -> Result<Option<String>
 fn read_tips(value: &Value) -> Result<Tips, DecodeError> {
     let tips = members(value, "tips", ["identities", "projects", "tasks"])?;
     Ok(Tips {
-        identities: optional_string(tips, "identities")?,
-        projects: optional_string(tips, "projects")?,
-        tasks: optional_string(tips, "tasks")?,
+        identities: optional_tip(tips, "identities")?,
+        projects: optional_tip(tips, "projects")?,
+        tasks: optional_tip(tips, "tasks")?,
     })
 }
 

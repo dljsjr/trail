@@ -4,6 +4,7 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
+use trail_layout::Tips;
 use trail_payload::{FieldName, RelationType};
 
 use crate::ConflictView;
@@ -56,17 +57,10 @@ pub struct ProjectView {
     pub holds_newer_data: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct StoreTips {
-    pub identities: Option<String>,
-    pub tasks: Option<String>,
-    pub projects: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoreView {
     pub tasks: Vec<TaskView>,
     pub projects: Vec<ProjectView>,
     pub min_key_length: MinKeyLength,
-    pub tips: StoreTips,
+    pub tips: Tips,
 }

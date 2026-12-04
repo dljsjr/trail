@@ -16,7 +16,6 @@ use std::{
 
 use gix::error::ResultExt;
 use gix::objs::{Kind, Write, WriteTo};
-
 use trail_fsync::{Durability, Syncer};
 use trail_layout::{RemoteName, StoreRef, TRACKING_ROOT};
 use trail_object_id::ObjectId;

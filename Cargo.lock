@@ -1948,6 +1948,8 @@ dependencies = [
  "trail-held-reason",
  "trail-id",
  "trail-jcs",
+ "trail-layout",
+ "trail-object-id",
 ]
 
 [[package]]
@@ -1965,6 +1967,7 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-keys",
+ "trail-layout",
  "trail-payload",
  "trail-project",
  "trail-repo-check",
@@ -2075,6 +2078,7 @@ dependencies = [
  "thiserror",
  "trail-id",
  "trail-name-grammar",
+ "trail-object-id",
  "trail-op",
 ]
 

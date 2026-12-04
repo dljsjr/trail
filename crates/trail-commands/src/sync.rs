@@ -4,7 +4,6 @@ use trail_backend_gix::TrackingTips;
 use trail_config::{ConfigMatch, PushPermit};
 use trail_layout::{RemoteName, StoreRef};
 use trail_log::Log;
-
 use trail_op::{EntityType, Record};
 use trail_opindex::{OpIndex, SaveError};
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, Store};

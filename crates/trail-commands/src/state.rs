@@ -4,13 +4,14 @@ use trail_config::MinKeyLength;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, unique_prefixes};
+use trail_layout::Tips;
 use trail_log::Log;
 use trail_op::EntityType;
 use trail_projection::{Projection, project};
 use trail_store::{Snapshot, Store};
 
 use crate::{
-    ConflictView, Error, Label, ProjectView, RelationView, StoreTips, StoreView, TaskView,
+    ConflictView, Error, Label, ProjectView, RelationView, StoreView, TaskView,
     conflicts::ConflictLabels,
 };
 
@@ -25,7 +26,7 @@ pub(crate) struct State {
     pub tasks: BTreeMap<EntityId, Entity>,
     pub project_keys: BTreeMap<EntityId, ProjectKey>,
     minimum: MinKeyLength,
-    tips: StoreTips,
+    tips: Tips,
 }
 
 impl State {
@@ -36,25 +37,25 @@ impl State {
         Self::from_snapshots(store, identities, projects, tasks)
     }
 
-    pub fn read_at(store: &Store, tips: &StoreTips) -> Result<Self, Error> {
-        let identities = store.snapshot_at(EntityType::Identity, parse_tip(&tips.identities)?)?;
-        let projects = store.snapshot_at(EntityType::Project, parse_tip(&tips.projects)?)?;
-        let tasks = store.snapshot_at(EntityType::Task, parse_tip(&tips.tasks)?)?;
+    pub fn read_at(store: &Store, tips: &Tips) -> Result<Self, Error> {
+        let identities = store.snapshot_at(EntityType::Identity, tips.identities)?;
+        let projects = store.snapshot_at(EntityType::Project, tips.projects)?;
+        let tasks = store.snapshot_at(EntityType::Task, tips.tasks)?;
         Self::from_snapshots(store, identities, projects, tasks)
     }
 
     pub fn check_recorded_tips(
         store: &Store,
-        recorded: &StoreTips,
-        current: &StoreTips,
+        recorded: &Tips,
+        current: &Tips,
     ) -> Result<(), Error> {
         for (recorded, current) in [
-            (&recorded.tasks, &current.tasks),
-            (&recorded.projects, &current.projects),
-            (&recorded.identities, &current.identities),
+            (recorded.tasks, current.tasks),
+            (recorded.projects, current.projects),
+            (recorded.identities, current.identities),
         ] {
             if recorded != current
-                && let Some(commit) = parse_tip(recorded)?
+                && let Some(commit) = recorded
             {
                 store.parents(commit)?;
             }
@@ -68,10 +69,10 @@ impl State {
         projects: Snapshot<'_>,
         tasks: Snapshot<'_>,
     ) -> Result<Self, Error> {
-        let tips = StoreTips {
-            identities: identities.tip().map(|tip| tip.to_string()),
-            tasks: tasks.tip().map(|tip| tip.to_string()),
-            projects: projects.tip().map(|tip| tip.to_string()),
+        let tips = Tips {
+            identities: identities.tip(),
+            tasks: tasks.tip(),
+            projects: projects.tip(),
         };
         let identities = load(EntityType::Identity, &identities)?;
         let projects = load(EntityType::Project, &projects)?;
@@ -99,7 +100,7 @@ impl State {
         }
     }
 
-    pub fn tips(&self) -> &StoreTips {
+    pub fn tips(&self) -> &Tips {
         &self.tips
     }
 
@@ -190,7 +191,7 @@ impl State {
             tasks,
             projects,
             min_key_length: self.minimum,
-            tips: self.tips.clone(),
+            tips: self.tips,
         }
     }
 
@@ -293,12 +294,6 @@ pub(crate) fn identity_reference(
         id,
         name: names.get(&id).cloned(),
     })
-}
-
-fn parse_tip<I: std::str::FromStr>(tip: &Option<String>) -> Result<Option<I>, Error> {
-    tip.as_ref()
-        .map(|id| id.parse().map_err(|_| Error::RecordedTip(id.clone())))
-        .transpose()
 }
 
 fn load(ty: EntityType, snapshot: &Snapshot<'_>) -> Result<BTreeMap<EntityId, Entity>, Error> {

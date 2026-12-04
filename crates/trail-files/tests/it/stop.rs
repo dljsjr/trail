@@ -129,7 +129,7 @@ fn a_file_written_by_an_interrupted_write_is_not_a_hand_edit() {
         .manifest_file()
         .save(&Manifest {
             intent: Some(WriteIntent {
-                tips: before.tips.clone(),
+                tips: before.tips,
                 files: [(TASK_FILE.to_owned(), written)].into(),
             }),
             ..before
@@ -166,7 +166,7 @@ fn an_edit_of_a_file_that_only_an_interrupted_write_created_is_detected() {
         .manifest_file()
         .save(&Manifest {
             intent: Some(WriteIntent {
-                tips: before.tips.clone(),
+                tips: before.tips,
                 files: [(new_file.to_owned(), written)].into(),
             }),
             ..before

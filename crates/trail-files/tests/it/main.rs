@@ -8,11 +8,12 @@ mod stop;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trail_commands::{Label, ProjectView, RelationView, StoreTips, StoreView, TaskFiles, TaskView};
+use trail_commands::{Label, ProjectView, RelationView, StoreView, TaskFiles, TaskView};
 use trail_file_manifest::{Manifest, ManifestFile};
 use trail_files::TaskDirectory;
 use trail_id::EntityId;
 use trail_jcs::Value;
+use trail_layout::Tips;
 use trail_testkit::Fixture;
 
 pub fn id(prefix: &str) -> EntityId {
@@ -90,9 +91,9 @@ pub fn store_view(tasks: Vec<TaskView>, projects: Vec<ProjectView>) -> StoreView
         tasks,
         projects,
         min_key_length: Default::default(),
-        tips: StoreTips {
+        tips: Tips {
             identities: None,
-            tasks: Some("1".repeat(40)),
+            tasks: Some([0x11; 20].into()),
             projects: None,
         },
     }
