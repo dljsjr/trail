@@ -352,10 +352,9 @@ fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
     );
     assert_eq!(trail.json(&["task", "show", "APP-12"])["id"], task["id"]);
     trail.ok(&["task", "update", &key, "--priority", "HIGH"]);
-    let edited = fs::read_to_string(&path).unwrap().replace(
-        "title: Migrated task\n",
-        "title: Migrated task\nassignee: Legacy author\n",
-    );
+    let edited = fs::read_to_string(&path)
+        .unwrap()
+        .replace("assignee: UNASSIGNED\n", "assignee: Legacy author\n");
     fs::write(&path, edited).unwrap();
 
     let shown = trail.json(&["task", "show", "APP-12"]);

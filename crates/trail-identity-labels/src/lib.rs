@@ -47,6 +47,12 @@ impl<'a> Identities<'a> {
         }
     }
 
+    pub fn labels(&self) -> impl Iterator<Item = (EntityId, String)> + '_ {
+        self.known
+            .iter()
+            .filter_map(|identity| Some((identity.id, self.label(identity.id)?)))
+    }
+
     /// How a writer spells a reference to `id`: the first of its name and its
     /// name with an id prefix, shortest first, that [`Self::resolve`] gives
     /// back as `id`. `None` if neither does, so that only the full id will.

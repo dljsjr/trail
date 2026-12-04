@@ -100,10 +100,8 @@ fn a_written_label_reads_back_as_its_identity() {
     let shared = shared_name();
     let label = shared.label();
 
-    shared.edit(
-        "title: First\n",
-        &format!("title: Second\nassignee: {label}\n"),
-    );
+    shared.edit("title: First\n", "title: Second\n");
+    shared.edit("assignee: UNASSIGNED\n", &format!("assignee: {label}\n"));
     let shown = shared.trail.json(&["task", "show", &shared.key]);
 
     assert_eq!(shown["title"], "Second");
@@ -116,8 +114,8 @@ fn a_name_that_two_identities_answer_to_is_refused_in_a_task_file() {
     let shared = shared_name();
 
     shared.edit(
-        "title: First\n",
-        &format!("title: First\nassignee: {}\n", shared.name),
+        "assignee: UNASSIGNED\n",
+        &format!("assignee: {}\n", shared.name),
     );
     let run = shared.trail.run(&["task", "show", &shared.key]);
 

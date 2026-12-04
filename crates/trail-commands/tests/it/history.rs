@@ -10,7 +10,7 @@ use trail_op::{
     CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Source, Subject,
 };
 use trail_payload::ConflictPart;
-use trail_schema::Schema;
+use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::{Changes, Draft};
 use trail_testkit::{GixFixture, append_records};
@@ -140,6 +140,13 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
                 },
                 kind: "TASK".into(),
                 parent: None,
+            },
+            Set::Field {
+                name: "assignee".parse().unwrap(),
+                value: FieldValue::Identity(Label {
+                    id: UNASSIGNED,
+                    name: Some(UNASSIGNED_NAME.into())
+                }),
             },
             field("priority", "MEDIUM"),
             Set::Field {

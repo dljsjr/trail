@@ -1,7 +1,7 @@
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_payload::Placement;
-use trail_schema::Schema;
+use trail_schema::{Schema, UNASSIGNED};
 use trail_task::{Draft, Error};
 
 fn id(symbol: &str) -> EntityId {
@@ -31,6 +31,7 @@ fn creates_a_task_with_required_fields_and_default_placement() {
             ("status", "NOT STARTED".into()),
             ("priority", "MEDIUM".into()),
             ("reporter", reporter.to_string()),
+            ("assignee", UNASSIGNED.to_string()),
         ]
         .map(|(field, text)| (field.parse().unwrap(), Value::String(text)))
         .into()

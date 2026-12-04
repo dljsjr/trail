@@ -2335,6 +2335,7 @@ dependencies = [
 name = "trail-schema"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "thiserror",
  "trail-id",
  "trail-jcs",

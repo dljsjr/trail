@@ -52,6 +52,12 @@ impl FromStr for OpId {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EntityId(OpId);
 
+impl EntityId {
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(OpId(bytes))
+    }
+}
+
 impl From<OpId> for EntityId {
     fn from(create: OpId) -> Self {
         EntityId(create)

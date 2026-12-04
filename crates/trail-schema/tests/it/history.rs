@@ -9,7 +9,13 @@ use trail_payload::{
     encode_concurrent_conflict, encode_create, encode_relation, encode_resolve, encode_set_field,
     encode_unset_field,
 };
-use trail_schema::{FieldError, LogError, Schema, fields::Form};
+use trail_schema::{FieldError, LogError, Schema, UNASSIGNED, fields::Form};
+
+#[test]
+fn the_reserved_identity_is_the_specified_blake3_digest() {
+    let bytes = blake3::hash(b"trail-reserved/1\nunassigned");
+    assert_eq!(UNASSIGNED, EntityId::from_bytes(*bytes.as_bytes()));
+}
 
 fn id(seed: u8) -> EntityId {
     OpId::of(&[seed]).into()

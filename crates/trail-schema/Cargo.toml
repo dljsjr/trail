@@ -21,4 +21,5 @@ trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 
 [dev-dependencies]
+blake3.workspace = true
 trail-nonce = { path = "../trail-nonce" }

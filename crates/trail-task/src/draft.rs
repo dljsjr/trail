@@ -1,7 +1,7 @@
 use trail_id::EntityId;
 use trail_one_line::Title;
 use trail_payload::{Create, Placement};
-use trail_schema::{Schema, TaskKind, TaskPriority, fields};
+use trail_schema::{Schema, TaskKind, TaskPriority, UNASSIGNED, fields};
 
 use crate::{Body, Error};
 
@@ -48,6 +48,7 @@ impl Draft {
             (fields::STATUS, schema.initial_status().as_str().to_owned()),
             (fields::PRIORITY, priority.as_str().to_owned()),
             (fields::REPORTER, reporter.to_string()),
+            (fields::ASSIGNEE, UNASSIGNED.to_string()),
         ]
         .map(|(field, text)| (field, trail_jcs::Value::String(text)))
         .into();

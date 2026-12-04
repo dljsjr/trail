@@ -10,7 +10,7 @@ use trail_log::Log;
 use trail_op::EntityType;
 use trail_payload::FieldName;
 use trail_projection::{Projection, project};
-use trail_schema::{Schema, fields};
+use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME, fields};
 use trail_store::{Snapshot, Store};
 
 use crate::{
@@ -184,17 +184,18 @@ impl State {
                 name: text(&identity.projection, &fields::NAME),
                 aliases: strings(&identity.projection, &fields::ALIASES),
             })
+            .chain([IdentityNames {
+                id: UNASSIGNED,
+                name: Some(UNASSIGNED_NAME),
+                aliases: Vec::new(),
+            }])
             .collect();
         Identities::new(known, self.minimum)
     }
 
     /// The label of each identity that doesn't need its full id.
     pub fn identity_labels(&self) -> BTreeMap<EntityId, String> {
-        let names = self.identity_names();
-        self.identities
-            .keys()
-            .filter_map(|&id| Some((id, names.label(id)?)))
-            .collect()
+        self.identity_names().labels().collect()
     }
 
     fn task_view(
