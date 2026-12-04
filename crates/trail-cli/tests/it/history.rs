@@ -108,6 +108,18 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
         vec![],
         r#"{"field":"title","value":"Edited by hand"}"#,
     );
+    let [low, high] = ["LOW", "HIGH"].map(|value| {
+        record(
+            OpKind::SetField,
+            2,
+            Source::ManualEdit,
+            vec![],
+            &format!(r#"{{"field":"priority","value":"{value}"}}"#),
+        )
+    });
+    let mut parents = [low.id(), high.id()];
+    parents.sort();
+    let [left, right] = parents;
     let target = format!(r#"{{"entity":"{entity}","part":"field:priority"}}"#);
     let conflict = record(
         OpKind::Conflict,
@@ -115,7 +127,7 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
         Source::Merge,
         vec![],
         &format!(
-            r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{base}"],"targets":[{target}]}}"#
+            r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{left}","{right}"],"targets":[{target}]}}"#
         ),
     );
     let resolve = record(
@@ -123,9 +135,9 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
         4,
         Source::Merge,
         vec![conflict.id()],
-        &format!(r#"{{"parents":["{base}"],"targets":[{target}],"value":"LOW"}}"#),
+        &format!(r#"{{"parents":["{left}","{right}"],"targets":[{target}],"value":"LOW"}}"#),
     );
-    append_records(|| trail.backend(), &[edit, conflict, resolve]);
+    append_records(|| trail.backend(), &[edit, low, high, conflict, resolve]);
 }
 
 #[test]
@@ -142,11 +154,25 @@ fn task_history_marks_a_hand_edit_and_what_a_merge_appended() {
         .iter()
         .map(|change| change["source"].as_str().unwrap())
         .collect();
-    assert_eq!(sources, ["command", "manual_edit", "merge", "merge"]);
-    assert_eq!(history[1]["set"]["title"], "Edited by hand");
-    assert_eq!(history[2]["author"], json!(null));
-    assert_eq!(history[2]["conflict"]["kind"], "concurrent");
-    assert_eq!(history[3]["resolves"], json!([history[2]["id"]]));
+    assert_eq!(
+        sources,
+        [
+            "command",
+            "manual_edit",
+            "manual_edit",
+            "manual_edit",
+            "merge",
+            "merge"
+        ]
+    );
+    assert!(
+        history.as_array().unwrap()[1..4]
+            .iter()
+            .any(|change| change["set"]["title"] == "Edited by hand")
+    );
+    assert_eq!(history[4]["author"], json!(null));
+    assert_eq!(history[4]["conflict"]["kind"], "concurrent");
+    assert_eq!(history[5]["resolves"], json!([history[4]["id"]]));
     assert!(text.contains("  manual_edit  Test User ("), "{text}");
     assert!(text.contains(&format!("\n  Recorded a conflict: {key} priority\n\n")));
     assert!(

@@ -1,10 +1,9 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize_object, parse_canonical};
-use trail_name_grammar::TypeName;
 use trail_op::{EntityType, OpKind, Operation};
 
 use crate::{
-    Assignment, Conflict, ConflictKind, Create, Error, Part, Payload, Placement, Relation,
+    Assignment, Conflict, ConflictPart, Create, Error, Part, Payload, Placement, Relation,
     Resolution, Resolve, Target, members,
 };
 
@@ -34,27 +33,13 @@ pub fn decode(operation: &Operation) -> Result<Payload, Error> {
         }
         OpKind::AddRelation => Ok(Payload::AddRelation(relation(&object)?)),
         OpKind::RemoveRelation => Ok(Payload::RemoveRelation(relation(&object)?)),
-        OpKind::Move => {
-            members::only(&object, &["placement"])?;
-            if operation.entity_type != EntityType::Task {
-                return Err(Error::NoPlacement);
-            }
-            Ok(Payload::Move(placement(members::object(
-                &object,
-                "placement",
-            )?)?))
-        }
         OpKind::Conflict => {
             members::only(&object, &["kind", "parents", "targets", "metadata"])?;
             Ok(Payload::Conflict(conflict(&object, operation.entity)?))
         }
         OpKind::Resolve => {
             members::only(&object, &["parents", "targets", "value"])?;
-            Ok(Payload::Resolve(resolve(
-                &object,
-                operation.entity,
-                &operation.entity_type,
-            )?))
+            Ok(Payload::Resolve(resolve(&object, operation.entity)?))
         }
     }
 }
@@ -107,7 +92,12 @@ fn placement(object: &Object) -> Result<Placement, Error> {
 }
 
 fn conflict(object: &Object, own: Option<EntityId>) -> Result<Conflict, Error> {
-    let kind: TypeName = members::parsed(object, "kind", "a conflict kind")?;
+    if members::string(object, "kind")? != "concurrent" {
+        return Err(Error::WrongForm {
+            member: "kind",
+            expected: "`concurrent`",
+        });
+    }
     let parents = members::set::<OpId>(object, "parents", "a non-empty set of IDs")?;
     if parents.is_empty() {
         return Err(Error::WrongForm {
@@ -116,41 +106,34 @@ fn conflict(object: &Object, own: Option<EntityId>) -> Result<Conflict, Error> {
         });
     }
     let targets = targets(object)?;
-    let metadata = members::object(object, "metadata")?;
-    let kind = match kind.as_str() {
-        "concurrent" => {
-            members::only(metadata, &["base"])?;
-            let [target] = targets.as_slice() else {
-                return Err(Error::WrongForm {
-                    member: "targets",
-                    expected: "exactly one target",
-                });
-            };
-            check_own_entity(target.entity, own)?;
-            ConflictKind::Concurrent {
-                base: members::parsed(metadata, "base", "an ID")?,
-            }
-        }
-        "rule" => ConflictKind::Rule {
-            rule: members::string(metadata, "rule")?.to_owned(),
-        },
-        _ => ConflictKind::Other {
-            kind,
-            metadata: metadata.clone(),
-        },
+    let [target] = targets.as_slice() else {
+        return Err(Error::WrongForm {
+            member: "targets",
+            expected: "exactly one target",
+        });
     };
+    check_own_entity(target.entity, own)?;
+    let part = match &target.part {
+        Part::Field(name) => ConflictPart::Field(name.clone()),
+        Part::Body => ConflictPart::Body,
+        Part::Relation(_) => {
+            return Err(Error::WrongForm {
+                member: "targets",
+                expected: "a field or the body",
+            });
+        }
+    };
+    let metadata = members::object(object, "metadata")?;
+    members::only(metadata, &["base"])?;
+    let base = members::parsed(metadata, "base", "an ID")?;
     Ok(Conflict {
-        kind,
         parents,
-        targets,
+        base,
+        part,
     })
 }
 
-fn resolve(
-    object: &Object,
-    own: Option<EntityId>,
-    entity_type: &EntityType,
-) -> Result<Resolve, Error> {
+fn resolve(object: &Object, own: Option<EntityId>) -> Result<Resolve, Error> {
     let parents = members::set(object, "parents", "a set of IDs")?;
     let mut targets = targets(object)?;
     let resolution = match object.get("value") {
@@ -165,7 +148,7 @@ fn resolve(
             check_own_entity(entity, own)?;
             Resolution::Sets {
                 entity,
-                assignment: assignment(part, value, entity_type)?,
+                assignment: assignment(part, value)?,
             }
         }
     };
@@ -188,7 +171,7 @@ fn check_own_entity(target: EntityId, own: Option<EntityId>) -> Result<(), Error
 
 /// The value that a resolve gives to `part`, which must suit the part
 /// (storage spec 4.10).
-fn assignment(part: Part, value: &Value, entity_type: &EntityType) -> Result<Assignment, Error> {
+fn assignment(part: Part, value: &Value) -> Result<Assignment, Error> {
     let wrong = |expected| Error::WrongForm {
         member: "value",
         expected,
@@ -205,12 +188,6 @@ fn assignment(part: Part, value: &Value, entity_type: &EntityType) -> Result<Ass
             held: *held,
         },
         (Part::Relation(_), _) => return Err(wrong("true or false")),
-        (Part::Placement, _) if *entity_type != EntityType::Task => {
-            return Err(Error::NoPlacement);
-        }
-        (Part::Placement, value) => {
-            Assignment::Placement(placement(members::object_value(value, "value")?)?)
-        }
     })
 }
 

@@ -25,4 +25,14 @@ pub enum Error {
     ResolvesNoConflict { operation: OpId, resolved: OpId },
     #[error("Conflict {conflict} names an unknown change, {named}")]
     NamesUnknownOperation { conflict: OpId, named: OpId },
+    #[error("Change {named} doesn't set the part named by conflict {conflict}")]
+    DoesNotSetConflictPart { conflict: OpId, named: OpId },
+    #[error("Conflict {0} has fewer than two sides that differ from its base")]
+    TooFewConflictSides(OpId),
+    #[error("Couldn't read a value named by conflict {conflict}")]
+    ConflictValue {
+        conflict: OpId,
+        #[source]
+        source: trail_jcs::Error,
+    },
 }

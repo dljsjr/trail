@@ -9,11 +9,10 @@ use crate::scene::{Scene, conflict_of, id, payload, sorted};
 #[test]
 fn a_part_whose_writes_are_ordered_has_one_head() {
     let mut scene = Scene::new();
-    let noted = scene.review_conflict(2, &[]);
     let a = scene.status(2, r#""doing""#, &[]);
     let b = scene.status(3, r#""done""#, &[a]);
 
-    assert_eq!(scene.merge(&[noted], &[a, b]).unwrap(), []);
+    assert_eq!(scene.merge(&[a], &[b]).unwrap(), []);
 }
 
 #[test]
@@ -118,31 +117,23 @@ fn a_relation_that_one_side_adds_and_the_other_removes_never_conflicts() {
 }
 
 #[test]
-fn the_body_and_the_placement_conflict_like_fields() {
+fn the_body_conflicts_like_a_field() {
     let mut scene = Scene::new();
     let body = |scene: &mut Scene, text: &str| {
         scene.write(2, OpKind::SetBody, &format!(r#"{{"body":"{text}"}}"#), &[])
     };
-    let place = |scene: &mut Scene, kind: &str| {
-        let payload = format!(
-            r#"{{"placement":{{"kind":"{kind}","parent":null,"project":"{}"}}}}"#,
-            id(1)
-        );
-        scene.write(2, OpKind::Move, &payload, &[])
-    };
     let (a, b) = (body(&mut scene, "a"), body(&mut scene, "b"));
-    let (c, d) = (place(&mut scene, "BUG"), place(&mut scene, "SPIKE"));
 
-    let appended = scene.merge(&[a, c], &[b, d]).unwrap();
+    let appended = scene.merge(&[a], &[b]).unwrap();
 
     let targets: Vec<Part> = appended
         .iter()
         .map(|record| match payload(record) {
-            Payload::Conflict(conflict) => conflict.targets[0].part.clone(),
+            Payload::Conflict(conflict) => Part::from(&conflict.part),
             other => panic!("not a conflict: {other:?}"),
         })
         .collect();
-    assert_eq!(targets, [Part::Body, Part::Placement]);
+    assert_eq!(targets, [Part::Body]);
 }
 
 #[test]

@@ -8,8 +8,6 @@ pub enum Error {
     ForbiddenMember(&'static str),
     #[error("The change data has unexpected key `{}`", .0.escape_debug())]
     UnknownMember(String),
-    #[error("Only a task can have a project or a parent")]
-    NoPlacement,
     #[error("Key `{member}` in the change data isn't {expected}")]
     WrongForm {
         member: &'static str,

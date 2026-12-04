@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use trail_id::{EntityId, OpId};
 use trail_op::{EntityType, OpKind, Record};
-use trail_payload::{ConflictKind, Payload, decode};
+use trail_payload::{Payload, decode};
 
-use crate::{Entry, Error};
+use crate::{Entry, Error, ObservedConflict};
 
 /// The operations of one entity in log order, `(lamport, id)` (storage spec
 /// 7.1), and valid by spec 7.2.
@@ -13,6 +13,7 @@ pub struct Log {
     entity: EntityId,
     entity_type: EntityType,
     entries: Vec<Entry>,
+    conflicts: Vec<ObservedConflict>,
 }
 
 impl Log {
@@ -46,11 +47,12 @@ impl Log {
             }
             entries.push(entry(record)?);
         }
-        check_references(&entries)?;
+        let conflicts = check_references(&entries)?;
         Ok(Log {
             entity,
             entity_type,
             entries,
+            conflicts,
         })
     }
 
@@ -66,6 +68,10 @@ impl Log {
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
+
+    pub fn conflicts(&self) -> &[ObservedConflict] {
+        &self.conflicts
+    }
 }
 
 fn entry(record: Record) -> Result<Entry, Error> {
@@ -76,41 +82,28 @@ fn entry(record: Record) -> Result<Entry, Error> {
     Ok(Entry { record, payload })
 }
 
-/// Spec 7.2 rules 7 and 8: what `resolves`, and the parents and base of a
-/// concurrent conflict, name must be in the log.
-fn check_references(entries: &[Entry]) -> Result<(), Error> {
-    let ids: BTreeSet<OpId> = entries.iter().map(|entry| entry.record().id()).collect();
-    let conflicts: BTreeSet<OpId> = entries
+fn check_references(entries: &[Entry]) -> Result<Vec<ObservedConflict>, Error> {
+    let by_id: BTreeMap<OpId, &Entry> = entries
         .iter()
-        .filter(|entry| entry.record().operation().kind == OpKind::Conflict)
-        .map(|entry| entry.record().id())
+        .map(|entry| (entry.record().id(), entry))
         .collect();
+    let mut conflicts = Vec::new();
     for entry in entries {
         let operation = entry.record().id();
-        if let Some(&resolved) = entry
-            .record()
-            .resolves()
-            .iter()
-            .find(|resolved| !conflicts.contains(resolved))
-        {
-            return Err(Error::ResolvesNoConflict {
-                operation,
-                resolved,
-            });
+        for &resolved in entry.record().resolves() {
+            if !by_id
+                .get(&resolved)
+                .is_some_and(|entry| matches!(entry.payload(), Payload::Conflict(_)))
+            {
+                return Err(Error::ResolvesNoConflict {
+                    operation,
+                    resolved,
+                });
+            }
         }
-        if let Payload::Conflict(conflict) = entry.payload()
-            && let ConflictKind::Concurrent { base } = &conflict.kind
-            && let Some(&named) = conflict
-                .parents
-                .iter()
-                .chain([base])
-                .find(|named| !ids.contains(named))
-        {
-            return Err(Error::NamesUnknownOperation {
-                conflict: operation,
-                named,
-            });
+        if let Payload::Conflict(conflict) = entry.payload() {
+            conflicts.push(ObservedConflict::read(conflict, operation, &by_id)?);
         }
     }
-    Ok(())
+    Ok(conflicts)
 }

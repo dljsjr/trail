@@ -1,12 +1,12 @@
 use trail_backend_gix::CommitMeta;
 use trail_commands::{
-    Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Session, Set, TargetPart, TaskView,
+    Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Session, Set, TaskView,
 };
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
-use trail_payload::ConflictKind;
+use trail_payload::ConflictPart;
 use trail_schema::Schema;
 use trail_store::{NewOperation, Store};
 use trail_task::{Changes, Draft};
@@ -159,29 +159,43 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
     let id = created.id;
     let task = created.key.parse().unwrap();
     let base = session.task_history(&task).unwrap()[0].id;
+    append(
+        &repo,
+        &created,
+        1,
+        Source::Command,
+        &[
+            (OpKind::SetField, r#"{"field":"priority","value":"HIGH"}"#),
+            (OpKind::SetField, r#"{"field":"priority","value":"LOW"}"#),
+        ],
+    );
+    let history = session.task_history(&task).unwrap();
+    let mut parents = [history[1].id, history[2].id];
+    parents.sort();
+    let [left, right] = parents;
     let target = format!(r#"{{"entity":"{id}","part":"field:priority"}}"#);
     let conflict = merge_record(
         id,
         OpKind::Conflict,
-        2,
+        4,
         vec![],
         &format!(
-            r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{base}"],"targets":[{target}]}}"#
+            r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{left}","{right}"],"targets":[{target}]}}"#
         ),
     );
     let resolve = merge_record(
         id,
         OpKind::Resolve,
-        3,
+        5,
         vec![conflict.id()],
-        &format!(r#"{{"parents":["{base}"],"targets":[{target}],"value":"LOW"}}"#),
+        &format!(r#"{{"parents":["{left}","{right}"],"targets":[{target}],"value":"LOW"}}"#),
     );
     append_records(|| repo.open(), &[conflict.clone(), resolve]);
 
     let changes = session.task_history(&task).unwrap();
 
-    let [_, found, resolved] = &changes[..] else {
-        panic!("expected three changes: {changes:?}");
+    let [_, _, _, found, resolved] = &changes[..] else {
+        panic!("expected five changes: {changes:?}");
     };
     for (change, op) in [(found, "conflict"), (resolved, "resolve")] {
         assert_eq!(change.op, op);
@@ -190,16 +204,13 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
     }
     assert_eq!(
         detail(found),
-        &Detail::Conflict {
-            kind: ConflictKind::Concurrent { base },
-            targets: vec![ConflictTarget {
-                task: Label {
-                    id,
-                    name: Some(created.key.clone()),
-                },
-                part: TargetPart::Field("priority".parse().unwrap()),
-            }],
-        }
+        &Detail::Conflict(ConflictTarget {
+            task: Label {
+                id,
+                name: Some(created.key.clone())
+            },
+            part: ConflictPart::Field("priority".parse().unwrap()),
+        })
     );
     assert_eq!(found.resolves, []);
     assert_eq!(sets(resolved), [field("priority", "LOW")]);
@@ -228,18 +239,13 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
 }
 
 #[test]
-fn names_the_parts_that_body_relation_and_placement_changes_set() {
+fn names_the_parts_that_body_and_relation_changes_set() {
     let repo = GixFixture::new();
     let mut session = session(&repo);
     let app: ProjectKey = "APP".parse().unwrap();
     let peer = session.task_create(&app, None, draft("Peer")).unwrap();
     let created = session.task_create(&app, None, draft("First")).unwrap();
-    let project = created.project.clone().unwrap();
     let relation = format!(r#"{{"peer":"{}","relation":"depends_on"}}"#, peer.id);
-    let placement = format!(
-        r#"{{"placement":{{"kind":"SUBTASK","parent":"{}","project":"{}"}}}}"#,
-        peer.id, project.id
-    );
     append(
         &repo,
         &created,
@@ -250,7 +256,6 @@ fn names_the_parts_that_body_relation_and_placement_changes_set() {
             (OpKind::SetField, r#"{"field":"priority","value":null}"#),
             (OpKind::AddRelation, &relation),
             (OpKind::RemoveRelation, &relation),
-            (OpKind::Move, &placement),
         ],
     );
 
@@ -273,11 +278,6 @@ fn names_the_parts_that_body_relation_and_placement_changes_set() {
         },
         relation(true),
         relation(false),
-        Set::Placement {
-            project,
-            kind: "SUBTASK".into(),
-            parent: Some(peer.clone()),
-        },
     ];
     let set: Vec<_> = changes[1..].iter().flat_map(sets).cloned().collect();
     assert_eq!(set, expected);
@@ -313,79 +313,4 @@ fn keeps_each_source_as_stored_and_the_log_order_whatever_the_clock_said() {
         .map(|change| (envelope(change).source.as_str(), envelope(change).time))
         .collect();
     assert_eq!(stored, [("manual_edit", 2), ("command", 1)]);
-}
-
-#[test]
-fn names_every_part_a_conflict_targets_and_lets_a_resolve_close_it_without_a_value() {
-    let repo = GixFixture::new();
-    let mut session = session(&repo);
-    let app: ProjectKey = "APP".parse().unwrap();
-    let other = session.task_create(&app, None, draft("Other")).unwrap();
-    let created = session.task_create(&app, None, draft("First")).unwrap();
-    let (id, peer) = (created.id, other.id);
-    let target =
-        |entity: EntityId, part: &str| format!(r#"{{"entity":"{entity}","part":"{part}"}}"#);
-    let mut targets = [
-        target(id, "body"),
-        target(id, "placement"),
-        target(id, &format!("relation:related:{peer}")),
-        target(peer, "field:status"),
-    ];
-    targets.sort();
-    let targets = targets.join(",");
-    let base = session.task_history(&created.key.parse().unwrap()).unwrap()[0].id;
-    let conflict = merge_record(
-        id,
-        OpKind::Conflict,
-        2,
-        vec![],
-        &format!(
-            r#"{{"kind":"rule","metadata":{{"rule":"open_subtask_of_closed_parent"}},"parents":["{base}"],"targets":[{targets}]}}"#
-        ),
-    );
-    let close = merge_record(
-        id,
-        OpKind::Resolve,
-        3,
-        vec![conflict.id()],
-        &format!(r#"{{"parents":[],"targets":[{targets}]}}"#),
-    );
-    append_records(|| repo.open(), &[conflict, close]);
-
-    let changes = session.task_history(&created.key.parse().unwrap()).unwrap();
-
-    let Detail::Conflict { kind, targets } = detail(&changes[1]) else {
-        panic!("expected a conflict: {:?}", changes[1]);
-    };
-    assert_eq!(
-        *kind,
-        ConflictKind::Rule {
-            rule: "open_subtask_of_closed_parent".into()
-        }
-    );
-    let label = |task: &TaskView| Label {
-        id: task.id,
-        name: Some(task.key.clone()),
-    };
-    let mut named: Vec<_> = targets
-        .iter()
-        .map(|target| (target.task.clone(), target.part.clone()))
-        .collect();
-    named.sort_by_key(|(task, part)| (task.id, format!("{part:?}")));
-    let mut expected = vec![
-        (label(&created), TargetPart::Body),
-        (label(&created), TargetPart::Placement),
-        (
-            label(&created),
-            TargetPart::Relation {
-                relation: "related".parse().unwrap(),
-                peer: label(&other),
-            },
-        ),
-        (label(&other), TargetPart::Field("status".parse().unwrap())),
-    ];
-    expected.sort_by_key(|(task, part)| (task.id, format!("{part:?}")));
-    assert_eq!(named, expected);
-    assert_eq!(sets(&changes[2]), []);
-    assert_eq!(changes[2].resolves, [changes[1].id]);
 }

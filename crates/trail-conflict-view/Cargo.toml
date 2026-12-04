@@ -14,9 +14,8 @@ layer = "core"
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-log = { path = "../trail-log" }
-trail-name-grammar = { path = "../trail-name-grammar" }
 trail-payload = { path = "../trail-payload" }
-trail-projection = { path = "../trail-projection" }
 
 [dev-dependencies]
+trail-projection = { path = "../trail-projection" }
 trail-op = { path = "../trail-op" }

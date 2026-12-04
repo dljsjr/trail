@@ -52,7 +52,7 @@ fn a_change_with_bad_data_names_the_change() {
     let a = id('0');
     let error = Error::InvalidPayload {
         operation: a,
-        source: trail_payload::Error::NoPlacement,
+        source: trail_payload::Error::MissingMember("placement"),
     };
 
     assert_eq!(error.to_string(), format!("Change {a} has invalid data"));

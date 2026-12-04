@@ -1,12 +1,10 @@
 use serde_json::{Value, json};
-use trail_commands::{
-    Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Set, TargetPart,
-};
+use trail_commands::{Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Set};
 use trail_id::OpId;
 use trail_jcs::Value as Stored;
 use trail_op::Source;
 use trail_output::Format;
-use trail_payload::ConflictKind;
+use trail_payload::ConflictPart;
 
 use crate::{TASK_ID, USER_ID, id};
 
@@ -91,11 +89,6 @@ fn hand_edit() -> Change {
                 peer: task_label("APP-gh23"),
                 held: false,
             },
-            Set::Placement {
-                project: user("APP"),
-                kind: "TASK".into(),
-                parent: None,
-            },
         ]),
     )
 }
@@ -139,9 +132,6 @@ fn changes_in_json_name_what_they_set_as_task_show_names_it() {
                     "body": "",
                     "depends_on": {"added": "APP-ef01"},
                     "related": {"removed": "APP-gh23"},
-                    "project": "APP",
-                    "kind": "TASK",
-                    "parent": null,
                 },
                 "conflict": null,
                 "resolves": [],
@@ -156,28 +146,10 @@ fn merge_conflict() -> Change {
         "conflict",
         Source::Merge,
         None,
-        Detail::Conflict {
-            kind: ConflictKind::Rule {
-                rule: "open_subtask_of_closed_parent".into(),
-            },
-            targets: vec![
-                ConflictTarget {
-                    task: task_label("APP-abcd"),
-                    part: TargetPart::Placement,
-                },
-                ConflictTarget {
-                    task: task_label("APP-ef01"),
-                    part: TargetPart::Field("status".parse().unwrap()),
-                },
-                ConflictTarget {
-                    task: task_label("APP-abcd"),
-                    part: TargetPart::Relation {
-                        relation: "related".parse().unwrap(),
-                        peer: task_label("APP-gh23"),
-                    },
-                },
-            ],
-        },
+        Detail::Conflict(ConflictTarget {
+            task: task_label("APP-abcd"),
+            part: ConflictPart::Field("priority".parse().unwrap()),
+        }),
     )
 }
 
@@ -203,13 +175,8 @@ fn a_merges_conflict_and_resolve_in_json_have_no_author() {
     assert_eq!(
         output[0]["conflict"],
         json!({
-            "kind": "rule",
-            "rule": "open_subtask_of_closed_parent",
-            "targets": [
-                {"task": "APP-abcd", "part": "placement"},
-                {"task": "APP-ef01", "part": "field:status"},
-                {"task": "APP-abcd", "part": format!("relation:related:{TASK_ID}"), "peer": "APP-gh23"},
-            ],
+            "kind": "concurrent",
+            "targets": [{"task": "APP-abcd", "part": "field:priority"}],
         })
     );
     assert_eq!(output[1]["set"], json!({"priority": "LOW"}));
@@ -239,43 +206,25 @@ fn changes_in_text_say_when_from_where_and_by_whom_then_what_they_set() {
   priority: (none)
   body: (none)
   Added depends_on APP-ef01
-  Removed related APP-gh23
-  project: APP
-  kind: TASK
-  parent: (none)"
+  Removed related APP-gh23"
         )
     );
 }
 
 #[test]
 fn a_merge_in_text_names_the_conflict_and_counts_what_it_resolves() {
-    let concurrent = change(
-        "conflict",
-        Source::Merge,
-        None,
-        Detail::Conflict {
-            kind: ConflictKind::Concurrent { base: op_id() },
-            targets: vec![ConflictTarget {
-                task: task_label("APP-abcd"),
-                part: TargetPart::Field("priority".parse().unwrap()),
-            }],
-        },
-    );
     let both = Change {
         resolves: vec![op_id(), op_id()],
         ..merge_resolve()
     };
 
-    let output = Format::Text.history(&[concurrent, merge_conflict(), merge_resolve(), both]);
+    let output = Format::Text.history(&[merge_conflict(), merge_resolve(), both]);
 
     assert_eq!(
         output,
         "\
 2026-11-30T00:53:20.123Z  merge
   Recorded a conflict: APP-abcd priority
-
-2026-11-30T00:53:20.123Z  merge
-  Recorded a conflict (rule open_subtask_of_closed_parent): APP-abcd placement, APP-ef01 status, APP-abcd related APP-gh23
 
 2026-11-30T00:53:20.123Z  merge
   priority: LOW

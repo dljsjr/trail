@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use trail_file_format::{BlockLabel, BlockPart, Entry, NoteLabel, ParsedFile};
-use trail_id::{EntityId, OpId};
+use trail_file_format::{BlockPart, Entry, ParsedFile};
+use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, InvalidTaskRef, ResolveError};
 use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationType};
@@ -82,7 +82,6 @@ pub struct FileContext<'a> {
 pub struct ImportPlan {
     pub assignments: Vec<Assignment>,
     pub replacements: Vec<Assignment>,
-    pub removed_notes: Vec<OpId>,
 }
 
 pub fn compare(
@@ -91,15 +90,10 @@ pub fn compare(
     tip: &ParsedFile,
     context: &FileContext<'_>,
 ) -> Result<ImportPlan, EditRefusal> {
-    let BlockChanges {
-        replaced,
-        removed_notes,
-    } = block_changes(edited, base)?;
+    let replaced = replaced_blocks(edited, base)?;
     match context.kind {
         FileKind::Task => {
-            if replaced.contains(&BlockPart::Placement)
-                || changed(placement(edited), placement(base), placement(tip))
-            {
+            if changed(placement(edited), placement(base), placement(tip)) {
                 return Err(EditRefusal::Placement);
             }
         }
@@ -129,10 +123,7 @@ pub fn compare(
         }
     }
 
-    let mut plan = ImportPlan {
-        removed_notes: removed_notes.into_iter().collect(),
-        ..Default::default()
-    };
+    let mut plan = ImportPlan::default();
     for (name, entry) in edited.frontmatter.iter() {
         let Entry::Value(value) = entry else { continue };
         let key = name.as_str();
@@ -233,48 +224,32 @@ pub fn compare(
 }
 
 fn has_part(file: &ParsedFile, part: &BlockPart) -> bool {
-    file.blocks
-        .iter()
-        .any(|block| matches!(&block.label, BlockLabel::Part(found) if found == part))
+    file.blocks.iter().any(|block| &block.part == part)
 }
 
-#[derive(Default)]
-struct BlockChanges<'a> {
-    replaced: BTreeSet<&'a BlockPart>,
-    removed_notes: BTreeSet<OpId>,
-}
-
-fn block_changes<'a>(
+fn replaced_blocks<'a>(
     edited: &ParsedFile,
     base: &'a ParsedFile,
-) -> Result<BlockChanges<'a>, EditRefusal> {
+) -> Result<BTreeSet<&'a BlockPart>, EditRefusal> {
     let mut kept = BTreeSet::new();
     for block in &edited.blocks {
-        if !kept.insert(&block.label) || !base.blocks.contains(block) {
+        if !kept.insert(&block.part) || !base.blocks.contains(block) {
             return Err(EditRefusal::ConflictBlock);
         }
     }
-    let mut changes = BlockChanges::default();
+    let mut replaced = BTreeSet::new();
     for block in &base.blocks {
-        if kept.contains(&block.label) {
+        if kept.contains(&block.part) {
             continue;
         }
-        match &block.label {
-            BlockLabel::Part(part @ BlockPart::Field(name)) => {
-                if !matches!(edited.frontmatter.get(name.as_str()), Some(Entry::Value(_))) {
-                    return Err(EditRefusal::MissingField(name.to_string()));
-                }
-                changes.replaced.insert(part);
-            }
-            BlockLabel::Part(part @ (BlockPart::Body | BlockPart::Placement)) => {
-                changes.replaced.insert(part);
-            }
-            BlockLabel::Note(NoteLabel::Rule { id, .. } | NoteLabel::Kind { id, .. }) => {
-                changes.removed_notes.insert(*id);
-            }
+        if let BlockPart::Field(name) = &block.part
+            && !matches!(edited.frontmatter.get(name.as_str()), Some(Entry::Value(_)))
+        {
+            return Err(EditRefusal::MissingField(name.to_string()));
         }
+        replaced.insert(&block.part);
     }
-    Ok(changes)
+    Ok(replaced)
 }
 
 fn placement(file: &ParsedFile) -> [Option<&Entry>; 3] {

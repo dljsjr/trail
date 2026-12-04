@@ -156,24 +156,15 @@ fn an_operation_that_sets_or_concurs_on_a_part_of_another_entity_is_rejected() {
 }
 
 #[test]
-fn a_resolve_without_a_value_and_a_rule_conflict_may_name_other_entities() {
+fn a_resolve_without_a_value_may_name_other_entities() {
     let create = create();
     let entity = entity_of(&create);
     let target = format!(r#"{{"entity":"{}","part":"body"}}"#, id(9));
-    let rule = encode(&operation(
-        OpKind::Conflict,
-        Some(entity),
-        2,
-        &format!(
-            r#"{{"kind":"rule","metadata":{{"rule":"r"}},"parents":["{}"],"targets":[{target}]}}"#,
-            id(8)
-        ),
-    ));
     let closes = encode(&operation(
         OpKind::Resolve,
         Some(entity),
         3,
         &format!(r#"{{"parents":[],"targets":[{target}]}}"#),
     ));
-    assert!(Log::new(EntityType::Task, [create, rule, closes]).is_ok());
+    assert!(Log::new(EntityType::Task, [create, closes]).is_ok());
 }

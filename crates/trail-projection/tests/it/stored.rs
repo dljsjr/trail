@@ -28,7 +28,11 @@ fn a_log_of_stored_records_projects_to_the_state_the_last_operation_leaves() {
         r#"{{"author":"{author}","entity":"{entity}","lamport":2,"nonce":"{}","op":"set_field","payload":{{"field":"status","value":"IN PROGRESS"}},"source":"command","ts":1795824100000,"type":"task","v":1}}"#,
         nonce()
     ));
-    let mut parents = [create.id().to_string(), started.id().to_string()];
+    let other = record(format!(
+        r#"{{"author":"{author}","entity":"{entity}","lamport":2,"nonce":"{}","op":"set_field","payload":{{"field":"status","value":"REVIEW"}},"source":"command","ts":1795824100000,"type":"task","v":1}}"#,
+        nonce()
+    ));
+    let mut parents = [other.id().to_string(), started.id().to_string()];
     parents.sort();
     let conflict = record(format!(
         r#"{{"entity":"{entity}","lamport":3,"op":"conflict","payload":{{"kind":"concurrent","metadata":{{"base":"{entity}"}},"parents":["{}","{}"],"targets":[{{"entity":"{entity}","part":"field:status"}}]}},"source":"merge","ts":1795900000000,"type":"task","v":1}}"#,
@@ -42,12 +46,21 @@ fn a_log_of_stored_records_projects_to_the_state_the_last_operation_leaves() {
 
     let open = Log::new(
         EntityType::Task,
-        [create.clone(), started.clone(), conflict.clone()],
+        [
+            create.clone(),
+            started.clone(),
+            other.clone(),
+            conflict.clone(),
+        ],
     )
     .unwrap();
     assert_eq!(project(&open).open_conflicts.len(), 1);
 
-    let log = Log::new(EntityType::Task, [resolution, conflict, started, create]).unwrap();
+    let log = Log::new(
+        EntityType::Task,
+        [resolution, conflict, started, other, create],
+    )
+    .unwrap();
     let projection = project(&log);
     assert_eq!(
         projection.fields.get(&"status".parse().unwrap()),

@@ -8,11 +8,19 @@ use crate::support::{concurrent_conflict, create, encode, entity_of, id, operati
 fn an_operation_may_resolve_a_conflict_of_the_log() {
     let create = create();
     let entity = entity_of(&create);
-    let conflict = concurrent_conflict(entity, 2, create.id(), create.id());
-    let mut resolver = operation(OpKind::SetBody, Some(entity), 3, r#"{"body":"x"}"#);
+    let left = set_body(entity, 2, "left");
+    let right = set_body(entity, 2, "right");
+    let conflict = observation(entity, &[left.id(), right.id()], create.id());
+    let mut resolver = operation(OpKind::SetBody, Some(entity), 7, r#"{"body":"x"}"#);
     resolver.resolves = vec![conflict.id()];
 
-    assert!(Log::new(EntityType::Task, [create, conflict, encode(&resolver)]).is_ok());
+    assert!(
+        Log::new(
+            EntityType::Task,
+            [create, left, right, conflict, encode(&resolver)]
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -33,6 +41,82 @@ fn an_operation_that_resolves_something_that_is_not_a_conflict_is_rejected() {
                 operation: resolver.id(),
                 resolved
             })
+        );
+    }
+}
+
+fn observation(entity: trail_id::EntityId, parents: &[OpId], base: OpId) -> trail_op::Record {
+    let mut parents = parents.to_vec();
+    parents.sort();
+    let parents = parents
+        .iter()
+        .map(|id| format!("\"{id}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    encode(&operation(
+        OpKind::Conflict,
+        Some(entity),
+        6,
+        &format!(
+            r#"{{"kind":"concurrent","parents":[{parents}],"targets":[{{"entity":"{entity}","part":"body"}}],"metadata":{{"base":"{base}"}}}}"#
+        ),
+    ))
+}
+
+#[test]
+fn a_conflict_is_corrupt_if_its_parent_or_base_does_not_set_its_part() {
+    let create = create();
+    let entity = entity_of(&create);
+    let left = set_body(entity, 2, "left");
+    let right = set_body(entity, 2, "right");
+    let unrelated = encode(&operation(
+        OpKind::SetField,
+        Some(entity),
+        3,
+        r#"{"field":"title","value":"Different"}"#,
+    ));
+    for (parents, base) in [
+        ([left.id(), right.id()], unrelated.id()),
+        ([left.id(), unrelated.id()], create.id()),
+    ] {
+        let conflict = observation(entity, &parents, base);
+        assert!(
+            Log::new(
+                EntityType::Task,
+                [
+                    create.clone(),
+                    left.clone(),
+                    right.clone(),
+                    unrelated.clone(),
+                    conflict
+                ]
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn a_conflict_needs_at_least_two_distinct_values_different_from_its_base() {
+    let create = create();
+    let entity = entity_of(&create);
+    let left = set_body(entity, 2, "left");
+    let again = set_body(entity, 3, "left");
+    let empty = set_body(entity, 2, "");
+    for parents in [[left.id(), again.id()], [left.id(), empty.id()]] {
+        let conflict = observation(entity, &parents, create.id());
+        assert!(
+            Log::new(
+                EntityType::Task,
+                [
+                    create.clone(),
+                    left.clone(),
+                    again.clone(),
+                    empty.clone(),
+                    conflict
+                ]
+            )
+            .is_err()
         );
     }
 }

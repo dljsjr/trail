@@ -1,11 +1,10 @@
-use trail_conflict_view::{ConflictView, Note, NoteKind, conflicts};
+use trail_conflict_view::{ConflictSides, ConflictView, conflicts};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_op::{OpKind, Record};
-use trail_payload::PartValue;
 use trail_projection::project;
 
-use crate::support::{PROJECT, create, log, record, target};
+use crate::support::{create, log, record, target};
 
 fn setter(item: EntityId, lamport: u64, value: &str) -> Record {
     record(
@@ -43,81 +42,8 @@ fn observation(
     )
 }
 
-fn text(value: &str) -> PartValue {
-    PartValue::Field(Value::String(value.to_owned()))
-}
-
-#[test]
-fn a_concurrent_conflict_on_an_unshown_part_is_a_note() {
-    let first = create();
-    let item = first.entity();
-    let relation = record(
-        Some(item),
-        OpKind::AddRelation,
-        2,
-        &format!(r#"{{"relation":"related","peer":"{PROJECT}"}}"#),
-        vec![],
-    );
-    let conflict = observation(
-        item,
-        3,
-        &format!("relation:related:{PROJECT}"),
-        first.id(),
-        &[&relation],
-    );
-    let expected = ConflictView::Note(Note {
-        id: conflict.id(),
-        kind: NoteKind::Concurrent,
-    });
-    let log = log([first, relation, conflict]);
-
-    assert_eq!(
-        conflicts(&log, &project(&log).open_conflicts)[&item],
-        [expected]
-    );
-}
-
-#[test]
-fn a_recorded_conflict_without_two_distinct_nonbase_values_is_a_note() {
-    let first = create();
-    let item = first.entity();
-    let one = setter(item, 2, r#""HIGH""#);
-    let equal = setter(item, 3, r#""HIGH""#);
-    let conflict = observation(item, 4, "field:priority", first.id(), &[&one, &equal]);
-    let expected = ConflictView::Note(Note {
-        id: conflict.id(),
-        kind: NoteKind::Concurrent,
-    });
-    let log = log([first, one, equal, conflict]);
-
-    assert_eq!(
-        conflicts(&log, &project(&log).open_conflicts)[&item],
-        [expected]
-    );
-}
-
-#[test]
-fn a_named_change_that_does_not_set_the_part_is_a_note() {
-    let first = create();
-    let item = first.entity();
-    let wrong = record(
-        Some(item),
-        OpKind::SetBody,
-        2,
-        r#"{"body":"Wrong part"}"#,
-        vec![],
-    );
-    let conflict = observation(item, 3, "field:priority", first.id(), &[&wrong]);
-    let expected = ConflictView::Note(Note {
-        id: conflict.id(),
-        kind: NoteKind::Concurrent,
-    });
-    let log = log([first, wrong, conflict]);
-
-    assert_eq!(
-        conflicts(&log, &project(&log).open_conflicts)[&item],
-        [expected]
-    );
+fn text(value: &str) -> Value {
+    Value::String(value.to_owned())
 }
 
 #[test]
@@ -145,19 +71,21 @@ fn one_block_unites_observations_against_their_own_bases_and_uses_the_newest_bas
     );
     let mut ids = [early.id(), late.id()];
     ids.sort();
-    let expected = [ConflictView::Concurrent {
-        part: "field:priority".parse().unwrap(),
-        ids: ids.to_vec(),
-        base: text("B"),
-        sides: vec![text("B"), text("Y"), text("Z")],
+    let expected = [ConflictView::Field {
+        name: "priority".parse().unwrap(),
+        values: ConflictSides {
+            ids: ids.to_vec(),
+            base: text("B"),
+            sides: vec![text("B"), text("Y"), text("Z")],
+        },
     }];
     let records = [
         first, early_base, late_base, side_y, side_b, side_z, early, late,
     ];
     for records in [records.to_vec(), records.into_iter().rev().collect()] {
         let log = log(records);
-        let view = conflicts(&log, &project(&log).open_conflicts);
-        assert_eq!(view[&item], expected);
+        let view = conflicts(&project(&log).open_conflicts);
+        assert_eq!(view, expected);
     }
 }
 
@@ -189,15 +117,17 @@ fn a_conflict_reads_its_named_values_skipping_base_equal_and_duplicate_parents()
 
     let id = conflict.id();
     let log = log([first, low, another_low, high, empty, conflict]);
-    let view = conflicts(&log, &project(&log).open_conflicts);
+    let view = conflicts(&project(&log).open_conflicts);
 
     assert_eq!(
-        view[&item],
-        [ConflictView::Concurrent {
-            part: "field:priority".parse().unwrap(),
-            ids: vec![id],
-            base: PartValue::Field(Value::Null),
-            sides: vec![text("HIGH"), text("LOW")],
+        view,
+        [ConflictView::Field {
+            name: "priority".parse().unwrap(),
+            values: ConflictSides {
+                ids: vec![id],
+                base: Value::Null,
+                sides: vec![text("HIGH"), text("LOW")]
+            },
         }]
     );
 }

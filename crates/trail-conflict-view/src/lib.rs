@@ -1,155 +1,99 @@
-//! Open conflicts as seen in a log (storage spec 4.8, 12.5, 13.5).
+//! Groups open observations by part for task files and command output.
 
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
-use trail_id::{EntityId, OpId};
-use trail_jcs::{Value, canonicalize};
-use trail_log::{Entry, Log};
-use trail_name_grammar::TypeName;
-use trail_payload::{ConflictKind, Part, PartValue, Target};
-use trail_projection::OpenConflict;
+use trail_id::OpId;
+use trail_jcs::Value;
+use trail_log::{ConflictValues, ObservedConflict, Values};
+use trail_payload::FieldName;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConflictView {
-    Concurrent {
-        part: Part,
-        ids: Vec<OpId>,
-        base: PartValue,
-        sides: Vec<PartValue>,
+    Field {
+        name: FieldName,
+        values: ConflictSides<Value>,
     },
-    Note(Note),
+    Body(ConflictSides<String>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Note {
-    pub id: OpId,
-    pub kind: NoteKind,
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConflictSides<T> {
+    pub ids: Vec<OpId>,
+    pub base: T,
+    pub sides: Vec<T>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NoteKind {
-    Rule(String),
-    Other(TypeName),
-    Concurrent,
+impl<T> ConflictSides<T> {
+    pub fn map<U>(self, mut show: impl FnMut(T) -> U) -> ConflictSides<U> {
+        ConflictSides {
+            ids: self.ids,
+            base: show(self.base),
+            sides: self.sides.into_iter().map(show).collect(),
+        }
+    }
 }
 
-/// Groups `open` from the projection of `log` by the entities they target.
-pub fn conflicts(log: &Log, open: &[OpenConflict]) -> BTreeMap<EntityId, Vec<ConflictView>> {
-    let mut views = BTreeMap::new();
-    let mut groups: BTreeMap<Part, Group> = BTreeMap::new();
-    let mut by_id: Option<BTreeMap<OpId, &Entry>> = None;
+pub fn conflicts(open: &[ObservedConflict]) -> Vec<ConflictView> {
+    let mut fields = BTreeMap::new();
+    let mut body: Option<Group<String>> = None;
     for conflict in open {
-        let kind = match &conflict.conflict.kind {
-            ConflictKind::Rule { rule } => NoteKind::Rule(rule.clone()),
-            ConflictKind::Other { kind, .. } => NoteKind::Other(kind.clone()),
-            ConflictKind::Concurrent { base } => {
-                let part = &conflict.conflict.targets[0].part;
-                if matches!(part, Part::Relation(_)) {
-                    add_note(&mut views, conflict, NoteKind::Concurrent);
-                    continue;
+        match &conflict.values {
+            ConflictValues::Field { name, values } => match fields.entry(name) {
+                btree_map::Entry::Vacant(slot) => {
+                    slot.insert(Group::new(conflict, values));
                 }
-                let entries = by_id.get_or_insert_with(|| {
-                    log.entries()
-                        .iter()
-                        .map(|entry| (entry.record().id(), entry))
-                        .collect()
-                });
-                let Some(observation) = Group::observe(entries, conflict, *base, part) else {
-                    add_note(&mut views, conflict, NoteKind::Concurrent);
-                    continue;
-                };
-                match groups.entry(part.clone()) {
-                    btree_map::Entry::Vacant(slot) => {
-                        slot.insert(observation);
-                    }
-                    btree_map::Entry::Occupied(mut slot) => slot.get_mut().merge(observation),
-                }
-                continue;
-            }
-        };
-        add_note(&mut views, conflict, kind);
+                btree_map::Entry::Occupied(mut slot) => slot.get_mut().add(conflict, values),
+            },
+            ConflictValues::Body(values) => match &mut body {
+                Some(group) => group.add(conflict, values),
+                None => body = Some(Group::new(conflict, values)),
+            },
+        }
     }
-    if !groups.is_empty() {
-        views
-            .entry(log.entity())
-            .or_default()
-            .extend(
-                groups
-                    .into_iter()
-                    .map(|(part, group)| ConflictView::Concurrent {
-                        part,
-                        ids: group.ids.into_iter().collect(),
-                        base: group.base,
-                        sides: group.sides.into_values().collect(),
-                    }),
-            );
-    }
-    views
+    fields
+        .into_iter()
+        .map(|(name, group)| ConflictView::Field {
+            name: name.clone(),
+            values: group.finish(),
+        })
+        .chain(body.map(|group| ConflictView::Body(group.finish())))
+        .collect()
 }
 
-struct Group {
+struct Group<T> {
     ids: BTreeSet<OpId>,
     base_rank: (u64, OpId),
-    base: PartValue,
-    sides: BTreeMap<Vec<u8>, PartValue>,
+    values: Values<T>,
 }
 
-impl Group {
-    fn observe(
-        entries: &BTreeMap<OpId, &Entry>,
-        conflict: &OpenConflict,
-        base: OpId,
-        part: &Part,
-    ) -> Option<Self> {
-        let value = |id| entries.get(id)?.payload().value_for(part);
-        let base_value = value(&base)?;
-        let base_bytes = bytes(&base_value);
-        let mut sides = BTreeMap::new();
-        for id in &conflict.conflict.parents {
-            let value = value(id)?;
-            let bytes = bytes(&value);
-            if bytes != base_bytes {
-                sides.insert(bytes, value);
-            }
-        }
-        (sides.len() >= 2).then(|| Self {
+impl<T: Clone> Group<T> {
+    fn new(conflict: &ObservedConflict, values: &Values<T>) -> Self {
+        Self {
             ids: BTreeSet::from([conflict.id]),
-            base_rank: (entries[&base].record().lamport(), base),
-            base: base_value,
-            sides,
-        })
-    }
-
-    fn merge(&mut self, other: Self) {
-        if other.base_rank > self.base_rank {
-            self.base_rank = other.base_rank;
-            self.base = other.base;
+            base_rank: conflict.base_rank,
+            values: values.clone(),
         }
-        self.ids.extend(other.ids);
-        self.sides.extend(other.sides);
     }
-}
 
-fn bytes(value: &PartValue) -> Vec<u8> {
-    canonicalize(&Value::from(value.clone())).expect("a decoded part value fits in an operation")
-}
+    fn add(&mut self, conflict: &ObservedConflict, values: &Values<T>) {
+        self.ids.insert(conflict.id);
+        if conflict.base_rank > self.base_rank {
+            self.base_rank = conflict.base_rank;
+            self.values.base = values.base.clone();
+        }
+        self.values.sides.extend(
+            values
+                .sides
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
+    }
 
-fn add_note(
-    views: &mut BTreeMap<EntityId, Vec<ConflictView>>,
-    conflict: &OpenConflict,
-    kind: NoteKind,
-) {
-    let note = ConflictView::Note(Note {
-        id: conflict.id,
-        kind,
-    });
-    let entities: BTreeSet<_> = conflict
-        .conflict
-        .targets
-        .iter()
-        .map(|Target { entity, .. }| *entity)
-        .collect();
-    for entity in entities {
-        views.entry(entity).or_default().push(note.clone());
+    fn finish(self) -> ConflictSides<T> {
+        ConflictSides {
+            ids: self.ids.into_iter().collect(),
+            base: self.values.base,
+            sides: self.values.sides.into_values().collect(),
+        }
     }
 }

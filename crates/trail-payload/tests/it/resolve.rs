@@ -1,9 +1,7 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{
-    Assignment, Error, Part, Payload, Placement, Relation, Resolution, Resolve, Target,
-};
+use trail_payload::{Assignment, Error, Part, Payload, Relation, Resolution, Resolve, Target};
 
 use crate::support::{decoded, id, payload};
 
@@ -73,7 +71,6 @@ fn a_merge_made_resolve_names_the_heads_it_observed() {
 #[test]
 fn a_resolve_with_a_value_sets_the_one_part_it_targets() {
     let peer = id(5);
-    let placement = format!(r#"{{"kind":"TASK","parent":null,"project":"{}"}}"#, id(2));
     for (part, value, expected) in [
         (
             "field:status",
@@ -102,15 +99,6 @@ fn a_resolve_with_a_value_sets_the_one_part_it_targets() {
                 },
                 held: false,
             },
-        ),
-        (
-            "placement",
-            &placement,
-            Assignment::Placement(Placement {
-                kind: "TASK".to_owned(),
-                parent: None,
-                project: id(2).parse().unwrap(),
-            }),
         ),
     ] {
         let resolved = resolve(EntityType::Task, &json("", &[target(part)], Some(value)));
@@ -145,12 +133,6 @@ fn a_value_that_does_not_suit_the_part_is_corrupt() {
             r#""true""#,
             wrong("value", "true or false"),
         ),
-        ("placement", "1", wrong("value", "an object")),
-        (
-            "placement",
-            r#"{"kind":"TASK"}"#,
-            Err(Error::MissingMember("parent")),
-        ),
     ] {
         assert_eq!(
             decoded(
@@ -162,19 +144,6 @@ fn a_value_that_does_not_suit_the_part_is_corrupt() {
             "{part}"
         );
     }
-}
-
-#[test]
-fn a_resolve_with_a_placement_value_on_an_entity_that_is_not_a_task_is_corrupt() {
-    let placement = format!(r#"{{"kind":"TASK","parent":null,"project":"{}"}}"#, id(2));
-    assert_eq!(
-        decoded(
-            EntityType::Project,
-            OpKind::Resolve,
-            &json("", &[target("placement")], Some(&placement))
-        ),
-        Err(Error::NoPlacement)
-    );
 }
 
 #[test]

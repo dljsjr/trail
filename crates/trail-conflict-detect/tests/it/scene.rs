@@ -10,7 +10,7 @@ use trail_log::Log;
 use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
-use trail_payload::{Conflict, ConflictKind, Payload, decode};
+use trail_payload::{Conflict, Payload, decode};
 
 /// A 52-symbol id that is the same for the same `n`.
 pub fn id(n: u8) -> String {
@@ -86,30 +86,6 @@ impl Scene {
         id
     }
 
-    /// A conflict of a kind that no merge makes, on the status.
-    pub fn review_conflict(&mut self, lamport: u64, saw: &[OpId]) -> OpId {
-        let payload = format!(
-            r#"{{"kind":"review","parents":["{}"],"targets":[{{"entity":"{}","part":"field:status"}}],"metadata":{{}}}}"#,
-            self.create,
-            self.entity()
-        );
-        self.write(lamport, OpKind::Conflict, &payload, saw)
-    }
-
-    /// A status write by a later revision of the format.
-    /// A resolve that a writer wrote to close `conflicts`.
-    pub fn resolve(
-        &mut self,
-        lamport: u64,
-        payload: &str,
-        conflicts: &[OpId],
-        saw: &[OpId],
-    ) -> OpId {
-        let mut operation = operation(Some(self.entity()), OpKind::Resolve, lamport, payload);
-        operation.resolves = sorted(conflicts);
-        self.add(operation.encode().unwrap(), saw)
-    }
-
     pub fn log(&self) -> Log {
         Log::new(EntityType::Task, self.records.clone()).unwrap()
     }
@@ -147,13 +123,7 @@ pub fn record(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &st
 pub fn conflict_of(appended: &[Record]) -> (Vec<OpId>, OpId) {
     let payloads: Vec<Payload> = appended.iter().map(payload).collect();
     match payloads.as_slice() {
-        [
-            Payload::Conflict(Conflict {
-                kind: ConflictKind::Concurrent { base },
-                parents,
-                ..
-            }),
-        ] => (parents.clone(), *base),
+        [Payload::Conflict(Conflict { base, parents, .. })] => (parents.clone(), *base),
         other => panic!("not one concurrent conflict: {other:?}"),
     }
 }

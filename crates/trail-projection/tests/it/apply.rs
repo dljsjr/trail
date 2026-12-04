@@ -2,7 +2,7 @@ use trail_jcs::Value;
 use trail_op::OpKind;
 use trail_payload::{Placement, Relation};
 
-use crate::support::{Build, Op, create_op, entity_id, id, placement_json};
+use crate::support::{Build, Op, create_op, entity_id, id};
 
 fn text(text: &str) -> Value {
     Value::String(text.to_owned())
@@ -132,25 +132,6 @@ fn adding_a_held_relation_or_removing_one_that_is_not_held_changes_nothing() {
     build.add(Op::new(OpKind::AddRelation, 3, &relation_json(4)));
     build.add(Op::new(OpKind::AddRelation, 4, &relation_json(4)));
     assert_eq!(build.project().relations.len(), 1);
-}
-
-#[test]
-fn move_replaces_the_whole_placement() {
-    let mut build = Build::new(create_op("First", None));
-    build.add(Op::new(
-        OpKind::Move,
-        2,
-        &format!(r#"{{"placement":{}}}"#, placement_json("SUBTASK", Some(3))),
-    ));
-
-    assert_eq!(
-        build.project().placement,
-        Some(Placement {
-            kind: "SUBTASK".to_owned(),
-            parent: Some(entity_id(3)),
-            project: entity_id(2)
-        })
-    );
 }
 
 #[test]

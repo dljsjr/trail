@@ -35,7 +35,6 @@ pub enum OpKind {
     SetBody,
     AddRelation,
     RemoveRelation,
-    Move,
     Conflict,
     Resolve,
 }
@@ -48,7 +47,6 @@ impl OpKind {
             OpKind::SetBody => "set_body",
             OpKind::AddRelation => "add_relation",
             OpKind::RemoveRelation => "remove_relation",
-            OpKind::Move => "move",
             OpKind::Conflict => "conflict",
             OpKind::Resolve => "resolve",
         }
@@ -61,7 +59,6 @@ impl OpKind {
             OpKind::SetBody,
             OpKind::AddRelation,
             OpKind::RemoveRelation,
-            OpKind::Move,
             OpKind::Conflict,
             OpKind::Resolve,
         ]

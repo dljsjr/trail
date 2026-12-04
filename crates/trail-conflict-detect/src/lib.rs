@@ -8,7 +8,7 @@ use trail_log::{Entry, Log};
 use trail_op::{CanonicalObject, OpKind, Operation, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{
-    Assignment, ConflictKind, Part, PartValue, Payload, Resolution, Resolve, Target,
+    Assignment, Conflict, ConflictPart, Part, PartValue, Payload, Resolution, Resolve, Target,
     encode_concurrent_conflict, encode_resolve,
 };
 use trail_projection::{Projection, project};
@@ -19,6 +19,8 @@ pub enum Error {
     Causality(#[from] NotIntroduced),
     #[error("No change comes before every side of `{part}` in item {entity}")]
     NoBase { entity: EntityId, part: Part },
+    #[error("A relation in item {0} has more than one non-base value")]
+    RelationConflict(EntityId),
     #[error(transparent)]
     Encode(#[from] trail_op::Error),
 }
@@ -50,7 +52,10 @@ fn touched(merged: &Log, ids: &BTreeSet<OpId>) -> BTreeSet<Part> {
         }
         let payload = entry.payload();
         let targets = match payload {
-            Payload::Conflict(conflict) => &conflict.targets,
+            Payload::Conflict(conflict) => {
+                parts.insert(Part::from(&conflict.part));
+                continue;
+            }
             Payload::Resolve(Resolve {
                 resolution: Resolution::Closes(targets),
                 ..
@@ -119,7 +124,19 @@ fn observe(
                 value = Some(side.assignment());
             }
             [_, _, ..] => {
-                let payload = encode_concurrent_conflict(&target, &ids, base.entry.record().id())?;
+                let part = match part {
+                    Part::Field(name) => ConflictPart::Field(name.clone()),
+                    Part::Body => ConflictPart::Body,
+                    Part::Relation(_) => return Err(Error::RelationConflict(target.entity)),
+                };
+                let payload = encode_concurrent_conflict(
+                    target.entity,
+                    &Conflict {
+                        part,
+                        parents: ids.clone(),
+                        base: base.entry.record().id(),
+                    },
+                )?;
                 appended.extend(merge_made(
                     merged,
                     OpKind::Conflict,
@@ -187,14 +204,12 @@ fn stale<'log>(
     };
     let mut stale = Vec::new();
     'conflicts: for open in &projection.open_conflicts {
-        let conflict = &open.conflict;
-        let concurrent = matches!(conflict.kind, ConflictKind::Concurrent { .. });
-        if !concurrent || conflict.targets != std::slice::from_ref(target) {
+        if !open.targets(&target.part) {
             continue;
         }
-        for &parent in &conflict.parents {
+        for &parent in &open.parents {
             for head in heads {
-                if !conflict.parents.contains(&head.entry.record().id())
+                if !open.parents.contains(&head.entry.record().id())
                     && causality.precedes(entry(parent).record(), head.entry.record())?
                 {
                     stale.push(entry(open.id));

@@ -2,18 +2,18 @@ use std::collections::BTreeMap;
 
 use trail_file_format::ParsedFile;
 use trail_hand_edits::{FileContext, FileKeys, FileKind, IdentityKey};
-use trail_id::{EntityId, OpId};
+use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
 use trail_op::EntityType;
-use trail_payload::{Assignment, RelationType, Target};
+use trail_payload::{Assignment, RelationType};
 use trail_schema::Schema;
 
 use crate::{
     CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
     TaskFiles,
     state::{State, text},
-    write::{EntityEdits, LockedSession, open_conflicts_for},
+    write::{LockedSession, open_conflicts_for},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -32,67 +32,23 @@ pub enum FileRefusal {
     LateEdit,
 }
 
-type EditsByEntity = BTreeMap<EntityId, EntityEdits>;
+type EditsByEntity = BTreeMap<EntityId, Vec<Assignment>>;
 
 #[derive(Default)]
 pub(crate) struct Edits {
-    pub identities: EditsByEntity,
     pub projects: EditsByEntity,
     pub tasks: EditsByEntity,
 }
 
 impl Edits {
     pub fn is_empty(&self) -> bool {
-        self.identities.is_empty() && self.projects.is_empty() && self.tasks.is_empty()
-    }
-
-    fn target(&mut self, ty: EntityType, entity: EntityId) -> &mut EntityEdits {
-        match ty {
-            EntityType::Project => &mut self.projects,
-            EntityType::Task => &mut self.tasks,
-            EntityType::Identity => &mut self.identities,
-        }
-        .entry(entity)
-        .or_default()
+        self.projects.is_empty() && self.tasks.is_empty()
     }
 }
 
 struct FileEdit {
-    ty: EntityType,
+    kind: FileKind,
     assignments: Vec<Assignment>,
-    notes: Vec<NoteResolution>,
-}
-
-struct NoteResolution {
-    id: OpId,
-    ty: EntityType,
-    home: EntityId,
-    targets: Vec<Target>,
-}
-
-fn open_note(state: &State, id: OpId) -> Result<Option<NoteResolution>, FileRefusal> {
-    for (ty, entities) in [
-        (EntityType::Task, &state.tasks),
-        (EntityType::Project, &state.projects),
-        (EntityType::Identity, &state.identities),
-    ] {
-        for (&home, entity) in entities {
-            if let Some(open) = entity
-                .projection
-                .open_conflicts
-                .iter()
-                .find(|open| open.id == id)
-            {
-                return Ok(Some(NoteResolution {
-                    id,
-                    ty,
-                    home,
-                    targets: open.conflict.targets.clone(),
-                }));
-            }
-        }
-    }
-    Ok(None)
 }
 
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
@@ -153,19 +109,13 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let mut checked = Vec::new();
         for (file, result) in plans {
             let refusal = match result {
-                Ok(FileEdit {
-                    ty,
-                    assignments,
-                    notes,
-                }) => {
+                Ok(FileEdit { kind, assignments }) => {
                     if !assignments.is_empty() {
-                        edits.target(ty, file.entity).assignments = assignments;
-                    }
-                    for note in notes {
-                        edits
-                            .target(note.ty, note.home)
-                            .notes
-                            .insert(note.id, note.targets);
+                        let group = match kind {
+                            FileKind::Task => &mut edits.tasks,
+                            FileKind::Project => &mut edits.projects,
+                        };
+                        group.insert(file.entity, assignments);
                     }
                     None
                 }
@@ -297,16 +247,7 @@ fn compare_file(
     {
         assignments.insert(0, Assignment::Field { field, value });
     }
-    let notes = plan
-        .removed_notes
-        .into_iter()
-        .filter_map(|id| open_note(tip, id).transpose())
-        .collect::<Result<_, _>>()?;
-    Ok(FileEdit {
-        ty,
-        assignments,
-        notes,
-    })
+    Ok(FileEdit { kind, assignments })
 }
 
 fn contents_of(contents: &FilesByPath, entity: EntityId) -> Option<&FileContents> {

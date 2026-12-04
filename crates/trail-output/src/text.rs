@@ -1,10 +1,10 @@
 use trail_commands::{
-    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Detail, Envelope,
-    FieldValue, Label, ProjectView, Set, SyncReport, TargetPart, TaskView,
+    Change, ConflictSides, ConflictTarget, ConflictView, Detail, Envelope, FieldValue, Label,
+    ProjectView, Set, SyncReport, TaskView,
 };
 use trail_jcs::Value;
 use trail_layout::RemoteName;
-use trail_payload::ConflictKind;
+use trail_payload::ConflictPart;
 use trail_schema::RelationType;
 
 use crate::{field, json, relations};
@@ -103,26 +103,6 @@ fn shown_conflict(view: &ConflictView) -> Vec<String> {
     match view {
         ConflictView::Field { name, values } => sides(name.as_str(), values, field_value),
         ConflictView::Body(values) => sides("Body", values, |value| Some(value.clone())),
-        ConflictView::Placement(values) => sides("Placement", values, |value| {
-            let lines = [
-                member("Project", Some(&value.project.full())),
-                member("Kind", Some(&value.kind)),
-                member("Parent", value.parent.as_ref().map(Label::full).as_deref()),
-            ]
-            .concat();
-            Some(lines.join("\n"))
-        }),
-        ConflictView::Note(note) => {
-            let id = note.id;
-            let line = match &note.kind {
-                ConflictNoteKind::Rule(name) => format!("Rule `{}` ({id})", name.escape_debug()),
-                ConflictNoteKind::Other(kind) => format!("Kind `{kind}` ({id})"),
-                ConflictNoteKind::Concurrent => {
-                    format!("Trail can't show the values in conflict {id}")
-                }
-            };
-            vec![line]
-        }
     }
 }
 
@@ -190,36 +170,16 @@ fn effects(detail: &Detail) -> Vec<String> {
             .chain(sets.iter().flat_map(set))
             .collect(),
         Detail::Sets(sets) => sets.iter().flat_map(set).collect(),
-        Detail::Conflict { kind, targets } => vec![conflict(kind, targets)],
+        Detail::Conflict(target) => vec![conflict(target)],
     }
 }
 
-fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> String {
-    let kind = match kind {
-        ConflictKind::Concurrent { .. } => String::new(),
-        ConflictKind::Rule { rule } => format!(" (rule {rule})"),
-        ConflictKind::Other { kind, .. } => format!(" (kind {})", kind.as_str()),
+fn conflict(target: &ConflictTarget) -> String {
+    let part = match &target.part {
+        ConflictPart::Field(name) => name.as_str(),
+        ConflictPart::Body => "body",
     };
-    let targets: Vec<String> = targets
-        .iter()
-        .map(|ConflictTarget { task, part }| {
-            let target = format!("{} {}", task.full(), part_label(part));
-            match part {
-                TargetPart::Relation { peer, .. } => format!("{target} {}", peer.full()),
-                _ => target,
-            }
-        })
-        .collect();
-    format!("Recorded a conflict{kind}: {}", targets.join(", "))
-}
-
-fn part_label(part: &TargetPart) -> &str {
-    match part {
-        TargetPart::Field(name) => name.as_str(),
-        TargetPart::Body => "body",
-        TargetPart::Placement => "placement",
-        TargetPart::Relation { relation, .. } => relation.as_str(),
-    }
+    format!("Recorded a conflict: {} {part}", target.task.full())
 }
 
 fn heading(envelope: &Envelope) -> String {

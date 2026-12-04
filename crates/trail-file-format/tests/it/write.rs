@@ -1,4 +1,4 @@
-use trail_file_format::{ConflictBlock, Error, FilePlacement, NoteLabel, ProjectFile, TaskFile};
+use trail_file_format::{ConflictBlock, Error, ProjectFile, TaskFile};
 use trail_jcs::Value;
 use trail_payload::{FieldName, RelationType};
 
@@ -113,73 +113,6 @@ Last
 }
 
 #[test]
-fn a_note_goes_after_the_times_and_before_relation_lists() {
-    let id = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
-    let file = TaskFile {
-        relations: vec![(relation("related"), vec!["APP-abcd".to_owned()])],
-        conflicts: vec![ConflictBlock::Note {
-            label: NoteLabel::Kind {
-                kind: "upcoming".parse().unwrap(),
-                id: id.parse().unwrap(),
-            },
-            text: "======= ordinary text".to_owned(),
-        }],
-        ..task()
-    };
-    let text = file.write().unwrap();
-    assert!(text.contains(&format!(
-        "\
-updated_at: 2026-11-28T12:00:00.000Z
-<<<<<<<< conflict note upcoming {id}
-======= ordinary text
->>>>>>>> conflict note upcoming {id} ends
-related:
-"
-    )));
-}
-
-#[test]
-fn a_placement_block_replaces_project_kind_and_parent_with_one_block() {
-    let placement = |project: &str, kind: &str, parent: Option<&str>| FilePlacement {
-        project: project.to_owned(),
-        kind: kind.to_owned(),
-        parent: parent.map(str::to_owned),
-    };
-    let file = TaskFile {
-        project: "LIVE".to_owned(),
-        kind: "SUBTASK".to_owned(),
-        parent: Some("LIVE-0123".to_owned()),
-        fields: vec![(field("status"), text("IN PROGRESS"))],
-        conflicts: vec![ConflictBlock::Placement {
-            base: placement("APP", "TASK", None),
-            sides: vec![
-                placement("APP", "BUG", None),
-                placement("WEB", "SUBTASK", Some("WEB-0000")),
-            ],
-        }],
-        ..task()
-    };
-    assert!(file.write().unwrap().starts_with(
-        "\
----
-title: Import progress indicator
-<<<<<<< conflict placement: side 1 of 2
-project: APP
-kind: BUG
-||||||| base
-project: APP
-kind: TASK
-=======
-project: WEB
-kind: SUBTASK
-parent: WEB-0000
->>>>>>> conflict placement: side 2 of 2
-status: IN PROGRESS
-"
-    ));
-}
-
-#[test]
 fn a_task_file_matches_the_spec_example() {
     let file = TaskFile {
         fields: vec![
@@ -286,8 +219,7 @@ fn times_are_written_in_utc_to_the_millisecond() {
 }
 
 #[test]
-fn a_project_file_has_conflicted_fields_before_the_times_and_rule_notes_after() {
-    let id = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
+fn a_project_file_has_conflicted_fields_before_the_times() {
     let file = ProjectFile {
         fields: vec![
             (field("key"), text("APP")),
@@ -296,26 +228,16 @@ fn a_project_file_has_conflicted_fields_before_the_times_and_rule_notes_after() 
         created_at_ms: NOVEMBER_27,
         updated_at_ms: NOVEMBER_28_NOON,
         body: String::new(),
-        conflicts: vec![
-            ConflictBlock::Field {
-                name: field("name"),
-                base: text("Original name"),
-                sides: vec![text("First name"), text("Second name")],
-            },
-            ConflictBlock::Note {
-                label: NoteLabel::Rule {
-                    name: "New rule\nsecond line".to_owned(),
-                    id: id.parse().unwrap(),
-                },
-                text: "Note.".to_owned(),
-            },
-        ],
+        conflicts: vec![ConflictBlock::Field {
+            name: field("name"),
+            base: text("Original name"),
+            sides: vec![text("First name"), text("Second name")],
+        }],
     };
     let text = file.write().unwrap();
     assert_eq!(
         text,
-        format!(
-            r#"---
+        r#"---
 key: APP
 <<<<<<< conflict field name: side 1 of 2
 name: First name
@@ -326,15 +248,11 @@ name: Second name
 >>>>>>> conflict field name: side 2 of 2
 created_at: 2026-11-27T00:00:00.000Z
 updated_at: 2026-11-28T12:00:00.000Z
-<<<<<<< conflict rule "New rule\nsecond line" {id}
-Note.
->>>>>>> conflict rule "New rule\nsecond line" {id} ends
 ---
 "#
-        )
     );
     let parsed = crate::parse(&text, &[]).unwrap();
-    assert_eq!(parsed.blocks.len(), 2);
+    assert_eq!(parsed.blocks.len(), 1);
 }
 
 #[test]

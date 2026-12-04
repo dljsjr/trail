@@ -18,11 +18,14 @@ fn a_conflict_that_names_a_part_touches_it() {
     let mut scene = Scene::new();
     let a = scene.status(2, r#""doing""#, &[]);
     let b = scene.status(2, r#""done""#, &[]);
-    let noted = scene.review_conflict(3, &[a]);
+    let recorded = scene.merge(&[a], &[b]).unwrap().remove(0);
+    let observed = scene.add(recorded, &[a, b]);
+    let c = scene.status(2, r#""review""#, &[]);
 
-    let appended = scene.merge(&[a, noted], &[b]).unwrap();
-    let only_noted = scene.merge(&[noted], &[b]).unwrap();
+    let appended = scene.merge(&[observed], &[c]).unwrap();
 
     assert_eq!(appended.len(), 1);
-    assert_eq!(only_noted, appended);
+    let (parents, base) = crate::scene::conflict_of(&appended);
+    assert_eq!(parents, crate::scene::sorted(&[a, b, c]));
+    assert_eq!(base, scene.create);
 }

@@ -2,7 +2,7 @@ use trail_name_grammar::Name;
 use trail_payload::RelationType;
 
 use crate::{
-    BlockLabel, BlockPart, Entry, Error, Frontmatter, ParsedBlock, ParsedFile, ValueError, block,
+    BlockPart, Entry, Error, Frontmatter, ParsedBlock, ParsedFile, ValueError, block,
     lines::{Line, Lines},
     scalar,
 };
@@ -53,7 +53,7 @@ fn parse_body(
         }
         let block = block::read(first, &mut lines)
             .ok_or(Error::MalformedConflict { line: first.number })??;
-        if block.label != BlockLabel::Part(BlockPart::Body) || !lines.remaining.is_empty() {
+        if block.part != BlockPart::Body || !lines.remaining.is_empty() {
             return Err(misplaced());
         }
         blocks.push(block);
@@ -72,13 +72,16 @@ fn parse_frontmatter(
     let mut list_is_open = false;
     while let Some(line) = lines.next() {
         if line.text == "---" {
-            let keys = blocks.iter().flat_map(|block| block.label.keys());
+            let keys = blocks.iter().filter_map(|block| match &block.part {
+                BlockPart::Field(name) => Some(name.as_str()),
+                BlockPart::Body => None,
+            });
             return Ok((Frontmatter::new(entries, keys)?, blocks));
         }
         let (text, line_number) = (line.text, line.number);
         if let Some(block) = block::read(line, lines) {
             let block = block?;
-            if block.label == BlockLabel::Part(BlockPart::Body) {
+            if block.part == BlockPart::Body {
                 return Err(Error::MisplacedConflict { line: line.number });
             }
             blocks.push(block);

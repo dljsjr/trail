@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_id::{EntityId, OpId};
-use trail_jcs::{Object, Value};
-use trail_name_grammar::TypeName;
+use trail_jcs::Value;
 
 use crate::{FieldName, RelationType};
 
@@ -13,7 +12,6 @@ pub enum Payload {
     SetBody(String),
     AddRelation(Relation),
     RemoveRelation(Relation),
-    Move(Placement),
     Conflict(Conflict),
     Resolve(Resolve),
 }
@@ -35,19 +33,7 @@ impl From<PartValue> for Value {
             PartValue::Field(value) => value,
             PartValue::Body(body) => Value::String(body),
             PartValue::Relation(held) => Value::Bool(held),
-            PartValue::Placement(placement) => placement.into(),
         }
-    }
-}
-
-impl Create {
-    fn value_for(&self, part: &Part) -> Option<PartValue> {
-        Some(match part {
-            Part::Field(field) => PartValue::field(self.fields.get(field)),
-            Part::Body => PartValue::Body(self.body.clone()),
-            Part::Relation(_) => PartValue::Relation(false),
-            Part::Placement => PartValue::Placement(self.placement.clone()?),
-        })
     }
 }
 
@@ -73,7 +59,6 @@ pub enum Part {
     Field(FieldName),
     Body,
     Relation(Relation),
-    Placement,
 }
 
 /// What a part holds (storage spec 4.8). A field without a value holds `null`.
@@ -82,7 +67,6 @@ pub enum PartValue {
     Field(Value),
     Body(String),
     Relation(bool),
-    Placement(Placement),
 }
 
 impl PartValue {
@@ -92,7 +76,7 @@ impl PartValue {
     }
 }
 
-/// A part of an entity, named by a conflict or a resolve.
+/// A part of an entity, named by a resolve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub entity: EntityId,
@@ -105,7 +89,6 @@ pub enum Assignment {
     Field { field: FieldName, value: Value },
     Body(String),
     Relation { relation: Relation, held: bool },
-    Placement(Placement),
 }
 
 impl Assignment {
@@ -114,7 +97,6 @@ impl Assignment {
             Assignment::Field { field, .. } => Part::Field(field.clone()),
             Assignment::Body(_) => Part::Body,
             Assignment::Relation { relation, .. } => Part::Relation(relation.clone()),
-            Assignment::Placement(_) => Part::Placement,
         }
     }
 }
@@ -125,7 +107,6 @@ impl From<Assignment> for PartValue {
             Assignment::Field { value, .. } => PartValue::Field(value),
             Assignment::Body(body) => PartValue::Body(body),
             Assignment::Relation { held, .. } => PartValue::Relation(held),
-            Assignment::Placement(placement) => PartValue::Placement(placement),
         }
     }
 }
@@ -133,16 +114,24 @@ impl From<Assignment> for PartValue {
 /// A recorded disagreement (storage spec 4.9). It changes no part.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conflict {
-    pub kind: ConflictKind,
     pub parents: Vec<OpId>,
-    pub targets: Vec<Target>,
+    pub base: OpId,
+    pub part: ConflictPart,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum ConflictKind {
-    Concurrent { base: OpId },
-    Rule { rule: String },
-    Other { kind: TypeName, metadata: Object },
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConflictPart {
+    Field(FieldName),
+    Body,
+}
+
+impl From<&ConflictPart> for Part {
+    fn from(part: &ConflictPart) -> Self {
+        match part {
+            ConflictPart::Field(name) => Self::Field(name.clone()),
+            ConflictPart::Body => Self::Body,
+        }
+    }
 }
 
 /// The payload of a `resolve` (storage spec 4.10).
@@ -164,15 +153,43 @@ pub enum Resolution {
 }
 
 impl Payload {
+    pub fn field_value(&self, name: &FieldName) -> Option<Value> {
+        match self {
+            Payload::Create(create) => {
+                Some(create.fields.get(name).cloned().unwrap_or(Value::Null))
+            }
+            _ => match self.assignment()? {
+                Assignment::Field { field, value } if field == *name => Some(value),
+                _ => None,
+            },
+        }
+    }
+
+    pub fn body_value(&self) -> Option<String> {
+        match self {
+            Payload::Create(create) => Some(create.body.clone()),
+            _ => match self.assignment()? {
+                Assignment::Body(body) => Some(body),
+                _ => None,
+            },
+        }
+    }
+
     /// The value that this payload gives `part`, if it sets it. A `create`
     /// sets every part that its type has to its initial value.
     pub fn value_for(&self, part: &Part) -> Option<PartValue> {
-        match self {
-            Payload::Create(create) => create.value_for(part),
-            _ => self
-                .assignment()
-                .filter(|assignment| assignment.part() == *part)
-                .map(PartValue::from),
+        match part {
+            Part::Field(name) => self.field_value(name).map(PartValue::Field),
+            Part::Body => self.body_value().map(PartValue::Body),
+            Part::Relation(wanted) => match self {
+                Payload::Create(_) => Some(PartValue::Relation(false)),
+                _ => match self.assignment()? {
+                    Assignment::Relation { relation, held } if relation == *wanted => {
+                        Some(PartValue::Relation(held))
+                    }
+                    _ => None,
+                },
+            },
         }
     }
 
@@ -194,7 +211,6 @@ impl Payload {
                 relation: relation.clone(),
                 held: false,
             }),
-            Payload::Move(placement) => Some(Assignment::Placement(placement.clone())),
             Payload::Resolve(Resolve {
                 resolution: Resolution::Sets { assignment, .. },
                 ..

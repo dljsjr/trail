@@ -31,10 +31,9 @@ fn an_observation_that_the_log_already_holds_is_not_appended_again() {
     let a = scene.status(2, r#""doing""#, &[]);
     let b = scene.status(2, r#""done""#, &[]);
     let observed = scene.merge(&[a], &[b]).unwrap().remove(0);
-    let conflict = scene.add(observed, &[a, b]);
-    let noted = scene.review_conflict(3, &[a]);
+    scene.add(observed, &[a, b]);
 
-    let appended = scene.merge(&[conflict], &[noted]).unwrap();
+    let appended = scene.merge(&[a], &[b]).unwrap();
 
     assert_eq!(appended, []);
 }

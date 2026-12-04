@@ -1,8 +1,7 @@
 use std::fmt;
 
-use trail_id::OpId;
 use trail_jcs::Value;
-use trail_name_grammar::{Name, TypeName};
+use trail_name_grammar::Name;
 use trail_payload::FieldName;
 
 use crate::{
@@ -18,7 +17,6 @@ pub(crate) const MARKERS: &str = "<|=>+-";
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BlockPart {
     Field(FieldName),
-    Placement,
     Body,
 }
 
@@ -27,77 +25,22 @@ impl fmt::Display for BlockPart {
         match self {
             Self::Field(name) if name.as_str() == "title" => f.write_str("title"),
             Self::Field(name) => write!(f, "field {name}"),
-            Self::Placement => f.write_str("placement"),
             Self::Body => f.write_str("body"),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum BlockLabel {
-    Part(BlockPart),
-    Note(NoteLabel),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum NoteLabel {
-    Rule { name: String, id: OpId },
-    Kind { kind: TypeName, id: OpId },
-}
-
-impl fmt::Display for NoteLabel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Rule { name, id }
-                if name.starts_with('"') || name.chars().any(char::is_control) =>
-            {
-                write!(f, "rule {} {id}", scalar::json_string(name))
-            }
-            Self::Rule { name, id } => write!(f, "rule {name} {id}"),
-            Self::Kind { kind, id } => write!(f, "note {kind} {id}"),
-        }
-    }
-}
-
-impl BlockLabel {
-    pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
-        match self {
-            Self::Part(BlockPart::Field(name)) => [Some(name.as_str()), None, None],
-            Self::Part(BlockPart::Placement) => ["project", "kind", "parent"].map(Some),
-            Self::Part(BlockPart::Body) | Self::Note(_) => [None, None, None],
-        }
-        .into_iter()
-        .flatten()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum BlockContent {
-    Sides {
-        base: BlockValue,
-        sides: Vec<BlockValue>,
-    },
-    Note,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum BlockValue {
     Field(Value),
-    Placement(FilePlacement),
     Body(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FilePlacement {
-    pub project: String,
-    pub kind: String,
-    pub parent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedBlock {
-    pub label: BlockLabel,
-    pub content: BlockContent,
+    pub part: BlockPart,
+    pub base: BlockValue,
+    pub sides: Vec<BlockValue>,
 }
 
 pub(crate) fn read(first: Line<'_>, lines: &mut Lines<'_>) -> Option<Result<ParsedBlock, Error>> {
@@ -110,14 +53,6 @@ fn read_block(first: Line<'_>, lines: &mut Lines<'_>, width: usize) -> Result<Pa
     let header = first.text[width..]
         .strip_prefix(" conflict ")
         .ok_or_else(bad)?;
-    if let Some(label) = read_note_label(header) {
-        let end = format!("{} conflict {header} ends", ">".repeat(width));
-        until(lines, &end, width).ok_or_else(bad)?;
-        return Ok(ParsedBlock {
-            label: BlockLabel::Note(label),
-            content: BlockContent::Note,
-        });
-    }
     let diff3_label = header.strip_suffix(": side 1 of 2");
     let title = diff3_label.unwrap_or(header);
     let part = read_part(title).ok_or_else(bad)?;
@@ -133,36 +68,7 @@ fn read_block(first: Line<'_>, lines: &mut Lines<'_>, width: usize) -> Result<Pa
         .into_iter()
         .map(|value| read_value(&part, value, first.number))
         .collect::<Result<_, _>>()?;
-    Ok(ParsedBlock {
-        label: BlockLabel::Part(part),
-        content: BlockContent::Sides { base, sides },
-    })
-}
-
-fn read_note_label(header: &str) -> Option<NoteLabel> {
-    let (label, id) = header.rsplit_once(' ')?;
-    if let Some(name) = label.strip_prefix("rule ") {
-        let name = if name.starts_with('"') {
-            let Value::String(name) = trail_jcs::parse(name.as_bytes()).ok()? else {
-                return None;
-            };
-            name
-        } else {
-            name.to_owned()
-        };
-        return Some(NoteLabel::Rule {
-            name,
-            id: id.parse().ok()?,
-        });
-    }
-    let kind = label.strip_prefix("note ")?;
-    if kind == "rule" {
-        return None;
-    }
-    Some(NoteLabel::Kind {
-        kind: kind.parse().ok()?,
-        id: id.parse().ok()?,
-    })
+    Ok(ParsedBlock { part, base, sides })
 }
 
 struct SideLines<'a> {
@@ -206,7 +112,6 @@ fn read_snapshot<'a>(lines: &mut Lines<'a>, width: usize, title: &str) -> Option
 fn read_part(title: &str) -> Option<BlockPart> {
     let field = match title {
         "title" => "title",
-        "placement" => return Some(BlockPart::Placement),
         "body" => return Some(BlockPart::Body),
         "field title" => return None,
         _ => title.strip_prefix("field ")?,
@@ -229,28 +134,6 @@ fn read_value(part: &BlockPart, lines: Vec<Line<'_>>, opening: usize) -> Result<
             [(key, value)] if key == name.as_ref() => BlockValue::Field(value.clone()),
             _ => return Err(bad()),
         },
-        BlockPart::Placement => {
-            let (mut project, mut kind, mut parent) = (None, None, None);
-            for (key, value) in scalar_entries(lines)? {
-                let Value::String(text) = value else {
-                    return Err(bad());
-                };
-                let slot = match key.as_str() {
-                    "project" => &mut project,
-                    "kind" => &mut kind,
-                    "parent" => &mut parent,
-                    _ => return Err(bad()),
-                };
-                if slot.replace(text).is_some() {
-                    return Err(Error::DuplicateKey(key.to_string()));
-                }
-            }
-            BlockValue::Placement(FilePlacement {
-                project: project.ok_or_else(bad)?,
-                kind: kind.ok_or_else(bad)?,
-                parent,
-            })
-        }
     })
 }
 

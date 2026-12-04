@@ -17,46 +17,6 @@ priority: LOW
 >>>>>>> conflict field priority: side 2 of 2";
 
 #[test]
-fn a_removed_unknown_note_counts_beside_another_edit() {
-    let note = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
-    let base = task(
-        &format!(
-            "title: First\n<<<<<<< conflict note future_kind {note}\nNote text.\n>>>>>>> conflict note future_kind {note} ends"
-        ),
-        "",
-    );
-    let edited = task("title: Edited", "");
-    let tasks = DisplayKeys::new(&[], Default::default());
-    let keys = FileKeys {
-        tasks: &tasks,
-        identities: &[],
-    };
-
-    let result = trail_hand_edits::compare(
-        &edited,
-        &base,
-        &base,
-        &FileContext {
-            kind: FileKind::Task,
-            base: keys,
-            tip: keys,
-            schema: &Schema::format_1(),
-        },
-    )
-    .unwrap();
-
-    assert_eq!(result.removed_notes, [note.parse().unwrap()]);
-    assert!(result.replacements.is_empty());
-    assert_eq!(
-        result.assignments,
-        [Assignment::Field {
-            field: "title".parse().unwrap(),
-            value: Value::String("Edited".into())
-        }]
-    );
-}
-
-#[test]
 fn removing_a_field_block_without_a_plain_line_is_refused() {
     let base = task(PRIORITY, "");
     let edited = task("title: First", "");

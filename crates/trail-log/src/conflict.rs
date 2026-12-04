@@ -1,0 +1,118 @@
+use std::collections::BTreeMap;
+
+use trail_id::OpId;
+use trail_jcs::{Value, canonicalize};
+use trail_payload::{Conflict, ConflictPart, FieldName, Payload};
+
+use crate::{Entry, Error};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObservedConflict {
+    pub id: OpId,
+    pub parents: Vec<OpId>,
+    pub base_rank: (u64, OpId),
+    pub values: ConflictValues,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConflictValues {
+    Field {
+        name: FieldName,
+        values: Values<Value>,
+    },
+    Body(Values<String>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Values<T> {
+    pub base: T,
+    pub sides: BTreeMap<Vec<u8>, T>,
+}
+
+impl ObservedConflict {
+    pub(crate) fn read(
+        conflict: &Conflict,
+        id: OpId,
+        entries: &BTreeMap<OpId, &Entry>,
+    ) -> Result<Self, Error> {
+        let named = |named| {
+            entries
+                .get(&named)
+                .copied()
+                .ok_or(Error::NamesUnknownOperation {
+                    conflict: id,
+                    named,
+                })
+        };
+        let base = named(conflict.base)?;
+        let parents = conflict
+            .parents
+            .iter()
+            .map(|&id| named(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let values = match &conflict.part {
+            ConflictPart::Field(name) => ConflictValues::Field {
+                name: name.clone(),
+                values: values(
+                    id,
+                    base,
+                    &parents,
+                    |payload| payload.field_value(name),
+                    |value| value.clone(),
+                )?,
+            },
+            ConflictPart::Body => {
+                ConflictValues::Body(values(id, base, &parents, Payload::body_value, |body| {
+                    Value::String(body.clone())
+                })?)
+            }
+        };
+        Ok(Self {
+            id,
+            parents: conflict.parents.clone(),
+            base_rank: (base.record().lamport(), conflict.base),
+            values,
+        })
+    }
+
+    pub fn targets(&self, part: &trail_payload::Part) -> bool {
+        use trail_payload::Part;
+        match (&self.values, part) {
+            (ConflictValues::Field { name, .. }, Part::Field(field)) => name == field,
+            (ConflictValues::Body(_), Part::Body) => true,
+            _ => false,
+        }
+    }
+}
+
+fn values<T>(
+    conflict: OpId,
+    base: &Entry,
+    parents: &[&Entry],
+    value_of: impl Fn(&Payload) -> Option<T>,
+    json: impl Fn(&T) -> Value,
+) -> Result<Values<T>, Error> {
+    let value = |entry: &Entry| {
+        value_of(entry.payload()).ok_or_else(|| Error::DoesNotSetConflictPart {
+            conflict,
+            named: entry.record().id(),
+        })
+    };
+    let bytes = |value: &T| {
+        canonicalize(&json(value)).map_err(|source| Error::ConflictValue { conflict, source })
+    };
+    let base = value(base)?;
+    let base_bytes = bytes(&base)?;
+    let mut sides = BTreeMap::new();
+    for parent in parents {
+        let value = value(parent)?;
+        let bytes = bytes(&value)?;
+        if bytes != base_bytes {
+            sides.insert(bytes, value);
+        }
+    }
+    if sides.len() < 2 {
+        return Err(Error::TooFewConflictSides(conflict));
+    }
+    Ok(Values { base, sides })
+}

@@ -1,9 +1,7 @@
-use std::collections::BTreeMap;
-
 use trail_id::{EntityId, OpId};
 use trail_log::Log;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
-use trail_payload::{Assignment, Create, Part, Resolution, Resolve, Target};
+use trail_payload::{Assignment, Create, Part};
 use trail_schema::Schema;
 use trail_store::{Locked, NewOperation, RefObserver, Txn};
 
@@ -22,13 +20,7 @@ pub(crate) struct Command<'a> {
 
 pub(crate) enum Change<'a> {
     Create(Create),
-    Edit(&'a Entity, EntityEdits),
-}
-
-#[derive(Default)]
-pub(crate) struct EntityEdits {
-    pub assignments: Vec<Assignment>,
-    pub notes: BTreeMap<OpId, Vec<Target>>,
+    Edit(&'a Entity, Vec<Assignment>),
 }
 
 impl Change<'_> {
@@ -49,29 +41,15 @@ impl Change<'_> {
                     Vec::new(),
                 )],
             ),
-            Self::Edit(entity, edits) => {
-                let assignments = edits.assignments.into_iter().map(|assignment| {
+            Self::Edit(entity, assignments) => {
+                let assignments = assignments.into_iter().map(|assignment| {
                     let mut resolves: Vec<_> =
                         open_conflicts_for(entity, &assignment.part()).collect();
                     resolves.sort_unstable();
                     let (kind, payload) = encode(assignment)?;
                     Ok::<_, trail_op::Error>((kind, payload, resolves))
                 });
-                let notes = edits.notes.into_iter().map(|(id, targets)| {
-                    let resolve = Resolve {
-                        parents: Vec::new(),
-                        resolution: Resolution::Closes(targets),
-                    };
-                    Ok((
-                        OpKind::Resolve,
-                        trail_payload::encode_resolve(&resolve)?,
-                        vec![id],
-                    ))
-                });
-                (
-                    Some(&entity.log),
-                    assignments.chain(notes).collect::<Result<_, _>>()?,
-                )
+                (Some(&entity.log), assignments.collect::<Result<_, _>>()?)
             }
         };
         let ops = ops
@@ -95,17 +73,11 @@ pub(crate) fn open_conflicts_for<'a>(
     entity: &'a Entity,
     part: &'a Part,
 ) -> impl Iterator<Item = OpId> + 'a {
-    let own = entity.log.entity();
     entity
         .projection
         .open_conflicts
         .iter()
-        .filter(move |open| {
-            open.conflict
-                .targets
-                .iter()
-                .any(|target| target.entity == own && &target.part == part)
-        })
+        .filter(move |open| open.targets(part))
         .map(|open| open.id)
 }
 
@@ -124,7 +96,6 @@ fn encode(assignment: Assignment) -> Result<(OpKind, CanonicalObject), trail_op:
             },
             trail_payload::encode_relation(relation)?,
         ),
-        Assignment::Placement(_) => unreachable!("task moves are not supported yet"),
     })
 }
 
@@ -246,23 +217,13 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let mut author = Author::load(self.config, &self.state, &self.lock, ts)?;
         let mut txns = Vec::new();
         for (ty, group) in [
-            (EntityType::Identity, edits.identities),
             (EntityType::Project, edits.projects),
             (EntityType::Task, edits.tasks),
         ] {
             if group.is_empty() {
                 continue;
             }
-            let pending = if ty == EntityType::Identity {
-                author.pending.take()
-            } else {
-                None
-            };
-            let uses_pending = pending.is_some();
-            let mut txn = match pending {
-                Some(txn) => txn,
-                None => self.lock.txn(ty)?,
-            };
+            let mut txn = self.lock.txn(ty)?;
             for (entity, edits) in group {
                 let existing = self
                     .state
@@ -276,11 +237,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     Source::ManualEdit,
                 )?;
             }
-            if uses_pending {
-                author.pending = Some(txn);
-            } else {
-                txns.push(txn);
-            }
+            txns.push(txn);
         }
         author.commit_identity(self.config, self.observer, ts)?;
         for txn in txns {

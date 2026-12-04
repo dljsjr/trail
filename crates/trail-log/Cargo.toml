@@ -11,11 +11,11 @@ publish.workspace = true
 layer = "core"
 
 [dependencies]
+trail-jcs = { path = "../trail-jcs" }
 thiserror.workspace = true
 trail-id = { path = "../trail-id" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 
 [dev-dependencies]
-trail-jcs = { path = "../trail-jcs" }
 trail-nonce = { path = "../trail-nonce" }

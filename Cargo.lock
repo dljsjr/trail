@@ -1909,7 +1909,6 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-log",
- "trail-name-grammar",
  "trail-op",
  "trail-payload",
  "trail-projection",
@@ -1930,7 +1929,6 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
- "trail-id",
  "trail-jcs",
  "trail-name-grammar",
  "trail-payload",

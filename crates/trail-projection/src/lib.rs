@@ -5,11 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
-use trail_log::Log;
+use trail_log::{Log, ObservedConflict};
 use trail_op::EntityType;
-use trail_payload::{
-    Assignment, Conflict, FieldName, Part, PartValue, Payload, Placement, Relation,
-};
+use trail_payload::{Assignment, FieldName, Part, PartValue, Payload, Placement, Relation};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projection {
@@ -19,15 +17,9 @@ pub struct Projection {
     pub body: String,
     pub relations: BTreeSet<Relation>,
     pub placement: Option<Placement>,
-    pub open_conflicts: Vec<OpenConflict>,
+    pub open_conflicts: Vec<ObservedConflict>,
     pub created_at: Option<u64>,
     pub updated_at: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct OpenConflict {
-    pub id: OpId,
-    pub conflict: Conflict,
 }
 
 /// Applies the entries of `log` in log order (storage spec §7.5).
@@ -55,10 +47,6 @@ pub fn project(log: &Log) -> Projection {
                 projection.body = create.body.clone();
                 projection.placement = create.placement.clone();
             }
-            Payload::Conflict(conflict) => projection.open_conflicts.push(OpenConflict {
-                id: entry.record().id(),
-                conflict: conflict.clone(),
-            }),
             payload => {
                 if let Some(assignment) = payload.assignment() {
                     projection.apply(assignment);
@@ -66,9 +54,12 @@ pub fn project(log: &Log) -> Projection {
             }
         }
     }
-    projection
-        .open_conflicts
-        .retain(|open| !resolved.contains(&open.id));
+    projection.open_conflicts = log
+        .conflicts()
+        .iter()
+        .filter(|conflict| !resolved.contains(&conflict.id))
+        .cloned()
+        .collect();
     projection
 }
 
@@ -80,7 +71,6 @@ impl Projection {
             Part::Field(field) => PartValue::field(self.fields.get(field)),
             Part::Body => PartValue::Body(self.body.clone()),
             Part::Relation(relation) => PartValue::Relation(self.relations.contains(relation)),
-            Part::Placement => PartValue::Placement(self.placement.clone()?),
         })
     }
 
@@ -108,7 +98,6 @@ impl Projection {
             } => {
                 self.relations.remove(&relation);
             }
-            Assignment::Placement(placement) => self.placement = Some(placement),
         }
     }
 }

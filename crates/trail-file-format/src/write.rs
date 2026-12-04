@@ -5,7 +5,7 @@ use trail_name_grammar::Name;
 use trail_payload::{FieldName, RelationType};
 
 use crate::{
-    BlockPart, Entry, Error, FilePlacement, Frontmatter, NoteLabel,
+    BlockPart, Entry, Error, Frontmatter,
     block::{MARKERS, MIN_MARKER, run},
     scalar,
 };
@@ -84,17 +84,9 @@ pub enum ConflictBlock {
         base: Value,
         sides: Vec<Value>,
     },
-    Placement {
-        base: FilePlacement,
-        sides: Vec<FilePlacement>,
-    },
     Body {
         base: String,
         sides: Vec<String>,
-    },
-    Note {
-        label: NoteLabel,
-        text: String,
     },
 }
 
@@ -135,7 +127,6 @@ enum Slot<'a> {
     Field(&'a str),
     Created,
     Updated,
-    Note(&'a NoteLabel),
     Relation(&'a str),
 }
 
@@ -179,19 +170,10 @@ fn write_file(
     for block in conflicts {
         let key = match block {
             ConflictBlock::Field { name, .. } => name.as_str(),
-            ConflictBlock::Placement { .. } => {
-                items.remove(&Slot::Kind);
-                items.remove(&Slot::Parent);
-                "project"
-            }
             ConflictBlock::Body { .. } => {
                 if body_block.replace(block).is_some() {
                     return Err(Error::DuplicateKey("body".to_owned()));
                 }
-                continue;
-            }
-            ConflictBlock::Note { label, .. } => {
-                items.insert(Slot::Note(label), Item::Block(block));
                 continue;
             }
         };
@@ -234,31 +216,9 @@ fn write_block(block: &ConflictBlock) -> Result<String, Error> {
             let sides = sides.iter().map(present).collect::<Result<Vec<_>, _>>()?;
             write_sides(&BlockPart::Field(name.clone()), &base, &sides)
         }
-        ConflictBlock::Placement { base, sides } => {
-            let lines = |placement: &FilePlacement| {
-                placement_fields(
-                    &placement.project,
-                    &placement.kind,
-                    placement.parent.as_deref(),
-                )
-                .map(|(key, value)| format!("{key}: {}\n", scalar::write_string(value)))
-                .collect::<String>()
-            };
-            let sides: Vec<_> = sides.iter().map(lines).collect();
-            write_sides(&BlockPart::Placement, &lines(base), &sides)
-        }
         ConflictBlock::Body { base, sides } => {
             let sides: Vec<_> = sides.iter().map(|text| body_lines(text)).collect();
             write_sides(&BlockPart::Body, &body_lines(base), &sides)
-        }
-        ConflictBlock::Note { label, text } => {
-            let width = marker_width([text.as_str()]);
-            Ok(format!(
-                "{} conflict {label}\n{}{} conflict {label} ends\n",
-                "<".repeat(width),
-                body_lines(text),
-                ">".repeat(width),
-            ))
         }
     }
 }

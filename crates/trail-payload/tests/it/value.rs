@@ -1,6 +1,6 @@
 use trail_jcs::{Value, canonicalize};
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Part, PartValue, Placement};
+use trail_payload::{Part, PartValue};
 
 use crate::support::{id, payload};
 
@@ -12,14 +12,6 @@ fn text(text: &str) -> Value {
     Value::String(text.to_owned())
 }
 
-fn placement() -> Placement {
-    Placement {
-        kind: "TASK".to_owned(),
-        parent: None,
-        project: id(2).parse().unwrap(),
-    }
-}
-
 fn placement_json() -> String {
     format!(r#"{{"kind":"TASK","parent":null,"project":"{}"}}"#, id(2))
 }
@@ -28,7 +20,6 @@ fn placement_json() -> String {
 fn an_operation_that_sets_a_part_gives_it_a_value() {
     let relation = format!("relation:related:{}", id(4));
     let relation_json = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(4));
-    let move_json = format!(r#"{{"placement":{}}}"#, placement_json());
     let resolve_json = format!(
         r#"{{"parents":[],"targets":[{{"entity":"{}","part":"body"}}],"value":"merged"}}"#,
         id(1)
@@ -65,12 +56,6 @@ fn an_operation_that_sets_a_part_gives_it_a_value() {
             PartValue::Relation(false),
         ),
         (
-            OpKind::Move,
-            &move_json,
-            "placement",
-            PartValue::Placement(placement()),
-        ),
-        (
             OpKind::Resolve,
             &resolve_json,
             "body",
@@ -100,7 +85,6 @@ fn a_create_gives_every_part_its_initial_value() {
         ("field:status", PartValue::Field(Value::Null)),
         ("body", PartValue::Body(String::new())),
         (&relation, PartValue::Relation(false)),
-        ("placement", PartValue::Placement(placement())),
     ] {
         assert_eq!(task.value_for(&part(of)), Some(value), "{of}");
     }
@@ -113,15 +97,15 @@ fn a_create_gives_every_part_its_initial_value() {
         project.value_for(&part("body")),
         Some(PartValue::Body("About".to_owned()))
     );
-    assert_eq!(project.value_for(&part("placement")), None);
 }
 
 #[test]
 fn an_operation_that_changes_nothing_gives_no_value() {
     let conflict = format!(
-        r#"{{"kind":"rule","parents":["{}"],"targets":[{{"entity":"{}","part":"body"}}],"metadata":{{"rule":"r"}}}}"#,
+        r#"{{"kind":"concurrent","parents":["{}"],"targets":[{{"entity":"{}","part":"body"}}],"metadata":{{"base":"{}"}}}}"#,
         id(3),
-        id(1)
+        id(1),
+        id(2)
     );
     let closes = format!(
         r#"{{"parents":[],"targets":[{{"entity":"{}","part":"body"}}]}}"#,
@@ -142,8 +126,4 @@ fn a_value_is_the_json_that_an_operation_would_hold() {
     assert_eq!(canonical(PartValue::Field(Value::Null)), "null");
     assert_eq!(canonical(PartValue::Body("b".to_owned())), r#""b""#);
     assert_eq!(canonical(PartValue::Relation(true)), "true");
-    assert_eq!(
-        canonical(PartValue::Placement(placement())),
-        placement_json()
-    );
 }

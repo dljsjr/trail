@@ -32,7 +32,6 @@ fn kind() -> impl Strategy<Value = OpKind> {
         Just(OpKind::SetBody),
         Just(OpKind::AddRelation),
         Just(OpKind::RemoveRelation),
-        Just(OpKind::Move),
         Just(OpKind::Conflict),
         Just(OpKind::Resolve),
     ]

@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_id::OpId;
+use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize_object};
 use trail_op::CanonicalObject;
 
-use crate::{Create, FieldName, PartValue, Placement, Relation, Resolution, Resolve, Target};
+use crate::{
+    Conflict, Create, FieldName, Part, PartValue, Placement, Relation, Resolution, Resolve, Target,
+};
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
     let fields = Object::new(
@@ -37,17 +39,20 @@ pub fn encode_set_field(
 /// A `conflict` of kind `concurrent` (storage spec 4.9, 12.5): the parts of
 /// a log that its heads `parents` set differently since `base`.
 pub fn encode_concurrent_conflict(
-    target: &Target,
-    parents: &[OpId],
-    base: OpId,
+    entity: EntityId,
+    conflict: &Conflict,
 ) -> Result<CanonicalObject, trail_op::Error> {
+    let target = Target {
+        entity,
+        part: Part::from(&conflict.part),
+    };
     encode_object(object([
         ("kind", Value::String("concurrent".into())),
-        ("parents", id_set(parents)),
-        ("targets", target_set(std::slice::from_ref(target))),
+        ("parents", id_set(&conflict.parents)),
+        ("targets", target_set(&[target])),
         (
             "metadata",
-            Value::Object(object([("base", Value::String(base.to_string()))])),
+            Value::Object(object([("base", Value::String(conflict.base.to_string()))])),
         ),
     ]))
 }

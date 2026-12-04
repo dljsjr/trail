@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Assignment, Placement, Relation};
+use trail_payload::{Assignment, Relation};
 
 use crate::support::{id, payload};
 
@@ -18,7 +18,6 @@ fn relation() -> Relation {
 #[test]
 fn the_operations_that_set_a_part_give_the_assignment_of_spec_4_8() {
     let relation_json = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(4));
-    let placement_json = format!(r#"{{"kind":"TASK","parent":null,"project":"{}"}}"#, id(2));
     assert_eq!(
         assignment_of(
             EntityType::Task,
@@ -51,18 +50,6 @@ fn the_operations_that_set_a_part_give_the_assignment_of_spec_4_8() {
     assert_eq!(
         assignment_of(
             EntityType::Task,
-            OpKind::Move,
-            &format!(r#"{{"placement":{placement_json}}}"#)
-        ),
-        Some(Assignment::Placement(Placement {
-            kind: "TASK".to_owned(),
-            parent: None,
-            project: id(2).parse().unwrap()
-        }))
-    );
-    assert_eq!(
-        assignment_of(
-            EntityType::Task,
             OpKind::Resolve,
             &format!(
                 r#"{{"parents":[],"targets":[{{"entity":"{}","part":"body"}}],"value":"b"}}"#,
@@ -88,9 +75,10 @@ fn the_operations_that_set_no_part_give_none() {
         None
     );
     let conflict = format!(
-        r#"{{"kind":"ordering","parents":["{}"],"targets":[{{"entity":"{}","part":"body"}}],"metadata":{{}}}}"#,
+        r#"{{"kind":"concurrent","parents":["{}"],"targets":[{{"entity":"{}","part":"body"}}],"metadata":{{"base":"{}"}}}}"#,
         id(3),
-        id(1)
+        id(1),
+        id(2)
     );
     assert_eq!(
         assignment_of(EntityType::Task, OpKind::Conflict, &conflict),
@@ -115,14 +103,6 @@ fn an_assignment_names_the_part_that_it_sets() {
                 held: false,
             },
             format!("relation:related:{}", id(4)),
-        ),
-        (
-            Assignment::Placement(Placement {
-                kind: "TASK".to_owned(),
-                parent: None,
-                project: id(2).parse().unwrap(),
-            }),
-            "placement".to_owned(),
         ),
     ] {
         assert_eq!(assignment.part().to_string(), part);

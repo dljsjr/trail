@@ -10,7 +10,7 @@ use crate::{
     Error, IdentityConfig, Session, StoreView, TaskFiles, TaskView,
     project::resolve_project,
     state::{Entity, State},
-    write::{Change, Command, EntityEdits},
+    write::{Change, Command},
 };
 
 #[derive(Debug, Default)]
@@ -152,13 +152,7 @@ fn task_command<'a>(
     }
     Ok(Command {
         ty: EntityType::Task,
-        change: Change::Edit(
-            previous,
-            EntityEdits {
-                assignments,
-                ..Default::default()
-            },
-        ),
+        change: Change::Edit(previous, assignments),
         message,
     })
 }

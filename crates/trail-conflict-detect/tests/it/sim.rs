@@ -7,11 +7,11 @@ use proptest::prelude::*;
 use trail_conflict_detect::detect;
 use trail_id::{EntityId, OpId};
 use trail_jcs::canonicalize;
-use trail_log::Log;
+use trail_log::{ConflictValues, Log, ObservedConflict};
 use trail_op::{EntityType, OpKind, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
-use trail_payload::{ConflictKind, Part, PartValue, Payload, Target};
-use trail_projection::{OpenConflict, Projection, project};
+use trail_payload::{Part, PartValue, Payload, Target};
+use trail_projection::{Projection, project};
 
 use crate::scene::{Scene, id, operation, payload};
 
@@ -198,9 +198,12 @@ impl Sim {
             0..=2 | 5 => "field:status".to_owned(),
             3 => "field:estimate".to_owned(),
             4 => "body".to_owned(),
-            6 => "placement".to_owned(),
+            6 => "field:severity".to_owned(),
             _ => match open.first() {
-                Some(first) => first.conflict.targets[0].part.to_string(),
+                Some(first) => match &first.values {
+                    ConflictValues::Field { name, .. } => format!("field:{name}"),
+                    ConflictValues::Body(_) => "body".to_owned(),
+                },
                 None => return,
             },
         };
@@ -242,12 +245,11 @@ impl Sim {
                 (OpKind::SetBody, json)
             }
             6 => {
-                let json = format!(
-                    r#"{{"placement":{{"kind":"{}","parent":null,"project":"{}"}}}}"#,
-                    text(&["TASK", "BUG", "SPIKE"]),
-                    id(1)
-                );
-                (OpKind::Move, json)
+                let value = text(&["low", "medium", "high"]);
+                (
+                    OpKind::SetField,
+                    format!(r#"{{"field":"severity","value":"{value}"}}"#),
+                )
             }
             _ => {
                 let json = format!(
@@ -265,7 +267,7 @@ impl Sim {
         let mut operation = operation(Some(self.entity), kind, lamport, &json);
         operation.resolves = open
             .iter()
-            .filter(|open| open.conflict.targets == [target.clone()])
+            .filter(|open| open.targets(&target.part))
             .map(|open| open.id)
             .collect();
         operation.resolves.sort();
@@ -427,18 +429,11 @@ impl Sim {
     }
 
     /// The open concurrent conflicts of the converged log on `part`.
-    pub fn open_on(&self, part: &Part) -> Vec<OpenConflict> {
-        let target = Target {
-            entity: self.entity,
-            part: part.clone(),
-        };
+    pub fn open_on(&self, part: &Part) -> Vec<ObservedConflict> {
         self.converged()
             .open_conflicts
             .into_iter()
-            .filter(|open| {
-                matches!(open.conflict.kind, ConflictKind::Concurrent { .. })
-                    && open.conflict.targets == [target.clone()]
-            })
+            .filter(|open| open.targets(part))
             .collect()
     }
 }

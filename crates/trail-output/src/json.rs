@@ -2,12 +2,12 @@ use std::{collections::BTreeMap, path::Path};
 
 use serde_json::{Map, Value as Json, json};
 use trail_commands::{
-    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Detail, FieldValue,
-    Label, ProjectView, Set, SyncReport, TargetPart, TaskView,
+    Change, ConflictSides, ConflictTarget, ConflictView, Detail, FieldValue, Label, ProjectView,
+    Set, SyncReport, TaskView,
 };
 use trail_jcs::Value;
 use trail_layout::RemoteName;
-use trail_payload::{ConflictKind, FieldName, Part};
+use trail_payload::{ConflictPart, FieldName, Part};
 
 use crate::{field, relations};
 
@@ -62,30 +62,13 @@ fn open_conflict(view: &ConflictView) -> Json {
     let mut output = match view {
         ConflictView::Field { values, .. } => conflict_sides(values, field_value),
         ConflictView::Body(values) => conflict_sides(values, |body| json!(body)),
-        ConflictView::Placement(values) => conflict_sides(values, |placement| {
-            json!({
-                "project": placement.project.full(),
-                "kind": placement.kind,
-                "parent": placement.parent.as_ref().map(Label::full),
-            })
-        }),
-        ConflictView::Note(note) => {
-            let id = note.id.to_string();
-            match &note.kind {
-                ConflictNoteKind::Rule(rule) => json!({"kind": "rule", "id": id, "rule": rule}),
-                ConflictNoteKind::Other(kind) => json!({"kind": kind.as_str(), "id": id}),
-                ConflictNoteKind::Concurrent => json!({"kind": "concurrent", "id": id}),
-            }
-        }
     };
-    if let Some(part) = view.part() {
-        output["part"] = part_name(part);
-    }
+    output["part"] = part_name(&view.part());
     output
 }
 
-fn part_name(part: Part) -> Json {
-    Json::String(part.to_string())
+fn part_name(part: &ConflictPart) -> Json {
+    Json::String(Part::from(part).to_string())
 }
 
 fn conflict_sides<T>(values: &ConflictSides<T>, show: impl Fn(&T) -> Json) -> Json {
@@ -114,7 +97,7 @@ pub fn project(project: &ProjectView) -> Json {
 pub fn change(change: &Change) -> Json {
     let (sets, conflict) = match &change.detail {
         Detail::Created(sets) | Detail::Sets(sets) => (&sets[..], Json::Null),
-        Detail::Conflict { kind, targets } => (&[][..], conflict(kind, targets)),
+        Detail::Conflict(target) => (&[][..], conflict(target)),
     };
     let envelope = &change.envelope;
     json!({
@@ -129,22 +112,8 @@ pub fn change(change: &Change) -> Json {
     })
 }
 
-fn conflict(kind: &ConflictKind, targets: &[ConflictTarget]) -> Json {
-    let targets: Vec<Json> = targets
-        .iter()
-        .map(|ConflictTarget { task, part }| {
-            let mut target = json!({"task": task.full(), "part": part_name(part.part())});
-            if let TargetPart::Relation { peer, .. } = part {
-                target["peer"] = json!(peer.full());
-            }
-            target
-        })
-        .collect();
-    match kind {
-        ConflictKind::Concurrent { .. } => json!({"kind": "concurrent", "targets": targets}),
-        ConflictKind::Rule { rule } => json!({"kind": "rule", "rule": rule, "targets": targets}),
-        ConflictKind::Other { kind, .. } => json!({"kind": kind.as_str(), "targets": targets}),
-    }
+fn conflict(target: &ConflictTarget) -> Json {
+    json!({"kind": "concurrent", "targets": [{"task": target.task.full(), "part": part_name(&target.part)}]})
 }
 
 /// The members of `set`, named as `task show` names them.

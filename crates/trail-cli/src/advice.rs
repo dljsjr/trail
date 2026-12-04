@@ -43,6 +43,7 @@ pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     if let Some(error) = error.downcast_ref::<trail_conflict_detect::Error>() {
         return match error {
             trail_conflict_detect::Error::NoBase { .. }
+            | trail_conflict_detect::Error::RelationConflict(_)
             | trail_conflict_detect::Error::Causality(_) => Some(Advice::Bug),
             trail_conflict_detect::Error::Encode(_) => None,
         };

@@ -172,36 +172,6 @@ fn setting_the_projected_value_still_records_a_resolution() {
 }
 
 #[test]
-fn resolving_an_unknown_kind_checks_targets_not_the_kind_or_home_log_alone() {
-    let trail = repo();
-    let task = Item::new(&trail, "Unknown kind");
-    let other = Item::new(&trail, "Other task");
-    let note = |target: EntityId| {
-        task.record(OpKind::Conflict, 2, &format!(r#"{{"kind":"future_kind","metadata":{{}},"parents":["{}"],"targets":[{{"entity":"{target}","part":"field:priority"}}]}}"#, task.id), vec![])
-    };
-    let local = note(task.id);
-    let not_local = note(other.id);
-    let resolve = local.id().to_string();
-    let keep = not_local.id().to_string();
-    append_records(|| trail.backend(), &[local, not_local]);
-
-    trail.ok(&["task", "update", &task.key, "--priority", "LOW"]);
-    let history = trail.json(&["task", "history", &task.key]);
-    assert_eq!(
-        history.as_array().unwrap().last().unwrap()["resolves"],
-        json!([resolve])
-    );
-    assert_eq!(
-        trail.json(&["task", "show", &task.key])["conflicts"],
-        json!([])
-    );
-    assert_eq!(
-        trail.json(&["task", "show", &other.key])["conflicts"],
-        json!([{"kind":"future_kind", "id":keep}])
-    );
-}
-
-#[test]
 fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_the_file_was_written() {
     let trail = repo();
     let (task, conflict) = priority_conflict(&trail);
@@ -227,54 +197,10 @@ fn resolve_priority(task: &Item, id: OpId, value: &str) -> Record {
     task.record(OpKind::Resolve, 4, &format!(r#"{{"parents":[],"targets":[{{"entity":"{}","part":"field:priority"}}],"value":"{value}"}}"#, task.id), vec![id])
 }
 
-fn rule_note(ty: EntityType, home: EntityId, targets: &[EntityId]) -> Record {
-    let mut targets: Vec<_> = targets
-        .iter()
-        .map(|entity| format!(r#"{{"entity":"{entity}","part":"body"}}"#))
-        .collect();
-    targets.sort();
-    let payload = format!(
-        r#"{{"kind":"rule","metadata":{{"rule":"some_rule"}},"parents":["{home}"],"targets":[{}]}}"#,
-        targets.join(",")
-    );
-    Operation {
-        entity_type: ty,
-        kind: OpKind::Conflict,
-        entity: Some(home),
-        lamport: 2,
-        resolves: vec![],
-        nonce: None,
-        ts: 1_796_000_000_000,
-        author: None,
-        source: Source::Merge,
-        payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-    }
-    .encode()
-    .unwrap()
-}
-
-fn operation(record: &Record) -> &Operation {
-    record.operation()
-}
-
-fn note_targets(note: &Record) -> serde_json::Value {
-    let payload: serde_json::Value =
-        serde_json::from_slice(operation(note).payload.as_bytes()).unwrap();
-    payload["targets"].clone()
-}
-
 fn records(trail: &Trail, ty: EntityType, id: EntityId) -> Vec<Record> {
     let store = trail_store::Store::open(trail.backend()).unwrap();
     let snapshot = store.snapshot(ty).unwrap();
     snapshot.log(id).unwrap().unwrap().records
-}
-
-fn remove_note(trail: &Trail, task: &Item, id: OpId) -> String {
-    replace_block(
-        &read_task_file(trail, task),
-        &format!("rule some_rule {id}"),
-        "",
-    )
 }
 
 fn replace_block(text: &str, label: &str, plain: &str) -> String {
@@ -385,132 +311,6 @@ fn replacing_status_uses_the_projected_resolution_even_when_it_has_a_block() {
     assert_eq!(shown["status"], "COMPLETE");
     assert_eq!(shown["conflicts"].as_array().unwrap().len(), 1);
     assert_eq!(shown["conflicts"][0]["part"], "field:resolution");
-}
-
-#[test]
-fn removing_a_note_from_target_files_resolves_once_in_its_home_log() {
-    for also_remove_at_home in [false, true] {
-        let trail = repo();
-        let home = Item::new(&trail, "Conflict home");
-        let peer = Item::new(&trail, "Conflict target");
-        let note = rule_note(EntityType::Task, home.id, &[home.id, peer.id]);
-        let id = note.id();
-        let targets = note_targets(&note);
-        append_records(|| trail.backend(), &[note]);
-        refresh_task_files(&trail);
-        for task in [Some(&peer), also_remove_at_home.then_some(&home)]
-            .into_iter()
-            .flatten()
-        {
-            std::fs::write(task_file(&trail, task), remove_note(&trail, task, id)).unwrap();
-        }
-
-        let shown = trail.json(&["task", "show", &peer.key]);
-        assert_eq!(shown["conflicts"], json!([]));
-        assert_eq!(
-            trail.json(&["task", "show", &home.key])["conflicts"],
-            json!([])
-        );
-        assert_eq!(records(&trail, EntityType::Task, peer.id).len(), 1);
-        let home_records = records(&trail, EntityType::Task, home.id);
-        assert_eq!(home_records.len(), 3);
-        let resolve = operation(&home_records[2]);
-        assert_eq!(resolve.source, Source::ManualEdit);
-        assert_eq!(resolve.kind, OpKind::Resolve);
-        assert_eq!(resolve.resolves, [id]);
-        let payload: serde_json::Value =
-            serde_json::from_slice(resolve.payload.as_bytes()).unwrap();
-        assert_eq!(payload, json!({"parents": [], "targets": targets}));
-    }
-}
-
-#[test]
-fn removing_a_note_already_closed_at_the_tip_does_not_write_another_resolve() {
-    let trail = repo();
-    let home = Item::new(&trail, "Conflict home");
-    let peer = Item::new(&trail, "Conflict target");
-    let note = rule_note(EntityType::Task, home.id, &[peer.id]);
-    let id = note.id();
-    let resolution = json!({"parents": [], "targets": note_targets(&note)});
-    append_records(|| trail.backend(), &[note]);
-    refresh_task_files(&trail);
-    let resolve = home.record(OpKind::Resolve, 3, &resolution.to_string(), vec![id]);
-    let resolve_id = resolve.id();
-    append_records(|| trail.backend(), &[resolve]);
-    std::fs::write(task_file(&trail, &peer), remove_note(&trail, &peer, id)).unwrap();
-
-    assert_eq!(
-        trail.json(&["task", "show", &peer.key])["conflicts"],
-        json!([])
-    );
-    let home_records = records(&trail, EntityType::Task, home.id);
-    assert_eq!(home_records.len(), 3);
-    assert_eq!(home_records[2].id(), resolve_id);
-}
-
-#[test]
-fn closing_an_identity_note_also_works_when_the_writer_needs_a_new_identity() {
-    let trail = repo();
-    let task = Item::new(&trail, "Target of an identity note");
-    let note = rule_note(EntityType::Identity, task.author, &[task.id]);
-    let id = note.id();
-    append_records(|| trail.backend(), &[note]);
-    refresh_task_files(&trail);
-    trail
-        .fixture
-        .git(&trail.dir, &["config", "--unset", "trail.identity"]);
-    std::fs::write(task_file(&trail, &task), remove_note(&trail, &task, id)).unwrap();
-
-    assert_eq!(
-        trail.json(&["task", "show", &task.key])["conflicts"],
-        json!([])
-    );
-    let identity_records = records(&trail, EntityType::Identity, task.author);
-    assert_eq!(identity_records.len(), 3);
-    let resolve = operation(&identity_records[2]);
-    assert_eq!(resolve.kind, OpKind::Resolve);
-    assert_ne!(resolve.author.unwrap(), task.author);
-    assert_eq!(resolve.resolves, [id]);
-}
-
-#[test]
-fn a_note_removal_and_field_choice_in_one_file_share_one_import_commit() {
-    let trail = repo();
-    let (task, part_id) = priority_conflict(&trail);
-    let note = rule_note(EntityType::Task, task.id, &[task.id]);
-    let note_id = note.id();
-    append_records(|| trail.backend(), &[note]);
-    refresh_task_files(&trail);
-    let before = trail
-        .fixture
-        .git(&trail.dir, &["rev-parse", "refs/trail/tasks"]);
-    let edited = replace_block(
-        &remove_note(&trail, &task, note_id),
-        "field priority",
-        "priority: LOW\n",
-    );
-    std::fs::write(task_file(&trail, &task), edited).unwrap();
-
-    let shown = trail.json(&["task", "show", &task.key]);
-    assert_eq!(shown["priority"], "LOW");
-    assert_eq!(shown["conflicts"], json!([]));
-    assert_eq!(
-        trail
-            .fixture
-            .git(&trail.dir, &["rev-parse", "refs/trail/tasks^"]),
-        before
-    );
-    let records = records(&trail, EntityType::Task, task.id);
-    let recent = &records[records.len() - 2..];
-    let [set, resolve] = [operation(&recent[0]), operation(&recent[1])];
-    assert_eq!(
-        (set.kind.clone(), set.resolves.as_slice()),
-        (OpKind::SetField, &[part_id][..])
-    );
-    assert_eq!(
-        (resolve.kind.clone(), resolve.resolves.as_slice()),
-        (OpKind::Resolve, &[note_id][..])
-    );
 }
 
 #[test]
@@ -896,38 +696,6 @@ fn a_hand_edit_inside_a_body_conflict_is_rejected_without_writing_a_change() {
 }
 
 #[test]
-fn a_rule_note_in_a_task_log_is_written_in_the_target_project_file() {
-    let trail = repo();
-    let task = Item::new(&trail, "Task with a rule conflict");
-    let project = trail.json(&["project", "show", "APP"]);
-    let project_id = project["id"].as_str().unwrap();
-    let mut targets = [
-        format!(r#"{{"entity":"{project_id}","part":"field:name"}}"#),
-        format!(r#"{{"entity":"{}","part":"field:title"}}"#, task.id),
-    ];
-    targets.sort();
-    let note = task.record(OpKind::Conflict, 2, &format!(r#"{{"kind":"rule","metadata":{{"rule":"future_rule"}},"parents":["{}"],"targets":[{}]}}"#, task.id, targets.join(",")), vec![]);
-    let id = note.id();
-    append_records(|| trail.backend(), &[note]);
-    refresh_task_files(&trail);
-
-    let marker = format!("<<<<<<< conflict rule future_rule {id}");
-    let project_contents =
-        std::fs::read_to_string(trail.dir.join(".trail/tasks/APP/PROJECT.md")).unwrap();
-    assert!(project_contents.contains(&marker), "{project_contents}");
-    assert!(read_task_file(&trail, &task).contains(&marker));
-    assert_eq!(
-        trail.json(&["task", "show", &task.key])["conflicts"],
-        json!([{"kind":"rule", "id":id.to_string(), "rule":"future_rule"}])
-    );
-    assert!(
-        trail
-            .ok(&["task", "show", &task.key])
-            .contains(&format!("Rule `future_rule` ({id})"))
-    );
-}
-
-#[test]
 fn an_identity_conflict_shows_known_labels_and_the_full_id_of_a_missing_identity() {
     let trail = repo();
     let task = Item::new(&trail, "Assignee conflict");
@@ -955,91 +723,6 @@ fn an_identity_conflict_shows_known_labels_and_the_full_id_of_a_missing_identity
     let sides = shown["conflicts"][0]["sides"].as_array().unwrap();
     assert!(sides.contains(&json!({"id": known, "name": "Test User"})));
     assert!(sides.contains(&json!({"id": missing, "name": null})));
-}
-
-#[test]
-fn a_placement_conflict_uses_the_normal_project_and_parent_labels() {
-    let trail = repo();
-    let parent = Item::new(&trail, "Parent");
-    let task = Item::new(&trail, "Task that moved");
-    let project = trail.json(&["project", "show", "APP"]);
-    let project = project["id"].as_str().unwrap();
-    let bug = task.record(
-        OpKind::Move,
-        2,
-        &format!(r#"{{"placement":{{"kind":"BUG","parent":null,"project":"{project}"}}}}"#),
-        vec![],
-    );
-    let child = task.record(
-        OpKind::Move,
-        2,
-        &format!(
-            r#"{{"placement":{{"kind":"SUBTASK","parent":"{}","project":"{project}"}}}}"#,
-            parent.id
-        ),
-        vec![],
-    );
-    let conflict = task.conflict("placement", &[&bug, &child]);
-    let placement_conflict = conflict.id();
-    append_records(|| trail.backend(), &[bug, child, conflict]);
-    refresh_task_files(&trail);
-
-    let contents = read_task_file(&trail, &task);
-    assert!(
-        contents.contains(&format!(
-            "project: APP\nkind: SUBTASK\nparent: {}\n",
-            parent.key
-        )),
-        "{contents}"
-    );
-    assert!(contents.contains("project: APP\nkind: BUG\n"), "{contents}");
-    assert!(
-        contents.contains("||||||| base\nproject: APP\nkind: TASK\n"),
-        "{contents}"
-    );
-    assert_eq!(
-        trail.json(&["task", "show", &task.key])["conflicts"][0]["sides"],
-        json!([
-            {"project":"APP", "kind":"BUG", "parent":null},
-            {"project":"APP", "kind":"SUBTASK", "parent":parent.key},
-        ])
-    );
-
-    let field = |value| {
-        task.record(
-            OpKind::SetField,
-            4,
-            &format!(r#"{{"field":"placement","value":"{value}"}}"#),
-            vec![],
-        )
-    };
-    let first = field("first");
-    let second = field("second");
-    let conflict = task.conflict("field:placement", &[&first, &second]);
-    let field_conflict = conflict.id();
-    append_records(|| trail.backend(), &[first, second, conflict]);
-    let shown = trail.json(&["task", "show", &task.key]);
-    let history = trail.json(&["task", "history", &task.key]);
-    for (id, part) in [
-        (placement_conflict, "placement"),
-        (field_conflict, "field:placement"),
-    ] {
-        let id = id.to_string();
-        let shown = shown["conflicts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|conflict| conflict["ids"] == json!([id]))
-            .unwrap();
-        let written = history
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|change| change["id"] == id)
-            .unwrap();
-        assert_eq!(shown["part"], part);
-        assert_eq!(written["conflict"]["targets"][0]["part"], shown["part"]);
-    }
 }
 
 #[test]

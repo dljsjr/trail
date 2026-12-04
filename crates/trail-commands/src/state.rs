@@ -11,8 +11,7 @@ use trail_projection::{Projection, project};
 use trail_store::{Snapshot, Store};
 
 use crate::{
-    ConflictView, Error, Label, ProjectView, RelationView, StoreView, TaskView,
-    conflicts::ConflictLabels,
+    ConflictView, Error, Label, ProjectView, RelationView, StoreView, TaskView, conflicts::labeled,
 };
 
 pub(crate) struct Entity {
@@ -129,21 +128,6 @@ impl State {
         let keys = self.task_keys();
         let identities = self.identity_labels();
         let schema = trail_schema::Schema::format_1();
-        let labels = ConflictLabels {
-            state: self,
-            keys: &keys,
-            identities: &identities,
-            schema: &schema,
-        };
-        let mut conflicts = self.conflicts_by_target();
-        let mut take_conflicts = |id, task| {
-            conflicts
-                .remove(&id)
-                .into_iter()
-                .flatten()
-                .map(|conflict| labels.view(conflict, task))
-                .collect()
-        };
         let tasks = self
             .tasks
             .values()
@@ -152,7 +136,11 @@ impl State {
                     &task.projection,
                     &keys,
                     &identities,
-                    take_conflicts(task.projection.entity, true),
+                    labeled(
+                        &task.projection.open_conflicts,
+                        schema.task_identity_fields(),
+                        &identities,
+                    ),
                 )
             })
             .collect();
@@ -162,7 +150,7 @@ impl State {
             .map(|project| {
                 self.project_view(
                     &project.projection,
-                    take_conflicts(project.projection.entity, false),
+                    labeled(&project.projection.open_conflicts, &[], &identities),
                 )
             })
             .collect();

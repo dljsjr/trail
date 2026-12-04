@@ -12,8 +12,8 @@ fn every_error_names_the_member_that_is_wrong() {
             "The change data has key `body`, which isn't allowed",
         ),
         (
-            Error::NoPlacement,
-            "Only a task can have a project or a parent",
+            Error::UnknownMember("later".to_owned()),
+            "The change data has unexpected key `later`",
         ),
         (
             Error::WrongForm {
@@ -35,7 +35,7 @@ fn a_part_name_that_is_not_one_says_which_names_exist() {
             .parse::<trail_payload::Part>()
             .unwrap_err()
             .to_string(),
-        "Not a valid part: expected body, placement, field:<name>, or relation:<type>:<peer>"
+        "Not a valid part: expected body, field:<name>, or relation:<type>:<peer>"
     );
 }
 

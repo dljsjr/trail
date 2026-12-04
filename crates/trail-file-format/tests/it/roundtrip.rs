@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 use trail_file_format::{
-    BlockContent, BlockLabel, BlockPart, BlockValue, ConflictBlock, Entry, ParsedFile, TaskFile,
+    BlockPart, BlockValue, ConflictBlock, Entry, ParsedBlock, ParsedFile, TaskFile,
 };
 use trail_jcs::{Number, Object, Value};
 use trail_payload::{FieldName, RelationType};
@@ -210,8 +210,8 @@ proptest! {
 
         let bytes = file.write().unwrap();
         let read = trail_file_format::parse(&bytes, &relation_types(), true).unwrap();
-        prop_assert_eq!(&read.blocks[0].label, &BlockLabel::Part(BlockPart::Body));
-        prop_assert_eq!(&read.blocks[0].content, &BlockContent::Sides {
+        prop_assert_eq!(&read.blocks[0], &ParsedBlock {
+            part: BlockPart::Body,
             base: BlockValue::Body(base),
             sides: text.into_iter().map(BlockValue::Body).collect(),
         });

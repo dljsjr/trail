@@ -26,9 +26,5 @@ fn a_projection_gives_each_part_its_value() {
     assert_eq!(value("body"), Some(PartValue::Body("b".to_owned())));
     assert_eq!(value(&relation), Some(PartValue::Relation(true)));
     assert_eq!(value(&other), Some(PartValue::Relation(false)));
-    assert_eq!(
-        value("placement"),
-        projection.placement.clone().map(PartValue::Placement)
-    );
     assert!(projection.placement.is_some());
 }

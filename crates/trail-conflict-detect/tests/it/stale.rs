@@ -104,30 +104,6 @@ fn a_conflict_whose_parents_only_became_ordered_among_themselves_stays_open() {
     let (a, b, old) = observed(&mut scene);
     // A squash orders the operations by their places in the log.
     scene.past.0.get_mut(&b).unwrap().insert(a);
-    let noted = scene.review_conflict(3, &[a]);
 
-    assert_eq!(scene.merge(&[old], &[noted]).unwrap(), []);
-}
-
-#[test]
-fn only_open_concurrent_conflicts_are_closed_as_stale() {
-    let mut scene = Scene::new();
-    // Its parent, the create, precedes every head, but its kind isn't one
-    // that a merge judges.
-    let noted = scene.review_conflict(2, &[]);
-    let (a, b, old) = observed(&mut scene);
-    let choice = format!(
-        r#"{{"parents":[],"targets":[{{"entity":"{}","part":"field:status"}}]}}"#,
-        scene.entity()
-    );
-    let closed = scene.resolve(4, &choice, &[old], &[a, b, old]);
-    let newer = scene.status(5, r#""review""#, &[a, b, old, closed]);
-    let other = scene.status(2, r#""blocked""#, &[]);
-
-    let appended = scene.merge(&[noted, a, b, newer], &[other]).unwrap();
-
-    assert_eq!(
-        conflict_of(&appended),
-        (sorted(&[newer, other]), scene.create)
-    );
+    assert_eq!(scene.merge(&[old], &[b]).unwrap(), []);
 }

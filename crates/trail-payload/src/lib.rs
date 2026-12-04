@@ -17,6 +17,6 @@ pub use error::Error;
 pub use names::{FieldName, InvalidFieldName, RelationType};
 pub use part::InvalidPart;
 pub use payload::{
-    Assignment, Conflict, ConflictKind, Create, Part, PartValue, Payload, Placement, Relation,
+    Assignment, Conflict, ConflictPart, Create, Part, PartValue, Payload, Placement, Relation,
     Resolution, Resolve, Target,
 };

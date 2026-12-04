@@ -6,8 +6,8 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 use trail_id::OpId;
-use trail_payload::{ConflictKind, Part, PartValue};
-use trail_projection::OpenConflict;
+use trail_log::ObservedConflict;
+use trail_payload::{Part, PartValue};
 
 use crate::sim::{Judged, Seen, Sim, Values, history, syncs};
 
@@ -31,13 +31,7 @@ fn check(sim: &Sim) -> Result<(), TestCaseError> {
                 }
                 prop_assert!(
                     open.iter().any(|open| base_of(open) == base
-                        && open
-                            .conflict
-                            .parents
-                            .iter()
-                            .copied()
-                            .collect::<BTreeSet<_>>()
-                            == heads),
+                        && open.parents.iter().copied().collect::<BTreeSet<_>>() == heads),
                     "{part}: {open:?}"
                 );
             }
@@ -46,11 +40,8 @@ fn check(sim: &Sim) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-fn base_of(open: &OpenConflict) -> OpId {
-    match open.conflict.kind {
-        ConflictKind::Concurrent { base } => base,
-        _ => unreachable!("`open_on` gives concurrent conflicts"),
-    }
+fn base_of(open: &ObservedConflict) -> OpId {
+    open.base_rank.1
 }
 
 /// What a person sees of one part, which must not depend on the order of
@@ -79,7 +70,7 @@ fn outcome(sim: &Sim) -> BTreeMap<Part, Outcome> {
                     let mut sides = BTreeSet::new();
                     for open in sim.open_on(&part) {
                         let own = sim.text_of(base_of(&open), &part);
-                        let values = open.conflict.parents.iter();
+                        let values = open.parents.iter();
                         sides.extend(
                             values
                                 .map(|&parent| sim.text_of(parent, &part))

@@ -2,7 +2,7 @@ use trail_id::OpId;
 use trail_jcs::{Value, parse};
 use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{
-    Assignment, Conflict, ConflictKind, Create, Payload, Placement, Resolution, Resolve, Target,
+    Assignment, Conflict, ConflictPart, Create, Payload, Placement, Resolution, Resolve, Target,
     decode, encode_concurrent_conflict, encode_create, encode_resolve, encode_set_body,
     encode_set_field,
 };
@@ -77,12 +77,12 @@ fn ascending(ns: [u8; 2]) -> [u8; 2] {
 fn a_concurrent_conflict_is_written_as_in_spec_a_2_with_its_parents_as_a_set() {
     let [first, second] = ascending([3, 4]);
 
-    let encoded = encode_concurrent_conflict(
-        &target(1, "field:status"),
-        &[op_id(second), op_id(first)],
-        op_id(1),
-    )
-    .unwrap();
+    let conflict = Conflict {
+        base: op_id(1),
+        parents: vec![op_id(second), op_id(first)],
+        part: ConflictPart::Field("status".parse().unwrap()),
+    };
+    let encoded = encode_concurrent_conflict(id(1).parse().unwrap(), &conflict).unwrap();
 
     assert_eq!(
         String::from_utf8(encoded.as_bytes().to_vec()).unwrap(),
@@ -96,27 +96,20 @@ fn a_concurrent_conflict_is_written_as_in_spec_a_2_with_its_parents_as_a_set() {
     assert_eq!(
         round_trip(OpKind::Conflict, encoded),
         Payload::Conflict(Conflict {
-            kind: ConflictKind::Concurrent { base: op_id(1) },
             parents: vec![op_id(first), op_id(second)],
-            targets: vec![target(1, "field:status")],
+            ..conflict
         })
     );
 }
 
 #[test]
 fn a_resolve_with_a_value_targets_the_part_that_the_value_sets() {
-    let placement = Placement {
-        kind: "TASK".to_owned(),
-        parent: None,
-        project: id(2).parse().unwrap(),
-    };
     for assignment in [
         Assignment::Body("merged".to_owned()),
         Assignment::Field {
             field: "assignee".parse().unwrap(),
             value: Value::Null,
         },
-        Assignment::Placement(placement),
     ] {
         let resolve = Resolve {
             parents: vec![op_id(3)],

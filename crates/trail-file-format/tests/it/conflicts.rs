@@ -1,6 +1,4 @@
-use trail_file_format::{
-    BlockContent, BlockLabel, BlockPart, BlockValue, Entry, Error, FilePlacement, NoteLabel,
-};
+use trail_file_format::{BlockPart, BlockValue, Entry, Error, ParsedBlock};
 use trail_jcs::Value;
 
 use crate::{parse, relation_types};
@@ -37,12 +35,9 @@ fn only_a_body_that_was_in_conflict_is_read_as_a_body_block() {
     assert!(conflicted.body.is_empty());
     assert_eq!(conflicted.blocks.len(), 1);
     assert_eq!(
-        conflicted.blocks[0].label,
-        BlockLabel::Part(BlockPart::Body)
-    );
-    assert_eq!(
-        conflicted.blocks[0].content,
-        BlockContent::Sides {
+        conflicted.blocks[0],
+        ParsedBlock {
+            part: BlockPart::Body,
             base: BlockValue::Body(String::new()),
             sides: vec![
                 BlockValue::Body("Our body\n".to_owned()),
@@ -89,100 +84,6 @@ Third body
 const NOTE_ID: &str = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
 
 #[test]
-fn a_rule_note_is_a_block_between_fields_and_its_text_has_no_meaning() {
-    let note = |message| {
-        format!(
-            "---\ntitle: Example\n<<<<<<< conflict rule future_rule {NOTE_ID}\n{message}\n>>>>>>> conflict rule future_rule {NOTE_ID} ends\nstatus: DONE\n---\n"
-        )
-    };
-    let original = parse(
-        &note("The first explanation.\n---\ntitle: Not another title"),
-        &relation_types(),
-    )
-    .unwrap();
-    let edited = parse(&note("A different explanation."), &relation_types()).unwrap();
-
-    assert_eq!(original.blocks.len(), 1);
-    assert_eq!(
-        original.blocks[0].label,
-        BlockLabel::Note(NoteLabel::Rule {
-            name: "future_rule".to_owned(),
-            id: NOTE_ID.parse().unwrap(),
-        })
-    );
-    assert_eq!(original.blocks[0].content, BlockContent::Note);
-    assert_eq!(original, edited);
-    assert_eq!(
-        original.frontmatter.get("status"),
-        Some(&Entry::Value(Value::String("DONE".to_owned())))
-    );
-}
-
-#[test]
-fn a_rule_name_with_a_line_break_can_be_quoted_on_one_marker_line() {
-    let label = format!(r#"rule "custom\ncheck" {NOTE_ID}"#);
-    let text =
-        format!("---\n<<<<<<< conflict {label}\nNote.\n>>>>>>> conflict {label} ends\n---\n");
-    let file = parse(&text, &relation_types()).unwrap();
-
-    assert_eq!(
-        file.blocks[0].label,
-        BlockLabel::Note(NoteLabel::Rule {
-            name: "custom\ncheck".to_owned(),
-            id: NOTE_ID.parse().unwrap()
-        })
-    );
-}
-
-#[test]
-fn a_note_can_name_a_future_kind_or_an_unshown_concurrent_conflict() {
-    for kind in ["future_kind", "concurrent"] {
-        let text = format!(
-            "---\n<<<<<<< conflict note {kind} {NOTE_ID}\nAnything here.\n>>>>>>> conflict note {kind} {NOTE_ID} ends\n---\n"
-        );
-        let file = parse(&text, &relation_types()).unwrap();
-        assert_eq!(
-            file.blocks[0].label,
-            BlockLabel::Note(NoteLabel::Kind {
-                kind: kind.parse().unwrap(),
-                id: NOTE_ID.parse().unwrap()
-            })
-        );
-        assert_eq!(file.blocks[0].content, BlockContent::Note);
-    }
-}
-
-#[test]
-fn a_note_needs_a_valid_label_and_matching_end() {
-    for (open, close) in [
-        (
-            format!("note rule {NOTE_ID}"),
-            format!("note rule {NOTE_ID}"),
-        ),
-        (
-            "note upcoming short".to_owned(),
-            "note upcoming short".to_owned(),
-        ),
-        (
-            format!("rule \"invalid {NOTE_ID}"),
-            format!("rule \"invalid {NOTE_ID}"),
-        ),
-        (
-            format!("note upcoming {NOTE_ID}"),
-            format!("note other {NOTE_ID}"),
-        ),
-    ] {
-        let text =
-            format!("---\n<<<<<<< conflict {open}\nNote.\n>>>>>>> conflict {close} ends\n---\n");
-        assert_eq!(
-            parse(&text, &relation_types()),
-            Err(Error::MalformedConflict { line: 2 }),
-            "{text}"
-        );
-    }
-}
-
-#[test]
 fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
     for body in [
         SNAPSHOT_BODY.replace("side 1 of 3", "side 1 of 2"),
@@ -212,8 +113,9 @@ fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
     .unwrap();
     assert_eq!(lf, crlf);
     assert_eq!(
-        lf.blocks[0].content,
-        BlockContent::Sides {
+        lf.blocks[0],
+        ParsedBlock {
+            part: BlockPart::Body,
             base: BlockValue::Body("---".to_owned()),
             sides: vec![
                 BlockValue::Body("<<<<<<< ordinary marker text".to_owned()),
@@ -239,57 +141,20 @@ parent: WEB-abcd
 ";
 
 #[test]
-fn a_placement_block_occupies_all_three_placement_keys() {
-    let text = format!("---\n{DIFF3_PLACEMENT}---\n");
-    let file = parse(&text, &relation_types()).unwrap();
-    let placement = |project: &str, kind: &str, parent: Option<&str>| {
-        BlockValue::Placement(FilePlacement {
-            project: project.to_owned(),
-            kind: kind.to_owned(),
-            parent: parent.map(str::to_owned),
-        })
-    };
-    assert_eq!(
-        file.blocks[0].content,
-        BlockContent::Sides {
-            base: placement("WEB", "TASK", None),
-            sides: vec![
-                placement("APP", "TASK", None),
-                placement("WEB", "SUBTASK", Some("WEB-abcd"))
-            ],
-        }
+fn placement_and_note_blocks_are_not_supported() {
+    let rule = format!(
+        "<<<<<<< conflict rule future_rule {NOTE_ID}\nRule\n>>>>>>> conflict rule future_rule {NOTE_ID} ends\n"
     );
-
-    for key in ["project", "kind", "parent"] {
-        let text = format!("---\n{DIFF3_PLACEMENT}{key}: duplicate\n---\n");
-        assert_eq!(
-            parse(&text, &relation_types()),
-            Err(Error::DuplicateKey(key.to_owned()))
-        );
-    }
-}
-
-#[test]
-fn an_invalid_placement_inside_a_block_is_refused() {
-    for side in [
-        "kind: TASK",
-        "project: APP",
-        "project: APP\nkind: TASK\nother: some value",
-        "project: APP\nkind: true",
-        "project: APP\nkind: TASK\nparent: true",
-    ] {
-        let block = DIFF3_PLACEMENT.replace("project: APP\nkind: TASK", side);
+    let note = format!(
+        "<<<<<<< conflict note future {NOTE_ID}\nNote\n>>>>>>> conflict note future {NOTE_ID} ends\n"
+    );
+    for block in [DIFF3_PLACEMENT, &rule, &note] {
         assert_eq!(
             parse(&format!("---\n{block}---\n"), &relation_types()),
-            Err(Error::InvalidConflictValue { line: 2 }),
-            "{side}"
+            Err(Error::MalformedConflict { line: 2 }),
+            "{block}"
         );
     }
-    let block = DIFF3_PLACEMENT.replace("project: APP", "project: APP\nproject: WEB");
-    assert_eq!(
-        parse(&format!("---\n{block}---\n"), &relation_types()),
-        Err(Error::DuplicateKey("project".to_owned()))
-    );
 }
 
 #[test]
@@ -300,12 +165,9 @@ fn title_is_the_label_for_a_conflict_on_the_title_field() {
     let file = parse(&format!("---\n{block}---\n"), &relation_types()).unwrap();
 
     assert_eq!(
-        file.blocks[0].label,
-        BlockLabel::Part(BlockPart::Field("title".parse().unwrap()))
-    );
-    assert_eq!(
-        file.blocks[0].content,
-        BlockContent::Sides {
+        file.blocks[0],
+        ParsedBlock {
+            part: BlockPart::Field("title".parse().unwrap()),
             base: BlockValue::Field(Value::String("MEDIUM".to_owned())),
             sides: vec![
                 BlockValue::Field(Value::String("HIGH".to_owned())),

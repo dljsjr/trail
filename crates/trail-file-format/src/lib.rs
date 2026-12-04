@@ -9,9 +9,7 @@ mod parse;
 mod scalar;
 mod write;
 
-pub use block::{
-    BlockContent, BlockLabel, BlockPart, BlockValue, FilePlacement, NoteLabel, ParsedBlock,
-};
+pub use block::{BlockPart, BlockValue, ParsedBlock};
 pub use error::{Error, ValueError};
 pub use model::{Entry, Frontmatter, ParsedFile};
 pub use parse::parse;

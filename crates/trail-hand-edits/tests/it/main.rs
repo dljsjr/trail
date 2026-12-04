@@ -437,19 +437,6 @@ fn editing_inside_conflict_markers_holds_the_file() {
 }
 
 #[test]
-fn replacing_a_placement_block_is_refused_as_a_move() {
-    let base = read(
-        "---\ntitle: First\n<<<<<<< conflict placement: side 1 of 2\nproject: APP\nkind: BUG\n||||||| base\nproject: APP\nkind: TASK\n=======\nproject: WEB\nkind: TASK\n>>>>>>> conflict placement: side 2 of 2\ncreated_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z\n---\n",
-    );
-    let edited = task("title: First", "");
-
-    assert_eq!(
-        plan(&edited, &base, &edited).unwrap_err(),
-        EditRefusal::Placement
-    );
-}
-
-#[test]
 fn replacing_a_project_key_block_is_refused_as_a_rename() {
     let times = "created_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z";
     let base = read(&format!(

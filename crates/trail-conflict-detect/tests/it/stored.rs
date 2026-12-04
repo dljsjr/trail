@@ -12,7 +12,7 @@ use trail_log::Log;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record, Source};
 use trail_opindex::OpIndex;
-use trail_payload::{ConflictKind, Part};
+use trail_payload::Part;
 use trail_projection::project;
 use trail_store::{Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Store};
 use trail_testkit::Fixture;
@@ -127,13 +127,6 @@ fn a_merge_of_two_git_histories_records_their_conflict() {
     let [open] = projection.open_conflicts.as_slice() else {
         panic!("{:?}", projection.open_conflicts);
     };
-    assert!(matches!(
-        open.conflict.kind,
-        ConflictKind::Concurrent { .. }
-    ));
-    assert_eq!(
-        open.conflict.targets[0].part,
-        "field:status".parse::<Part>().unwrap()
-    );
-    assert_eq!(open.conflict.parents.len(), 2);
+    assert!(open.targets(&Part::Field("status".parse().unwrap())));
+    assert_eq!(open.parents.len(), 2);
 }

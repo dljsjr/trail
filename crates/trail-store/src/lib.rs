@@ -219,7 +219,6 @@ fn existing(first: StoreRef, rest: &[StoreRef]) -> String {
     format!("{} {verb}", list(&first, rest))
 }
 
-/// The remotes, as an English list between its noun and its verb.
 impl From<trail_prolly::Error> for Error {
     fn from(source: trail_prolly::Error) -> Self {
         match source {
@@ -229,6 +228,7 @@ impl From<trail_prolly::Error> for Error {
     }
 }
 
+/// The remotes, as an English list.
 fn holders(first: &RemoteName, rest: &[RemoteName]) -> String {
     let (noun, verb) = if rest.is_empty() {
         ("remote", "has")
