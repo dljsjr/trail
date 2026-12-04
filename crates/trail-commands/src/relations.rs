@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use trail_keys::{DisplayKeys, TaskRef};
 use trail_payload::{Assignment, Relation};
 use trail_schema::Schema;
@@ -29,12 +31,26 @@ impl TaskRelations {
         let entries = state.key_entries()?;
         let keys = DisplayKeys::new(&entries);
         let mut assignments = Vec::new();
-        for (relation, peers) in wanted {
-            for reference in peers.into_iter().flatten() {
+        for (relation, references) in wanted {
+            let mut peers = BTreeSet::new();
+            for reference in references.into_iter().flatten() {
+                let peer = keys.resolve_task(&reference)?;
+                if !peers.insert(peer) {
+                    let key = keys
+                        .display_keys()
+                        .remove(&peer)
+                        .ok_or(Error::Unlisted(peer))?;
+                    return Err(Error::RepeatedRelationPeer {
+                        relation: relation.clone(),
+                        key,
+                    });
+                }
+            }
+            for peer in peers {
                 assignments.push(Assignment::Relation {
                     relation: Relation {
                         relation: relation.clone(),
-                        peer: keys.resolve_task(&reference)?,
+                        peer,
                     },
                     present: true,
                 });

@@ -83,6 +83,11 @@ pub enum Error {
     },
     #[error("Nothing to update")]
     EmptyUpdate,
+    #[error("The `{relation}` list repeats task `{key}`")]
+    RepeatedRelationPeer {
+        relation: trail_payload::RelationType,
+        key: String,
+    },
     #[error(transparent)]
     Resolve(#[from] trail_keys::ResolveError),
     #[error(transparent)]
@@ -146,6 +151,7 @@ impl Recover for Error {
             | Self::UnknownIdentity(_)
             | Self::AmbiguousIdentity { .. }
             | Self::EmptyUpdate
+            | Self::RepeatedRelationPeer { .. }
             | Self::Resolve(_)
             | Self::Rejected { .. } => None,
         }

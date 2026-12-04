@@ -20,6 +20,11 @@ fn tip(trail: &Trail) -> String {
     trail.git(&["rev-parse", "refs/trail/data"])
 }
 
+fn assert_no_local_identity(trail: &Trail) {
+    let checked = trail_repository::open(&trail.dir).unwrap();
+    assert_eq!(trail_git_config::identity(&checked).unwrap(), None);
+}
+
 #[test]
 fn create_commits_all_outgoing_relations_with_the_new_task() {
     let trail = board();
@@ -76,4 +81,34 @@ fn create_commits_all_outgoing_relations_with_the_new_task() {
         trail.json(&["task", "show", build_key])["blocked_by"],
         json!([])
     );
+}
+
+#[test]
+fn create_refuses_two_spellings_of_the_same_peer_without_a_write() {
+    let trail = board();
+    let peer = create(&trail, "Peer");
+    let peer_key = key(&peer);
+    let peers = format!("{}, {peer_key}", peer["id"].as_str().unwrap());
+    trail.git(&["config", "--unset", "trail.identity"]);
+    let before = tip(&trail);
+
+    let refused = trail.run(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Refused",
+        "--related",
+        &peers,
+    ]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stdout);
+    assert_eq!(refused.stdout, "");
+    assert_eq!(
+        refused.stderr,
+        format!("Error: The `related` list repeats task `{peer_key}`\n")
+    );
+    assert_eq!(tip(&trail), before);
+    assert_no_local_identity(&trail);
 }
