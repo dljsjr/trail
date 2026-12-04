@@ -84,10 +84,7 @@ fn a_field_is_an_edit_only_if_it_differs_from_base_and_tip() {
 }
 
 fn unset(field: &str) -> Assignment {
-    Assignment::Field {
-        field: field.parse().unwrap(),
-        value: Value::Null,
-    }
+    Assignment::UnsetField(field.parse().unwrap())
 }
 
 #[test]

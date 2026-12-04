@@ -79,7 +79,7 @@ pub fn compare(
         }
         ParsedKind::Project => {
             let part = BlockPart::Field(fields::KEY);
-            let [edited, base, tip] = [edited, base, tip].map(|file| value_at(file, &fields::KEY));
+            let [edited, base, tip] = [edited, base, tip].map(|file| file.fields.get(&fields::KEY));
             if replaced.contains(&part) || changed(edited, base, tip) {
                 return Err(EditRefusal::ProjectKey);
             }
@@ -92,7 +92,7 @@ pub fn compare(
 
     let mut plan = ImportPlan::default();
     for field in fields_to_compare(edited, base, &replaced) {
-        let value = value_at(edited, &field);
+        let value = edited.fields.get(&field);
         let part = BlockPart::Field(field.clone());
         let replacement = replaced.contains(&part);
         let known = [
@@ -102,7 +102,7 @@ pub fn compare(
         .map(|prior| {
             prior
                 .filter(|(file, _)| !has_part(file, &part))
-                .map(|(file, keys)| (value_at(file, &field), keys))
+                .map(|(file, keys)| (file.fields.get(&field), keys))
         });
         if known.iter().flatten().any(|(known, _)| value == *known) {
             continue;
@@ -120,25 +120,35 @@ pub fn compare(
                 }),
         }?;
         let value = if fields::is_identity_reference(ty, &field) {
-            if !matches!(value, Value::String(_) | Value::Null) {
-                return Err(EditRefusal::IdentityValue(field));
+            let label = value
+                .as_ref()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .ok_or_else(|| EditRefusal::IdentityValue(field.clone()))
+                })
+                .transpose()?;
+            let edited = identity_id(label, context.base.identities)?;
+            if known.iter().flatten().any(|(known, keys)| {
+                identity_id(known.and_then(Value::as_str), keys.identities).ok() == Some(edited)
+            }) {
+                continue;
             }
-            let edited = identity_id(&value, context.base.identities)?;
+            edited.map(|id| Value::String(id.to_string()))
+        } else {
             if known
                 .iter()
                 .flatten()
-                .any(|(known, keys)| identity_id(known, keys.identities).ok() == Some(edited))
+                .any(|(known, _)| value.as_ref() == *known)
             {
-                continue;
-            }
-            edited.map_or(Value::Null, |id| Value::String(id.to_string()))
-        } else {
-            if known.iter().flatten().any(|(known, _)| &value == *known) {
                 continue;
             }
             value
         };
-        let assignment = Assignment::Field { field, value };
+        let assignment = match value {
+            Some(value) => Assignment::Field { field, value },
+            None => Assignment::UnsetField(field),
+        };
         if replacement {
             plan.replacements.push(assignment);
         } else {
@@ -240,12 +250,6 @@ fn placement(file: &ParsedFile) -> Option<&Placement> {
     }
 }
 
-/// The value of `field` in `file`: `null`, which no line can hold, for a field
-/// without one.
-fn value_at<'a>(file: &'a ParsedFile, field: &FieldName) -> &'a Value {
-    file.fields.get(field).unwrap_or(&Value::Null)
-}
-
 fn relations(
     file: &ParsedFile,
     resolve: impl Fn(&TaskReference) -> Result<EntityId, EditRefusal>,
@@ -283,18 +287,18 @@ fn resolve_task<'a>(
 }
 
 fn identity_id(
-    value: &Value,
+    label: Option<&str>,
     identities: &Identities<'_>,
 ) -> Result<Option<EntityId>, EditRefusal> {
-    let Value::String(label) = value else {
+    let Some(label) = label else {
         return Ok(None);
     };
     identities
         .resolve(label)
         .map(Some)
         .map_err(|unresolved| match unresolved {
-            Unresolved::Unknown => EditRefusal::UnknownIdentity(label.clone()),
-            Unresolved::Ambiguous => EditRefusal::AmbiguousIdentity(label.clone()),
+            Unresolved::Unknown => EditRefusal::UnknownIdentity(label.to_owned()),
+            Unresolved::Ambiguous => EditRefusal::AmbiguousIdentity(label.to_owned()),
         })
 }
 

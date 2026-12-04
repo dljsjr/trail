@@ -8,7 +8,7 @@ use trail_schema::{Schema, UnknownValue, fields};
 pub enum FieldValueError {
     #[error("This field can't be unset")]
     Required,
-    #[error("The value must be text or `null`")]
+    #[error("The value must be text")]
     NotText,
     #[error("The status isn't in Trail's vocabulary")]
     Status(#[from] UnknownValue),
@@ -18,26 +18,25 @@ pub enum FieldValueError {
 
 pub fn read_field(
     field: &FieldName,
-    value: &Value,
+    value: Option<&Value>,
     schema: &Schema,
-) -> Result<Value, FieldValueError> {
-    if value == &Value::Null {
+) -> Result<Option<Value>, FieldValueError> {
+    let Some(value) = value else {
         return if fields::is_required_on_create(trail_op::EntityType::Project, field) {
             Err(FieldValueError::Required)
         } else {
-            Ok(Value::Null)
+            Ok(None)
         };
-    }
+    };
     let text = || value.as_str().ok_or(FieldValueError::NotText);
-    if field == &fields::STATUS {
-        Ok(Value::String(
-            schema.parse_project_status(text()?)?.as_str().to_owned(),
-        ))
+    let normalized = if field == &fields::STATUS {
+        schema.parse_project_status(text()?)?.as_str().to_owned()
     } else if [&fields::NAME, &fields::DESCRIPTION, &fields::WHEN_TO_READ].contains(&field) {
-        Ok(Value::String(text()?.parse::<OneLine>()?.into()))
+        text()?.parse::<OneLine>()?.into()
     } else {
-        Ok(value.clone())
-    }
+        return Ok(Some(value.clone()));
+    };
+    Ok(Some(Value::String(normalized)))
 }
 
 #[derive(Debug)]

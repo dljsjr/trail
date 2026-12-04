@@ -41,13 +41,7 @@ fn a_removed_block_with_no_line_chooses_no_value() {
 
     let edits = plan(&edited, &base, &base).unwrap();
     assert!(edits.assignments.is_empty());
-    assert_eq!(
-        edits.replacements,
-        [Assignment::Field {
-            field: "legacy_key".parse().unwrap(),
-            value: Value::Null,
-        }]
-    );
+    assert_eq!(edits.replacements, [crate::unset("legacy_key")]);
 }
 
 #[test]

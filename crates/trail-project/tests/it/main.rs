@@ -3,18 +3,18 @@ use trail_project::{Draft, FieldValueError, read_field};
 use trail_schema::Schema;
 
 #[test]
-fn only_the_required_project_fields_refuse_null() {
+fn only_the_required_project_fields_refuse_unset() {
     let schema = Schema::format_1();
     for required in ["key", "name"] {
         assert_eq!(
-            read_field(&required.parse().unwrap(), &Value::Null, &schema),
+            read_field(&required.parse().unwrap(), None, &schema),
             Err(FieldValueError::Required)
         );
     }
     for optional in ["description", "when_to_read", "status"] {
         assert_eq!(
-            read_field(&optional.parse().unwrap(), &Value::Null, &schema),
-            Ok(Value::Null)
+            read_field(&optional.parse().unwrap(), None, &schema),
+            Ok(None)
         );
     }
 }

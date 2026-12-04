@@ -608,6 +608,7 @@ fn a_deleted_line_and_an_emptied_body_in_a_second_worktree_survive_conflicts_at_
         .iter()
         .find(|change| change["set"].get("body") == Some(&json!("")))
         .unwrap();
+    assert_eq!(cleared["op"], "unset_field");
     for change in [cleared, emptied] {
         assert_eq!(change["source"], "manual_edit");
         assert_eq!(change["resolves"].as_array().unwrap().len(), 1);

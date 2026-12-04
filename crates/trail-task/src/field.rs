@@ -7,7 +7,7 @@ use trail_schema::{Schema, UnknownValue, fields};
 pub enum FieldValueError {
     #[error("This field can't be unset")]
     Required,
-    #[error("The value must be text or `null`")]
+    #[error("The value must be text")]
     NotText,
     #[error("The value isn't in Trail's vocabulary")]
     Schema(#[from] UnknownValue),
@@ -17,16 +17,16 @@ pub enum FieldValueError {
 
 pub fn read_field(
     field: &FieldName,
-    value: &Value,
+    value: Option<&Value>,
     schema: &Schema,
-) -> Result<Value, FieldValueError> {
-    if value == &Value::Null {
+) -> Result<Option<Value>, FieldValueError> {
+    let Some(value) = value else {
         return if fields::is_required_on_create(trail_op::EntityType::Task, field) {
             Err(FieldValueError::Required)
         } else {
-            Ok(Value::Null)
+            Ok(None)
         };
-    }
+    };
     let text = || value.as_str().ok_or(FieldValueError::NotText);
     let normalized = match field {
         field if field == &fields::PRIORITY => {
@@ -38,7 +38,7 @@ pub fn read_field(
         }
         field if field == &fields::TITLE => text()?.parse::<Title>()?.as_str().to_owned(),
         field if field == &fields::LEGACY_KEY => text()?.to_owned(),
-        _ => return Ok(value.clone()),
+        _ => return Ok(Some(value.clone())),
     };
-    Ok(Value::String(normalized))
+    Ok(Some(Value::String(normalized)))
 }
