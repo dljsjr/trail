@@ -106,8 +106,9 @@ impl Lock {
             if waiting.is_some() {
                 let until_warning = self.warning_after.saturating_sub(elapsed);
                 sleep = sleep.min(until_warning);
-                if until_warning.is_zero() && elapsed < self.timeout {
-                    report_wait(file, waiting.take().unwrap())?;
+                let due = until_warning.is_zero() && elapsed < self.timeout;
+                if let Some(report) = waiting.take_if(|_| due) {
+                    report_wait(file, report)?;
                 }
             }
             if !sleep.is_zero() {
