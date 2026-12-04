@@ -1,10 +1,12 @@
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
+use std::{error::Error, fmt::Display};
 
 use trail_commands::{
-    CheckedFile, FilesByPath, HandEdits, ReadCheck, RejectedEdit, Session, StoreView, TaskFiles,
-    TaskFilesError, TaskFilter,
+    CheckedFile, Diagnostics, FilesByPath, HandEdits, ReadCheck, RejectedEdit, Session, StoreView,
+    TaskFiles, TaskFilesError, TaskFilter,
 };
 use trail_id::EntityId;
 use trail_store::Store;
@@ -141,12 +143,10 @@ impl TaskFiles for BodyBlock {
 /// compares files with a record that the writer is about to replace does.
 struct DuringWrite {
     writing: Arc<AtomicBool>,
-    first_check_done: mpsc::Sender<()>,
 }
 
 impl TaskFiles for DuringWrite {
     fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
-        let _ = self.first_check_done.send(());
         Ok(ReadCheck::Changed)
     }
 
@@ -167,6 +167,17 @@ impl TaskFiles for DuringWrite {
     }
 }
 
+/// Says when a command reports that it waits.
+struct ReportsWait(mpsc::Sender<()>);
+
+impl Diagnostics for ReportsWait {
+    fn progress(&self, _: &dyn Display) {
+        self.0.send(()).unwrap();
+    }
+
+    fn warn(&self, _: &(dyn Error + 'static)) {}
+}
+
 #[test]
 fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
     let repo = Arc::new(GixFixture::new());
@@ -179,22 +190,18 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
     )
     .unwrap();
     let writing = Arc::new(AtomicBool::new(true));
-    let (first_check_done, first_check) = mpsc::channel();
+    let (waits, waiting) = mpsc::channel();
     let write = repo.open().lock(|_| {}).unwrap();
 
     let reader = std::thread::spawn({
         let repo = repo.clone();
         let writing = writing.clone();
         move || {
-            let task_files = DuringWrite {
-                writing,
-                first_check_done,
-            };
             let mut session = Session::open(
                 Store::open(repo.open()).unwrap(),
                 CloneConfig::default(),
-                task_files,
-                Rc::new(()),
+                DuringWrite { writing },
+                Rc::new(ReportsWait(waits)),
             );
             session
                 .task_list(TaskFilter {
@@ -205,7 +212,10 @@ fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
                 .map(|tasks| tasks.len())
         }
     });
-    first_check.recv().unwrap();
+    // The write ends only once the reader says that it waits for it.
+    waiting
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the reader never waited for the writer's lock");
     writing.store(false, Ordering::SeqCst);
     drop(write);
 
