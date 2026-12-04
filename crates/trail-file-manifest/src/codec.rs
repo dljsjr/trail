@@ -1,220 +1,212 @@
-use std::collections::BTreeMap;
+//! The bytes of a manifest: a header line with the format number, then one JSON
+//! object.
 
-use trail_jcs::{Number, Object, Value, canonicalize, parse_canonical};
+use std::collections::BTreeMap;
+use std::fmt::Display;
+use std::marker::PhantomData;
+use std::str::FromStr;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use trail_id::EntityId;
 use trail_layout::Tips;
 use trail_object_id::ObjectId;
 
-use crate::{DecodeError, FileEntry, Manifest, WriteIntent};
+use crate::{FileEntry, Hash, Manifest, TaskPath, WriteIntent};
 
-const MAGIC: &str = "trail-render-record";
+const MAGIC: &str = "trail-file-manifest";
 const FORMAT: u64 = 1;
-/// Formats 2 and 3 also held files that Trail couldn't import.
-const NEWEST_KNOWN: u64 = 3;
 
-impl Manifest {
-    pub fn encode(&self) -> Vec<u8> {
-        let files = Value::Array(self.files.iter().map(file).collect());
-        let intent = self.intent.as_ref().map_or(Value::Null, intent);
-        let tips = tips(&self.tips);
-        let object = object([("files", files), ("intent", intent), ("tips", tips)]);
-        let mut bytes = format!("{MAGIC} {FORMAT}\n").into_bytes();
-        bytes.extend(canonicalize(&object).expect("a record is not nested deeply"));
-        bytes.push(b'\n');
-        bytes
-    }
+/// What the bytes of a manifest file are.
+pub(crate) enum Decoded {
+    Manifest(Manifest),
+    Unreadable,
+    Newer(u64),
+}
 
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        let (header, body) = split_header(bytes)?;
-        let version = header
-            .strip_prefix(MAGIC)
-            .and_then(|rest| rest.strip_prefix(' '))
-            .and_then(|version| version.parse::<u64>().ok())
-            .ok_or(DecodeError::NoHeader)?;
-        if version > NEWEST_KNOWN {
-            return Err(DecodeError::NewerVersion(version));
-        }
-        if version != FORMAT {
-            return Err(DecodeError::NoHeader);
-        }
-        let body = body.strip_suffix(b"\n").unwrap_or(body);
-        let record = parse_canonical(body).map_err(DecodeError::NotCanonical)?;
-        let record = members(&record, "record", ["files", "intent", "tips"])?;
-        Ok(Manifest {
-            tips: read_tips(member(record, "tips")?)?,
-            intent: match member(record, "intent")? {
-                Value::Null => None,
-                value => Some(read_intent(value)?),
-            },
-            files: read_files(member(record, "files")?)?,
-        })
+/// A value that is stored as its text form.
+struct Text<T>(T);
+
+impl<T: Display> Serialize for Text<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
     }
 }
 
-fn split_header(bytes: &[u8]) -> Result<(&str, &[u8]), DecodeError> {
-    let end = bytes
-        .iter()
-        .position(|&byte| byte == b'\n')
-        .ok_or(DecodeError::NoHeader)?;
-    let header = std::str::from_utf8(&bytes[..end]).map_err(|_| DecodeError::NoHeader)?;
-    Ok((header, &bytes[end + 1..]))
+impl<'de, T: FromStr<Err: Display>> Deserialize<'de> for Text<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor<T>(PhantomData<T>);
+
+        impl<T: FromStr<Err: Display>> de::Visitor<'_> for Visitor<T> {
+            type Value = Text<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a string")
+            }
+
+            fn visit_str<E: de::Error>(self, text: &str) -> Result<Text<T>, E> {
+                text.parse().map(Text).map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_str(Visitor(PhantomData))
+    }
 }
 
-fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
-    let members = members.map(|(name, value)| (name.to_owned(), value));
-    Value::Object(Object::new(members).expect("member names are distinct"))
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredManifest {
+    tips: StoredTips,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intent: Option<StoredIntent>,
+    files: Vec<StoredFile>,
 }
 
-fn text(value: impl ToString) -> Value {
-    Value::String(value.to_string())
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredTips {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    identities: Option<Text<ObjectId>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tasks: Option<Text<ObjectId>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    projects: Option<Text<ObjectId>>,
 }
 
-fn tip_text(value: Option<ObjectId>) -> Value {
-    value.map_or(Value::Null, text)
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredIntent {
+    tips: StoredTips,
+    files: Vec<StoredIntentFile>,
 }
 
-fn tips(tips: &Tips) -> Value {
-    object([
-        ("identities", tip_text(tips.identities)),
-        ("projects", tip_text(tips.projects)),
-        ("tasks", tip_text(tips.tasks)),
-    ])
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredIntentFile {
+    path: Text<TaskPath>,
+    hash: Text<Hash>,
 }
 
-fn intent(intent: &WriteIntent) -> Value {
-    let files = intent
-        .files
-        .iter()
-        .map(|(path, hash)| object([("hash", text(hash)), ("path", text(path))]))
-        .collect();
-    object([("files", Value::Array(files)), ("tips", tips(&intent.tips))])
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredFile {
+    path: Text<TaskPath>,
+    entity: Text<EntityId>,
+    hash: Text<Hash>,
+    size: u64,
+    mtime_ns: u128,
+    racy: bool,
 }
 
-fn file((path, entry): (&String, &FileEntry)) -> Value {
-    object([
-        ("entity", text(entry.entity)),
-        ("hash", text(entry.hash)),
-        ("mtime_ns", text(entry.mtime_ns)),
-        ("path", text(path)),
-        ("racy", Value::Bool(entry.racy)),
-        (
-            "size",
-            Value::Number(
-                Number::from_safe_integer(entry.size).expect("a file size is below 2^53"),
-            ),
-        ),
-    ])
-}
-
-/// The object that `value` is, if it has exactly the members `names`.
-fn members<'a, const N: usize>(
-    value: &'a Value,
-    what: &'static str,
-    names: [&'static str; N],
-) -> Result<&'a Object, DecodeError> {
-    let Value::Object(object) = value else {
-        return Err(DecodeError::Member(what));
+pub(crate) fn encode(manifest: &Manifest) -> Result<Vec<u8>, serde_json::Error> {
+    let stored = StoredManifest {
+        tips: stored_tips(&manifest.tips),
+        intent: manifest.intent.as_ref().map(|intent| StoredIntent {
+            tips: stored_tips(&intent.tips),
+            files: intent
+                .files
+                .iter()
+                .map(|(path, &hash)| StoredIntentFile {
+                    path: Text(path.clone()),
+                    hash: Text(hash),
+                })
+                .collect(),
+        }),
+        files: manifest
+            .files
+            .iter()
+            .map(|(path, entry)| StoredFile {
+                path: Text(path.clone()),
+                entity: Text(entry.entity),
+                hash: Text(entry.hash),
+                size: entry.size,
+                mtime_ns: entry.mtime_ns,
+                racy: entry.racy,
+            })
+            .collect(),
     };
-    for name in names {
-        member(object, name)?;
+    let mut bytes = format!("{MAGIC} {FORMAT}\n").into_bytes();
+    serde_json::to_writer(&mut bytes, &stored)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+pub(crate) fn decode(bytes: &[u8]) -> Decoded {
+    let Some((version, body)) = split_header(bytes) else {
+        return Decoded::Unreadable;
+    };
+    if version > FORMAT {
+        return Decoded::Newer(version);
     }
-    if object.iter().count() != N {
-        return Err(DecodeError::Member(what));
+    if version != FORMAT {
+        return Decoded::Unreadable;
     }
-    Ok(object)
+    serde_json::from_slice(body)
+        .ok()
+        .and_then(read)
+        .map_or(Decoded::Unreadable, Decoded::Manifest)
 }
 
-fn member<'a>(object: &'a Object, name: &'static str) -> Result<&'a Value, DecodeError> {
-    object.get(name).ok_or(DecodeError::Member(name))
+fn split_header(bytes: &[u8]) -> Option<(u64, &[u8])> {
+    let rest = bytes.strip_prefix(MAGIC.as_bytes())?.strip_prefix(b" ")?;
+    let end = rest.iter().position(|&byte| byte == b'\n')?;
+    let (version, body) = rest.split_at_checked(end + 1)?;
+    let version = std::str::from_utf8(version).ok()?.trim_end().parse().ok()?;
+    Some((version, body))
 }
 
-fn string<'a>(object: &'a Object, name: &'static str) -> Result<&'a str, DecodeError> {
-    match member(object, name)? {
-        Value::String(text) => Ok(text),
-        _ => Err(DecodeError::Member(name)),
-    }
-}
-
-fn parsed<T: std::str::FromStr>(object: &Object, name: &'static str) -> Result<T, DecodeError> {
-    string(object, name)?
-        .parse()
-        .map_err(|_| DecodeError::Member(name))
-}
-
-fn optional_tip(object: &Object, name: &'static str) -> Result<Option<ObjectId>, DecodeError> {
-    match member(object, name)? {
-        Value::Null => Ok(None),
-        Value::String(text) => text
-            .parse()
-            .map(Some)
-            .map_err(|_| DecodeError::Member(name)),
-        _ => Err(DecodeError::Member(name)),
-    }
-}
-
-fn read_tips(value: &Value) -> Result<Tips, DecodeError> {
-    let tips = members(value, "tips", ["identities", "projects", "tasks"])?;
-    Ok(Tips {
-        identities: optional_tip(tips, "identities")?,
-        projects: optional_tip(tips, "projects")?,
-        tasks: optional_tip(tips, "tasks")?,
-    })
-}
-
-fn array<'a>(object: &'a Object, name: &'static str) -> Result<&'a [Value], DecodeError> {
-    match member(object, name)? {
-        Value::Array(items) => Ok(items),
-        _ => Err(DecodeError::Member(name)),
-    }
-}
-
-fn read_intent(value: &Value) -> Result<WriteIntent, DecodeError> {
-    let intent = members(value, "intent", ["files", "tips"])?;
-    let mut files = BTreeMap::new();
-    for item in array(intent, "files")? {
-        let file = members(item, "files", ["hash", "path"])?;
-        let path = string(file, "path")?.to_owned();
-        if files.insert(path, parsed(file, "hash")?).is_some() {
-            return Err(DecodeError::Member("files"));
-        }
-    }
-    Ok(WriteIntent {
-        tips: read_tips(member(intent, "tips")?)?,
+/// `None` if a path occurs twice.
+fn read(stored: StoredManifest) -> Option<Manifest> {
+    let intent = match stored.intent {
+        Some(intent) => Some(WriteIntent {
+            tips: tips(intent.tips),
+            files: by_path(
+                intent
+                    .files
+                    .into_iter()
+                    .map(|file| (file.path.0, file.hash.0)),
+            )?,
+        }),
+        None => None,
+    };
+    let files = by_path(stored.files.into_iter().map(|file| {
+        let entry = FileEntry {
+            entity: file.entity.0,
+            hash: file.hash.0,
+            size: file.size,
+            mtime_ns: file.mtime_ns,
+            racy: file.racy,
+        };
+        (file.path.0, entry)
+    }))?;
+    Some(Manifest {
+        tips: tips(stored.tips),
+        intent,
         files,
     })
 }
 
-fn read_files(items: &Value) -> Result<BTreeMap<String, FileEntry>, DecodeError> {
-    let Value::Array(items) = items else {
-        return Err(DecodeError::Member("files"));
-    };
+fn by_path<T>(items: impl Iterator<Item = (TaskPath, T)>) -> Option<BTreeMap<TaskPath, T>> {
     let mut files = BTreeMap::new();
-    for item in items {
-        let file = members(
-            item,
-            "files",
-            ["entity", "hash", "mtime_ns", "path", "racy", "size"],
-        )?;
-        let entry = FileEntry {
-            entity: parsed(file, "entity")?,
-            hash: parsed(file, "hash")?,
-            size: match member(file, "size")? {
-                Value::Number(number) => number
-                    .as_safe_integer()
-                    .ok_or(DecodeError::Member("size"))?,
-                _ => return Err(DecodeError::Member("size")),
-            },
-            mtime_ns: parsed(file, "mtime_ns")?,
-            racy: match member(file, "racy")? {
-                Value::Bool(racy) => *racy,
-                _ => return Err(DecodeError::Member("racy")),
-            },
-        };
-        if files
-            .insert(string(file, "path")?.to_owned(), entry)
-            .is_some()
-        {
-            return Err(DecodeError::Member("files"));
+    for (path, item) in items {
+        if files.insert(path, item).is_some() {
+            return None;
         }
     }
-    Ok(files)
+    Some(files)
+}
+
+fn stored_tips(tips: &Tips) -> StoredTips {
+    StoredTips {
+        identities: tips.identities.map(Text),
+        tasks: tips.tasks.map(Text),
+        projects: tips.projects.map(Text),
+    }
+}
+
+fn tips(stored: StoredTips) -> Tips {
+    Tips {
+        identities: stored.identities.map(|tip| tip.0),
+        tasks: stored.tasks.map(|tip| tip.0),
+        projects: stored.projects.map(|tip| tip.0),
+    }
 }

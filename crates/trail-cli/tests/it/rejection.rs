@@ -5,6 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use trail_file_manifest::ManifestFile;
+
 use crate::Trail;
 
 fn repository() -> Trail {
@@ -178,7 +180,7 @@ fn without_a_manifest_equal_files_are_adopted_and_differing_ones_rejected() {
     let (_, untouched) = new_task(&trail, "Second");
     let written = fs::read_to_string(&path).unwrap();
     let edited = replace(&path, "title: First", "title: Unexplained");
-    fs::remove_dir_all(trail.dir.join(".git/trail/render")).unwrap();
+    fs::remove_dir_all(trail.dir.join(".git/trail/files")).unwrap();
 
     let run = trail.run(&["task", "list"]);
 
@@ -199,4 +201,100 @@ fn without_a_manifest_equal_files_are_adopted_and_differing_ones_rejected() {
     assert_eq!(fs::read_to_string(&path).unwrap(), written);
     assert_eq!(history_length(&trail, &first), 1);
     trail.ok(&["task", "list"]);
+}
+
+fn manifest_file(trail: &Trail) -> ManifestFile {
+    ManifestFile::for_working_tree(&trail.dir.join(".git"), &trail.dir)
+}
+
+#[test]
+fn an_unreadable_manifest_adopts_equal_files_and_rejects_differing_ones() {
+    let trail = repository();
+    let (_, path) = new_task(&trail, "First");
+    let (_, untouched) = new_task(&trail, "Second");
+    fs::write(manifest_file(&trail).path(), "garbage").unwrap();
+    let edited = replace(&path, "title: First", "title: Unexplained");
+
+    let run = trail.run(&["task", "list"]);
+
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(
+        !run.stderr.contains(&untouched.display().to_string()),
+        "{}",
+        run.stderr
+    );
+    let [saved] = saved_copies(&trail).try_into().unwrap();
+    assert_eq!(fs::read_to_string(saved).unwrap(), edited);
+    assert!(manifest_file(&trail).load().unwrap().is_some());
+    trail.ok(&["task", "list"]);
+}
+
+#[test]
+fn a_manifest_that_names_a_missing_commit_is_not_used() {
+    let trail = repository();
+    let (key, path) = new_task(&trail, "First");
+    let manifest = manifest_file(&trail);
+    let mut recorded = manifest.load().unwrap().unwrap();
+    recorded.tips.tasks = Some([0xff; 20].into());
+    manifest.save(&recorded).unwrap();
+    let edited = replace(&path, "title: First", "title: Unexplained");
+
+    let run = trail.run(&["task", "update", &key, "--priority", "HIGH"]);
+
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("Trail doesn't have a record of what this file showed before the edit"),
+        "{}",
+        run.stderr
+    );
+    let [saved] = saved_copies(&trail).try_into().unwrap();
+    assert_eq!(fs::read_to_string(saved).unwrap(), edited);
+    assert_ne!(
+        manifest.load().unwrap().unwrap().tips.tasks,
+        Some([0xff; 20].into())
+    );
+    trail.ok(&["task", "update", &key, "--priority", "HIGH"]);
+}
+
+#[test]
+fn a_recorded_commit_that_is_damaged_stops_the_command() {
+    let trail = repository();
+    let (key, path) = new_task(&trail, "First");
+    let manifest = manifest_file(&trail);
+    let mut recorded = manifest.load().unwrap().unwrap();
+    let damaged = "ee".repeat(20);
+    let directory = trail.dir.join(".git/objects/ee");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join(&damaged[2..]), "not an object").unwrap();
+    recorded.tips.tasks = Some(damaged.parse().unwrap());
+    manifest.save(&recorded).unwrap();
+    let edited = replace(&path, "title: First", "title: Unexplained");
+
+    let run = trail.run(&["task", "update", &key, "--priority", "HIGH"]);
+
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(run.stderr.contains(&damaged), "{}", run.stderr);
+    assert_eq!(saved_copies(&trail), Vec::<PathBuf>::new());
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+}
+
+#[test]
+fn a_manifest_that_names_a_path_outside_the_task_directory_is_not_followed() {
+    let trail = repository();
+    let (key, path) = new_task(&trail, "First");
+    let victim = trail.fixture.root().join("victim.md");
+    for outside in ["../../../victim.md", victim.to_str().unwrap()] {
+        let contents = fs::read(&path).unwrap();
+        fs::write(&victim, &contents).unwrap();
+        let manifest = manifest_file(&trail);
+        let recorded = fs::read_to_string(manifest.path()).unwrap();
+        let named = format!("APP/{key}.md");
+        assert!(recorded.contains(&named), "{recorded}");
+        fs::write(manifest.path(), recorded.replace(&named, outside)).unwrap();
+
+        trail.ok(&["task", "create", "-p", "APP", "-t", "Another"]);
+
+        assert_eq!(fs::read(&victim).unwrap(), contents, "{outside}");
+    }
 }

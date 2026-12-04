@@ -44,23 +44,13 @@ impl State {
         Self::from_snapshots(store, identities, projects, tasks)
     }
 
-    pub fn check_recorded_tips(
-        store: &Store,
-        recorded: &Tips,
-        current: &Tips,
-    ) -> Result<(), Error> {
-        for (recorded, current) in [
-            (recorded.tasks, current.tasks),
-            (recorded.projects, current.projects),
-            (recorded.identities, current.identities),
-        ] {
-            if recorded != current
-                && let Some(commit) = recorded
-            {
-                store.parents(commit)?;
-            }
-        }
-        Ok(())
+    /// Whether the store still has every commit that `recorded` names.
+    pub fn has_commits(store: &Store, recorded: &[Tips]) -> bool {
+        recorded
+            .iter()
+            .flat_map(|tips| [tips.identities, tips.projects, tips.tasks])
+            .flatten()
+            .all(|commit| store.has_commit(commit))
     }
 
     fn from_snapshots(

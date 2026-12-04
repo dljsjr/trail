@@ -7,12 +7,12 @@ use trail_id::EntityId;
 
 use crate::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Hash([u8; 32]);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hash(blake3::Hash);
 
 impl Hash {
     pub fn of(bytes: &[u8]) -> Self {
-        Hash(*blake3::hash(bytes).as_bytes())
+        Hash(blake3::hash(bytes))
     }
 
     /// The hash of the bytes at `path`, or `None` if there is no file.
@@ -30,32 +30,15 @@ impl Hash {
 
 impl fmt::Display for Hash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+        f.write_str(&self.0.to_hex())
     }
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("Not a valid hash: expected 64 hexadecimal digits")]
-pub struct InvalidHash;
-
 impl FromStr for Hash {
-    type Err = InvalidHash;
+    type Err = blake3::HexError;
 
-    fn from_str(text: &str) -> Result<Self, InvalidHash> {
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => Ok(byte - b'0'),
-            b'a'..=b'f' => Ok(byte - b'a' + 10),
-            _ => Err(InvalidHash),
-        };
-        let (pairs, rest) = text.as_bytes().as_chunks::<2>();
-        if pairs.len() != 32 || !rest.is_empty() {
-            return Err(InvalidHash);
-        }
-        let mut hash = [0; 32];
-        for (byte, [high, low]) in hash.iter_mut().zip(pairs) {
-            *byte = digit(*high)? << 4 | digit(*low)?;
-        }
-        Ok(Hash(hash))
+    fn from_str(text: &str) -> Result<Self, blake3::HexError> {
+        blake3::Hash::from_hex(text).map(Hash)
     }
 }
 

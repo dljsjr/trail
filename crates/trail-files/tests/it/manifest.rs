@@ -1,7 +1,7 @@
 use std::fs;
 use std::time::{Duration, SystemTime};
 
-use trail_file_manifest::Hash;
+use trail_file_manifest::{Hash, TaskPath};
 use trail_layout::Tips;
 
 use crate::{Checkout, depends_on, id, modified, project, set_modified, store_view, task, text};
@@ -28,7 +28,7 @@ fn the_manifest_holds_the_tips_and_each_written_file() {
         }
     );
     assert_eq!(record.intent, None);
-    let files: Vec<_> = record.files.keys().collect();
+    let files: Vec<_> = record.files.keys().map(TaskPath::as_str).collect();
     assert_eq!(files, ["APP/APP-abcd.md", "APP/PROJECT.md"]);
     let task_file = &record.files["APP/APP-abcd.md"];
     assert_eq!(task_file.entity, id("abcd"));
@@ -80,7 +80,11 @@ fn a_changed_display_key_writes_the_new_file_and_removes_the_old_file() {
     assert!(!checkout.exists("APP/APP-abcd.md"));
     let record = checkout.manifest().unwrap();
     assert_eq!(
-        record.files.keys().collect::<Vec<_>>(),
+        record
+            .files
+            .keys()
+            .map(TaskPath::as_str)
+            .collect::<Vec<_>>(),
         ["APP/APP-abcde.md"]
     );
 }

@@ -12,10 +12,11 @@ layer = "domain"
 
 [dependencies]
 blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 trail-atomic-write = { path = "../trail-atomic-write" }
 trail-id = { path = "../trail-id" }
-trail-jcs = { path = "../trail-jcs" }
 trail-layout = { path = "../trail-layout" }
 trail-object-id = { path = "../trail-object-id" }
 

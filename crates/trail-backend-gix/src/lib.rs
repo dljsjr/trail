@@ -259,6 +259,10 @@ impl Git {
         refs::tip(&self.repo, name.as_str().try_into().unwrap())
     }
 
+    pub fn has_object(&self, id: ObjectId) -> bool {
+        self.repo.has_object(raw(id))
+    }
+
     pub fn commit(&self, id: ObjectId) -> Result<Commit, Error> {
         let commit = self
             .repo

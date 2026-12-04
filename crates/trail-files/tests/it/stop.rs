@@ -1,4 +1,3 @@
-use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -15,17 +14,6 @@ fn checkout_with_task_files() -> (Checkout, PathBuf) {
     checkout.write(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]));
     let path = checkout.tasks_dir().join(TASK_FILE);
     (checkout, path)
-}
-
-fn chain(error: &(dyn Error + 'static)) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 #[test]
@@ -87,17 +75,14 @@ fn a_deleted_file_does_not_stop_a_command() {
 }
 
 #[test]
-fn a_damaged_record_stops_a_command_and_names_the_record() {
+fn an_unreadable_manifest_sends_a_read_to_the_lock() {
     let (mut checkout, _) = checkout_with_task_files();
-    let record = checkout.manifest_file();
-    fs::write(record.path(), "garbage").unwrap();
+    fs::write(checkout.manifest_file().path(), "garbage").unwrap();
 
-    let error = checkout.task_files.check_unchanged(None).unwrap_err();
-
-    assert!(
-        chain(error.as_ref()).contains(record.path().to_str().unwrap()),
-        "{error}"
-    );
+    assert!(matches!(
+        checkout.task_files.check_unchanged(None).unwrap(),
+        ReadCheck::Changed
+    ));
 }
 
 #[test]
@@ -130,7 +115,7 @@ fn a_file_written_by_an_interrupted_write_is_not_a_hand_edit() {
         .save(&Manifest {
             intent: Some(WriteIntent {
                 tips: before.tips,
-                files: [(TASK_FILE.to_owned(), written)].into(),
+                files: [(TASK_FILE.parse().unwrap(), written)].into(),
             }),
             ..before
         })
@@ -167,7 +152,7 @@ fn an_edit_of_a_file_that_only_an_interrupted_write_created_is_detected() {
         .save(&Manifest {
             intent: Some(WriteIntent {
                 tips: before.tips,
-                files: [(new_file.to_owned(), written)].into(),
+                files: [(new_file.parse().unwrap(), written)].into(),
             }),
             ..before
         })

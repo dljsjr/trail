@@ -39,7 +39,11 @@ fn an_edit_after_an_interrupted_write_uses_both_recorded_bases() {
         .save(&Manifest {
             intent: Some(WriteIntent {
                 tips: second.tips,
-                files: [(relative.clone(), second.files[&relative].hash)].into(),
+                files: [(
+                    relative.parse().unwrap(),
+                    second.files[relative.as_str()].hash,
+                )]
+                .into(),
             }),
             ..first
         })
@@ -214,24 +218,6 @@ fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description
     assert_eq!(shown["name"], "App");
     assert!(shown["description"].is_null());
     assert!(!fs::read_to_string(path).unwrap().contains("description:"));
-}
-
-#[test]
-fn a_locked_command_refuses_a_manifest_with_an_unreadable_tip() {
-    let (trail, key, _) = task_file("First");
-    let manifest = manifest_file(&trail);
-    let mut current = manifest.load().unwrap().unwrap();
-    let before = trail.git(&["rev-parse", "refs/trail/tasks"]);
-    let missing = [0xff; 20].into();
-    current.tips.tasks = Some(missing);
-    manifest.save(&current).unwrap();
-
-    let run = trail.run(&["task", "update", &key, "--priority", "HIGH"]);
-
-    assert_eq!(run.code, 1);
-    assert_eq!(run.stdout, "");
-    assert!(run.stderr.contains(&missing.to_string()));
-    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), before);
 }
 
 #[test]

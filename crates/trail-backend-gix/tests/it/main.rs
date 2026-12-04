@@ -275,6 +275,17 @@ fn does_not_follow_a_symbolic_store_ref() {
     );
 }
 
+#[test]
+fn an_object_the_repository_lacks_is_told_apart_from_one_it_holds() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("repo");
+    let backend = open(&repo);
+    let held = String::from_utf8(fixture.git(&repo, &["rev-parse", "HEAD"]).stdout).unwrap();
+
+    assert!(backend.has_object(held.trim_end().parse().unwrap()));
+    assert!(!backend.has_object([0xff; 20].into()));
+}
+
 fn open(repo: &Path) -> Git {
     let checked = trail_repo_check::check(trail_discover::discover(repo).unwrap()).unwrap();
     Git::open(&checked, trail_fsync::Durability::On).unwrap()

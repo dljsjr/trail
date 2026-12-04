@@ -24,6 +24,8 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error(transparent)]
+    Path(#[from] trail_file_manifest::InvalidTaskPath),
     #[error("Couldn't read the system clock")]
     Clock(#[from] std::time::SystemTimeError),
 }

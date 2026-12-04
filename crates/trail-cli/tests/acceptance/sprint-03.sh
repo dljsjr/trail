@@ -128,7 +128,7 @@ file=$(task_file p "$fox")
 for outside in ../../../victim.md "$work/victim.md"; do
   cp "$file" "$work/victim.md"
   cp "$file" "$work/original"
-  edit "$(echo "$work"/p/.git/trail/render/*)" "s|APP/$fox.md|$outside|"
+  edit "$(echo "$work"/p/.git/trail/files/*)" "s|APP/$fox.md|$outside|"
   t p task create -p APP -t "Another" >/dev/null || fail "a record that names $outside stopped a write"
   cmp -s "$work/victim.md" "$work/original" || fail "Trail touched $outside"
 done

@@ -7,8 +7,10 @@ mod entry;
 mod error;
 mod file;
 mod manifest;
+mod path;
 
 pub use entry::{FileEntry, Hash};
-pub use error::{DecodeError, Error};
+pub use error::Error;
 pub use file::ManifestFile;
 pub use manifest::{Manifest, WriteIntent};
+pub use path::{InvalidTaskPath, TaskPath};

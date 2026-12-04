@@ -570,7 +570,7 @@ fn a_sha256_repository_gets_a_hint_with_the_format_trail_supports() {
 fn a_task_file_record_from_a_newer_trail_says_to_update_trail() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let record = std::fs::read_dir(trail.dir.join(".git/trail/render"))
+    let record = std::fs::read_dir(trail.dir.join(".git/trail/files"))
         .unwrap()
         .next()
         .unwrap()
@@ -580,7 +580,7 @@ fn a_task_file_record_from_a_newer_trail_says_to_update_trail() {
     let header = bytes.iter().position(|&byte| byte == b'\n').unwrap();
     std::fs::write(
         &record,
-        [b"trail-render-record 4".as_slice(), &bytes[header..]].concat(),
+        [b"trail-file-manifest 2".as_slice(), &bytes[header..]].concat(),
     )
     .unwrap();
 
@@ -683,30 +683,6 @@ fn a_prune_expire_value_that_trail_does_not_understand_gets_a_warning_and_a_hint
     assert_eq!(
         run.stderr,
         "Warning: Git setting `gc.pruneExpire` has a value Trail doesn't understand: `garbage`.\nHint: Set it to `never` or to at least 1 hour, so `git gc` keeps new Trail data.\n"
-    );
-}
-
-#[test]
-fn a_damaged_task_file_record_says_how_to_replace_it_without_losing_edits() {
-    let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let record = std::fs::read_dir(trail.dir.join(".git/trail/render"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    std::fs::write(&record, "garbage").unwrap();
-
-    let run = trail.run(&["project", "list"]);
-
-    assert_eq!(run.code, 1);
-    assert_eq!(
-        run.stderr,
-        format!(
-            "Error: Trail's record of the task files is damaged: {}\nCaused by: The file has no header\nHint: Copy any edits you made to task files somewhere safe, then delete it. Trail will write a new record and fresh task files.\n",
-            record.display()
-        )
     );
 }
 

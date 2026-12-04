@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
-    CheckedFile, EditedFile, FileBase, FilesByPath, HandEdits, ReadCheck, SetAside, StoreView,
-    TaskFiles, TaskFilesError,
+    CheckedFile, EditedFile, FileBase, FileContents, FilesByPath, HandEdits, ReadCheck, SetAside,
+    StoreView, TaskFiles, TaskFilesError,
 };
 use trail_discover::Location;
-use trail_file_manifest::{FileEntry, Hash, Manifest, ManifestFile, WriteIntent};
+use trail_file_manifest::{FileEntry, Hash, Manifest, ManifestFile, TaskPath, WriteIntent};
 use trail_id::EntityId;
 use trail_layout::Tips;
 
@@ -79,6 +79,13 @@ impl TaskFiles for TaskDirectory {
             .transpose()
             .map_err(Into::into)
     }
+
+    fn discard_manifest(&mut self) -> Result<(), TaskFilesError> {
+        self.target
+            .as_ref()
+            .map_or(Ok(()), |target| target.manifest.remove())
+            .map_err(Into::into)
+    }
 }
 
 impl Target {
@@ -105,7 +112,7 @@ impl Target {
 
     fn find_edits(&self, tip: &FilesByPath) -> Result<HandEdits, Error> {
         let manifest = self.manifest.load()?;
-        let mut paths: BTreeSet<_> = tip.keys().collect();
+        let mut paths: BTreeSet<_> = tip.keys().map(String::as_str).collect();
         if let Some(manifest) = &manifest {
             paths.extend(recorded_paths(manifest));
         }
@@ -142,7 +149,7 @@ impl Target {
                 .and_then(|manifest| file_base(manifest, path));
             if let Some(bytes) = read(&file)? {
                 changed.push(EditedFile {
-                    relative: path.clone(),
+                    relative: path.to_owned(),
                     entity,
                     bytes,
                     base,
@@ -203,7 +210,11 @@ impl Target {
         self.manifest.save(&Manifest {
             intent: Some(WriteIntent {
                 tips,
-                files: plan.to_write.clone(),
+                files: plan
+                    .to_write
+                    .iter()
+                    .map(|(path, &(hash, _))| (path.clone(), hash))
+                    .collect(),
             }),
             ..old.clone()
         })?;
@@ -218,11 +229,10 @@ impl Target {
             .into_iter()
             .map(|(path, entry)| (path, entry.refreshed(now_ns)))
             .collect();
-        for (path, hash) in plan.to_write {
-            let content = &contents[&path];
+        for (path, (hash, content)) in plan.to_write {
             let examined = checked.get(path.as_str()).copied();
-            aside.extend(self.save_unexplained(&old, &path, [examined, Some(hash)])?);
-            let file = self.tasks_dir.join(&path);
+            aside.extend(self.save_unexplained(&old, path.as_str(), [examined, Some(hash)])?);
+            let file = self.tasks_dir.join(path.as_str());
             trail_atomic_write::write(&file, &content.bytes)?;
             files.insert(
                 path,
@@ -288,8 +298,8 @@ impl Target {
 
     fn plan<'a>(
         &self,
-        contents: &FilesByPath,
-        recorded: &'a BTreeMap<String, FileEntry>,
+        contents: &'a FilesByPath,
+        recorded: &'a BTreeMap<TaskPath, FileEntry>,
         checked: &BTreeMap<&'a str, Hash>,
     ) -> Result<Plan<'a>, Error> {
         let mut kept = BTreeMap::new();
@@ -297,9 +307,10 @@ impl Target {
         for (path, content) in contents {
             let hash = Hash::of(&content.bytes);
             let file = self.tasks_dir.join(path);
+            let task_path: TaskPath = path.parse()?;
             // A file whose content stays and that was edited after the scan
             // keeps its entry, so the next scan imports the edit.
-            let keeps = match recorded.get(path) {
+            let keeps = match recorded.get(path.as_str()) {
                 Some(entry) if entry.hash == hash => entry
                     .current_hash(&file)?
                     .filter(|&current| {
@@ -310,16 +321,16 @@ impl Target {
             };
             match keeps {
                 Some(entry) => {
-                    kept.insert(path.clone(), entry.clone());
+                    kept.insert(task_path, entry.clone());
                 }
                 None => {
-                    to_write.insert(path.clone(), hash);
+                    to_write.insert(task_path, (hash, content));
                 }
             }
         }
         let removed = recorded
             .keys()
-            .map(String::as_str)
+            .map(TaskPath::as_str)
             .chain(checked.keys().copied())
             .filter(|path| !contents.contains_key(*path))
             .collect();
@@ -362,7 +373,7 @@ fn file_base(manifest: &Manifest, path: &str) -> Option<FileBase> {
     }
 }
 
-fn recorded_paths(manifest: &Manifest) -> BTreeSet<&String> {
+fn recorded_paths(manifest: &Manifest) -> BTreeSet<&str> {
     manifest
         .files
         .keys()
@@ -372,6 +383,7 @@ fn recorded_paths(manifest: &Manifest) -> BTreeSet<&String> {
                 .iter()
                 .flat_map(|intent| intent.files.keys()),
         )
+        .map(TaskPath::as_str)
         .collect()
 }
 
@@ -412,8 +424,8 @@ fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>, trail_file_manifest::
 /// Changes to apply: the recorded files that are still right, the contents
 /// to write with the hash of their bytes, and the paths to remove.
 struct Plan<'a> {
-    kept: BTreeMap<String, FileEntry>,
-    to_write: BTreeMap<String, Hash>,
+    kept: BTreeMap<TaskPath, FileEntry>,
+    to_write: BTreeMap<TaskPath, (Hash, &'a FileContents)>,
     removed: BTreeSet<&'a str>,
 }
 

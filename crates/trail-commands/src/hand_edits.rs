@@ -11,8 +11,8 @@ use trail_payload::{Assignment, RelationType, Target};
 use trail_schema::Schema;
 
 use crate::{
-    CheckedFile, Error, FileContents, FilesByPath, IdentityConfig, RejectedEdit, SetAside,
-    TaskFiles,
+    CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
+    SetAside, TaskFiles,
     state::{State, text},
     write::{EntityEdits, LockedSession, open_conflicts_for},
 };
@@ -104,21 +104,29 @@ fn open_note(state: &State, id: OpId) -> Result<Option<NoteResolution>, FileRefu
 }
 
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
+    fn find_edits(&self, tip: &FilesByPath) -> Result<Option<HandEdits>, Error> {
+        self.task_files
+            .find_edits(tip)
+            .map_err(Error::CheckTaskFiles)
+    }
+
     pub fn import_hand_edits(&mut self) -> Result<(), Error> {
         let tip_contents = self
             .task_files
             .contents(&self.state.view())
             .map_err(Error::CheckTaskFiles)?;
-        let Some(found) = self
-            .task_files
-            .find_edits(&tip_contents)
-            .map_err(Error::CheckTaskFiles)?
-        else {
+        let mut found = self.find_edits(&tip_contents)?;
+        if let Some(edits) = &found
+            && !State::has_commits(self.store, &edits.recorded_tips)
+        {
+            self.task_files
+                .discard_manifest()
+                .map_err(Error::CheckTaskFiles)?;
+            found = self.find_edits(&tip_contents)?;
+        }
+        let Some(found) = found else {
             return Ok(());
         };
-        for tips in &found.recorded_tips {
-            State::check_recorded_tips(self.store, tips, self.state.tips())?;
-        }
         let mut bases = BTreeMap::new();
         let mut plans = Vec::new();
         for file in found.changed {

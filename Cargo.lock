@@ -1940,11 +1940,12 @@ name = "trail-file-manifest"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
  "trail-atomic-write",
  "trail-id",
- "trail-jcs",
  "trail-layout",
  "trail-object-id",
 ]

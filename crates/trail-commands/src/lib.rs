@@ -174,6 +174,12 @@ pub trait TaskFiles {
     fn find_edits(&self, _: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
         Ok(None)
     }
+
+    /// Forgets what was written, when the store no longer has the commits it was
+    /// written from.
+    fn discard_manifest(&mut self) -> Result<(), TaskFilesError> {
+        Ok(())
+    }
 }
 
 impl TaskFiles for () {

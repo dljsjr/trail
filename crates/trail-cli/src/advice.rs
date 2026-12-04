@@ -281,9 +281,6 @@ fn task_files(error: &trail_files::Error) -> Option<Advice> {
         trail_files::Error::Manifest(trail_file_manifest::Error::NewerManifest { .. }) => {
             hint(UPDATE_TRAIL)
         }
-        trail_files::Error::Manifest(trail_file_manifest::Error::InvalidManifest { .. }) => hint(
-            "Copy any edits you made to task files somewhere safe, then delete it. Trail will write a new record and fresh task files.",
-        ),
         _ => None,
     }
 }

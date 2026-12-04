@@ -1,187 +1,163 @@
-use trail_file_manifest::{DecodeError, Manifest};
+use std::fs;
+
+use trail_file_manifest::{Manifest, ManifestFile, TaskPath, WriteIntent};
 
 use crate::manifest;
 
-#[test]
-fn a_record_reads_back_as_written() {
-    let record = manifest();
+fn file(dir: &tempfile::TempDir) -> ManifestFile {
+    ManifestFile::for_working_tree(dir.path(), std::path::Path::new("/work/tree"))
+}
 
-    assert_eq!(Manifest::decode(&record.encode()), Ok(record));
+fn saved(manifest: &Manifest) -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    file(&dir).save(manifest).unwrap();
+    let text = fs::read_to_string(file(&dir).path()).unwrap();
+    (dir, text)
+}
+
+/// What loads after `from` in the saved manifest is replaced by `to`.
+fn loaded_after(from: &str, to: &str) -> Option<Manifest> {
+    let (dir, text) = saved(&manifest());
+    assert!(text.contains(from), "{from} isn't in {text}");
+    fs::write(file(&dir).path(), text.replacen(from, to, 1)).unwrap();
+    file(&dir).load().unwrap()
 }
 
 #[test]
-fn encoding_is_deterministic_and_starts_with_the_header() {
-    let bytes = manifest().encode();
-
-    assert_eq!(bytes, manifest().encode());
-    assert!(bytes.starts_with(b"trail-render-record 1\n{"));
-    assert!(bytes.ends_with(b"}\n"));
-}
-
-#[test]
-fn a_time_in_nanoseconds_survives_beyond_the_range_of_a_json_number() {
-    let mut record = manifest();
-    record
+fn a_manifest_reads_back_as_saved() {
+    let mut precise = manifest();
+    precise
         .files
         .values_mut()
         .for_each(|entry| entry.mtime_ns = (1 << 100) + 7);
-
-    assert_eq!(Manifest::decode(&record.encode()), Ok(record));
-}
-
-#[test]
-fn a_record_of_a_newer_format_names_its_version() {
-    let bytes = manifest().encode();
-    let newer = [b"trail-render-record 4\n".as_slice(), &bytes[22..]].concat();
-
-    assert_eq!(Manifest::decode(&newer), Err(DecodeError::NewerVersion(4)));
-}
-
-#[test]
-fn bytes_without_the_header_are_refused() {
-    for bytes in [
-        &b""[..],
-        b"{}\n",
-        b"trail-render-record\n{}\n",
-        b"trail-render-record x\n{}\n",
-    ] {
-        assert_eq!(
-            Manifest::decode(bytes),
-            Err(DecodeError::NoHeader),
-            "{bytes:?}"
-        );
-    }
-}
-
-#[test]
-fn bytes_that_are_not_canonical_json_are_refused() {
-    let canonical = manifest().encode();
-    let spaced =
-        String::from_utf8(canonical.clone())
-            .unwrap()
-            .replacen("{\"files\"", "{ \"files\"", 1);
-
-    assert!(matches!(
-        Manifest::decode(spaced.as_bytes()),
-        Err(DecodeError::NotCanonical(_))
-    ));
-    assert!(matches!(
-        Manifest::decode(&canonical[..canonical.len() - 3]),
-        Err(DecodeError::NotCanonical(_))
-    ));
-}
-
-fn damaged(replace: (&str, &str)) -> DecodeError {
-    damaged_record(manifest(), replace)
-}
-
-fn damaged_record(record: Manifest, replace: (&str, &str)) -> DecodeError {
-    let text = String::from_utf8(record.encode()).unwrap();
-    assert!(text.contains(replace.0), "{text}");
-    Manifest::decode(text.replacen(replace.0, replace.1, 1).as_bytes()).unwrap_err()
-}
-
-#[test]
-fn malformed_git_tip_text_is_refused_when_the_manifest_is_decoded() {
-    let recorded = format!(r#""tasks":"{}""#, "a".repeat(40));
-    for invalid in [
-        "not a Git object ID".to_owned(),
-        "A".repeat(40),
-        "a".repeat(64),
-    ] {
-        let replacement = format!(r#""tasks":"{invalid}""#);
-        assert_eq!(
-            damaged((&recorded, &replacement)),
-            DecodeError::Member("tasks")
-        );
-    }
-}
-
-#[test]
-fn a_member_with_the_wrong_form_is_refused() {
-    assert_eq!(
-        damaged(("\"racy\":true", "\"racy\":1")),
-        DecodeError::Member("racy")
-    );
-    assert_eq!(
-        damaged(("\"size\":3", "\"size\":-3")),
-        DecodeError::Member("size")
-    );
-    assert_eq!(
-        damaged(("\"size\":3", "\"size\":3.5")),
-        DecodeError::Member("size")
-    );
-    assert_eq!(
-        damaged(("\"mtime_ns\":\"1795737600123456789\"", "\"mtime_ns\":\"x\"")),
-        DecodeError::Member("mtime_ns")
-    );
-    assert_eq!(
-        damaged(("\"projects\":null,", "\"projects\":5,")),
-        DecodeError::Member("projects")
-    );
-    let no_intent = Manifest {
+    let without_intent = Manifest {
         intent: None,
         ..manifest()
     };
-    assert_eq!(
-        damaged_record(no_intent, ("\"intent\":null", "\"intent\":[]")),
-        DecodeError::Member("intent")
-    );
-}
+    for expected in [manifest(), precise, without_intent] {
+        let (dir, _) = saved(&expected);
 
-#[test]
-fn a_missing_member_or_an_unknown_one_is_refused() {
-    assert_eq!(
-        damaged(("\"files\":[", "\"fyles\":[")),
-        DecodeError::Member("files")
-    );
-    let text = String::from_utf8(manifest().encode()).unwrap();
-    let unknown = text.replacen("}\n", ",\"zzz\":0}\n", 1);
-    assert_eq!(
-        Manifest::decode(unknown.as_bytes()),
-        Err(DecodeError::Member("record"))
-    );
-    let file_with_unknown = text.replacen("\"racy\":true,", "\"racy\":true,\"rbc\":1,", 1);
-    assert_eq!(
-        Manifest::decode(file_with_unknown.as_bytes()),
-        Err(DecodeError::Member("files"))
-    );
-}
-
-#[test]
-fn a_hash_or_an_id_that_does_not_parse_is_refused() {
-    let hash = manifest().files["APP/APP-abcd.md"].hash.to_string();
-    assert_eq!(damaged((&hash, "xyz")), DecodeError::Member("hash"));
-    let entity = crate::id("b").to_string();
-    assert_eq!(damaged((&entity, "xyz")), DecodeError::Member("entity"));
-}
-
-#[test]
-fn a_path_that_occurs_twice_is_refused() {
-    assert_eq!(
-        damaged(("\"APP/PROJECT.md\"", "\"APP/APP-abcd.md\"")),
-        DecodeError::Member("files")
-    );
-}
-
-#[test]
-fn each_decode_error_says_what_is_wrong_with_the_record() {
-    let cases = [
-        (DecodeError::NoHeader, "The file has no header"),
-        (
-            DecodeError::NewerVersion(2),
-            "The record was written by a newer version of Trail (format 2)",
-        ),
-        (
-            DecodeError::NotCanonical(trail_jcs::Error::NotCanonical),
-            "The record isn't in the form Trail writes",
-        ),
-        (
-            DecodeError::Member("size"),
-            "Key `size` in the record is missing or malformed",
-        ),
-    ];
-    for (error, message) in cases {
-        assert_eq!(error.to_string(), message);
+        assert_eq!(file(&dir).load().unwrap(), Some(expected));
     }
+}
+
+#[test]
+fn saving_is_deterministic_and_starts_with_the_header() {
+    let (_, first) = saved(&manifest());
+    let (_, second) = saved(&manifest());
+
+    assert_eq!(first, second);
+    assert!(first.starts_with("trail-file-manifest 1\n{"), "{first}");
+    assert!(first.ends_with("}\n"), "{first}");
+}
+
+#[test]
+fn an_absent_value_is_left_out() {
+    let nothing = Manifest {
+        tips: Default::default(),
+        intent: None,
+        files: Default::default(),
+    };
+
+    let (_, text) = saved(&nothing);
+
+    assert_eq!(text, "trail-file-manifest 1\n{\"tips\":{},\"files\":[]}\n");
+}
+
+#[test]
+fn bytes_that_are_not_a_manifest_give_no_manifest() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = file(&dir);
+    fs::create_dir_all(file.path().parent().unwrap()).unwrap();
+    for bytes in [
+        &b""[..],
+        b"garbage",
+        b"trail-file-manifest\n{}\n",
+        b"trail-file-manifest x\n{}\n",
+        b"trail-file-manifest 0\n{\"tips\":{},\"files\":[]}\n",
+        b"trail-file-manifest 1\n{\"tips\":{}}\n",
+        b"trail-file-manifest 1\n{\"tips\":{},\"files\":[]",
+    ] {
+        fs::write(file.path(), bytes).unwrap();
+
+        assert_eq!(file.load().unwrap(), None, "{bytes:?}");
+    }
+}
+
+#[test]
+fn an_unknown_member_or_a_duplicate_one_gives_no_manifest() {
+    for (from, to) in [
+        ("{\"tips\"", "{\"extra\":0,\"tips\""),
+        ("\"racy\":true", "\"racy\":true,\"extra\":0"),
+        ("\"tasks\":", "\"extra\":0,\"tasks\":"),
+        ("\"racy\":true", "\"racy\":true,\"racy\":true"),
+        ("APP/PROJECT.md", "APP/APP-abcd.md"),
+    ] {
+        assert_eq!(loaded_after(from, to), None, "{to}");
+    }
+}
+
+#[test]
+fn a_value_of_the_wrong_form_gives_no_manifest() {
+    let tasks = format!("\"tasks\":\"{}\"", "a".repeat(40));
+    let hash = manifest().files["APP/APP-abcd.md"].hash.to_string();
+    let entity = crate::id("b").to_string();
+    for (from, to) in [
+        (tasks.as_str(), "\"tasks\":\"not a Git object ID\""),
+        (tasks.as_str(), "\"tasks\":null,\"tasks\":null"),
+        (hash.as_str(), "xyz"),
+        (entity.as_str(), "xyz"),
+        ("\"size\":3", "\"size\":-3"),
+        ("\"racy\":true", "\"racy\":1"),
+    ] {
+        assert_eq!(loaded_after(from, to), None, "{to}");
+    }
+}
+
+#[test]
+fn a_path_that_could_leave_the_task_directory_gives_no_manifest() {
+    for path in [
+        "../../victim.md",
+        "/tmp/victim.md",
+        "APP/../victim.md",
+        "APP/sub/victim.md",
+        "APP/.rejected.md",
+        "victim.md",
+        "APP/victim.txt",
+        "APP/.md",
+        "",
+    ] {
+        assert_eq!(loaded_after("APP/PROJECT.md", path), None, "{path:?}");
+        assert!(path.parse::<TaskPath>().is_err(), "{path:?}");
+    }
+}
+
+#[test]
+fn the_paths_that_trail_writes_are_task_paths() {
+    for path in [
+        "APP/APP-abcd.md",
+        "APP/PROJECT.md",
+        "APP/PROJECT-0a1b.md",
+        "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg/0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg.md",
+    ] {
+        assert_eq!(path.parse::<TaskPath>().unwrap().as_str(), path);
+    }
+}
+
+#[test]
+fn an_intent_with_a_path_that_occurs_twice_gives_no_manifest() {
+    let mut intended = manifest();
+    let tips = intended.tips;
+    intended.intent = Some(WriteIntent {
+        tips,
+        files: [
+            ("APP/A.md".parse().unwrap(), crate::hash("a")),
+            ("APP/B.md".parse().unwrap(), crate::hash("b")),
+        ]
+        .into(),
+    });
+    let (dir, text) = saved(&intended);
+    fs::write(file(&dir).path(), text.replacen("APP/B.md", "APP/A.md", 1)).unwrap();
+
+    assert_eq!(file(&dir).load().unwrap(), None);
 }
