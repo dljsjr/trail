@@ -1,6 +1,6 @@
 use trail_commands::{
-    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Content, Detail,
-    Envelope, FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
+    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Detail, Envelope,
+    FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
 };
 use trail_jcs::Value;
 use trail_payload::ConflictKind;
@@ -37,11 +37,7 @@ pub fn task(task: &TaskView) -> String {
         ("Updated", task.updated_at.map(trail_timestamp::utc)),
     ]);
     page(
-        format!(
-            "{}: {}",
-            task.key,
-            mark_newer_data(stored("title").unwrap_or_default(), task.holds_newer_data)
-        ),
+        format!("{}: {}", task.key, stored("title").unwrap_or_default()),
         facts,
         &task.body,
     )
@@ -127,7 +123,7 @@ pub fn tasks(tasks: &[TaskView]) -> String {
                 task.kind.clone().unwrap_or_default(),
                 stored("status"),
                 stored("priority"),
-                mark_newer_data(stored("title"), task.holds_newer_data),
+                stored("title"),
             ]
         })
         .collect();
@@ -139,12 +135,8 @@ pub fn history(changes: &[Change]) -> String {
 }
 
 fn change(change: &Change) -> String {
-    let newer = || format!("A change from a newer version of Trail: {}", change.op);
-    let (heading, mut lines) = match &change.content {
-        Content::Understood { envelope, detail } => (heading(envelope), effects(detail)),
-        Content::NewerPayload { envelope } => (heading(envelope), vec![newer()]),
-        Content::NewerEnvelope => (newer(), Vec::new()),
-    };
+    let heading = heading(&change.envelope);
+    let mut lines = effects(&change.detail);
     match change.resolves.len() {
         0 => {}
         1 => lines.push("Resolved a conflict".to_owned()),
@@ -257,7 +249,7 @@ pub fn project(project: &ProjectView) -> String {
         format!(
             "{}: {}",
             project_key(project),
-            mark_newer_data(stored("name").unwrap_or_default(), project.holds_newer_data)
+            stored("name").unwrap_or_default()
         ),
         [
             ("Description", stored("description")),
@@ -280,20 +272,10 @@ pub fn projects(projects: &[ProjectView]) -> String {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" - ");
-            vec![
-                project_key(project),
-                mark_newer_data(summary, project.holds_newer_data),
-            ]
+            vec![project_key(project), summary]
         })
         .collect();
     table(rows, "No projects found.")
-}
-
-fn mark_newer_data(mut label: String, holds_newer_data: bool) -> String {
-    if holds_newer_data {
-        label.push_str(" [has changes from a newer version of Trail]");
-    }
-    label
 }
 
 fn project_key(project: &ProjectView) -> String {

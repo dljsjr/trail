@@ -5,8 +5,7 @@ use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
 use trail_log::{Entry, Log};
-use trail_name_grammar::TypeName;
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
+use trail_op::{CanonicalObject, OpKind, Operation, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{
     Assignment, ConflictKind, Part, PartValue, Payload, Resolution, Resolve, Target,
@@ -16,11 +15,6 @@ use trail_projection::{Projection, project};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Can't merge {entity_type} {entity}: it has changes from a newer version of Trail")]
-    NewerData {
-        entity_type: TypeName,
-        entity: EntityId,
-    },
     #[error(transparent)]
     Causality(#[from] NotIntroduced),
     #[error("No change comes before every side of `{part}` in item {entity}")]
@@ -38,13 +32,6 @@ pub fn detect(
     causality: &impl Causality,
 ) -> Result<Vec<Record>, Error> {
     let projection = project(merged);
-    let changed_on_both = added.iter().all(|side| !side.is_empty());
-    if changed_on_both && projection.holds_newer_data {
-        return Err(Error::NewerData {
-            entity_type: projection.entity_type,
-            entity: projection.entity,
-        });
-    }
     let [ours, theirs] = added.map(|side| touched(merged, side));
     let mut appended = Vec::new();
     for part in ours.intersection(&theirs) {
@@ -61,9 +48,7 @@ fn touched(merged: &Log, ids: &BTreeSet<OpId>) -> BTreeSet<Part> {
         if !ids.contains(&entry.record().id()) {
             continue;
         }
-        let Some((_, payload)) = entry.understood() else {
-            continue;
-        };
+        let payload = entry.payload();
         let targets = match payload {
             Payload::Conflict(conflict) => &conflict.targets,
             Payload::Resolve(Resolve {
@@ -91,8 +76,8 @@ struct Setting<'a> {
 
 impl Setting<'_> {
     fn assignment(&self) -> Assignment {
-        let (_, payload) = self.entry.understood().expect("a setting is understood");
-        payload
+        self.entry
+            .payload()
             .assignment()
             .expect("a head that differs from the base isn't the create")
     }
@@ -111,7 +96,7 @@ fn observe(
         .entries()
         .iter()
         .filter_map(|entry| {
-            let value = entry.understood()?.1.value_for(part)?;
+            let value = entry.payload().value_for(part)?;
             Some(Setting { entry, value })
         })
         .collect();
@@ -232,19 +217,10 @@ fn merge_made(
 ) -> Result<Option<Record>, Error> {
     let named = || parents.iter().chain(resolved);
     let lamport = named().map(|entry| entry.record().lamport()).max();
-    let ts = named()
-        .map(|entry| {
-            entry
-                .understood()
-                .expect("a merge judges what it understands")
-                .0
-                .ts
-        })
-        .max();
+    let ts = named().map(|entry| entry.record().operation().ts).max();
     let resolves: BTreeSet<OpId> = resolved.iter().map(|entry| entry.record().id()).collect();
     let record = Operation {
-        entity_type: EntityType::from_name(merged.entity_type().as_str())
-            .expect("a log that can be merged has a known type"),
+        entity_type: merged.entity_type(),
         kind,
         entity: Some(merged.entity()),
         lamport: lamport.expect("a merge-made operation names others") + 1,
@@ -253,7 +229,6 @@ fn merge_made(
         ts: ts.expect("a merge-made operation names others"),
         author: None,
         source: Source::Merge,
-        meta: None,
         payload,
     }
     .encode()?;

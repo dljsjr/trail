@@ -70,15 +70,12 @@ impl OpKind {
     }
 }
 
-/// How an operation was made (storage spec 3.4). A reader accepts any other
-/// string.
+/// How an operation was made (storage spec 3.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Command,
     ManualEdit,
     Merge,
-    Import,
-    Other(String),
 }
 
 impl Source {
@@ -87,27 +84,20 @@ impl Source {
             Source::Command => "command",
             Source::ManualEdit => "manual_edit",
             Source::Merge => "merge",
-            Source::Import => "import",
-            Source::Other(name) => name,
         }
     }
 
-    pub(crate) fn from_name(name: &str) -> Self {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         match name {
-            "command" => Source::Command,
-            "manual_edit" => Source::ManualEdit,
-            "merge" => Source::Merge,
-            "import" => Source::Import,
-            other => Source::Other(other.to_owned()),
+            "command" => Some(Source::Command),
+            "manual_edit" => Some(Source::ManualEdit),
+            "merge" => Some(Source::Merge),
+            _ => None,
         }
     }
 }
 
-/// An operation whose envelope this reader understands: its `v` is 1, its
-/// `type` and `op` are known, and it holds no other members than spec 3.1 lists.
-/// The payload is still bytes: the payload layer decides whether it understands
-/// it (storage spec 15.2), and an operation it does not understand must not be
-/// applied.
+/// A change with a valid envelope. Its payload is decoded by the log reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Operation {
     pub entity_type: EntityType,
@@ -119,6 +109,5 @@ pub struct Operation {
     pub ts: u64,
     pub author: Option<EntityId>,
     pub source: Source,
-    pub meta: Option<CanonicalObject>,
     pub payload: CanonicalObject,
 }

@@ -27,7 +27,6 @@ fn operation(kind: OpKind, payload: &str) -> NewOperation {
         source: Source::Command,
         ts: 100,
         resolves: vec![],
-        meta: None,
     }
 }
 
@@ -151,7 +150,7 @@ fn a_commit_to_a_long_log_reads_only_the_history_parts_that_changed() {
 
 fn first_chunk(backend: &Git, commit: GitId, entity: EntityId) -> GitId {
     let mut tree = backend.commit(commit).unwrap().tree;
-    for name in entity_path(&"task".parse().unwrap(), entity) {
+    for name in entity_path(EntityType::Task, entity) {
         tree = backend
             .tree(tree)
             .unwrap()

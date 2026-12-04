@@ -368,14 +368,13 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     assert_eq!(store.tip(REF).unwrap(), Some(receipt.new));
     assert_eq!(moved.0, [(REF, Some(local), receipt.new, None)]);
     let snapshot = store.snapshot(TY).unwrap();
-    let ty = "task".parse().unwrap();
     let mut records = [task, ours, theirs];
     records.sort_by_key(|record| (record.lamport(), record.id()));
-    assert_eq!(snapshot.log(&ty, id).unwrap().unwrap().records, records);
+    assert_eq!(snapshot.log(id).unwrap().unwrap().records, records);
     for (tip, only) in [(remote, remote_only), (local, local_only)] {
         let entity = only.entity();
         let location = |snap: &trail_store::Snapshot<'_>| {
-            snap.locations().find(|&(_, id, _)| id == entity).unwrap().2
+            snap.locations().find(|&(id, _)| id == entity).unwrap().1
         };
         assert_eq!(
             location(&snapshot),
@@ -410,9 +409,9 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
         let side = store.snapshot_at(TY, Some(commit)).unwrap();
         let tree = |snap: &trail_store::Snapshot<'_>| {
             snap.locations()
-                .find(|&(_, entity, _)| entity == id)
+                .find(|&(entity, _)| entity == id)
                 .unwrap()
-                .2
+                .1
         };
         assert_eq!(tree(&merged), tree(&side));
     }
@@ -449,10 +448,9 @@ fn independent_histories_keep_both_sides_without_a_common_parent() {
     };
     assert_eq!(store.parents(receipt.new).unwrap(), [local, remote]);
     let snapshot = store.snapshot(TY).unwrap();
-    let ty = "task".parse().unwrap();
     for task in [ours, theirs] {
         assert_eq!(
-            snapshot.log(&ty, task.entity()).unwrap().unwrap().records,
+            snapshot.log(task.entity()).unwrap().unwrap().records,
             [task]
         );
     }
@@ -556,9 +554,8 @@ impl MergeObserver for ObserveOne {
     type Error = std::convert::Infallible;
 
     fn augment(&mut self, _: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
-        assert_eq!(log.ref_type, TY);
+        assert_eq!(log.entity_type, TY);
         assert_eq!(log.tips, self.tips);
-        assert_eq!(log.entity_type.as_str(), "task");
         assert_eq!(log.entity, self.conflict.entity());
         assert_eq!(log.records.len(), 3);
         for (actual, expected) in log.added.into_iter().zip(self.added) {
@@ -587,7 +584,6 @@ fn conflict(base: &Record, sides: [&Record; 2]) -> Record {
         ts: 1000,
         source: Source::Merge,
         resolves: vec![],
-        meta: None,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
     }
     .encode()

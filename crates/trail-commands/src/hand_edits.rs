@@ -28,10 +28,6 @@ pub enum FileRefusal {
     MissingBase,
     #[error("The file's task or project no longer exists")]
     MissingTarget,
-    #[error("The file's task or project has changes from a newer version of Trail")]
-    NewerTarget,
-    #[error("Conflict {0} has changes from a newer version of Trail")]
-    NewerConflict(OpId),
     #[error("The file changed while Trail was writing it")]
     LateEdit,
 }
@@ -87,9 +83,6 @@ fn open_note(state: &State, id: OpId) -> Result<Option<NoteResolution>, FileRefu
                 .iter()
                 .find(|open| open.id == id)
             {
-                if entity.projection.holds_newer_data {
-                    return Err(FileRefusal::NewerConflict(id));
-                }
                 return Ok(Some(NoteResolution {
                     id,
                     ty,
@@ -224,9 +217,6 @@ fn compare_file(
         (EntityType::Project, FileKind::Project)
     };
     let latest = tip.entity(ty, entity).ok_or(FileRefusal::MissingTarget)?;
-    if latest.log.holds_operations_not_understood() {
-        return Err(FileRefusal::NewerTarget);
-    }
     let ancestor = base.entity(ty, entity).ok_or(FileRefusal::MissingBase)?;
     let base_file = contents_of(base_contents, entity).ok_or(FileRefusal::MissingBase)?;
     let tip_file = contents_of(tip_contents, entity).ok_or(FileRefusal::MissingTarget)?;

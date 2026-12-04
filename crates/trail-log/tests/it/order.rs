@@ -1,6 +1,7 @@
 use trail_log::Log;
+use trail_op::EntityType;
 
-use crate::support::{create, entity_of, set_body, type_name};
+use crate::support::{create, entity_of, set_body};
 
 #[test]
 fn the_log_orders_by_lamport_time_then_by_id_whatever_the_input_order() {
@@ -11,7 +12,7 @@ fn the_log_orders_by_lamport_time_then_by_id_whatever_the_input_order() {
     let later = set_body(entity, 3, "c");
 
     let log = Log::new(
-        &type_name("task"),
+        EntityType::Task,
         [
             later.clone(),
             same_time[1].clone(),

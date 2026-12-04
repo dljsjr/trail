@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 
 mod records;
 
-pub use records::{append_records, append_records_on, merge_commit};
+pub use records::{append_records, append_unchecked_record, merge_commit};
 
 pub struct Fixture {
     _directory: tempfile::TempDir,

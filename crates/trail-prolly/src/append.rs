@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn an_append_cannot_overwrite_a_closed_chunk_with_a_colliding_name() {
-        let next = Record::parse(br#"{"entity":"0000000000000000000000000000000000000000000000000000","lamport":2,"op":"future_op","payload":{},"type":"task","v":2}"#).unwrap();
+        let next = Record::parse(br#"{"entity":"0000000000000000000000000000000000000000000000000000","lamport":2,"op":"set_body","payload":{},"source":"merge","ts":0,"type":"task","v":1}"#).unwrap();
         let name = name_of(&next);
         let id = next.id().to_string();
         let old_id: OpId = format!("{}{}", &id[..16], "0".repeat(36)).parse().unwrap();

@@ -52,7 +52,6 @@ pub fn task() -> TaskView {
         conflicts: vec![],
         created_at: Some(1_796_000_000_123),
         updated_at: Some(1_796_000_060_000),
-        holds_newer_data: false,
     }
 }
 
@@ -70,6 +69,5 @@ pub fn project() -> ProjectView {
         conflicts: vec![],
         created_at: Some(1_796_000_000_123),
         updated_at: Some(1_796_000_000_123),
-        holds_newer_data: false,
     }
 }

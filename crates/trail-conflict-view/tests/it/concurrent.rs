@@ -121,33 +121,6 @@ fn a_named_change_that_does_not_set_the_part_is_a_note() {
 }
 
 #[test]
-fn a_parent_or_base_this_version_cannot_read_becomes_a_concurrent_note() {
-    let first = create();
-    let item = first.entity();
-    let side = setter(item, 2, r#""HIGH""#);
-    let foreign = setter(item, 2, r#""LOW""#);
-    let version2 = std::str::from_utf8(foreign.as_bytes())
-        .unwrap()
-        .replacen(r#""v":1"#, r#""v":2"#, 1);
-    let foreign = Record::parse(version2.as_bytes()).unwrap();
-    for (base, parents) in [
-        (first.id(), vec![&side, &foreign]),
-        (foreign.id(), vec![&side]),
-    ] {
-        let conflict = observation(item, 3, "field:priority", base, &parents);
-        let expected = ConflictView::Note(Note {
-            id: conflict.id(),
-            kind: NoteKind::Concurrent,
-        });
-        let log = log([first.clone(), side.clone(), foreign.clone(), conflict]);
-        assert_eq!(
-            conflicts(&log, &project(&log).open_conflicts)[&item],
-            [expected]
-        );
-    }
-}
-
-#[test]
 fn one_block_unites_observations_against_their_own_bases_and_uses_the_newest_base() {
     let first = create();
     let item = first.entity();

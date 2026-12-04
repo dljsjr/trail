@@ -1,6 +1,6 @@
 use trail_jcs::{Number, Value};
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Decoded, Error, FieldName, Payload};
+use trail_payload::{Error, FieldName, Payload};
 
 use crate::support::{decoded, payload};
 
@@ -114,20 +114,17 @@ fn set_field_with_a_field_name_that_is_not_allowed_is_corrupt() {
 fn set_field_accepts_the_longest_field_name() {
     let longest = format!("a{}", "b".repeat(63));
     let json = format!(r#"{{"field":"{longest}","value":1}}"#);
-    assert!(matches!(
-        decoded(EntityType::Task, OpKind::SetField, &json),
-        Ok(Decoded::Understood(_))
-    ));
+    assert!(decoded(EntityType::Task, OpKind::SetField, &json).is_ok());
 }
 
 #[test]
-fn set_field_with_an_unknown_member_is_not_understood() {
+fn set_field_with_an_unknown_member_is_corrupt() {
     assert_eq!(
         decoded(
             EntityType::Task,
             OpKind::SetField,
             r#"{"field":"status","value":1,"unit":"x"}"#
         ),
-        Ok(Decoded::NotUnderstood)
+        Err(Error::UnknownMember("unit".to_owned()))
     );
 }

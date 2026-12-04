@@ -27,10 +27,4 @@ impl CanonicalObject {
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
-
-    pub(crate) fn of(object: &Object) -> Self {
-        CanonicalObject(
-            canonicalize_object(object).expect("a part of a parsed record is not deeper than it"),
-        )
-    }
 }

@@ -32,10 +32,6 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             ),
         ),
         (
-            Error::NewerData("APP-9dv4".to_owned()),
-            "Can't change task `APP-9dv4`: it has changes from a newer version of Trail".to_owned(),
-        ),
-        (
             Error::SaveIdentity("bad".into()),
             "Couldn't save your new identity in Git setting `trail.identity`".to_owned(),
         ),

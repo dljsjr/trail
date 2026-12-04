@@ -27,7 +27,7 @@ mod write;
 
 pub use conflicts::{ConflictNote, ConflictNoteKind, ConflictSides, ConflictView, PlacementView};
 pub use hand_edits::FileRefusal;
-pub use history::{Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Set, TargetPart};
+pub use history::{Change, ConflictTarget, Detail, Envelope, FieldValue, Set, TargetPart};
 pub use sync::{Integrated, SyncReport};
 pub use task::TaskFilter;
 pub use view::{Label, ProjectView, RelationView, StoreView, TaskView};
@@ -49,8 +49,6 @@ pub enum Error {
     IdentityConfig(BoxError),
     #[error("Git setting `trail.identity` names an identity that isn't in this repository: {0}")]
     MissingIdentity(EntityId),
-    #[error("Can't change task `{0}`: it has changes from a newer version of Trail")]
-    NewerData(String),
     #[error("Couldn't save your new identity in Git setting `trail.identity`")]
     SaveIdentity(#[source] BoxError),
     #[error("Couldn't read the system clock")]

@@ -30,7 +30,6 @@ pub fn record(
         } else {
             Source::Command
         },
-        meta: None,
         payload: CanonicalObject::try_from(&payload).unwrap(),
     }
     .encode()
@@ -50,7 +49,7 @@ pub fn create() -> Record {
 }
 
 pub fn log(records: impl IntoIterator<Item = Record>) -> Log {
-    Log::new(&"task".parse().unwrap(), records).unwrap()
+    Log::new(EntityType::Task, records).unwrap()
 }
 
 pub fn target(item: EntityId, part: &str) -> String {

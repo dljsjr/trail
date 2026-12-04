@@ -93,16 +93,6 @@ impl State {
         &self.tips
     }
 
-    pub fn writable_task(&self, id: EntityId) -> Result<&Entity, Error> {
-        let task = &self.tasks[&id];
-        if task.log.holds_operations_not_understood() {
-            let mut keys = self.task_keys();
-            let key = keys.remove(&id).expect("every task has a display key");
-            return Err(Error::NewerData(key));
-        }
-        Ok(task)
-    }
-
     pub fn min_key_length(&self) -> MinKeyLength {
         self.minimum
     }
@@ -245,7 +235,6 @@ impl State {
             conflicts,
             created_at: task.created_at,
             updated_at: task.updated_at,
-            holds_newer_data: task.holds_newer_data,
         }
     }
 
@@ -258,7 +247,6 @@ impl State {
             conflicts,
             created_at: project.created_at,
             updated_at: project.updated_at,
-            holds_newer_data: project.holds_newer_data,
         }
     }
 }
@@ -289,13 +277,11 @@ fn load(ty: EntityType, snapshot: &Snapshot<'_>) -> Result<BTreeMap<EntityId, En
     snapshot
         .logs()?
         .into_iter()
-        .filter(|stored| stored.entity_type.as_str() == ty.as_str())
         .map(|stored| {
-            let log =
-                Log::new(&stored.entity_type, stored.records).map_err(|source| Error::Log {
-                    entity: stored.entity,
-                    source,
-                })?;
+            let log = Log::new(ty, stored.records).map_err(|source| Error::Log {
+                entity: stored.entity,
+                source,
+            })?;
             let projection = project(&log);
             Ok((stored.entity, Entity { log, projection }))
         })

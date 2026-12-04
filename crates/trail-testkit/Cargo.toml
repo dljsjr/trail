@@ -20,7 +20,6 @@ trail-discover = { path = "../trail-discover" }
 trail-fsync = { path = "../trail-fsync" }
 trail-id = { path = "../trail-id" }
 trail-layout = { path = "../trail-layout" }
-trail-name-grammar = { path = "../trail-name-grammar" }
 trail-op = { path = "../trail-op" }
 trail-prolly = { path = "../trail-prolly" }
 trail-repo-check = { path = "../trail-repo-check" }

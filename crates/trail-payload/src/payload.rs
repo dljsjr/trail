@@ -6,12 +6,6 @@ use trail_name_grammar::TypeName;
 
 use crate::{FieldName, RelationType};
 
-#[derive(Debug, PartialEq)]
-pub enum Decoded {
-    Understood(Payload),
-    NotUnderstood,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Payload {
     Create(Create),

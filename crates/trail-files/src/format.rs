@@ -11,9 +11,8 @@ use trail_payload::{FieldName, RelationType};
 use crate::{Error, conflicts::conflict_block};
 
 /// The contents to write for each task and project, by path relative to the
-/// task directory. An entity that holds operations this version does not
-/// understand, a task without a placement or times, and a project without a
-/// key or times have no file.
+/// task directory. A task without a placement or times, and a project without
+/// a key or times, have no file.
 pub(crate) fn format_contents(view: &StoreView) -> Result<FilesByPath, Error> {
     let mut files = BTreeMap::new();
     let mut by_key: BTreeMap<&str, Vec<(EntityId, ProjectFile)>> = BTreeMap::new();
@@ -59,9 +58,6 @@ fn file_contents(
 }
 
 fn task_file(task: &TaskView) -> Option<(String, TaskFile)> {
-    if task.holds_newer_data {
-        return None;
-    }
     let project = task.project.as_ref()?;
     let mut fields = task.fields.clone();
     let title = fields.remove(&field_name("title")).unwrap_or(Value::Null);
@@ -115,9 +111,6 @@ fn project_file_names(
 }
 
 fn project_file(project: &ProjectView) -> Option<(&ProjectKey, ProjectFile)> {
-    if project.holds_newer_data {
-        return None;
-    }
     let file = ProjectFile {
         fields: project.fields.clone().into_iter().collect(),
         created_at_ms: project.created_at?,

@@ -94,25 +94,26 @@ impl fmt::Display for StoreRef {
     }
 }
 
-pub fn entity_path(entity_type: &TypeName, id: EntityId) -> [String; 4] {
+pub fn entity_path(entity_type: EntityType, id: EntityId) -> [String; 4] {
     let id = id.to_string();
     [
-        entity_type.to_string(),
+        entity_type.as_str().to_owned(),
         id[..1].to_owned(),
         id[1..2].to_owned(),
         id,
     ]
 }
 
-pub fn type_directory(expected: EntityType, name: &[u8]) -> Result<TypeName, Error> {
+pub fn type_directory(expected: EntityType, name: &[u8]) -> Result<(), Error> {
     let name = String::from_utf8_lossy(name);
-    let ty = name
+    let ty: TypeName = name
         .parse()
-        .map_err(|_| Error::TypeDirectory(name.to_string()))?;
-    if EntityType::from_name(&name).is_some_and(|known| known != expected) {
-        return Err(Error::WrongType(ty));
+        .map_err(|_| Error::TypeDirectory(name.into_owned()))?;
+    match EntityType::from_name(ty.as_str()) {
+        Some(known) if known == expected => Ok(()),
+        Some(known) => Err(Error::WrongType(known)),
+        None => Err(Error::NewerDirectory),
     }
-    Ok(ty)
 }
 
 pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityId, Error> {
@@ -131,8 +132,10 @@ pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityI
 pub enum Error {
     #[error("Unexpected directory `{}`", .0.escape_debug())]
     TypeDirectory(String),
-    #[error("The `{0}` directory is on the wrong Git ref")]
-    WrongType(TypeName),
+    #[error("The `{}` directory is on the wrong Git ref", .0.as_str())]
+    WrongType(EntityType),
+    #[error("Trail data was written by a newer version of Trail")]
+    NewerDirectory,
     #[error("`{}` isn't an item directory, or it's in the wrong place", .0.escape_debug())]
     EntityDirectory(String),
 }

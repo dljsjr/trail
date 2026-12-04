@@ -1,6 +1,6 @@
 use trail_id::EntityId;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Decoded, Error, Payload, Placement};
+use trail_payload::{Error, Payload, Placement};
 
 use crate::support::{decoded, id, payload};
 
@@ -122,14 +122,14 @@ fn a_placement_with_members_of_the_wrong_form_is_corrupt() {
 }
 
 #[test]
-fn a_placement_with_an_unknown_member_is_not_understood() {
+fn a_placement_with_an_unknown_member_is_corrupt() {
     let json = format!(
         r#"{{"placement":{{"kind":"TASK","parent":null,"project":"{}","rank":1}}}}"#,
         id(2)
     );
     assert_eq!(
         decoded(EntityType::Task, OpKind::Move, &json),
-        Ok(Decoded::NotUnderstood)
+        Err(Error::UnknownMember("rank".to_owned()))
     );
 }
 

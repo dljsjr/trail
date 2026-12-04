@@ -511,6 +511,39 @@ fn several_causes_print_as_a_numbered_list_under_caused_by() {
 }
 
 #[test]
+fn a_log_from_a_newer_trail_stops_reads_and_writes() {
+    let trail = Trail::initialized();
+    let key = crate::sync::new_task(&trail, "First");
+    let task = trail.json(&["task", "show", &key]);
+    let entity = task["id"].as_str().unwrap().parse().unwrap();
+    let author = task["reporter"]["id"].as_str().unwrap();
+    let nonce = trail_nonce::Nonce::generate();
+    let record = format!(
+        r#"{{"author":"{author}","entity":"{entity}","lamport":2,"nonce":"{nonce}","op":"teleport","payload":{{}},"source":"command","ts":0,"type":"task","v":1}}"#
+    );
+    trail_testkit::append_unchecked_record(
+        || trail.backend(),
+        trail_op::EntityType::Task,
+        entity,
+        record.as_bytes(),
+    );
+    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
+    for args in [
+        &["task", "show", key.as_str()][..],
+        &["task", "update", key.as_str(), "--title", "Other"],
+    ] {
+        let run = trail.run(args);
+        assert_eq!(run.code, 1, "{args:?}: {}", run.stderr);
+        assert_eq!(run.stdout, "");
+        assert_eq!(
+            run.stderr,
+            "Error: Trail data was written by a newer version of Trail\nHint: Update Trail.\n"
+        );
+        assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
+    }
+}
+
+#[test]
 fn a_config_from_a_newer_trail_says_so_and_not_that_data_is_damaged() {
     let trail = Trail::initialized();
     trail.replace_config(r#"{"format":2,"min_key_length":4,"store":"00000000000000000000000000"}"#);

@@ -128,6 +128,23 @@ fn rejects_a_type_that_does_not_match_the_name_pattern() {
 }
 
 #[test]
+fn rejects_an_unexpected_envelope_member_at_a_known_version() {
+    for name in ["color", "meta"] {
+        assert_rejects(
+            Members::task_create().set(name, r#"{"tool":"other"}"#),
+            Error::UnknownMember(name.to_owned()),
+        );
+    }
+}
+
+#[test]
+fn rejects_unknown_sources_and_import() {
+    for source in [r#""script""#, r#""import""#] {
+        assert!(Record::parse(&Members::task_create().set("source", source).bytes()).is_err());
+    }
+}
+
+#[test]
 fn rejects_a_payload_that_is_not_an_object() {
     for raw in ["[]", "null", r#""x""#, "1"] {
         assert_rejects(
@@ -205,16 +222,6 @@ fn rejects_resolves_that_is_not_a_sorted_set_of_ids() {
         assert_rejects(
             Members::task_create().set("resolves", raw),
             wrong_form("resolves", IDS),
-        );
-    }
-}
-
-#[test]
-fn rejects_an_empty_meta_and_a_meta_that_is_not_an_object() {
-    for raw in ["{}", "[]", "null", "1"] {
-        assert_rejects(
-            Members::task_create().set("meta", raw),
-            wrong_form("meta", "a non-empty object"),
         );
     }
 }

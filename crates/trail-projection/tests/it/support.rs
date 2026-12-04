@@ -31,7 +31,6 @@ impl Op {
             ts: 1_000 + lamport,
             author: Some(entity_id(1)),
             source: Source::Command,
-            meta: None,
             payload: CanonicalObject::from_bytes(&bytes).expect("a test payload is an object"),
         })
     }
@@ -109,14 +108,7 @@ impl Build {
         id
     }
 
-    pub fn add_record(&mut self, record: Record) -> OpId {
-        let id = record.id();
-        self.records.push(record);
-        id
-    }
-
     pub fn project(&self) -> Projection {
-        let task = "task".parse().unwrap();
-        project(&Log::new(&task, self.records.clone()).expect("a test log is valid"))
+        project(&Log::new(EntityType::Task, self.records.clone()).expect("a test log is valid"))
     }
 }

@@ -162,10 +162,7 @@ fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
     for path in [primary, other] {
         let store = Store::open(open_git(path)).unwrap();
         let snapshot = store.snapshot(EntityType::Task).unwrap();
-        let log = snapshot
-            .log(&"task".parse().unwrap(), entity)
-            .unwrap()
-            .unwrap();
+        let log = snapshot.log(entity).unwrap().unwrap();
         assert_eq!(log.records.len(), 1 + WRITERS * WRITES);
         assert_eq!(
             log.records[1..]

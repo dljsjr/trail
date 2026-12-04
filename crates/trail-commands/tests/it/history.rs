@@ -1,12 +1,10 @@
 use trail_backend_gix::CommitMeta;
 use trail_commands::{
-    Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, Session, Set, TargetPart,
-    TaskView,
+    Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Session, Set, TargetPart, TaskView,
 };
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
-use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_payload::ConflictKind;
 use trail_schema::Schema;
@@ -53,17 +51,11 @@ fn field(name: &str, value: &str) -> Set {
 }
 
 fn envelope(change: &Change) -> &Envelope {
-    let Content::Understood { envelope, .. } = &change.content else {
-        panic!("expected a change that this build reads: {change:?}");
-    };
-    envelope
+    &change.envelope
 }
 
 fn detail(change: &Change) -> &Detail {
-    let Content::Understood { detail, .. } = &change.content else {
-        panic!("expected a change that this build reads: {change:?}");
-    };
-    detail
+    &change.detail
 }
 
 fn sets(change: &Change) -> &[Set] {
@@ -91,7 +83,6 @@ fn merge_record(
         ts: 1_796_000_000_000,
         author: None,
         source: Source::Merge,
-        meta: None,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
     }
     .encode()
@@ -230,7 +221,6 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
             source: source.clone(),
             ts,
             resolves: vec![],
-            meta: None,
         })
         .collect();
     txn.append(Some(task.id), ops).unwrap();
@@ -312,7 +302,7 @@ fn keeps_each_source_as_stored_and_the_log_order_whatever_the_clock_said() {
         &repo,
         &created,
         1,
-        Source::Other("robot".into()),
+        Source::Command,
         &[(OpKind::SetField, title)],
     );
 
@@ -322,7 +312,7 @@ fn keeps_each_source_as_stored_and_the_log_order_whatever_the_clock_said() {
         .iter()
         .map(|change| (envelope(change).source.as_str(), envelope(change).time))
         .collect();
-    assert_eq!(stored, [("manual_edit", 2), ("robot", 1)]);
+    assert_eq!(stored, [("manual_edit", 2), ("command", 1)]);
 }
 
 #[test]
@@ -398,51 +388,4 @@ fn names_every_part_a_conflict_targets_and_lets_a_resolve_close_it_without_a_val
     assert_eq!(named, expected);
     assert_eq!(sets(&changes[2]), []);
     assert_eq!(changes[2].resolves, [changes[1].id]);
-}
-
-#[test]
-fn keeps_a_newer_trails_changes_and_shows_only_what_it_can_read_of_them() {
-    let repo = GixFixture::new();
-    let mut session = session(&repo);
-    let created = session
-        .task_create(&"APP".parse().unwrap(), None, draft("First"))
-        .unwrap();
-    let id = created.id;
-    let author = created.reporter.clone().unwrap();
-    // A member that format 1 doesn't define makes the payload unreadable, and
-    // a revision it doesn't know makes the whole envelope unreadable.
-    let payload = Record::parse(
-        format!(
-            r#"{{"author":"{}","entity":"{id}","lamport":2,"nonce":"{}","op":"set_field","payload":{{"extra":true,"field":"priority","value":"LOW"}},"source":"command","ts":5,"type":"task","v":1}}"#,
-            author.id,
-            Nonce::generate()
-        )
-        .as_bytes(),
-    )
-    .unwrap();
-    let envelope_too = Record::parse(
-        format!(r#"{{"entity":"{id}","lamport":3,"op":"teleport","type":"task","v":2}}"#)
-            .as_bytes(),
-    )
-    .unwrap();
-    append_records(|| repo.open(), &[payload, envelope_too]);
-
-    let changes = session.task_history(&created.key.parse().unwrap()).unwrap();
-
-    let [_, newer_payload, newer_envelope] = &changes[..] else {
-        panic!("expected three changes: {changes:?}");
-    };
-    assert_eq!(newer_payload.op, "set_field");
-    assert_eq!(
-        newer_payload.content,
-        Content::NewerPayload {
-            envelope: Envelope {
-                source: Source::Command,
-                author: Some(author),
-                time: 5,
-            },
-        }
-    );
-    assert_eq!(newer_envelope.op, "teleport");
-    assert_eq!(newer_envelope.content, Content::NewerEnvelope);
 }

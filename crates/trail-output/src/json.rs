@@ -2,8 +2,8 @@ use std::{collections::BTreeMap, path::Path};
 
 use serde_json::{Map, Value as Json, json};
 use trail_commands::{
-    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Content, Detail,
-    FieldValue, Label, ProjectView, Set, TargetPart, TaskView,
+    Change, ConflictNoteKind, ConflictSides, ConflictTarget, ConflictView, Detail, FieldValue,
+    Label, ProjectView, Set, TargetPart, TaskView,
 };
 use trail_jcs::Value;
 use trail_payload::{ConflictKind, FieldName, Part};
@@ -30,7 +30,6 @@ pub fn task(task: &TaskView) -> Json {
         "body": task.body,
         "created_at": task.created_at.map(trail_timestamp::utc),
         "updated_at": task.updated_at.map(trail_timestamp::utc),
-        "holds_newer_data": task.holds_newer_data,
     });
     for (relation, peers) in relations(task) {
         shown[relation.as_str()] = json!(peers);
@@ -94,31 +93,24 @@ pub fn project(project: &ProjectView) -> Json {
         "body": project.body,
         "created_at": project.created_at.map(trail_timestamp::utc),
         "updated_at": project.updated_at.map(trail_timestamp::utc),
-        "holds_newer_data": project.holds_newer_data,
     })
 }
 
 pub fn change(change: &Change) -> Json {
-    let (envelope, detail) = match &change.content {
-        Content::Understood { envelope, detail } => (Some(envelope), Some(detail)),
-        Content::NewerPayload { envelope } => (Some(envelope), None),
-        Content::NewerEnvelope => (None, None),
+    let (sets, conflict) = match &change.detail {
+        Detail::Created(sets) | Detail::Sets(sets) => (&sets[..], Json::Null),
+        Detail::Conflict { kind, targets } => (&[][..], conflict(kind, targets)),
     };
-    let (sets, conflict) = match detail {
-        Some(Detail::Created(sets) | Detail::Sets(sets)) => (Some(&sets[..]), Json::Null),
-        Some(Detail::Conflict { kind, targets }) => (Some(&[][..]), conflict(kind, targets)),
-        None => (None, Json::Null),
-    };
+    let envelope = &change.envelope;
     json!({
         "id": change.id.to_string(),
         "op": change.op,
-        "source": envelope.map(|envelope| envelope.source.as_str()),
-        "author": envelope.and_then(|envelope| envelope.author.as_ref()).map(identity),
-        "time": envelope.map(|envelope| trail_timestamp::utc(envelope.time)),
-        "set": sets.map(|sets| Json::Object(sets.iter().flat_map(set).collect())),
+        "source": envelope.source.as_str(),
+        "author": envelope.author.as_ref().map(identity),
+        "time": trail_timestamp::utc(envelope.time),
+        "set": Json::Object(sets.iter().flat_map(set).collect()),
         "conflict": conflict,
         "resolves": change.resolves.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "understood": detail.is_some(),
     })
 }
 

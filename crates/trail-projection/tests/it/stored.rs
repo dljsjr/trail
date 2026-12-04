@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 use trail_log::Log;
-use trail_op::Record;
+use trail_op::{EntityType, Record};
 use trail_projection::project;
 
 use crate::support::id;
@@ -41,24 +41,19 @@ fn a_log_of_stored_records_projects_to_the_state_the_last_operation_leaves() {
     ));
 
     let open = Log::new(
-        &"task".parse().unwrap(),
+        EntityType::Task,
         [create.clone(), started.clone(), conflict.clone()],
     )
     .unwrap();
     assert_eq!(project(&open).open_conflicts.len(), 1);
 
-    let log = Log::new(
-        &"task".parse().unwrap(),
-        [resolution, conflict, started, create],
-    )
-    .unwrap();
+    let log = Log::new(EntityType::Task, [resolution, conflict, started, create]).unwrap();
     let projection = project(&log);
     assert_eq!(
         projection.fields.get(&"status".parse().unwrap()),
         Some(&Value::String("COMPLETE".to_owned()))
     );
     assert!(projection.open_conflicts.is_empty());
-    assert!(!projection.holds_newer_data);
     assert_eq!(projection.created_at, Some(1795824000000));
     assert_eq!(projection.updated_at, Some(1795910400000));
 }

@@ -84,7 +84,7 @@ fn survives_git_gc_prune_now(durability: &'static str) {
         let reopened = Store::open(open_git(&repo)).unwrap();
         let snapshot = reopened.snapshot(EntityType::Task).unwrap();
         assert_eq!(snapshot.tip(), Some(commit));
-        let log = snapshot.log(&"task".parse().unwrap(), task).unwrap();
+        let log = snapshot.log(task).unwrap();
         assert_eq!(log.unwrap().records.len(), 1);
     });
 }

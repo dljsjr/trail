@@ -30,6 +30,7 @@ trail-identity = { path = "../trail-identity" }
 trail-keys = { path = "../trail-keys" }
 trail-layout = { path = "../trail-layout" }
 trail-lock = { path = "../trail-lock" }
+trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
@@ -46,6 +47,5 @@ trail-schema = { path = "../trail-schema" }
 [dev-dependencies]
 trail-fsync = { path = "../trail-fsync" }
 trail-nonce = { path = "../trail-nonce" }
-trail-op = { path = "../trail-op" }
 serde_json.workspace = true
 trail-testkit = { path = "../trail-testkit" }

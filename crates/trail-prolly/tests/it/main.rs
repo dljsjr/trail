@@ -11,7 +11,7 @@ use trail_prolly::{ChunkName, Entry, Log};
 
 fn record(lamport: u64, salt: u16, body_bytes: usize) -> Record {
     let bytes = format!(
-        r#"{{"entity":"0000000000000000000000000000000000000000000000000000","lamport":{lamport},"op":"future_op","payload":{{"body":"{}","salt":{salt}}},"type":"task","v":2}}"#,
+        r#"{{"entity":"0000000000000000000000000000000000000000000000000000","lamport":{lamport},"op":"set_body","payload":{{"body":"{}-{salt}"}},"source":"merge","ts":0,"type":"task","v":1}}"#,
         "x".repeat(body_bytes)
     );
     Record::parse(bytes.as_bytes()).unwrap()

@@ -59,7 +59,6 @@ pub fn task(key: &str, id_prefix: &str, title: &str) -> TaskView {
         conflicts: vec![],
         created_at: Some(CREATED),
         updated_at: Some(UPDATED),
-        holds_newer_data: false,
     }
 }
 
@@ -86,7 +85,6 @@ pub fn project(key: &str, id_prefix: &str) -> ProjectView {
         conflicts: vec![],
         created_at: Some(CREATED),
         updated_at: Some(UPDATED),
-        holds_newer_data: false,
     }
 }
 

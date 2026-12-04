@@ -96,7 +96,6 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
             ts: 1_796_000_000_000,
             author: by_hand.then(|| author.parse().unwrap()),
             source,
-            meta: None,
             payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
         }
         .encode()

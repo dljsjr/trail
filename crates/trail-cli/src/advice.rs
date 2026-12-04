@@ -12,7 +12,17 @@ use trail_repo_check::Refusal;
 
 use crate::Error;
 
-const UPDATE_TRAIL: &str = "Update Trail.";
+pub(crate) const UPDATE_TRAIL: &str = "Update Trail.";
+
+pub(crate) fn needs_newer_trail(error: &(dyn StdError + 'static)) -> bool {
+    matches!(
+        error.downcast_ref::<trail_op::Error>(),
+        Some(trail_op::Error::NewerOperation)
+    ) || matches!(
+        error.downcast_ref::<trail_layout::Error>(),
+        Some(trail_layout::Error::NewerDirectory)
+    )
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Advice {
@@ -45,7 +55,6 @@ pub fn advice(error: &(dyn StdError + 'static)) -> Option<Advice> {
     }
     if let Some(error) = error.downcast_ref::<trail_conflict_detect::Error>() {
         return match error {
-            trail_conflict_detect::Error::NewerData { .. } => hint(UPDATE_TRAIL),
             trail_conflict_detect::Error::NoBase { .. }
             | trail_conflict_detect::Error::Causality(_) => Some(Advice::Bug),
             trail_conflict_detect::Error::Encode(_) => None,
@@ -125,7 +134,6 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         trail_commands::Error::EmptyUpdate => {
             hint("Give at least one field to change, such as `--status` or `--title`.")
         }
-        trail_commands::Error::NewerData(_) => hint("Update Trail to change this task."),
         trail_commands::Error::Resolve(ResolveError::NotFound(_)) => {
             hint("Run `trail task list` to see the tasks.")
         }
@@ -343,13 +351,6 @@ mod tests {
                 "Run the command again once the other one finishes. The lock file is /x/.git/trail/lock."
             )
         );
-    }
-
-    #[test]
-    fn a_task_with_newer_data_says_to_update_trail() {
-        let given = session(trail_commands::Error::NewerData("APP-9dv4".to_owned()));
-
-        assert_eq!(given, hint("Update Trail to change this task."));
     }
 
     #[test]

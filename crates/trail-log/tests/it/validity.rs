@@ -2,13 +2,12 @@ use trail_log::{Error, Log};
 use trail_op::{EntityType, OpKind};
 
 use crate::support::{
-    create, create_payload, encode, entity_id, entity_of, id, operation, set_body, type_name,
-    with_v2,
+    create, create_payload, encode, entity_id, entity_of, id, operation, set_body,
 };
 
 #[test]
 fn an_empty_log_is_rejected() {
-    assert_eq!(Log::new(&type_name("task"), []), Err(Error::Empty));
+    assert_eq!(Log::new(EntityType::Task, []), Err(Error::Empty));
 }
 
 #[test]
@@ -17,7 +16,7 @@ fn a_log_whose_first_operation_is_not_a_create_is_rejected() {
     let first = set_body(entity_of(&create), 1, "a");
     let second = set_body(entity_of(&create), 2, "b");
     assert_eq!(
-        Log::new(&type_name("task"), [first.clone(), second]),
+        Log::new(EntityType::Task, [first.clone(), second]),
         Err(Error::FirstNotCreate(first.id()))
     );
 }
@@ -27,7 +26,7 @@ fn a_create_after_the_first_operation_is_rejected() {
     let create = create();
     let other = encode(&operation(OpKind::Create, None, 2, &create_payload("U")));
     assert_eq!(
-        Log::new(&type_name("task"), [create, other.clone()]),
+        Log::new(EntityType::Task, [create, other.clone()]),
         Err(Error::SecondCreate(other.id()))
     );
 }
@@ -37,7 +36,7 @@ fn an_operation_of_another_entity_is_rejected() {
     let create = create();
     let stray = set_body(entity_id(9), 2, "a");
     assert_eq!(
-        Log::new(&type_name("task"), [create, stray.clone()]),
+        Log::new(EntityType::Task, [create, stray.clone()]),
         Err(Error::OtherEntity(stray.id()))
     );
 }
@@ -54,7 +53,7 @@ fn an_operation_of_another_type_than_the_log_is_rejected() {
     identity.entity_type = EntityType::Identity;
     let identity = encode(&identity);
     assert_eq!(
-        Log::new(&type_name("task"), [create, identity.clone()]),
+        Log::new(EntityType::Task, [create, identity.clone()]),
         Err(Error::OtherType(identity.id()))
     );
 }
@@ -63,7 +62,7 @@ fn an_operation_of_another_type_than_the_log_is_rejected() {
 fn a_log_stored_under_another_type_than_its_operations_is_rejected() {
     let create = create();
     assert_eq!(
-        Log::new(&type_name("project"), [create.clone()]),
+        Log::new(EntityType::Project, [create.clone()]),
         Err(Error::OtherType(create.id()))
     );
 }
@@ -73,7 +72,7 @@ fn a_duplicate_operation_is_rejected() {
     let create = create();
     let body = set_body(entity_of(&create), 2, "a");
     assert_eq!(
-        Log::new(&type_name("task"), [create, body.clone(), body.clone()]),
+        Log::new(EntityType::Task, [create, body.clone(), body.clone()]),
         Err(Error::Duplicate(body.id()))
     );
 }
@@ -87,7 +86,7 @@ fn a_supported_operation_with_an_invalid_payload_is_rejected_with_its_cause() {
         2,
         r#"{"body":1}"#,
     ));
-    let error = Log::new(&type_name("task"), [create, broken.clone()]).unwrap_err();
+    let error = Log::new(EntityType::Task, [create, broken.clone()]).unwrap_err();
     assert_eq!(
         error,
         Error::InvalidPayload {
@@ -105,19 +104,12 @@ fn a_supported_operation_with_an_invalid_payload_is_rejected_with_its_cause() {
 fn a_create_whose_payload_misses_what_its_type_needs_is_rejected() {
     let create = encode(&operation(OpKind::Create, None, 1, r#"{"fields":{}}"#));
     assert_eq!(
-        Log::new(&type_name("task"), [create.clone()]),
+        Log::new(EntityType::Task, [create.clone()]),
         Err(Error::InvalidPayload {
             operation: create.id(),
             source: trail_payload::Error::MissingMember("placement")
         })
     );
-}
-
-#[test]
-fn a_log_that_starts_with_a_create_the_reader_does_not_understand_is_valid() {
-    let create = with_v2(&create());
-    let log = Log::new(&type_name("task"), [create.clone()]).unwrap();
-    assert_eq!(log.entity(), create.id().into());
 }
 
 #[test]
@@ -141,7 +133,7 @@ fn an_operation_that_sets_or_concurs_on_a_part_of_another_entity_is_rejected() {
         ),
     ));
     assert_eq!(
-        Log::new(&type_name("task"), [create.clone(), conflict.clone()]),
+        Log::new(EntityType::Task, [create.clone(), conflict.clone()]),
         Err(Error::InvalidPayload {
             operation: conflict.id(),
             source: other_entity()
@@ -155,7 +147,7 @@ fn an_operation_that_sets_or_concurs_on_a_part_of_another_entity_is_rejected() {
         &format!(r#"{{"parents":[],"targets":[{}],"value":"x"}}"#, target(9)),
     ));
     assert_eq!(
-        Log::new(&type_name("task"), [create, resolve.clone()]),
+        Log::new(EntityType::Task, [create, resolve.clone()]),
         Err(Error::InvalidPayload {
             operation: resolve.id(),
             source: other_entity()
@@ -183,5 +175,5 @@ fn a_resolve_without_a_value_and_a_rule_conflict_may_name_other_entities() {
         3,
         &format!(r#"{{"parents":[],"targets":[{target}]}}"#),
     ));
-    assert!(Log::new(&type_name("task"), [create, rule, closes]).is_ok());
+    assert!(Log::new(EntityType::Task, [create, rule, closes]).is_ok());
 }

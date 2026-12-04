@@ -84,7 +84,6 @@ impl Change<'_> {
                 source: source.clone(),
                 ts,
                 resolves,
-                meta: None,
             })
             .collect();
         let staged = txn.append(previous.map(Log::entity), ops)?;
@@ -131,15 +130,11 @@ fn encode(assignment: Assignment) -> Result<(OpKind, CanonicalObject), trail_op:
 
 fn validate(ty: EntityType, previous: Option<&Log>, staged: &[Record]) -> Result<EntityId, Error> {
     let entity = staged[0].entity();
-    let ty = ty
-        .as_str()
-        .parse()
-        .expect("known entity type names are valid");
     let old = previous
         .into_iter()
         .flat_map(|log| log.entries().iter().map(|entry| entry.record()));
     let records = old.chain(staged).cloned();
-    Log::new(&ty, records).map_err(|source| Error::Log { entity, source })?;
+    Log::new(ty, records).map_err(|source| Error::Log { entity, source })?;
     Ok(entity)
 }
 

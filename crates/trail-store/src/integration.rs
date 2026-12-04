@@ -3,7 +3,6 @@ use std::{collections::BTreeSet, error::Error as StdError};
 use trail_backend_gix::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
-use trail_name_grammar::TypeName;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 use trail_prolly::{Entry, Log};
@@ -28,8 +27,7 @@ pub struct MergeAuthor {
 }
 
 pub struct MergeLog<'a> {
-    pub ref_type: EntityType,
-    pub entity_type: &'a TypeName,
+    pub entity_type: EntityType,
     pub entity: EntityId,
     pub tips: [ObjectId; 2],
     pub records: &'a [Record],
@@ -41,7 +39,7 @@ pub trait MergeObserver {
 
     /// Judges a log that an integration brings in as the remote holds it.
     /// Refusing it leaves the local ref where it is.
-    fn check(&mut self, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -146,14 +144,14 @@ fn check_brought(
     let tree = |id| backend.commit(id).map(|commit| commit.tree);
     let old = old.map(tree).transpose()?;
     for change in changed_logs(backend, ty, old, tree(new)?)? {
-        let log = stored_log::read(backend, &change.entity_type, change.entity, change.new)?;
-        judge(observer, &log)?;
+        let log = stored_log::read(backend, ty, change.entity, change.new)?;
+        judge(observer, ty, &log)?;
     }
     Ok(())
 }
 
-fn judge(observer: &mut impl MergeObserver, log: &StoredLog) -> Result<(), Error> {
-    observer.check(log).map_err(|source| Error::BroughtLog {
+fn judge(observer: &mut impl MergeObserver, ty: EntityType, log: &StoredLog) -> Result<(), Error> {
+    observer.check(ty, log).map_err(|source| Error::BroughtLog {
         entity: log.entity,
         source: source.into(),
     })
@@ -169,19 +167,17 @@ fn union(
     let backend = &store.backend;
     let mut edits = TreeEdits::new();
     for change in changed_logs(backend, ty, Some(left), right)? {
-        let path = entity_path(&change.entity_type, change.entity);
+        let path = entity_path(ty, change.entity);
         let path = || path.each_ref().map(String::as_bytes);
         let Some(old) = change.old else {
-            let theirs = stored_log::read(backend, &change.entity_type, change.entity, change.new)?;
-            judge(merge, &theirs)?;
+            let theirs = stored_log::read(backend, ty, change.entity, change.new)?;
+            judge(merge, ty, &theirs)?;
             edits.descend(path()).graft([], change.new);
             continue;
         };
         let mut reusable = stored_log::Reusable::default();
-        let mut ours = reusable
-            .read(backend, &change.entity_type, change.entity, old)?
-            .records;
-        let brought = reusable.read(backend, &change.entity_type, change.entity, change.new)?;
+        let mut ours = reusable.read(backend, ty, change.entity, old)?.records;
+        let brought = reusable.read(backend, ty, change.entity, change.new)?;
         let our_ids: BTreeSet<_> = ours.iter().map(Record::id).collect();
         let their_ids: BTreeSet<_> = brought.records.iter().map(Record::id).collect();
         let their_additions: BTreeSet<_> = their_ids.difference(&our_ids).copied().collect();
@@ -190,7 +186,7 @@ fn union(
         }
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
-            judge(merge, &brought)?;
+            judge(merge, ty, &brought)?;
             edits.descend(path()).graft([], change.new);
             continue;
         }
@@ -205,8 +201,7 @@ fn union(
             .augment(
                 store,
                 MergeLog {
-                    ref_type: ty,
-                    entity_type: &change.entity_type,
+                    entity_type: ty,
                     entity: change.entity,
                     tips,
                     records: &ours,

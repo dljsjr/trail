@@ -1,6 +1,5 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
-use trail_name_grammar::TypeName;
 use trail_nonce::Nonce;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 
@@ -30,7 +29,6 @@ pub fn operation(kind: OpKind, entity: Option<EntityId>, lamport: u64, payload: 
         ts: 1_795_824_000_000,
         author: Some(entity_id(1)),
         source: Source::Command,
-        meta: None,
         payload: canonical(payload),
     }
 }
@@ -64,12 +62,6 @@ pub fn set_body(entity: EntityId, lamport: u64, body: &str) -> Record {
     ))
 }
 
-/// The same record with `v` 2: the envelope that this reader keeps unread.
-pub fn with_v2(record: &Record) -> Record {
-    let text = std::str::from_utf8(record.as_bytes()).unwrap();
-    Record::parse(text.replacen(r#""v":1"#, r#""v":2"#, 1).as_bytes()).unwrap()
-}
-
 pub fn concurrent_conflict(entity: EntityId, lamport: u64, parent: OpId, base: OpId) -> Record {
     encode(&operation(
         OpKind::Conflict,
@@ -79,8 +71,4 @@ pub fn concurrent_conflict(entity: EntityId, lamport: u64, parent: OpId, base: O
             r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{parent}"],"targets":[{{"entity":"{entity}","part":"body"}}]}}"#
         ),
     ))
-}
-
-pub fn type_name(name: &str) -> TypeName {
-    name.parse().unwrap()
 }

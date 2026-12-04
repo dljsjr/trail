@@ -3,14 +3,9 @@ use std::str::FromStr;
 use trail_jcs::{Object, Value};
 
 use crate::Error;
-use crate::error::{Decode, Reject};
-
-/// Rejects an object that has a member other than `known` (storage spec 15.2
-/// rule 6). It runs before the other checks of the same object, so an object
-/// that a later revision extended is never judged by this revision's rules.
-pub(crate) fn only(object: &Object, known: &[&str]) -> Decode<()> {
-    if object.iter().any(|(name, _)| !known.contains(&name)) {
-        return Err(Reject::NotUnderstood);
+pub(crate) fn only(object: &Object, known: &[&str]) -> Result<(), Error> {
+    if let Some((name, _)) = object.iter().find(|(name, _)| !known.contains(name)) {
+        return Err(Error::UnknownMember(name.to_owned()));
     }
     Ok(())
 }

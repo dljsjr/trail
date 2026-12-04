@@ -6,9 +6,9 @@ use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
 use trail_layout::StoreRef;
-use trail_op::{CanonicalObject, EntityType, Form, OpKind, Source};
+use trail_op::{EntityType, OpKind, Source};
 use trail_store::{NewOperation, Store};
-use trail_task::{Changes, Draft};
+use trail_task::Draft;
 use trail_testkit::GixFixture;
 
 use crate::{BoxError, CloneConfig, project};
@@ -50,10 +50,8 @@ impl IdentityConfig for RecordingConfig<'_> {
             panic!("expected one committed identity");
         };
         assert_eq!(entity.entity, id);
-        let Form::Understood(understood) = entity.records[0].form() else {
-            panic!("identity is understood");
-        };
-        assert_eq!(understood.author, None);
+        let operation = entity.records[0].operation();
+        assert_eq!(operation.author, None);
 
         if self.fail {
             return Err(io::Error::other("fixture config write failed").into());
@@ -91,10 +89,8 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
         .into_iter()
         .find(|log| log.entity == project_id)
         .unwrap();
-    let Form::Understood(understood) = first.records[0].form() else {
-        panic!("project is understood");
-    };
-    assert_eq!(understood.author, Some(identity));
+    let operation = first.records[0].operation();
+    assert_eq!(operation.author, Some(identity));
 }
 
 #[test]
@@ -114,76 +110,6 @@ fn a_config_write_failure_leaves_only_the_identity_committed() {
     assert!(repo.open().tip(IDENTITIES).unwrap().is_some());
     assert_eq!(repo.open().tip(PROJECTS).unwrap(), None);
     assert!(saved.borrow().is_empty());
-}
-
-#[test]
-fn reads_what_it_knows_but_refuses_writes_to_a_log_with_newer_data() {
-    let repo = GixFixture::new();
-    let mut session = Session::init(
-        repo.open(),
-        CloneConfig::default(),
-        (),
-        Default::default(),
-        |_| {},
-    )
-    .unwrap();
-    session.project_create(project("APP")).unwrap();
-    let task = session
-        .task_create(
-            &"APP".parse().unwrap(),
-            None,
-            Draft {
-                title: "Known title".parse().unwrap(),
-                kind: None,
-                priority: None,
-                body: None,
-            },
-        )
-        .unwrap();
-    let reference = task.id.to_string().parse().unwrap();
-
-    let store = Store::open(repo.open()).unwrap();
-    let lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn(EntityType::Task).unwrap();
-    txn.append(
-        Some(task.id),
-        vec![NewOperation {
-            entity_type: EntityType::Task,
-            kind: OpKind::SetBody,
-            payload: CanonicalObject::from_bytes(br#"{"body":"later","future_member":true}"#)
-                .unwrap(),
-            author: Some(task.reporter.unwrap().id),
-            source: Source::Command,
-            ts: 100,
-            resolves: vec![],
-            meta: None,
-        }],
-    )
-    .unwrap();
-    let tip = txn.commit(&META, &mut ()).unwrap().new;
-    drop(lock);
-
-    let view = session.task_show(&reference).unwrap();
-    assert!(view.holds_newer_data);
-    assert_eq!(
-        view.fields[&"title".parse().unwrap()],
-        Value::String("Known title".into())
-    );
-    assert!(view.body.is_empty());
-    let error = session
-        .task_update(
-            &reference,
-            Changes {
-                body: Some("replace".parse().unwrap()),
-                ..Changes::default()
-            },
-        )
-        .unwrap_err();
-    assert!(
-        matches!(error, Error::NewerData(ref key) if *key == task.key),
-        "{error}"
-    );
-    assert_eq!(repo.open().tip(TASKS).unwrap(), Some(tip));
 }
 
 #[test]
@@ -290,7 +216,6 @@ fn reads_missing_references_and_preserves_wrong_form_fields() {
                 source: Source::Command,
                 ts: 100,
                 resolves: vec![],
-                meta: None,
             }],
         )
         .unwrap()[0]

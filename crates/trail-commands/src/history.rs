@@ -4,7 +4,7 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::TaskRef;
 use trail_log::Entry;
-use trail_op::{Form, Source};
+use trail_op::Source;
 use trail_payload::{
     Assignment, ConflictKind, Create, FieldName, Part, Payload, Placement, Relation, RelationType,
     Target,
@@ -23,22 +23,8 @@ pub struct Change {
     pub op: String,
     /// The conflicts that the change closes (storage spec 12.7).
     pub resolves: Vec<OpId>,
-    pub content: Content,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Content {
-    Understood {
-        envelope: Envelope,
-        detail: Detail,
-    },
-    /// A newer version of Trail wrote the payload (storage spec 15.2).
-    NewerPayload {
-        envelope: Envelope,
-    },
-    /// A newer version of Trail wrote the envelope, so only the operation's
-    /// kind and what it resolves can be read (storage spec 15.2).
-    NewerEnvelope,
+    pub envelope: Envelope,
+    pub detail: Detail,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,29 +131,17 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn change(&self, entry: &Entry) -> Change {
         let record = entry.record();
-        let (op, content) = match record.form() {
-            Form::NotUnderstood(foreign) => (foreign.op.clone(), Content::NewerEnvelope),
-            Form::Understood(operation) => {
-                let envelope = Envelope {
-                    source: operation.source.clone(),
-                    author: operation.author.map(|id| self.identity(id)),
-                    time: operation.ts,
-                };
-                let content = match entry.understood() {
-                    Some((_, payload)) => Content::Understood {
-                        envelope,
-                        detail: self.detail(payload),
-                    },
-                    None => Content::NewerPayload { envelope },
-                };
-                (operation.kind.as_str().to_owned(), content)
-            }
-        };
+        let operation = record.operation();
         Change {
             id: record.id(),
-            op,
+            op: operation.kind.as_str().to_owned(),
             resolves: record.resolves().to_vec(),
-            content,
+            envelope: Envelope {
+                source: operation.source.clone(),
+                author: operation.author.map(|id| self.identity(id)),
+                time: operation.ts,
+            },
+            detail: self.detail(entry.payload()),
         }
     }
 

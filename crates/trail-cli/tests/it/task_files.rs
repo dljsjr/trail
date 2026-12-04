@@ -251,59 +251,6 @@ fn list_imports_a_file_before_filtering_the_task() {
 }
 
 #[test]
-fn an_edit_to_a_task_with_newer_data_is_rejected_with_a_hint_to_update() {
-    use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Source};
-
-    let (trail, key, path) = task_file("First");
-    let view = trail.json(&["task", "show", &key]);
-    let newer = Operation {
-        entity_type: EntityType::Task,
-        kind: OpKind::SetBody,
-        entity: Some(view["id"].as_str().unwrap().parse().unwrap()),
-        lamport: 2,
-        author: Some(view["reporter"]["id"].as_str().unwrap().parse().unwrap()),
-        nonce: Some(trail_nonce::Nonce::generate()),
-        ts: 1_796_000_000_000,
-        source: Source::Command,
-        resolves: vec![],
-        meta: None,
-        payload: CanonicalObject::from_bytes(br#"{"body":"example"}"#).unwrap(),
-    }
-    .encode()
-    .unwrap();
-    let bytes = std::str::from_utf8(newer.as_bytes())
-        .unwrap()
-        .replace(r#""op":"set_body""#, r#""op":"future_change""#);
-    let newer = trail_op::Record::parse(bytes.as_bytes()).unwrap();
-    trail_testkit::append_records(
-        || {
-            let checked =
-                trail_repo_check::check(trail_discover::discover(&trail.dir).unwrap()).unwrap();
-            trail_backend_gix::Git::open(&checked, trail_fsync::Durability::Off).unwrap()
-        },
-        &[newer],
-    );
-    let edit = fs::read_to_string(&path)
-        .unwrap()
-        .replace("title: First", "title: Edited");
-    fs::write(&path, &edit).unwrap();
-    let tip = trail.git(&["rev-parse", "refs/trail/tasks"]);
-
-    let run = trail.run(&["task", "show", &key]);
-
-    assert_eq!(run.code, 1);
-    assert!(
-        run.stderr.contains("newer version of Trail"),
-        "{}",
-        run.stderr
-    );
-    assert!(run.stderr.contains("Hint: Update Trail."), "{}", run.stderr);
-    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
-    assert_eq!(fs::read_to_string(saved).unwrap(), edit);
-    assert_eq!(trail.git(&["rev-parse", "refs/trail/tasks"]), tip);
-}
-
-#[test]
 fn a_locked_write_imports_an_edit_before_its_own_change() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);

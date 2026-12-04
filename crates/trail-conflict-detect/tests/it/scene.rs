@@ -8,9 +8,9 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
 use trail_log::Log;
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, Form, OpKind, Operation, Record, Source};
+use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
-use trail_payload::{Conflict, ConflictKind, Decoded, Payload, decode};
+use trail_payload::{Conflict, ConflictKind, Payload, decode};
 
 /// A 52-symbol id that is the same for the same `n`.
 pub fn id(n: u8) -> String {
@@ -97,18 +97,6 @@ impl Scene {
     }
 
     /// A status write by a later revision of the format.
-    pub fn newer(&mut self, lamport: u64, saw: &[OpId]) -> OpId {
-        let known = record(
-            Some(self.entity()),
-            OpKind::SetField,
-            lamport,
-            r#"{"field":"status","value":"newer"}"#,
-        );
-        let bytes = String::from_utf8(known.as_bytes().to_vec()).unwrap();
-        let bytes = bytes.replace(r#""v":1}"#, r#""v":2}"#);
-        self.add(Record::parse(bytes.as_bytes()).unwrap(), saw)
-    }
-
     /// A resolve that a writer wrote to close `conflicts`.
     pub fn resolve(
         &mut self,
@@ -123,7 +111,7 @@ impl Scene {
     }
 
     pub fn log(&self) -> Log {
-        Log::new(&"task".parse().unwrap(), self.records.clone()).unwrap()
+        Log::new(EntityType::Task, self.records.clone()).unwrap()
     }
 
     /// What a merge appends when one side added `ours` and the other
@@ -147,7 +135,6 @@ pub fn operation(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: 
         ts: lamport * 1000,
         author: Some(id(2).parse().unwrap()),
         source: Source::Command,
-        meta: None,
         payload: CanonicalObject::from_bytes(&bytes).unwrap(),
     }
 }
@@ -172,13 +159,7 @@ pub fn conflict_of(appended: &[Record]) -> (Vec<OpId>, OpId) {
 }
 
 pub fn payload(record: &Record) -> Payload {
-    let Form::Understood(operation) = record.form() else {
-        panic!("a merge writes what it understands");
-    };
-    match decode(operation).unwrap() {
-        Decoded::Understood(payload) => payload,
-        Decoded::NotUnderstood => panic!("a merge writes what it understands"),
-    }
+    decode(record.operation()).unwrap()
 }
 
 pub fn sorted(ids: &[OpId]) -> Vec<OpId> {

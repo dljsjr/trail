@@ -2,14 +2,14 @@ use trail_id::OpId;
 use trail_jcs::{Value, parse};
 use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{
-    Assignment, Conflict, ConflictKind, Create, Decoded, Payload, Placement, Resolution, Resolve,
-    Target, decode, encode_concurrent_conflict, encode_create, encode_resolve, encode_set_body,
+    Assignment, Conflict, ConflictKind, Create, Payload, Placement, Resolution, Resolve, Target,
+    decode, encode_concurrent_conflict, encode_create, encode_resolve, encode_set_body,
     encode_set_field,
 };
 
 use crate::support::{id, operation};
 
-fn round_trip(kind: OpKind, bytes: CanonicalObject) -> Decoded {
+fn round_trip(kind: OpKind, bytes: CanonicalObject) -> Payload {
     let mut operation = operation(EntityType::Task, kind, "{}");
     operation.payload = bytes;
     decode(&operation).unwrap()
@@ -29,10 +29,7 @@ fn create_preserves_placement_with_or_without_a_parent() {
         };
 
         let encoded = encode_create(create.clone()).unwrap();
-        assert_eq!(
-            round_trip(OpKind::Create, encoded),
-            Decoded::Understood(Payload::Create(create))
-        );
+        assert_eq!(round_trip(OpKind::Create, encoded), Payload::Create(create));
     }
 }
 
@@ -43,7 +40,7 @@ fn set_field_preserves_a_nested_value_or_null() {
         let encoded = encode_set_field(field.clone(), value.clone()).unwrap();
         assert_eq!(
             round_trip(OpKind::SetField, encoded),
-            Decoded::Understood(Payload::SetField { field, value })
+            Payload::SetField { field, value }
         );
     }
 }
@@ -54,7 +51,7 @@ fn set_body_preserves_an_empty_or_multiline_body() {
         let encoded = encode_set_body(body.into()).unwrap();
         assert_eq!(
             round_trip(OpKind::SetBody, encoded),
-            Decoded::Understood(Payload::SetBody(body.into()))
+            Payload::SetBody(body.into())
         );
     }
 }
@@ -98,11 +95,11 @@ fn a_concurrent_conflict_is_written_as_in_spec_a_2_with_its_parents_as_a_set() {
     );
     assert_eq!(
         round_trip(OpKind::Conflict, encoded),
-        Decoded::Understood(Payload::Conflict(Conflict {
+        Payload::Conflict(Conflict {
             kind: ConflictKind::Concurrent { base: op_id(1) },
             parents: vec![op_id(first), op_id(second)],
             targets: vec![target(1, "field:status")],
-        }))
+        })
     );
 }
 
@@ -133,7 +130,7 @@ fn a_resolve_with_a_value_targets_the_part_that_the_value_sets() {
 
         assert_eq!(
             round_trip(OpKind::Resolve, encoded),
-            Decoded::Understood(Payload::Resolve(resolve))
+            Payload::Resolve(resolve)
         );
     }
 }
@@ -155,14 +152,14 @@ fn a_resolve_without_a_value_writes_its_parents_and_targets_as_sets() {
 
     assert_eq!(
         round_trip(OpKind::Resolve, encoded),
-        Decoded::Understood(Payload::Resolve(resolve(
+        Payload::Resolve(resolve(
             vec![op_id(first), op_id(second)],
             vec![target(low, "field:status"), target(high, "body")],
-        )))
+        ))
     );
     let nothing_observed = resolve(vec![], vec![target(1, "body")]);
     assert_eq!(
         round_trip(OpKind::Resolve, encode_resolve(&nothing_observed).unwrap()),
-        Decoded::Understood(Payload::Resolve(nothing_observed))
+        Payload::Resolve(nothing_observed)
     );
 }

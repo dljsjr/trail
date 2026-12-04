@@ -27,7 +27,6 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
         ts: 1000,
         source: Source::Command,
         resolves: vec![],
-        meta: None,
         payload: CanonicalObject::from_bytes(bytes).unwrap(),
     }
 }
@@ -118,22 +117,17 @@ fn append(backend: Git) {
             (TASKS, Some(first_commit.new), next.new, Some(2))
         ]
     );
-
-    let ty = "task".parse().unwrap();
     let current = store.snapshot(EntityType::Task).unwrap();
     assert_eq!(current.tip(), Some(next.new));
     let mut records = vec![first.clone()];
     records.extend(updates);
     assert_eq!(
-        current.log(&ty, first.entity()).unwrap().unwrap().records,
+        current.log(first.entity()).unwrap().unwrap().records,
         records
     );
+    assert_eq!(old.log(first.entity()).unwrap().unwrap().records, [first]);
     assert_eq!(
-        old.log(&ty, first.entity()).unwrap().unwrap().records,
-        [first]
-    );
-    assert_eq!(
-        current.log(&ty, second.entity()).unwrap().unwrap().records,
+        current.log(second.entity()).unwrap().unwrap().records,
         [second]
     );
 }
@@ -154,7 +148,7 @@ fn grows_an_index(backend: Git) {
     expected.extend_from_slice(txn.append(Some(entity), vec![update; 101]).unwrap());
     txn.commit(&META, &mut ()).unwrap();
     let snap = store.snapshot(EntityType::Task).unwrap();
-    let log = snap.log(&"task".parse().unwrap(), entity).unwrap().unwrap();
+    let log = snap.log(entity).unwrap().unwrap();
     assert_eq!(log.records, expected);
 }
 

@@ -42,7 +42,6 @@ pub struct TaskView {
     pub conflicts: Vec<ConflictView>,
     pub created_at: Option<u64>,
     pub updated_at: Option<u64>,
-    pub holds_newer_data: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,7 +53,6 @@ pub struct ProjectView {
     pub conflicts: Vec<ConflictView>,
     pub created_at: Option<u64>,
     pub updated_at: Option<u64>,
-    pub holds_newer_data: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

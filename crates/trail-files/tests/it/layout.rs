@@ -85,24 +85,20 @@ fn a_task_without_its_project_has_its_file_written_under_the_ids() {
 }
 
 #[test]
-fn entities_that_hold_newer_data_or_lack_placement_times_or_key_get_no_file() {
+fn entities_without_placement_times_or_key_get_no_file() {
     let mut checkout = Checkout::plain_git();
-    let mut newer = task("APP-bcde", "bcde", "Newer");
-    newer.holds_newer_data = true;
     let mut unplaced = task("APP-cdef", "cdef", "Unplaced");
     unplaced.project = None;
     let mut untimed = task("APP-defg", "defg", "Untimed");
     untimed.created_at = None;
-    let mut newer_project = project("NEW", "n");
-    newer_project.holds_newer_data = true;
     let mut keyless = project("KEY", "k");
     keyless.key = None;
     let mut untimed_project = project("TIM", "t");
     untimed_project.updated_at = None;
 
     checkout.write(&store_view(
-        vec![newer, unplaced, untimed],
-        vec![newer_project, keyless, untimed_project],
+        vec![unplaced, untimed],
+        vec![keyless, untimed_project],
     ));
 
     let written: Vec<_> = fs::read_dir(checkout.tasks_dir())

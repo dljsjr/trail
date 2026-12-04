@@ -153,7 +153,6 @@ fn operation(kind: OpKind, payload: CanonicalObject) -> Result<NewOperation> {
         source: Source::Command,
         ts: 1_795_737_600_000,
         resolves: Vec::new(),
-        meta: None,
     })
 }
 
@@ -207,7 +206,7 @@ fn write(
 fn busy_records(store: &Store, task: EntityId) -> Result<Vec<Record>> {
     let log = store
         .snapshot(TASKS)?
-        .log(&TASKS.as_str().parse()?, task)?
+        .log(task)?
         .ok_or("the busy task has no history")?;
     Ok(log.records)
 }

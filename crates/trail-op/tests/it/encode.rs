@@ -1,16 +1,13 @@
 use trail_id::OpId;
 use trail_jcs::Error as JsonError;
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, Error, Form, OpKind, Operation, Record, Source};
+use trail_op::{CanonicalObject, Error, OpKind, Operation, Record, Source};
 
 use crate::support::{Members, id};
 
 fn sample() -> Operation {
     let record = Record::parse(&Members::task_create().bytes()).unwrap();
-    let Form::Understood(operation) = record.form() else {
-        panic!("not understood");
-    };
-    operation.clone()
+    record.operation().clone()
 }
 
 #[test]
@@ -39,24 +36,22 @@ fn an_encoded_record_parses_back_to_the_operation() {
         lamport: 5,
         resolves: vec![resolved],
         source: Source::ManualEdit,
-        meta: Some(CanonicalObject::from_bytes(br#"{"k":[1,"x"]}"#).unwrap()),
         payload: CanonicalObject::from_bytes(br#"{"body":"text"}"#).unwrap(),
         ..sample()
     };
 
     let record = operation.encode().unwrap();
 
-    assert_eq!(record.form(), &Form::Understood(operation));
+    assert_eq!(record.operation(), &operation);
     assert_eq!(Record::parse(record.as_bytes()).unwrap(), record);
 }
 
 #[test]
-fn writes_no_resolves_and_no_meta_when_there_are_none() {
+fn omits_empty_resolves() {
     let record = sample().encode().unwrap();
 
     let text = String::from_utf8(record.as_bytes().to_vec()).unwrap();
     assert!(!text.contains("resolves"), "{text}");
-    assert!(!text.contains("meta"), "{text}");
 }
 
 #[test]

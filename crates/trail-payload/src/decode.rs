@@ -3,25 +3,12 @@ use trail_jcs::{Object, Value, canonicalize_object, parse_canonical};
 use trail_name_grammar::TypeName;
 use trail_op::{EntityType, OpKind, Operation};
 
-use crate::error::{Decode, Reject};
 use crate::{
-    Assignment, Conflict, ConflictKind, Create, Decoded, Error, Part, Payload, Placement, Relation,
+    Assignment, Conflict, ConflictKind, Create, Error, Part, Payload, Placement, Relation,
     Resolution, Resolve, Target, members,
 };
 
-/// Decodes the payload of an operation whose envelope this reader understands.
-/// A payload that holds a member this reader does not know is not understood:
-/// the operation is kept and never applied (storage spec 15.2). Any other
-/// fault in a payload of a supported kind is corruption.
-pub fn decode(operation: &Operation) -> Result<Decoded, Error> {
-    match payload(operation) {
-        Ok(payload) => Ok(Decoded::Understood(payload)),
-        Err(Reject::NotUnderstood) => Ok(Decoded::NotUnderstood),
-        Err(Reject::Corrupt(error)) => Err(error),
-    }
-}
-
-fn payload(operation: &Operation) -> Decode<Payload> {
+pub fn decode(operation: &Operation) -> Result<Payload, Error> {
     let Value::Object(object) =
         parse_canonical(operation.payload.as_bytes()).expect("a canonical object parses")
     else {
@@ -50,7 +37,7 @@ fn payload(operation: &Operation) -> Decode<Payload> {
         OpKind::Move => {
             members::only(&object, &["placement"])?;
             if operation.entity_type != EntityType::Task {
-                return Err(Error::NoPlacement.into());
+                return Err(Error::NoPlacement);
             }
             Ok(Payload::Move(placement(members::object(
                 &object,
@@ -72,7 +59,7 @@ fn payload(operation: &Operation) -> Decode<Payload> {
     }
 }
 
-fn create(object: &Object, entity_type: &EntityType) -> Decode<Create> {
+fn create(object: &Object, entity_type: &EntityType) -> Result<Create, Error> {
     let fields = members::object(object, "fields")?;
     let fields = fields
         .iter()
@@ -90,9 +77,9 @@ fn create(object: &Object, entity_type: &EntityType) -> Decode<Create> {
         Some(_) => members::string(object, "body")?.to_owned(),
     };
     let placement = match (entity_type, object.get("placement")) {
-        (EntityType::Task, None) => return Err(Error::MissingMember("placement").into()),
+        (EntityType::Task, None) => return Err(Error::MissingMember("placement")),
         (EntityType::Task, Some(_)) => Some(placement(members::object(object, "placement")?)?),
-        (_, Some(_)) => return Err(Error::ForbiddenMember("placement").into()),
+        (_, Some(_)) => return Err(Error::ForbiddenMember("placement")),
         (_, None) => None,
     };
     Ok(Create {
@@ -102,7 +89,7 @@ fn create(object: &Object, entity_type: &EntityType) -> Decode<Create> {
     })
 }
 
-fn relation(object: &Object) -> Decode<Relation> {
+fn relation(object: &Object) -> Result<Relation, Error> {
     members::only(object, &["relation", "peer"])?;
     Ok(Relation {
         relation: members::parsed(object, "relation", "a relation type")?,
@@ -110,7 +97,7 @@ fn relation(object: &Object) -> Decode<Relation> {
     })
 }
 
-fn placement(object: &Object) -> Decode<Placement> {
+fn placement(object: &Object) -> Result<Placement, Error> {
     members::only(object, &["kind", "parent", "project"])?;
     Ok(Placement {
         kind: members::string(object, "kind")?.to_owned(),
@@ -119,15 +106,14 @@ fn placement(object: &Object) -> Decode<Placement> {
     })
 }
 
-fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
+fn conflict(object: &Object, own: Option<EntityId>) -> Result<Conflict, Error> {
     let kind: TypeName = members::parsed(object, "kind", "a conflict kind")?;
     let parents = members::set::<OpId>(object, "parents", "a non-empty set of IDs")?;
     if parents.is_empty() {
         return Err(Error::WrongForm {
             member: "parents",
             expected: "a non-empty set of IDs",
-        }
-        .into());
+        });
     }
     let targets = targets(object)?;
     let metadata = members::object(object, "metadata")?;
@@ -138,8 +124,7 @@ fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
                 return Err(Error::WrongForm {
                     member: "targets",
                     expected: "exactly one target",
-                }
-                .into());
+                });
             };
             check_own_entity(target.entity, own)?;
             ConflictKind::Concurrent {
@@ -161,7 +146,11 @@ fn conflict(object: &Object, own: Option<EntityId>) -> Decode<Conflict> {
     })
 }
 
-fn resolve(object: &Object, own: Option<EntityId>, entity_type: &EntityType) -> Decode<Resolve> {
+fn resolve(
+    object: &Object,
+    own: Option<EntityId>,
+    entity_type: &EntityType,
+) -> Result<Resolve, Error> {
     let parents = members::set(object, "parents", "a set of IDs")?;
     let mut targets = targets(object)?;
     let resolution = match object.get("value") {
@@ -171,8 +160,7 @@ fn resolve(object: &Object, own: Option<EntityId>, entity_type: &EntityType) -> 
                 return Err(Error::WrongForm {
                     member: "targets",
                     expected: "exactly one target when there is a value",
-                }
-                .into());
+                });
             };
             check_own_entity(entity, own)?;
             Resolution::Sets {
@@ -200,7 +188,7 @@ fn check_own_entity(target: EntityId, own: Option<EntityId>) -> Result<(), Error
 
 /// The value that a resolve gives to `part`, which must suit the part
 /// (storage spec 4.10).
-fn assignment(part: Part, value: &Value, entity_type: &EntityType) -> Decode<Assignment> {
+fn assignment(part: Part, value: &Value, entity_type: &EntityType) -> Result<Assignment, Error> {
     let wrong = |expected| Error::WrongForm {
         member: "value",
         expected,
@@ -211,14 +199,14 @@ fn assignment(part: Part, value: &Value, entity_type: &EntityType) -> Decode<Ass
             value: value.clone(),
         },
         (Part::Body, Value::String(body)) => Assignment::Body(body.clone()),
-        (Part::Body, _) => return Err(wrong("a string").into()),
+        (Part::Body, _) => return Err(wrong("a string")),
         (Part::Relation(relation), Value::Bool(held)) => Assignment::Relation {
             relation,
             held: *held,
         },
-        (Part::Relation(_), _) => return Err(wrong("true or false").into()),
+        (Part::Relation(_), _) => return Err(wrong("true or false")),
         (Part::Placement, _) if *entity_type != EntityType::Task => {
-            return Err(Error::NoPlacement.into());
+            return Err(Error::NoPlacement);
         }
         (Part::Placement, value) => {
             Assignment::Placement(placement(members::object_value(value, "value")?)?)
@@ -228,19 +216,19 @@ fn assignment(part: Part, value: &Value, entity_type: &EntityType) -> Decode<Ass
 
 /// A non-empty set of targets, sorted by their canonical bytes (storage spec
 /// 4.9). A target of the wrong form makes the whole member wrong.
-fn targets(object: &Object) -> Decode<Vec<Target>> {
+fn targets(object: &Object) -> Result<Vec<Target>, Error> {
     let wrong = || Error::WrongForm {
         member: "targets",
         expected: "a non-empty set of targets",
     };
     let Value::Array(items) = members::required(object, "targets")? else {
-        return Err(wrong().into());
+        return Err(wrong());
     };
     let mut targets = Vec::new();
     let mut previous: Option<Vec<u8>> = None;
     for item in items {
         let Value::Object(item) = item else {
-            return Err(wrong().into());
+            return Err(wrong());
         };
         members::only(item, &["entity", "part"])?;
         let target = Target {
@@ -249,13 +237,13 @@ fn targets(object: &Object) -> Decode<Vec<Target>> {
         };
         let bytes = canonicalize_object(item).expect("a part of a parsed payload is not deeper");
         if previous.as_ref().is_some_and(|previous| *previous >= bytes) {
-            return Err(wrong().into());
+            return Err(wrong());
         }
         previous = Some(bytes);
         targets.push(target);
     }
     if targets.is_empty() {
-        return Err(wrong().into());
+        return Err(wrong());
     }
     Ok(targets)
 }

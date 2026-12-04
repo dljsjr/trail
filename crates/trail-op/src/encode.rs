@@ -29,9 +29,6 @@ impl Operation {
             let ids = self.resolves.iter().map(|id| text(&id.to_string()));
             members.push(("resolves", Value::Array(ids.collect())));
         }
-        if let Some(meta) = &self.meta {
-            members.push(("meta", object(meta)?));
-        }
         let object = Object::new(
             members
                 .into_iter()

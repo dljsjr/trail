@@ -3,24 +3,23 @@ use std::collections::BTreeMap;
 use trail_backend_gix::{Entry, Git, TREE_MODE};
 use trail_id::EntityId;
 use trail_layout::{StoreRef, parse_entity_directory, type_directory};
-use trail_name_grammar::TypeName;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 
 use crate::{Error, Store, stored_log};
 
-type Locations = BTreeMap<(TypeName, EntityId), ObjectId>;
+type Locations = BTreeMap<EntityId, ObjectId>;
 
 pub struct Snapshot<'a> {
     pub(crate) backend: &'a Git,
     pub(crate) tip: Option<ObjectId>,
     pub(crate) root: Option<ObjectId>,
     pub(crate) locations: Locations,
+    entity_type: EntityType,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct StoredLog {
-    pub entity_type: TypeName,
     pub entity: EntityId,
     pub records: Vec<Record>,
 }
@@ -48,6 +47,7 @@ impl Store {
             tip,
             root,
             locations,
+            entity_type: ty,
         })
     }
 }
@@ -58,22 +58,20 @@ impl Snapshot<'_> {
     }
 
     /// The log tree ids can be compared without reading the records.
-    pub fn locations(&self) -> impl Iterator<Item = (&TypeName, EntityId, ObjectId)> {
-        self.locations
-            .iter()
-            .map(|((ty, id), &tree)| (ty, *id, tree))
+    pub fn locations(&self) -> impl Iterator<Item = (EntityId, ObjectId)> + '_ {
+        self.locations.iter().map(|(&id, &tree)| (id, tree))
     }
 
-    pub fn log(&self, ty: &TypeName, entity: EntityId) -> Result<Option<StoredLog>, Error> {
+    pub fn log(&self, entity: EntityId) -> Result<Option<StoredLog>, Error> {
         self.locations
-            .get(&(ty.clone(), entity))
-            .map(|&tree| stored_log::read(self.backend, ty, entity, tree))
+            .get(&entity)
+            .map(|&tree| stored_log::read(self.backend, self.entity_type, entity, tree))
             .transpose()
     }
 
     pub fn logs(&self) -> Result<Vec<StoredLog>, Error> {
         self.locations()
-            .map(|(ty, id, tree)| stored_log::read(self.backend, ty, id, tree))
+            .map(|(id, tree)| stored_log::read(self.backend, self.entity_type, id, tree))
             .collect()
     }
 }
@@ -81,13 +79,12 @@ impl Snapshot<'_> {
 fn locations(backend: &Git, expected: EntityType, root: ObjectId) -> Result<Locations, Error> {
     Ok(changed_logs(backend, expected, None, root)?
         .into_iter()
-        .map(|log| ((log.entity_type, log.entity), log.new))
+        .map(|log| (log.entity, log.new))
         .collect())
 }
 
 /// A log whose tree in one ref tree isn't the one in another.
 pub(crate) struct ChangedLog {
-    pub entity_type: TypeName,
     pub entity: EntityId,
     pub old: Option<ObjectId>,
     pub new: ObjectId,
@@ -106,8 +103,7 @@ pub(crate) fn changed_logs(
         return Ok(logs);
     }
     for ty in changed_directories(backend, old, new)? {
-        let name = type_directory(expected, &ty.name)
-            .map_err(|source| Error::Layout { tree: new, source })?;
+        type_directory(expected, &ty.name).map_err(|source| Error::Layout { tree: new, source })?;
         for c0 in changed_directories(backend, ty.old, ty.new)? {
             for c1 in changed_directories(backend, c0.old, c0.new)? {
                 for leaf in changed_directories(backend, c1.old, c1.new)? {
@@ -118,7 +114,6 @@ pub(crate) fn changed_logs(
                         },
                     )?;
                     logs.push(ChangedLog {
-                        entity_type: name.clone(),
                         entity,
                         old: leaf.old,
                         new: leaf.new,

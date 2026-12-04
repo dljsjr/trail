@@ -116,9 +116,9 @@ fn tail_read_rejects_a_spine_that_cannot_be_canonical() {
 #[test]
 fn incremental_append_matches_rechunking_at_draw_sensitive_sizes() {
     // At 8,193 bytes the threshold is 74,898: the first fixture draws
-    // 75,432 (closes at 8,194), the second 8,834 (closes at 8,193).
-    let barely_open = record(1, 15_422, 8_043);
-    let barely_closed = record(1, 3_954, 8_044);
+    // 119,626 (closes at 8,194), the second 53,689 (closes at 8,193).
+    let barely_open = record(1, 47_562, 8_027);
+    let barely_closed = record(1, 37_176, 8_027);
     assert_eq!(barely_open.as_bytes().len() + 1, 8_193);
     assert_eq!(barely_closed.as_bytes().len() + 1, 8_193);
 
@@ -157,8 +157,8 @@ fn incremental_append_matches_rechunking_at_draw_sensitive_sizes() {
 #[test]
 fn node_completion_uses_the_exact_number_of_children() {
     // At 32 children the threshold is zero; at 33 it is 44,739,242.
-    // The 32nd child draws 34,192,635 and the 33rd draws 7,803,541.
-    for (count, salt, closed) in [(32, 44, false), (33, 124, true)] {
+    // The 32nd child draws 32,621,441 and the 33rd draws 5,750,796.
+    for (count, salt, closed) in [(32, 49, false), (33, 70, true)] {
         let mut prefix = LARGE_RECORDS[..count - 1].to_vec();
         prefix.push(record(count as u64, salt, 65_536));
         let before = Log::build(prefix.clone()).unwrap();

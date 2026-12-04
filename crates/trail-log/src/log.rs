@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
-use trail_name_grammar::TypeName;
-use trail_op::{Form, Record};
-use trail_payload::{ConflictKind, Decoded, Payload, decode};
+use trail_op::{EntityType, OpKind, Record};
+use trail_payload::{ConflictKind, Payload, decode};
 
 use crate::{Entry, Error};
 
@@ -12,7 +11,7 @@ use crate::{Entry, Error};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Log {
     entity: EntityId,
-    entity_type: TypeName,
+    entity_type: EntityType,
     entries: Vec<Entry>,
 }
 
@@ -20,7 +19,7 @@ impl Log {
     /// Orders `records` and checks them (storage spec 7.2). `entity_type` is
     /// the type of the tree directory that holds the log.
     pub fn new(
-        entity_type: &TypeName,
+        entity_type: EntityType,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
         let mut records: Vec<Record> = records.into_iter().collect();
@@ -29,20 +28,20 @@ impl Log {
             return Err(Error::Duplicate(pair[0].id()));
         }
         let first = records.first().ok_or(Error::Empty)?;
-        if op_name(first) != "create" {
+        if first.operation().kind != OpKind::Create {
             return Err(Error::FirstNotCreate(first.id()));
         }
         let entity = EntityId::from(first.id());
 
         let mut entries = Vec::with_capacity(records.len());
         for (position, record) in records.into_iter().enumerate() {
-            if position > 0 && op_name(&record) == "create" {
+            if position > 0 && record.operation().kind == OpKind::Create {
                 return Err(Error::SecondCreate(record.id()));
             }
             if record.entity() != entity {
                 return Err(Error::OtherEntity(record.id()));
             }
-            if record.entity_type() != entity_type.as_str() {
+            if record.entity_type() != entity_type {
                 return Err(Error::OtherType(record.id()));
             }
             entries.push(entry(record)?);
@@ -50,7 +49,7 @@ impl Log {
         check_references(&entries)?;
         Ok(Log {
             entity,
-            entity_type: entity_type.clone(),
+            entity_type,
             entries,
         })
     }
@@ -59,45 +58,21 @@ impl Log {
         self.entity
     }
 
-    pub fn entity_type(&self) -> &TypeName {
-        &self.entity_type
+    pub fn entity_type(&self) -> EntityType {
+        self.entity_type
     }
 
     /// The entries in log order.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
-
-    /// Whether the log holds an operation that this reader keeps but does not
-    /// apply (storage spec 15.2 rule 2).
-    pub fn holds_operations_not_understood(&self) -> bool {
-        self.entries
-            .iter()
-            .any(|entry| entry.understood().is_none())
-    }
 }
 
-fn op_name(record: &Record) -> &str {
-    match record.form() {
-        Form::Understood(operation) => operation.kind.as_str(),
-        Form::NotUnderstood(foreign) => &foreign.op,
-    }
-}
-
-/// Decodes the payload of an understood operation (storage spec 15.2 rule 6).
 fn entry(record: Record) -> Result<Entry, Error> {
-    let payload = match record.form() {
-        Form::NotUnderstood(_) => None,
-        Form::Understood(operation) => {
-            match decode(operation).map_err(|source| Error::InvalidPayload {
-                operation: record.id(),
-                source,
-            })? {
-                Decoded::NotUnderstood => None,
-                Decoded::Understood(payload) => Some(payload),
-            }
-        }
-    };
+    let payload = decode(record.operation()).map_err(|source| Error::InvalidPayload {
+        operation: record.id(),
+        source,
+    })?;
     Ok(Entry { record, payload })
 }
 
@@ -107,7 +82,7 @@ fn check_references(entries: &[Entry]) -> Result<(), Error> {
     let ids: BTreeSet<OpId> = entries.iter().map(|entry| entry.record().id()).collect();
     let conflicts: BTreeSet<OpId> = entries
         .iter()
-        .filter(|entry| op_name(entry.record()) == "conflict")
+        .filter(|entry| entry.record().operation().kind == OpKind::Conflict)
         .map(|entry| entry.record().id())
         .collect();
     for entry in entries {
@@ -123,7 +98,7 @@ fn check_references(entries: &[Entry]) -> Result<(), Error> {
                 resolved,
             });
         }
-        if let Some((_, Payload::Conflict(conflict))) = entry.understood()
+        if let Payload::Conflict(conflict) = entry.payload()
             && let ConflictKind::Concurrent { base } = &conflict.kind
             && let Some(&named) = conflict
                 .parents

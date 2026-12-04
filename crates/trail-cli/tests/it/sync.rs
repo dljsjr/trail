@@ -1,8 +1,7 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
-use trail_id::EntityId;
-use trail_op::{EntityType, Record};
-use trail_testkit::append_records_on;
+use trail_op::EntityType;
+use trail_testkit::append_unchecked_record;
 
 use crate::Trail;
 
@@ -433,18 +432,30 @@ fn a_remote_hook_refusal_keeps_the_servers_reason_instead_of_a_retry_hint() {
 
 #[test]
 fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
-    let (ours, theirs, upstream, _, unknown) = unknown_history();
-    append_records_on(
-        || ours.backend(),
-        EntityType::Task,
-        &[unknown_edit(unknown, "ours")],
-    );
-    append_records_on(
+    let ours = Trail::initialized();
+    let upstream = bare_remote(&ours, "origin");
+    let key = new_task(&ours, "First");
+    let task = ours.json(&["task", "show", &key]);
+    let entity = task["id"].as_str().unwrap().parse().unwrap();
+    ours.ok(&["sync"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    ours.ok(&["task", "update", &key, "--priority", "HIGH"]);
+    let future =
+        format!(r#"{{"entity":"{entity}","lamport":2,"op":"teleport","type":"task","v":2}}"#);
+    append_unchecked_record(
         || theirs.backend(),
         EntityType::Task,
-        &[unknown_edit(unknown, "theirs")],
+        entity,
+        future.as_bytes(),
     );
-    theirs.ok(&["sync"]);
+    theirs.git(&[
+        "push",
+        "--quiet",
+        "origin",
+        "refs/trail/tasks:refs/trail/tasks",
+    ]);
     let local_before = store_refs(&ours, &ours.dir);
     let remote_before = store_refs(&ours, &upstream);
 
@@ -452,18 +463,9 @@ fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(result.stdout.is_empty());
-    assert!(
-        result.stderr.contains(&format!(
-            "Can't merge future {unknown}: it has changes from a newer version of Trail"
-        )),
-        "{}",
-        result.stderr
-    );
     assert_eq!(
-        result.stderr.matches("Hint: Update Trail.").count(),
-        1,
-        "{}",
-        result.stderr
+        result.stderr,
+        "Error: Trail data was written by a newer version of Trail\nHint: Update Trail.\n"
     );
     assert_eq!(store_refs(&ours, &ours.dir), local_before);
     assert_eq!(store_refs(&ours, &upstream), remote_before);
@@ -498,50 +500,6 @@ fn sync_records_and_indexes_the_conflict_found_in_a_two_sided_merge() {
     let id = conflict["id"].as_str().unwrap();
     let index = fs::read_to_string(ours.dir.join(".git/trail/opindex")).unwrap();
     assert!(index.lines().any(|line| line == format!("I {id} {tip}")));
-}
-
-#[test]
-fn a_one_sided_newer_log_is_grafted_without_a_newer_version_error() {
-    let (ours, theirs, _, task, unknown) = unknown_history();
-    append_records_on(
-        || theirs.backend(),
-        EntityType::Task,
-        &[unknown_edit(unknown, "theirs")],
-    );
-    let newer_tree = theirs.git(&["rev-parse", "refs/trail/tasks:future"]);
-    theirs.ok(&["sync"]);
-    ours.ok(&["task", "update", &task, "--priority", "HIGH"]);
-
-    ours.ok(&["sync"]);
-
-    assert_eq!(
-        ours.git(&["rev-parse", "refs/trail/tasks:future"]),
-        newer_tree
-    );
-    assert_eq!(ours.json(&["task", "show", &task])["priority"], "HIGH");
-}
-
-fn unknown_history() -> (Trail, Trail, std::path::PathBuf, String, EntityId) {
-    let theirs = Trail::initialized();
-    let upstream = bare_remote(&theirs, "origin");
-    let task = new_task(&theirs, "First");
-    let create =
-        Record::parse(br#"{"lamport":1,"op":"create","payload":{},"type":"future","v":1}"#)
-            .unwrap();
-    let unknown = create.entity();
-    append_records_on(|| theirs.backend(), EntityType::Task, &[create]);
-    theirs.ok(&["sync"]);
-    let ours = Trail::default();
-    ours.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    ours.ok(&["sync"]);
-    (ours, theirs, upstream, task, unknown)
-}
-
-fn unknown_edit(entity: EntityId, value: &str) -> Record {
-    let bytes = format!(
-        r#"{{"entity":"{entity}","lamport":2,"op":"set_body","payload":{{"body":"{value}"}},"type":"future","v":1}}"#
-    );
-    Record::parse(bytes.as_bytes()).unwrap()
 }
 
 pub(super) fn executable(path: &Path, script: &str) {

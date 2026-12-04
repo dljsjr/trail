@@ -110,7 +110,6 @@ pub fn operation(kind: OpKind, payload: &str) -> NewOperation {
         source: Source::Command,
         ts: 100,
         resolves: vec![],
-        meta: None,
     }
 }
 
@@ -140,7 +139,6 @@ pub fn merge_made(task: EntityId, lamport: u64, body: &str) -> Record {
         ts: 100,
         author: None,
         source: Source::Merge,
-        meta: None,
         payload: CanonicalObject::from_bytes(format!(r#"{{"body":"{body}"}}"#).as_bytes()).unwrap(),
     }
     .encode()

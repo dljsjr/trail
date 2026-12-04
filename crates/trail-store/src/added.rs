@@ -35,7 +35,7 @@ impl Store {
         let old = old.map(tree).transpose()?;
         let mut records = Vec::new();
         for log in changed_logs(&self.backend, ty, old, tree(new)?)? {
-            records.extend(stored_log::added(&self.backend, &log)?);
+            records.extend(stored_log::added(&self.backend, ty, &log)?);
         }
         Ok(records)
     }

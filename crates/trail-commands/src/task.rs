@@ -78,7 +78,10 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
             let id = resolve_task(state, task)?;
-            let task = state.writable_task(id)?;
+            let task = state
+                .tasks
+                .get(&id)
+                .ok_or_else(|| trail_keys::ResolveError::NotFound(task.as_str().to_owned()))?;
             let edit = edit(author);
             if let Edit::Update(changes) = &edit
                 && let Some(Some(assignee)) = changes.assignee

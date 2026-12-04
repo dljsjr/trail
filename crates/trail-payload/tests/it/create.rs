@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Create, Decoded, Error, FieldName, Payload, Placement};
+use trail_payload::{Create, Error, FieldName, Payload, Placement};
 
 use crate::support::{decoded, id, payload};
 
@@ -178,13 +178,13 @@ fn a_task_create_needs_a_placement_and_other_types_must_not_have_one() {
 }
 
 #[test]
-fn a_create_with_an_unknown_member_is_not_understood() {
+fn a_create_with_an_unknown_member_is_corrupt() {
     assert_eq!(
         decoded(
             EntityType::Identity,
             OpKind::Create,
             r#"{"fields":{},"labels":[]}"#
         ),
-        Ok(Decoded::NotUnderstood)
+        Err(Error::UnknownMember("labels".to_owned()))
     );
 }

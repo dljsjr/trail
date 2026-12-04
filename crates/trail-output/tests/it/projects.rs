@@ -21,33 +21,7 @@ fn a_project_in_json_has_one_member_per_fact() {
             "body": "",
             "created_at": "2026-11-30T00:53:20.123Z",
             "updated_at": "2026-11-30T00:53:20.123Z",
-            "holds_newer_data": false,
         })
-    );
-}
-
-#[test]
-fn a_project_with_newer_data_is_marked_in_show_and_list() {
-    let mut project = project();
-    project.holds_newer_data = true;
-
-    let text = Format::Text.project(&project);
-    let text_list = Format::Text.projects(std::slice::from_ref(&project));
-    assert_eq!(
-        text.lines().next().unwrap(),
-        "APP: App [has changes from a newer version of Trail]"
-    );
-    assert!(
-        text_list.ends_with("Test project [has changes from a newer version of Trail]"),
-        "{text_list}"
-    );
-    assert_eq!(
-        parse(&Format::Json.project(&project))["holds_newer_data"],
-        json!(true)
-    );
-    assert_eq!(
-        parse(&Format::Json.projects(&[project]))[0]["holds_newer_data"],
-        json!(true)
     );
 }
 

@@ -8,7 +8,7 @@ use trail_conflict_detect::detect;
 use trail_id::{EntityId, OpId};
 use trail_jcs::canonicalize;
 use trail_log::Log;
-use trail_op::{OpKind, Record, Source};
+use trail_op::{EntityType, OpKind, Record, Source};
 use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{ConflictKind, Part, PartValue, Payload, Target};
 use trail_projection::{OpenConflict, Projection, project};
@@ -167,7 +167,7 @@ impl Sim {
 
     fn log(&self, ops: &BTreeSet<OpId>) -> Log {
         let records = ops.iter().map(|id| self.records[id].clone());
-        Log::new(&"task".parse().unwrap(), records).unwrap()
+        Log::new(EntityType::Task, records).unwrap()
     }
 
     fn commit(&mut self, parents: Vec<usize>, ops: BTreeSet<OpId>) -> usize {
@@ -212,11 +212,7 @@ impl Sim {
         let depth = log
             .entries()
             .iter()
-            .filter(|entry| {
-                entry
-                    .understood()
-                    .is_some_and(|(_, payload)| payload.value_for(&target.part).is_some())
-            })
+            .filter(|entry| entry.payload().value_for(&target.part).is_some())
             .count();
         let text = |values: &[&str]| match self.values {
             Values::Any => values[usize::from(chosen) % values.len()].to_owned(),
@@ -347,7 +343,7 @@ impl Sim {
         let parts: BTreeSet<Part> = log
             .entries()
             .iter()
-            .filter_map(|entry| Some(entry.understood()?.1.assignment()?.part()))
+            .filter_map(|entry| Some(entry.payload().assignment()?.part()))
             .collect();
         parts
             .into_iter()
@@ -356,7 +352,7 @@ impl Sim {
                     .entries()
                     .iter()
                     .filter_map(|entry| {
-                        let value = entry.understood()?.1.value_for(&part)?;
+                        let value = entry.payload().value_for(&part)?;
                         Some((entry.record(), value))
                     })
                     .collect();
@@ -402,8 +398,8 @@ impl Sim {
         let observed: BTreeSet<OpId> = log
             .entries()
             .iter()
-            .filter(|entry| match entry.understood() {
-                Some((_, Payload::Conflict(conflict))) => {
+            .filter(|entry| match entry.payload() {
+                Payload::Conflict(conflict) => {
                     conflict.parents.iter().copied().collect::<BTreeSet<_>>() == *heads
                 }
                 _ => false,
@@ -411,10 +407,9 @@ impl Sim {
             .map(|entry| entry.record().id())
             .collect();
         log.entries().iter().any(|entry| {
-            entry.understood().is_some_and(|(operation, _)| {
-                operation.source != Source::Merge
-                    && operation.resolves.iter().any(|id| observed.contains(id))
-            })
+            let operation = entry.record().operation();
+            operation.source != Source::Merge
+                && operation.resolves.iter().any(|id| observed.contains(id))
         })
     }
 
@@ -426,7 +421,7 @@ impl Sim {
             .iter()
             .find(|entry| entry.record().id() == of)
             .unwrap();
-        let value = entry.understood().unwrap().1.value_for(part).unwrap();
+        let value = entry.payload().value_for(part).unwrap();
         let bytes = canonicalize(&value.into()).unwrap();
         String::from_utf8(bytes).unwrap()
     }

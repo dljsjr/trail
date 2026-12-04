@@ -1,5 +1,4 @@
-//! The generic payloads of operations (storage spec 4) and which of them this
-//! reader understands (15.2).
+//! The generic payloads of operations (storage spec §4).
 
 mod decode;
 mod encode;
@@ -18,6 +17,6 @@ pub use error::Error;
 pub use names::{FieldName, InvalidFieldName, RelationType};
 pub use part::InvalidPart;
 pub use payload::{
-    Assignment, Conflict, ConflictKind, Create, Decoded, Part, PartValue, Payload, Placement,
-    Relation, Resolution, Resolve, Target,
+    Assignment, Conflict, ConflictKind, Create, Part, PartValue, Payload, Placement, Relation,
+    Resolution, Resolve, Target,
 };

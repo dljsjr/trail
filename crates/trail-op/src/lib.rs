@@ -10,4 +10,4 @@ mod record;
 pub use canonical_object::CanonicalObject;
 pub use error::Error;
 pub use operation::{EntityType, OpKind, Operation, Source};
-pub use record::{Foreign, Form, Record};
+pub use record::Record;

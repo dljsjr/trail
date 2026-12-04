@@ -3,44 +3,54 @@ use std::str::FromStr;
 use trail_id::OpId;
 use trail_jcs::{Object, Value, parse_canonical};
 
-use crate::{CanonicalObject, EntityType, Error, Foreign, Form, OpKind, Operation, Record, Source};
+use trail_name_grammar::TypeName;
 
-const KNOWN_MEMBERS: [&str; 12] = [
+use crate::{EntityType, Error, OpKind, Operation, Record, Source};
+
+const KNOWN_MEMBERS: &[&str] = &[
     "v", "type", "entity", "op", "payload", "lamport", "nonce", "ts", "author", "source",
-    "resolves", "meta",
+    "resolves",
 ];
 
 pub(crate) fn record(bytes: &[u8]) -> Result<Record, Error> {
     let Value::Object(object) = parse_canonical(bytes)? else {
         return Err(Error::NotAnObject);
     };
-    let foreign = foreign(&object)?;
-    let form = match understood(&object, &foreign)? {
-        Some(operation) => Form::Understood(operation),
-        None => Form::NotUnderstood(foreign),
-    };
     Ok(Record {
+        operation: operation(&object)?,
         bytes: bytes.to_vec(),
         id: OpId::of(bytes),
-        form,
     })
 }
 
-/// The members whose form every revision keeps (storage spec 15.2).
-fn foreign(object: &Object) -> Result<Foreign, Error> {
-    let op = string(object, "op")?.to_owned();
-    let entity = optional(object, "entity", AN_ID)?;
-    match (op == "create", &entity) {
-        (true, Some(_)) => return Err(Error::ForbiddenMember("entity")),
-        (false, None) => return Err(Error::MissingMember("entity")),
-        _ => {}
-    }
-    let entity_type = string(object, "type")?
+fn operation(object: &Object) -> Result<Operation, Error> {
+    let version = integer(object, "v")?;
+    let name: TypeName = string(object, "type")?
         .parse()
         .map_err(|_| Error::WrongForm {
             member: "type",
             expected: "a type name",
         })?;
+    let op = string(object, "op")?;
+    let (1, Some(entity_type), Some(kind)) = (
+        version,
+        EntityType::from_name(name.as_str()),
+        OpKind::from_name(op),
+    ) else {
+        return Err(Error::NewerOperation);
+    };
+    if let Some((name, _)) = object
+        .iter()
+        .find(|(name, _)| !KNOWN_MEMBERS.contains(name))
+    {
+        return Err(Error::UnknownMember(name.to_owned()));
+    }
+    let entity = optional(object, "entity", AN_ID)?;
+    match (&kind, &entity) {
+        (OpKind::Create, Some(_)) => return Err(Error::ForbiddenMember("entity")),
+        (OpKind::Create, None) | (_, Some(_)) => {}
+        (_, None) => return Err(Error::MissingMember("entity")),
+    }
     let lamport = integer(object, "lamport")?;
     if lamport == 0 {
         return Err(Error::WrongForm {
@@ -48,30 +58,10 @@ fn foreign(object: &Object) -> Result<Foreign, Error> {
             expected: "a whole number from 1 to 2^53 - 1",
         });
     }
-    Ok(Foreign {
-        v: integer(object, "v")?,
-        entity_type,
-        op,
-        entity,
-        lamport,
-        resolves: resolves(object)?,
-    })
-}
-
-fn understood(object: &Object, foreign: &Foreign) -> Result<Option<Operation>, Error> {
-    let has_unknown_member = object
-        .iter()
-        .any(|(name, _)| !KNOWN_MEMBERS.contains(&name));
-    let (Some(entity_type), Some(kind)) = (
-        EntityType::from_name(foreign.entity_type.as_str()),
-        OpKind::from_name(&foreign.op),
-    ) else {
-        return Ok(None);
-    };
-    if foreign.v != 1 || has_unknown_member {
-        return Ok(None);
-    }
-    let source = Source::from_name(string(object, "source")?);
+    let source = Source::from_name(string(object, "source")?).ok_or(Error::WrongForm {
+        member: "source",
+        expected: "`command`, `manual_edit`, or `merge`",
+    })?;
     let merged = source == Source::Merge;
     let nonce = optional(object, "nonce", "a random value of 26 characters")?;
     let author = optional(object, "author", AN_ID)?;
@@ -86,19 +76,18 @@ fn understood(object: &Object, foreign: &Foreign) -> Result<Option<Operation>, E
         (false, false) if !may_omit_author => return Err(Error::MissingMember("author")),
         _ => {}
     }
-    Ok(Some(Operation {
+    Ok(Operation {
         entity_type,
         kind,
-        entity: foreign.entity,
-        lamport: foreign.lamport,
-        resolves: foreign.resolves.clone(),
+        entity,
+        lamport,
+        resolves: resolves(object)?,
         nonce,
         ts: integer(object, "ts")?,
         author,
         source,
-        meta: meta(object)?,
         payload: match required(object, "payload")? {
-            Value::Object(payload) => CanonicalObject::of(payload),
+            Value::Object(payload) => payload.try_into()?,
             _ => {
                 return Err(Error::WrongForm {
                     member: "payload",
@@ -106,7 +95,7 @@ fn understood(object: &Object, foreign: &Foreign) -> Result<Option<Operation>, E
                 });
             }
         },
-    }))
+    })
 }
 
 const AN_ID: &str = "an ID";
@@ -181,17 +170,4 @@ fn resolves(object: &Object) -> Result<Vec<OpId>, Error> {
         return Err(wrong_form);
     }
     Ok(ids)
-}
-
-fn meta(object: &Object) -> Result<Option<CanonicalObject>, Error> {
-    match object.get("meta") {
-        None => Ok(None),
-        Some(Value::Object(meta)) if meta.iter().next().is_some() => {
-            Ok(Some(CanonicalObject::of(meta)))
-        }
-        Some(_) => Err(Error::WrongForm {
-            member: "meta",
-            expected: "a non-empty object",
-        }),
-    }
 }

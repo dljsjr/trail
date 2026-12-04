@@ -3,7 +3,6 @@ use std::{collections::BTreeMap, fmt::Display};
 use trail_backend_gix::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
 use trail_layout::{StoreRef, entity_path};
-use trail_name_grammar::TypeName;
 use trail_nonce::Nonce;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Record, Source};
@@ -23,7 +22,6 @@ pub struct Txn<'a, 'store> {
     locked: &'a Locked<'store>,
     snapshot: Snapshot<'store>,
     entity_type: EntityType,
-    type_name: TypeName,
     pending: BTreeMap<EntityId, Pending>,
 }
 
@@ -42,7 +40,6 @@ pub struct NewOperation {
     pub source: Source,
     pub ts: u64,
     pub resolves: Vec<OpId>,
-    pub meta: Option<CanonicalObject>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +64,6 @@ impl<'store> Locked<'store> {
             locked: self,
             snapshot,
             entity_type: ty,
-            type_name: ty.as_str().parse().expect("known type names are valid"),
             pending: BTreeMap::new(),
         })
     }
@@ -90,7 +86,7 @@ impl Txn<'_, '_> {
                 let tree = *self
                     .snapshot
                     .locations
-                    .get(&(self.type_name.clone(), id))
+                    .get(&id)
                     .ok_or(Error::MissingEntity(id))?;
                 (
                     Some(tree),
@@ -119,7 +115,7 @@ impl Txn<'_, '_> {
                 (false, None) => return Err(Error::ChangeWithoutItem(op.kind)),
                 _ => {}
             }
-            if op.source.as_str() == Source::Merge.as_str() {
+            if op.source == Source::Merge {
                 return Err(Error::MergeAppend);
             }
             let record = Operation {
@@ -132,7 +128,6 @@ impl Txn<'_, '_> {
                 ts: op.ts,
                 source: op.source,
                 resolves: op.resolves,
-                meta: op.meta,
                 payload: op.payload,
             }
             .encode()?;
@@ -141,11 +136,7 @@ impl Txn<'_, '_> {
         }
         let id = target.expect("a non-empty append has an entity");
         if entity.is_none()
-            && (self.pending.contains_key(&id)
-                || self
-                    .snapshot
-                    .locations
-                    .contains_key(&(self.type_name.clone(), id)))
+            && (self.pending.contains_key(&id) || self.snapshot.locations.contains_key(&id))
         {
             return Err(Error::EntityExists(id));
         }
@@ -170,7 +161,7 @@ impl Txn<'_, '_> {
         let mut edits = TreeEdits::new();
         for (&entity, pending) in &self.pending {
             let append = trail_prolly::append(pending.tail.as_ref(), &pending.records)?;
-            let entity_path = entity_path(&self.type_name, entity);
+            let entity_path = entity_path(self.entity_type, entity);
             let target = edits.descend(entity_path.each_ref().map(String::as_bytes));
             if let Some(graft) = append.graft_root_under {
                 target.graft(

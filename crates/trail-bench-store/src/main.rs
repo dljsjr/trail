@@ -109,13 +109,12 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
     {
         let lock = store.lock(|_| {})?;
         let mut txn = lock.txn(EntityType::Task)?;
-        let task_type = EntityType::Task.as_str().parse()?;
         for task in 1..=count.get() {
             let row = &rows[rng.sample(rows.len())];
             let (ops, deferred_body) =
                 task_history(session.schema(), project.id, author, task, row)?;
             let records = txn.append(None, ops)?;
-            let log = Log::new(&task_type, records.iter().cloned())?;
+            let log = Log::new(EntityType::Task, records.iter().cloned())?;
             if let Some(body) = deferred_body {
                 probe = Some((log.entity(), body));
             }
@@ -160,7 +159,6 @@ fn task_history(
         source: Source::Command,
         ts: TIMESTAMP,
         resolves: vec![],
-        meta: None,
     };
     let draft = Draft {
         title: format!("Benchmark task {task}").parse()?,

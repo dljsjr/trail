@@ -39,7 +39,7 @@ impl MergeObserver for Detect {
         let merged = Log::new(log.entity_type, log.records.to_vec()).unwrap();
         let mut index =
             OpIndex::load(self.index.clone(), |error| panic!("{error}"), store).unwrap();
-        let history = index.causality(store, log.ref_type, log.tips).unwrap();
+        let history = index.causality(store, log.entity_type, log.tips).unwrap();
         Ok(detect(&merged, log.added, &history).unwrap())
     }
 }
@@ -67,7 +67,6 @@ fn write(
         source: Source::Command,
         ts: 100,
         resolves: vec![],
-        meta: None,
     };
     let entity = txn.append(entity, vec![change]).unwrap()[0].entity();
     (txn.commit(&META, &mut ()).unwrap().new, entity)
@@ -122,13 +121,8 @@ fn a_merge_of_two_git_histories_records_their_conflict() {
         matches!(integrated, Integration::Merged(_)),
         "{integrated:?}"
     );
-    let task_type = "task".parse().unwrap();
-    let stored = store
-        .snapshot(TASKS)
-        .unwrap()
-        .log(&task_type, task)
-        .unwrap();
-    let merged = Log::new(&task_type, stored.unwrap().records).unwrap();
+    let stored = store.snapshot(TASKS).unwrap().log(task).unwrap();
+    let merged = Log::new(EntityType::Task, stored.unwrap().records).unwrap();
     let projection = project(&merged);
     let [open] = projection.open_conflicts.as_slice() else {
         panic!("{:?}", projection.open_conflicts);

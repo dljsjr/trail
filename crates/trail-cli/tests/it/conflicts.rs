@@ -38,7 +38,6 @@ impl Item {
             } else {
                 Source::Command
             },
-            meta: None,
             payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
         }
         .encode()
@@ -248,7 +247,6 @@ fn rule_note(ty: EntityType, home: EntityId, targets: &[EntityId]) -> Record {
         ts: 1_796_000_000_000,
         author: None,
         source: Source::Merge,
-        meta: None,
         payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
     }
     .encode()
@@ -256,10 +254,7 @@ fn rule_note(ty: EntityType, home: EntityId, targets: &[EntityId]) -> Record {
 }
 
 fn operation(record: &Record) -> &Operation {
-    let trail_op::Form::Understood(operation) = record.form() else {
-        panic!("Expected known change")
-    };
-    operation
+    record.operation()
 }
 
 fn note_targets(note: &Record) -> serde_json::Value {
@@ -271,11 +266,7 @@ fn note_targets(note: &Record) -> serde_json::Value {
 fn records(trail: &Trail, ty: EntityType, id: EntityId) -> Vec<Record> {
     let store = trail_store::Store::open(trail.backend()).unwrap();
     let snapshot = store.snapshot(ty).unwrap();
-    snapshot
-        .log(&ty.as_str().parse().unwrap(), id)
-        .unwrap()
-        .unwrap()
-        .records
+    snapshot.log(id).unwrap().unwrap().records
 }
 
 fn remove_note(trail: &Trail, task: &Item, id: OpId) -> String {
@@ -455,45 +446,6 @@ fn removing_a_note_already_closed_at_the_tip_does_not_write_another_resolve() {
     let home_records = records(&trail, EntityType::Task, home.id);
     assert_eq!(home_records.len(), 3);
     assert_eq!(home_records[2].id(), resolve_id);
-}
-
-#[test]
-fn a_note_whose_home_has_newer_data_rejects_the_whole_file() {
-    let trail = repo();
-    let home = Item::new(&trail, "Conflict home");
-    let peer = Item::new(&trail, "Conflict target");
-    let note = rule_note(EntityType::Task, home.id, &[peer.id]);
-    let id = note.id();
-    append_records(|| trail.backend(), &[note]);
-    refresh_task_files(&trail);
-    let future = home.record(OpKind::SetBody, 3, r#"{"body":"Future change"}"#, vec![]);
-    let bytes = std::str::from_utf8(future.as_bytes())
-        .unwrap()
-        .replacen(r#""v":1"#, r#""v":2"#, 1);
-    append_records(
-        || trail.backend(),
-        &[Record::parse(bytes.as_bytes()).unwrap()],
-    );
-    let written = read_task_file(&trail, &peer);
-    let edited =
-        remove_note(&trail, &peer, id).replace("title: Conflict target", "title: Refused title");
-    std::fs::write(task_file(&trail, &peer), &edited).unwrap();
-
-    let run = trail.run(&["task", "show", &peer.key]);
-    assert_eq!(run.code, 1);
-    assert!(
-        run.stderr.contains(&format!(
-            "Conflict {id} has changes from a newer version of Trail"
-        )),
-        "{}",
-        run.stderr
-    );
-    assert!(run.stderr.contains("Hint: Update Trail."), "{}", run.stderr);
-    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
-    assert_eq!(std::fs::read_to_string(saved).unwrap(), edited);
-    assert_eq!(read_task_file(&trail, &peer), written);
-    assert_eq!(records(&trail, EntityType::Task, peer.id).len(), 1);
-    assert_eq!(records(&trail, EntityType::Task, home.id).len(), 3);
 }
 
 #[test]

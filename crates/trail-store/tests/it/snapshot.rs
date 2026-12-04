@@ -1,6 +1,6 @@
 use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap, TREE_MODE};
 use trail_id::EntityId;
-use trail_layout::{StoreRef, entity_path};
+use trail_layout::StoreRef;
 use trail_op::{EntityType, Record};
 use trail_prolly::ChunkName;
 use trail_store::{Error, Store};
@@ -66,31 +66,12 @@ fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Sto
     Store::open(backend).unwrap()
 }
 
-fn future() -> Record {
-    Record::parse(br#"{"lamport":1,"op":"create","payload":{},"type":"future","v":2}"#).unwrap()
-}
-
-fn reads_unknown_type(backend: Git) {
-    let record = future();
-    let ty = record.entity_type().parse().unwrap();
-    let id = record.entity();
-    let path = entity_path(&ty, id);
-    let store = stored(
-        backend,
-        &path.each_ref().map(String::as_str),
-        BLOB_MODE,
-        Some(&record),
-    );
-    let snap = store.snapshot(EntityType::Task).unwrap();
-    let logs = snap.logs().unwrap();
-    assert_eq!(logs.len(), 1);
-    assert_eq!(logs[0].entity, id);
-    assert_eq!(logs[0].entity_type, ty);
-    assert_eq!(logs[0].records, [record]);
+fn project() -> Record {
+    Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{}},"source":"command","ts":0,"type":"project","v":1}"#).unwrap()
 }
 
 fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
-    let record = future();
+    let record = project();
     let id: EntityId = "0000000000000000000000000000000000000000000000000000"
         .parse()
         .unwrap();
@@ -99,17 +80,17 @@ fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
     let other = id.to_string();
     let cases: &[(&[&str], &str)] = &[
         (&[], "tree mode"),
-        (&["future"], "tree mode"),
-        (&["future", first], "tree mode"),
-        (&["future", first, second], "tree mode"),
-        (&["future", "bad", second, &id_text], "layout"),
+        (&["task"], "tree mode"),
+        (&["task", first], "tree mode"),
+        (&["task", first, second], "tree mode"),
+        (&["task", "bad", second, &id_text], "layout"),
         (&["not-a-type", first, second, &id_text], "layout"),
-        (&["future", "0", "0", &other], "record placement"),
+        (&["task", "0", "0", &other], "record placement"),
         (&["project", first, second, &id_text], "layout"),
         (&["task", first, second, &id_text], "record placement"),
-        (&["future", first, second, &id_text], "chunk mode"),
-        (&["future", first, second], "empty"),
-        (&["future", first, second, &id_text], "prolly"),
+        (&["task", first, second, &id_text], "chunk mode"),
+        (&["task", first, second], "empty"),
+        (&["task", first, second, &id_text], "prolly"),
     ];
     for &(path, expected) in cases {
         let mode = if expected == "chunk mode" {
@@ -140,9 +121,22 @@ fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
 }
 
 #[test]
-fn git_reads_unknown_types_without_reencoding() {
+fn git_stops_at_a_well_formed_unknown_type_directory() {
     let fixture = Fixture::new();
-    reads_unknown_type(open_git(&fixture.bare_repo("future")));
+    let store = stored(
+        open_git(&fixture.bare_repo("future")),
+        &["future"],
+        BLOB_MODE,
+        None,
+    );
+
+    assert!(matches!(
+        store.snapshot(EntityType::Task),
+        Err(Error::Layout {
+            source: trail_layout::Error::NewerDirectory,
+            ..
+        })
+    ));
 }
 
 #[test]

@@ -4,7 +4,7 @@ use trail_backend_gix::Git;
 use trail_fsync::Durability;
 use trail_jcs::Value;
 use trail_log::Log;
-use trail_op::{EntityType, Form, OpKind};
+use trail_op::{EntityType, OpKind};
 use trail_payload::Payload;
 use trail_store::{Store, StoredLog};
 use trail_testkit::Fixture;
@@ -62,10 +62,7 @@ fn builds_task_logs_with_the_sampled_field_and_body_operation_counts() {
         let kinds: Vec<_> = log
             .records
             .iter()
-            .map(|record| match record.form() {
-                Form::Understood(operation) => operation.kind.clone(),
-                Form::NotUnderstood(_) => panic!("benchmark operation must be understood"),
-            })
+            .map(|record| record.operation().kind.clone())
             .collect();
         use OpKind::*;
         assert_eq!(
@@ -125,8 +122,8 @@ fn seeds_reproduce_different_sequences_of_e4_rows() {
         build(&fixture, &repo, "5", seed, "2,0,1213\n3,1,797\n");
         let mut counts = Vec::new();
         for stored in task_logs(&repo) {
-            let log = Log::new(&stored.entity_type, stored.records).unwrap();
-            let (_, Payload::Create(create)) = log.entries()[0].understood().unwrap() else {
+            let log = Log::new(EntityType::Task, stored.records).unwrap();
+            let Payload::Create(create) = log.entries()[0].payload() else {
                 panic!("expected a create operation");
             };
             let Value::String(title) = &create.fields[&title] else {

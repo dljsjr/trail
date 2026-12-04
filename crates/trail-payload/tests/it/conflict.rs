@@ -1,7 +1,7 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value};
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Conflict, ConflictKind, Decoded, Error, Part, Payload, Relation, Target};
+use trail_payload::{Conflict, ConflictKind, Error, Part, Payload, Relation, Target};
 
 use crate::support::{decoded, id, payload};
 
@@ -31,11 +31,11 @@ fn concurrent(parents: &[u8], targets: &[String]) -> String {
     )
 }
 
-fn decoded_conflict(json: &str) -> Result<Decoded, Error> {
+fn decoded_conflict(json: &str) -> Result<Payload, Error> {
     decoded(EntityType::Task, OpKind::Conflict, json)
 }
 
-fn wrong(member: &'static str, expected: &'static str) -> Result<Decoded, Error> {
+fn wrong(member: &'static str, expected: &'static str) -> Result<Payload, Error> {
     Err(Error::WrongForm { member, expected })
 }
 
@@ -188,10 +188,7 @@ fn a_conflict_kind_that_is_not_a_name_is_corrupt() {
     }
     let longest = format!("a{}", "b".repeat(31));
     let json = conflict_json(&longest, &[3], &[target(1, "body")], "{}");
-    assert!(matches!(
-        decoded_conflict(&json),
-        Ok(Decoded::Understood(_))
-    ));
+    assert!(decoded_conflict(&json).is_ok());
 }
 
 #[test]
@@ -217,10 +214,7 @@ fn conflict_parents_are_a_non_empty_set_of_ids() {
 fn conflict_targets_are_a_non_empty_set_sorted_by_canonical_bytes() {
     let [first, second] = sorted_targets();
     let kind = |targets: &[String]| conflict_json("ordering", &[3], targets, "{}");
-    assert!(matches!(
-        decoded_conflict(&kind(&[first.clone(), second.clone()])),
-        Ok(Decoded::Understood(_))
-    ));
+    assert!(decoded_conflict(&kind(&[first.clone(), second.clone()])).is_ok());
     for targets in [
         vec![],
         vec![second.clone(), first.clone()],
@@ -289,15 +283,24 @@ fn conflict_metadata_must_be_an_object() {
 }
 
 #[test]
-fn a_conflict_with_an_unknown_member_is_not_understood() {
+fn a_conflict_with_an_unknown_member_is_corrupt() {
     let json = concurrent(&[3], &[target(1, "body")]).replace("{\"base\"", "{\"extra\":1,\"base\"");
-    assert_eq!(decoded_conflict(&json), Ok(Decoded::NotUnderstood));
+    assert_eq!(
+        decoded_conflict(&json),
+        Err(Error::UnknownMember("extra".to_owned()))
+    );
     let json =
         concurrent(&[3], &[target(1, "body")]).replacen("{\"kind\"", "{\"note\":1,\"kind\"", 1);
-    assert_eq!(decoded_conflict(&json), Ok(Decoded::NotUnderstood));
+    assert_eq!(
+        decoded_conflict(&json),
+        Err(Error::UnknownMember("note".to_owned()))
+    );
     let json = concurrent(&[3], &[target(1, "body")])
         .replace(r#""part":"body""#, r#""part":"body","x":1"#);
-    assert_eq!(decoded_conflict(&json), Ok(Decoded::NotUnderstood));
+    assert_eq!(
+        decoded_conflict(&json),
+        Err(Error::UnknownMember("x".to_owned()))
+    );
 }
 
 #[test]
@@ -311,8 +314,5 @@ fn a_concurrent_conflict_targets_a_part_of_its_own_entity() {
 #[test]
 fn a_conflict_of_another_kind_may_target_another_entity() {
     let json = conflict_json("rule", &[3], &[target(2, "body")], r#"{"rule":"r"}"#);
-    assert!(matches!(
-        decoded_conflict(&json),
-        Ok(Decoded::Understood(_))
-    ));
+    assert!(decoded_conflict(&json).is_ok());
 }

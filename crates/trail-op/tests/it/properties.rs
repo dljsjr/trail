@@ -2,7 +2,7 @@ use proptest::prelude::*;
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize, canonicalize_object};
 use trail_nonce::Nonce;
-use trail_op::{CanonicalObject, EntityType, Form, OpKind, Operation, Record, Source};
+use trail_op::{CanonicalObject, EntityType, Error, OpKind, Operation, Record, Source};
 
 fn op_id() -> impl Strategy<Value = OpId> {
     any::<Vec<u8>>().prop_map(|bytes| OpId::of(&bytes))
@@ -43,14 +43,6 @@ fn source() -> impl Strategy<Value = Source> {
         Just(Source::Command),
         Just(Source::ManualEdit),
         Just(Source::Merge),
-        Just(Source::Import),
-        "[a-z-]{1,12}".prop_filter_map("a known source", |name| {
-            let known = matches!(
-                name.as_str(),
-                "command" | "manual_edit" | "merge" | "import"
-            );
-            (!known).then_some(Source::Other(name))
-        }),
     ]
 }
 
@@ -58,14 +50,9 @@ fn operation() -> impl Strategy<Value = Operation> {
     let placement = (entity_type(), kind(), source(), entity_id(), entity_id());
     let numbers = (1..(1u64 << 53), 0..(1u64 << 53));
     let sets = prop::collection::btree_set(op_id(), 0..4);
-    let texts = (any::<String>(), prop::option::of(any::<String>()));
-    (placement, numbers, sets, texts).prop_map(
-        |(
-            (entity_type, kind, source, entity, author),
-            (lamport, ts),
-            resolves,
-            (payload, meta),
-        )| {
+    let text = any::<String>();
+    (placement, numbers, sets, text).prop_map(
+        |((entity_type, kind, source, entity, author), (lamport, ts), resolves, payload)| {
             let merged = source == Source::Merge;
             let may_omit_author = entity_type == EntityType::Identity && kind == OpKind::Create;
             Operation {
@@ -78,7 +65,6 @@ fn operation() -> impl Strategy<Value = Operation> {
                 resolves: resolves.into_iter().collect(),
                 ts,
                 source,
-                meta: meta.map(object_of),
                 payload: object_of(payload),
             }
         },
@@ -90,7 +76,7 @@ proptest! {
     fn encode_then_parse_gives_back_the_operation_and_the_same_bytes(operation in operation()) {
         let record = operation.encode().unwrap();
 
-        prop_assert_eq!(record.form(), &Form::Understood(operation));
+        prop_assert_eq!(record.operation(), &operation);
         let parsed = Record::parse(record.as_bytes()).unwrap();
         prop_assert_eq!(parsed.as_bytes(), record.as_bytes());
         prop_assert_eq!(&parsed, &record);
@@ -105,7 +91,7 @@ proptest! {
     }
 
     #[test]
-    fn unknown_members_survive_a_round_trip_byte_for_byte(
+    fn unknown_members_at_a_supported_version_are_corrupt(
         operation in operation(),
         extra in prop::collection::btree_map("[a-z]{1,8}", any::<String>(), 1..4),
     ) {
@@ -126,11 +112,8 @@ proptest! {
         prop_assume!(members.len() > object.iter().count());
         let bytes = canonicalize(&Value::Object(Object::new(members).unwrap())).unwrap();
 
-        let record = Record::parse(&bytes).unwrap();
+        let error = Record::parse(&bytes).unwrap_err();
 
-        prop_assert!(matches!(record.form(), Form::NotUnderstood(_)));
-        prop_assert_eq!(record.as_bytes(), bytes.as_slice());
-        prop_assert_eq!(record.id(), OpId::of(&bytes));
-        prop_assert_eq!(&record.entity_type(), &known.entity_type());
+        prop_assert!(matches!(error, Error::UnknownMember(_)));
     }
 }

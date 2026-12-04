@@ -103,14 +103,14 @@ where
 {
     type Error = BoxError;
 
-    fn check(&mut self, log: &StoredLog) -> Result<(), BoxError> {
-        Log::new(&log.entity_type, log.records.iter().cloned())?;
+    fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), BoxError> {
+        Log::new(ty, log.records.iter().cloned())?;
         Ok(())
     }
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, BoxError> {
         let merged = Log::new(log.entity_type, log.records.iter().cloned())?;
-        let causality = self.index()?.causality(store, log.ref_type, log.tips)?;
+        let causality = self.index()?.causality(store, log.entity_type, log.tips)?;
         Ok(trail_conflict_detect::detect(
             &merged, log.added, &causality,
         )?)

@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use trail_commands::{
-    Change, ConflictTarget, Content, Detail, Envelope, FieldValue, Label, Set, TargetPart,
+    Change, ConflictTarget, Detail, Envelope, FieldValue, Label, Set, TargetPart,
 };
 use trail_id::OpId;
 use trail_jcs::Value as Stored;
@@ -35,14 +35,12 @@ fn change(op: &str, source: Source, author: Option<Label>, detail: Detail) -> Ch
         id: op_id(),
         op: op.into(),
         resolves: vec![],
-        content: Content::Understood {
-            envelope: Envelope {
-                source,
-                author,
-                time: 1_796_000_000_123,
-            },
-            detail,
+        envelope: Envelope {
+            source,
+            author,
+            time: 1_796_000_000_123,
         },
+        detail,
     }
 }
 
@@ -129,7 +127,6 @@ fn changes_in_json_name_what_they_set_as_task_show_names_it() {
                 },
                 "conflict": null,
                 "resolves": [],
-                "understood": true,
             },
             {
                 "id": CHANGE_ID,
@@ -148,7 +145,6 @@ fn changes_in_json_name_what_they_set_as_task_show_names_it() {
                 },
                 "conflict": null,
                 "resolves": [],
-                "understood": true,
             },
         ])
     );
@@ -197,26 +193,6 @@ fn merge_resolve() -> Change {
     }
 }
 
-fn newer_payload() -> Change {
-    Change {
-        content: Content::NewerPayload {
-            envelope: Envelope {
-                source: Source::Other("robot".into()),
-                author: Some(user("Test User")),
-                time: 1_796_000_000_123,
-            },
-        },
-        ..change("set_field", Source::Command, None, Detail::Sets(vec![]))
-    }
-}
-
-fn newer_envelope() -> Change {
-    Change {
-        content: Content::NewerEnvelope,
-        ..change("teleport", Source::Command, None, Detail::Sets(vec![]))
-    }
-}
-
 #[test]
 fn a_merges_conflict_and_resolve_in_json_have_no_author() {
     let output = parse(&Format::Json.history(&[merge_conflict(), merge_resolve()]));
@@ -238,39 +214,6 @@ fn a_merges_conflict_and_resolve_in_json_have_no_author() {
     );
     assert_eq!(output[1]["set"], json!({"priority": "LOW"}));
     assert_eq!(output[1]["resolves"], json!([CHANGE_ID]));
-}
-
-#[test]
-fn a_newer_trails_change_in_json_claims_nothing_it_cannot_read() {
-    let output = parse(&Format::Json.history(&[newer_payload(), newer_envelope()]));
-
-    assert_eq!(
-        output,
-        json!([
-            {
-                "id": CHANGE_ID,
-                "op": "set_field",
-                "source": "robot",
-                "author": {"id": USER_ID, "name": "Test User"},
-                "time": "2026-11-30T00:53:20.123Z",
-                "set": null,
-                "conflict": null,
-                "resolves": [],
-                "understood": false,
-            },
-            {
-                "id": CHANGE_ID,
-                "op": "teleport",
-                "source": null,
-                "author": null,
-                "time": null,
-                "set": null,
-                "conflict": null,
-                "resolves": [],
-                "understood": false,
-            },
-        ])
-    );
 }
 
 #[test]
@@ -341,27 +284,5 @@ fn a_merge_in_text_names_the_conflict_and_counts_what_it_resolves() {
 2026-11-30T00:53:20.123Z  merge
   priority: LOW
   Resolved 2 conflicts"
-    );
-}
-
-#[test]
-fn a_newer_trails_change_in_text_says_so_and_still_says_what_it_resolves() {
-    let closing = Change {
-        resolves: vec![op_id()],
-        ..newer_envelope()
-    };
-
-    let output = Format::Text.history(&[newer_payload(), closing]);
-
-    assert_eq!(
-        output,
-        format!(
-            "\
-2026-11-30T00:53:20.123Z  robot  Test User ({USER_ID})
-  A change from a newer version of Trail: set_field
-
-A change from a newer version of Trail: teleport
-  Resolved a conflict"
-        )
     );
 }

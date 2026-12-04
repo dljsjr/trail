@@ -101,7 +101,7 @@ impl Group {
         base: OpId,
         part: &Part,
     ) -> Option<Self> {
-        let value = |id| entries[id].understood()?.1.value_for(part);
+        let value = |id| entries.get(id)?.payload().value_for(part);
         let base_value = value(&base)?;
         let base_bytes = bytes(&base_value);
         let mut sides = BTreeMap::new();

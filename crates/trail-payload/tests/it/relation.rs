@@ -1,6 +1,6 @@
 use trail_id::EntityId;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Decoded, Error, Payload, Relation};
+use trail_payload::{Error, Payload, Relation};
 
 use crate::support::{decoded, id, payload};
 
@@ -88,10 +88,10 @@ fn a_relation_with_a_type_that_is_not_a_name_or_a_peer_that_is_not_an_id_is_corr
 }
 
 #[test]
-fn a_relation_with_an_unknown_member_is_not_understood() {
+fn a_relation_with_an_unknown_member_is_corrupt() {
     let with_weight = format!(r#"{{"relation":"related","peer":"{}","weight":2}}"#, id(4));
     assert_eq!(
         decoded(EntityType::Task, OpKind::AddRelation, &with_weight),
-        Ok(Decoded::NotUnderstood)
+        Err(Error::UnknownMember("weight".to_owned()))
     );
 }

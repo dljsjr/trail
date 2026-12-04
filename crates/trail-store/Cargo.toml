@@ -19,7 +19,6 @@ trail-config = { path = "../trail-config" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-id = { path = "../trail-id" }
 trail-layout = { path = "../trail-layout" }
-trail-name-grammar = { path = "../trail-name-grammar" }
 trail-nonce = { path = "../trail-nonce" }
 trail-op = { path = "../trail-op" }
 trail-prolly = { path = "../trail-prolly" }

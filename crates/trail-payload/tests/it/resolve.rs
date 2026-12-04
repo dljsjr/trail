@@ -2,7 +2,7 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
 use trail_payload::{
-    Assignment, Decoded, Error, Part, Payload, Placement, Relation, Resolution, Resolve, Target,
+    Assignment, Error, Part, Payload, Placement, Relation, Resolution, Resolve, Target,
 };
 
 use crate::support::{decoded, id, payload};
@@ -32,7 +32,7 @@ fn resolve(entity_type: EntityType, json: &str) -> Resolve {
     }
 }
 
-fn wrong(member: &'static str, expected: &'static str) -> Result<Decoded, Error> {
+fn wrong(member: &'static str, expected: &'static str) -> Result<Payload, Error> {
     Err(Error::WrongForm { member, expected })
 }
 
@@ -225,11 +225,11 @@ fn resolve_parents_are_a_set_of_ids() {
 }
 
 #[test]
-fn a_resolve_with_an_unknown_member_is_not_understood() {
+fn a_resolve_with_an_unknown_member_is_corrupt() {
     let json = json("", &[target("body")], None).replacen('{', r#"{"why":"x","#, 1);
     assert_eq!(
         decoded(EntityType::Task, OpKind::Resolve, &json),
-        Ok(Decoded::NotUnderstood)
+        Err(Error::UnknownMember("why".to_owned()))
     );
 }
 
@@ -248,8 +248,5 @@ fn a_resolve_with_a_value_sets_a_part_of_its_own_entity() {
 #[test]
 fn a_resolve_without_a_value_may_name_another_entity() {
     let json = json("", &[target_of(2, "body")], None);
-    assert!(matches!(
-        decoded(EntityType::Task, OpKind::Resolve, &json),
-        Ok(Decoded::Understood(_))
-    ));
+    assert!(decoded(EntityType::Task, OpKind::Resolve, &json).is_ok());
 }

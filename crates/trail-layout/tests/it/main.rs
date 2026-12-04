@@ -30,16 +30,28 @@ fn the_four_store_refs_have_fixed_names() {
 }
 
 #[test]
-fn a_well_formed_unknown_type_is_allowed_but_a_misplaced_known_type_is_not() {
+fn unknown_type_directories_are_newer_but_malformed_and_misplaced_ones_are_corrupt() {
+    use trail_layout::Error;
+
+    assert!(type_directory(EntityType::Task, b"task").is_ok());
     assert_eq!(
         type_directory(EntityType::Task, b"future")
-            .unwrap()
-            .as_str(),
-        "future"
+            .unwrap_err()
+            .to_string(),
+        "Trail data was written by a newer version of Trail"
     );
-    assert!(type_directory(EntityType::Task, b"project").is_err());
-    assert!(type_directory(EntityType::Task, b"not-a-type").is_err());
-    assert!(type_directory(EntityType::Task, &[0xff]).is_err());
+    assert!(matches!(
+        type_directory(EntityType::Task, b"project"),
+        Err(Error::WrongType(_))
+    ));
+    assert!(matches!(
+        type_directory(EntityType::Task, b"not-a-type"),
+        Err(Error::TypeDirectory(_))
+    ));
+    assert!(matches!(
+        type_directory(EntityType::Task, &[0xff]),
+        Err(Error::TypeDirectory(_))
+    ));
 }
 
 #[test]
@@ -54,10 +66,9 @@ fn refuses_an_id_in_the_wrong_shard() {
 
 #[test]
 fn the_first_two_id_symbols_name_its_shards() {
-    let ty = "task".parse().unwrap();
     let id = "k3x9000000000000000000000000000000000000000000000000";
     assert_eq!(
-        entity_path(&ty, id.parse().unwrap()),
+        entity_path(EntityType::Task, id.parse().unwrap()),
         ["task", "k", "3", id]
     );
 }

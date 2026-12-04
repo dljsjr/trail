@@ -1,5 +1,5 @@
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Decoded, Error, Payload};
+use trail_payload::{Error, Payload};
 
 use crate::support::{decoded, payload};
 
@@ -35,13 +35,13 @@ fn set_body_with_a_body_that_is_not_text_is_corrupt() {
 }
 
 #[test]
-fn set_body_with_an_unknown_member_is_not_understood_even_when_it_is_also_incomplete() {
-    assert_eq!(
+fn set_body_with_an_unknown_member_is_corrupt() {
+    assert!(
         decoded(
             EntityType::Task,
             OpKind::SetBody,
-            r#"{"format":"markdown"}"#
-        ),
-        Ok(Decoded::NotUnderstood)
+            r#"{"body":"hello","format":"markdown"}"#
+        )
+        .is_err()
     );
 }

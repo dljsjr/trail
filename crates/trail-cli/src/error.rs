@@ -3,7 +3,7 @@ use std::{error::Error as StdError, io, iter};
 use trail_commands::RejectedEdit;
 use trail_transport::{GitExit, PushRef};
 
-use crate::advice::{Advice, advice};
+use crate::advice::{Advice, UPDATE_TRAIL, advice, needs_newer_trail};
 
 const BUG: &str = "This is a bug in Trail. Please report it.";
 
@@ -34,6 +34,9 @@ impl Error {
             return report;
         }
         let errors = chain(self);
+        if let Some(error) = errors.iter().copied().find(|&error| needs_newer_trail(error)) {
+            return block(&error.to_string(), &[], &[], vec![Advice::Hint(UPDATE_TRAIL.to_owned())]);
+        }
         let (git_causes, accepted) = self.git_details(&errors[1..]);
         let causes = errors[1..]
             .iter()
