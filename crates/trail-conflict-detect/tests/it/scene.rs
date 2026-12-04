@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_conflict_detect::{Error, detect};
 use trail_id::{EntityId, OpId};
 use trail_jcs::{canonicalize, parse};
@@ -11,7 +12,6 @@ use trail_nonce::Nonce;
 use trail_op::{
     Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
 };
-use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{Conflict, Payload, decode};
 
 /// A 52-symbol id that is the same for the same `n`.

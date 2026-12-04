@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use proptest::prelude::*;
 use trail_conflict_detect::detect;
+use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::{EntityId, OpId};
 use trail_jcs::canonicalize;
 use trail_log::{ConflictValues, Log, ObservedConflict};
 use trail_op::{EntityType, OpKind, Record, Source};
-use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{Part, PartValue, Payload, Target};
 use trail_projection::{Projection, project};
 

@@ -8,13 +8,14 @@ license.workspace = true
 publish.workspace = true
 
 [package.metadata.trail]
-layer = "storage"
+layer = "core"
 
 [dependencies]
 trail-object-id = { path = "../trail-object-id" }
 blake3.workspace = true
 thiserror.workspace = true
 trail-atomic-write = { path = "../trail-atomic-write" }
+trail-conflict-detect = { path = "../trail-conflict-detect" }
 trail-id = { path = "../trail-id" }
 trail-layout = { path = "../trail-layout" }
 trail-op = { path = "../trail-op" }
@@ -26,6 +27,10 @@ trail-store = { path = "../trail-store" }
 tempfile.workspace = true
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-config = { path = "../trail-config" }
+trail-fsync = { path = "../trail-fsync" }
+trail-log = { path = "../trail-log" }
+trail-payload = { path = "../trail-payload" }
+trail-projection = { path = "../trail-projection" }
 trail-repository = { path = "../trail-repository" }
 trail-git-config = { path = "../trail-git-config" }
 trail-testkit = { path = "../trail-testkit" }

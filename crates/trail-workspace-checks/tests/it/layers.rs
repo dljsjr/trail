@@ -230,6 +230,23 @@ fn layer_none_crates_may_be_dev_dependencies_and_may_depend_on_any_layer() {
 }
 
 #[test]
+fn conflict_detection_does_not_need_the_operation_index() {
+    let workspace = trail_workspace();
+    let detector = workspace
+        .packages
+        .iter()
+        .find(|package| package.name.as_str() == "trail-conflict-detect")
+        .unwrap();
+    assert!(
+        !detector
+            .dependencies
+            .iter()
+            .any(|dependency| dependency.name == "trail-opindex"),
+        "conflict detection uses a causal order, not a repository index"
+    );
+}
+
+#[test]
 fn the_trail_workspace_respects_its_layers() {
     let violations = layer_violations(&trail_workspace());
 

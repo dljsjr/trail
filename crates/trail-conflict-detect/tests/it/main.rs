@@ -6,4 +6,3 @@ mod recovery;
 mod scene;
 mod sim;
 mod stale;
-mod stored;

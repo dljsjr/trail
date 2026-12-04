@@ -1,6 +1,7 @@
+use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::EntityId;
 use trail_op::Record;
-use trail_opindex::{Causality, NotIntroduced, OpIndex};
+use trail_opindex::OpIndex;
 use trail_testkit::{append_records, merge_commit};
 
 use crate::support::{History, Id, TASKS, merge_made, open};

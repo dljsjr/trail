@@ -1,6 +1,6 @@
 use trail_conflict_detect::Error;
+use trail_conflict_detect::NotIntroduced;
 use trail_id::EntityId;
-use trail_opindex::NotIntroduced;
 use trail_payload::Part;
 use trail_recovery::{Recover, Recovery};
 

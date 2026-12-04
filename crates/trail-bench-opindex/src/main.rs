@@ -12,13 +12,14 @@ use std::{
 
 use trail_backend_gix::{CommitMeta, Git};
 use trail_config::MinKeyLength;
+use trail_conflict_detect::Causality;
 use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind, Record};
-use trail_opindex::{Causality, OpIndex, Recorder};
+use trail_opindex::{OpIndex, Recorder};
 use trail_store::{Movement, NewOperation, NewOrigin, RefObserver, Store};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;

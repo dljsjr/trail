@@ -1,5 +1,6 @@
 use std::{collections::HashSet, path::PathBuf};
 
+use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::OpId;
 use trail_layout::StoreRef;
 use trail_object_id::ObjectId;
@@ -7,7 +8,7 @@ use trail_op::{EntityType, Record};
 use trail_store::{Error, Store};
 
 use crate::{
-    Causality, NotIntroduced, SaveError,
+    SaveError,
     file::{Entry, File},
     graph::Graph,
 };

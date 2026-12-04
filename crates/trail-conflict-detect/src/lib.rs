@@ -8,13 +8,16 @@ use trail_log::{Entry, Log};
 use trail_op::{
     CanonicalObject, OpKind, Operation, OperationData, Origin, Record, SpecInt, Subject,
 };
-use trail_opindex::{Causality, NotIntroduced};
 use trail_payload::{
     Assignment, Conflict, ConflictPart, Part, PartValue, Payload, Resolution, Resolve, Target,
     encode_concurrent_conflict, encode_resolve,
 };
 use trail_projection::{Projection, project};
 use trail_recovery::{Recover, Recovery};
+
+mod causality;
+
+pub use causality::{Causality, NotIntroduced};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
