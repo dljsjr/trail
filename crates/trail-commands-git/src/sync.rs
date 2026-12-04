@@ -1,7 +1,8 @@
 use std::{fmt::Display, rc::Rc, sync::Arc};
 
-use trail_commands::{Diagnostics, Session, SyncReport, SyncSource, TaskFiles};
+use trail_commands::{Diagnostics, Session, SyncReport, TaskFiles};
 use trail_git_config::{GitConfig, SyncRemotes};
+use trail_integration::SyncSource;
 use trail_layout::{RemoteName, StoreRef};
 use trail_repository::Checked;
 use trail_schema::Schema;

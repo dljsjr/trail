@@ -1,0 +1,225 @@
+use std::path::PathBuf;
+
+use trail_backend_gix::{CommitMeta, Git, Swap};
+use trail_fsync::Durability;
+use trail_id::{EntityId, OpId};
+use trail_integration::{Error, SyncSource, integrate};
+use trail_jcs::Value;
+use trail_layout::{RemoteName, StoreRef};
+use trail_object_id::ObjectId;
+use trail_op::{CanonicalObject, EntityType, OpKind};
+use trail_payload::{Part, encode_create, encode_set_field};
+use trail_projection::project;
+use trail_schema::{Schema, fields};
+use trail_store::{MergeAuthor, NewOperation, NewOrigin, Store};
+use trail_testkit::Fixture;
+
+const TASKS: EntityType = EntityType::Task;
+const META: CommitMeta<'static> = CommitMeta {
+    name: "Test User",
+    email: "test@example.com",
+    seconds: 100,
+    message: "Write",
+};
+
+/// A repository whose tasks ref and whose copy of the remote `origin` hold
+/// histories of one task.
+struct Histories {
+    fixture: Fixture,
+    repository: PathBuf,
+    store: Store,
+    task: EntityId,
+    base: ObjectId,
+}
+
+impl Histories {
+    fn new() -> Self {
+        let fixture = Fixture::new();
+        let repository = fixture.git_repo("repo");
+        let store = Store::init(
+            backend(&repository),
+            Default::default(),
+            &META,
+            |_| {},
+            &mut (),
+        )
+        .unwrap();
+        let draft = trail_task::Draft {
+            title: "Task".parse().unwrap(),
+            kind: None,
+            priority: None,
+            body: None,
+        };
+        let create = draft
+            .create(&Schema::format_1(), author(), None, author())
+            .unwrap();
+        let (base, task) = write(
+            &store,
+            None,
+            (OpKind::Create, encode_create(create).unwrap()),
+        );
+        Self {
+            fixture,
+            repository,
+            store,
+            task,
+            base,
+        }
+    }
+
+    fn set_priority(&self, word: &str) -> ObjectId {
+        let payload = encode_set_field(fields::PRIORITY, Value::String(word.into())).unwrap();
+        write(&self.store, Some(self.task), (OpKind::SetField, payload)).0
+    }
+
+    fn reset(&self, to: ObjectId) {
+        let backend = backend(&self.repository);
+        let guard = backend.lock(|_| {}).unwrap();
+        let name = StoreRef::Entity(TASKS);
+        let old = backend.tip(name).unwrap();
+        assert_eq!(
+            backend.compare_and_swap(&guard, name, old, to).unwrap(),
+            Swap::Moved
+        );
+    }
+
+    /// Integrates `theirs` as what a fetch brought from `origin`.
+    fn integrate<E>(
+        &self,
+        theirs: ObjectId,
+        author: impl FnMut() -> Result<MergeAuthor, E>,
+    ) -> Result<usize, Error<E>> {
+        let remote: RemoteName = "origin".parse().unwrap();
+        let tracking = format!("{}tasks", remote.tracking_prefix());
+        self.fixture.git(
+            &self.repository,
+            &["update-ref", &tracking, &theirs.to_string()],
+        );
+        let source = SyncSource {
+            tracking: backend(&self.repository).tracking_tips(&remote).unwrap(),
+            remote,
+        };
+        let lock = self.store.lock(|_| {}).unwrap();
+        integrate(
+            &lock,
+            &[source],
+            &Schema::format_1(),
+            self.fixture.root().join("opindex"),
+            |error| panic!("{error}"),
+            &mut (),
+            author,
+        )
+    }
+
+    fn tip(&self) -> ObjectId {
+        self.store.tip(StoreRef::Entity(TASKS)).unwrap().unwrap()
+    }
+}
+
+fn backend(repository: &std::path::Path) -> Git {
+    let checked = trail_repository::open(repository).unwrap();
+    Git::open(&checked, Durability::Off).unwrap()
+}
+
+fn author() -> EntityId {
+    OpId::of(b"author").into()
+}
+
+fn signature() -> MergeAuthor {
+    MergeAuthor {
+        name: "Test User".to_owned(),
+        email: "test@example.com".to_owned(),
+        seconds: 100,
+    }
+}
+
+/// Commits a change to the task `entity`, or a new one, and gives the tasks
+/// ref's new tip and the task.
+fn write(
+    store: &Store,
+    entity: Option<EntityId>,
+    (kind, payload): (OpKind, CanonicalObject),
+) -> (ObjectId, EntityId) {
+    let lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn(TASKS).unwrap();
+    let operation = NewOperation {
+        kind,
+        payload,
+        origin: NewOrigin::Command(author()),
+        ts: 100_u64.try_into().unwrap(),
+        resolves: Default::default(),
+    };
+    let entity = txn.append(entity, vec![operation]).unwrap()[0].entity();
+    (txn.commit(&META, &mut ()).unwrap().new, entity)
+}
+
+#[test]
+fn histories_that_diverged_are_merged_with_the_conflict_that_they_make() {
+    let histories = Histories::new();
+    let theirs = histories.set_priority("HIGH");
+    histories.reset(histories.base);
+    histories.set_priority("LOW");
+    let mut asked = 0;
+
+    let changed = histories
+        .integrate(theirs, || {
+            asked += 1;
+            Ok::<_, std::convert::Infallible>(signature())
+        })
+        .unwrap();
+
+    assert_eq!((changed, asked), (1, 1));
+    let stored = histories.store.snapshot(TASKS).unwrap();
+    let records = stored.log(histories.task).unwrap().unwrap().records;
+    let log = Schema::format_1()
+        .read_log(TASKS, histories.task, records)
+        .unwrap();
+    let open = project(&log).open_conflicts;
+    let [conflict] = open.as_slice() else {
+        panic!("{open:?}");
+    };
+    assert!(conflict.targets(&Part::Field(fields::PRIORITY)));
+}
+
+#[test]
+fn a_history_that_only_moves_forward_asks_for_no_author() {
+    let histories = Histories::new();
+    let theirs = histories.set_priority("HIGH");
+    histories.reset(histories.base);
+
+    let changed = histories
+        .integrate(theirs, || Err::<MergeAuthor, _>("asked"))
+        .unwrap();
+
+    assert_eq!(changed, 1);
+    assert_eq!(histories.tip(), theirs);
+}
+
+#[test]
+fn a_merge_without_an_author_to_sign_it_moves_no_ref() {
+    let histories = Histories::new();
+    let theirs = histories.set_priority("HIGH");
+    histories.reset(histories.base);
+    let ours = histories.set_priority("LOW");
+
+    let error = histories
+        .integrate(theirs, || Err::<MergeAuthor, _>("nobody"))
+        .unwrap_err();
+
+    assert!(matches!(error, Error::Author("nobody")), "{error}");
+    assert_eq!(histories.tip(), ours);
+}
+
+#[test]
+fn a_history_that_the_schema_refuses_moves_no_ref() {
+    let histories = Histories::new();
+    let theirs = histories.set_priority("URGENT");
+    histories.reset(histories.base);
+
+    let error = histories
+        .integrate(theirs, || Ok::<_, std::convert::Infallible>(signature()))
+        .unwrap_err();
+
+    assert!(matches!(error, Error::Store(_)), "{error}");
+    assert_eq!(histories.tip(), histories.base);
+}

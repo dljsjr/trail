@@ -89,6 +89,11 @@ impl Store {
 }
 
 impl<'store> Locked<'store> {
+    /// The store that is locked.
+    pub fn store(&self) -> &'store Store {
+        self.store
+    }
+
     pub fn txn(&self, ty: EntityType) -> Result<Txn<'_, 'store>, Error> {
         let snapshot = self.store.snapshot(ty)?;
         Ok(Txn {

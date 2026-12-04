@@ -29,9 +29,6 @@ trail-store = { path = "../trail-store" }
 tempfile.workspace = true
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-config = { path = "../trail-config" }
-trail-fsync = { path = "../trail-fsync" }
-trail-payload = { path = "../trail-payload" }
-trail-projection = { path = "../trail-projection" }
 trail-repository = { path = "../trail-repository" }
 trail-git-config = { path = "../trail-git-config" }
 trail-testkit = { path = "../trail-testkit" }

@@ -30,7 +30,7 @@ mod write;
 pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
 pub use history::{Change, ConflictTarget, Detail, Envelope, Set};
-pub use sync::{Integrated, SyncReport, SyncSource};
+pub use sync::{Integrated, SyncReport};
 pub use task::{Assignee, TaskFilter};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
@@ -107,6 +107,16 @@ impl From<trail_views::Error> for Error {
             trail_views::Error::Store(error) => Self::Store(error),
             trail_views::Error::Entity(error) => Self::Entity(error),
             error @ trail_views::Error::Unnamed(_) => Self::Views(error),
+        }
+    }
+}
+
+impl From<trail_integration::Error<Error>> for Error {
+    fn from(error: trail_integration::Error<Error>) -> Self {
+        match error {
+            trail_integration::Error::Store(error) => Self::Store(error),
+            trail_integration::Error::Index(error) => Self::Index(error),
+            trail_integration::Error::Author(error) => error,
         }
     }
 }

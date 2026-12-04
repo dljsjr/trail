@@ -17,12 +17,12 @@ thiserror.workspace = true
 
 trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }
-trail-conflict-detect = { path = "../trail-conflict-detect" }
 trail-entity = { path = "../trail-entity" }
 trail-hand-edits = { path = "../trail-hand-edits" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-identity-labels = { path = "../trail-identity-labels" }
+trail-integration = { path = "../trail-integration" }
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-log = { path = "../trail-log" }

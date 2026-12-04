@@ -1,0 +1,33 @@
+[package]
+name = "trail-integration"
+description = "Bringing fetched refs in: the merge observer and the loop over sources and refs (SDD 6.2)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "domain"
+
+[dependencies]
+thiserror.workspace = true
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-conflict-detect = { path = "../trail-conflict-detect" }
+trail-layout = { path = "../trail-layout" }
+trail-op = { path = "../trail-op" }
+trail-opindex = { path = "../trail-opindex" }
+trail-recovery = { path = "../trail-recovery" }
+trail-schema = { path = "../trail-schema" }
+trail-store = { path = "../trail-store" }
+
+[dev-dependencies]
+trail-fsync = { path = "../trail-fsync" }
+trail-id = { path = "../trail-id" }
+trail-jcs = { path = "../trail-jcs" }
+trail-object-id = { path = "../trail-object-id" }
+trail-payload = { path = "../trail-payload" }
+trail-projection = { path = "../trail-projection" }
+trail-repository = { path = "../trail-repository" }
+trail-task = { path = "../trail-task" }
+trail-testkit = { path = "../trail-testkit" }

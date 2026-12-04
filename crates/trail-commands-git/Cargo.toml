@@ -11,6 +11,7 @@ publish.workspace = true
 layer = "domain"
 
 [dependencies]
+trail-integration = { path = "../trail-integration" }
 trail-layout = { path = "../trail-layout" }
 trail-transport = { path = "../trail-transport" }
 thiserror.workspace = true

@@ -1896,13 +1896,13 @@ dependencies = [
  "thiserror",
  "trail-backend-gix",
  "trail-config",
- "trail-conflict-detect",
  "trail-entity",
  "trail-file-format",
  "trail-hand-edits",
  "trail-id",
  "trail-identity",
  "trail-identity-labels",
+ "trail-integration",
  "trail-jcs",
  "trail-keys",
  "trail-layout",
@@ -1932,6 +1932,7 @@ dependencies = [
  "trail-git-config",
  "trail-id",
  "trail-identity",
+ "trail-integration",
  "trail-layout",
  "trail-opindex",
  "trail-project",
@@ -2152,6 +2153,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-integration"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-backend-gix",
+ "trail-conflict-detect",
+ "trail-fsync",
+ "trail-id",
+ "trail-jcs",
+ "trail-layout",
+ "trail-object-id",
+ "trail-op",
+ "trail-opindex",
+ "trail-payload",
+ "trail-projection",
+ "trail-recovery",
+ "trail-repository",
+ "trail-schema",
+ "trail-store",
+ "trail-task",
+ "trail-testkit",
+]
+
+[[package]]
 name = "trail-jcs"
 version = "0.0.0"
 dependencies = [
@@ -2260,15 +2285,12 @@ dependencies = [
  "trail-backend-gix",
  "trail-config",
  "trail-conflict-detect",
- "trail-fsync",
  "trail-git-config",
  "trail-id",
  "trail-layout",
  "trail-log",
  "trail-object-id",
  "trail-op",
- "trail-payload",
- "trail-projection",
  "trail-recovery",
  "trail-repository",
  "trail-store",
