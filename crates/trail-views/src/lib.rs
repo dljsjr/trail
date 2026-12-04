@@ -9,4 +9,4 @@ mod view;
 pub use conflicts::{ConflictSides, ConflictView, field_value};
 pub use error::Error;
 pub use state::State;
-pub use view::{FieldValue, Label, ProjectView, RelationView, StoreView, TaskView};
+pub use view::{FieldValue, Label, ProjectView, StoreView, TaskView};

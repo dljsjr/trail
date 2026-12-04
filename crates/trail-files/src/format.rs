@@ -6,9 +6,9 @@ use trail_file_format::{ConflictBlock, ProjectFile, TaskFile};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::unique_prefixes;
-use trail_payload::{FieldName, RelationType};
+use trail_payload::FieldName;
 use trail_schema::fields;
-use trail_views::{ProjectView, StoreView, TaskView};
+use trail_views::{Label, ProjectView, StoreView, TaskView};
 
 use crate::{Error, conflicts::conflict_block};
 
@@ -68,13 +68,6 @@ fn task_file(task: &TaskView) -> TaskFile {
         (fields::REPORTER, Some(Value::String(task.reporter.full()))),
         (fields::LEGACY_KEY, task.legacy_key.as_deref().map(text)),
     ];
-    let mut relations: BTreeMap<&RelationType, Vec<String>> = BTreeMap::new();
-    for link in &task.relations {
-        relations
-            .entry(&link.relation)
-            .or_default()
-            .push(link.peer.full());
-    }
     TaskFile {
         project: task.project.full(),
         kind: task.kind.as_str().to_owned(),
@@ -82,9 +75,10 @@ fn task_file(task: &TaskView) -> TaskFile {
         fields: present(fields),
         created_at: task.created_at,
         updated_at: task.updated_at,
-        relations: relations
-            .into_iter()
-            .map(|(relation, peers)| (relation.clone(), peers))
+        relations: task
+            .relations
+            .iter()
+            .map(|(relation, peers)| (relation.clone(), peers.iter().map(Label::full).collect()))
             .collect(),
         body: task.body.clone(),
         conflicts: task.conflicts.iter().map(conflict_block).collect(),

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use trail_config::MinKeyLength;
 use trail_entity::{Identity, Project, Read, Task};
@@ -10,7 +10,7 @@ use trail_op::{EntityType, Record};
 use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store};
 
-use crate::{Error, Label, ProjectView, RelationView, StoreView, TaskView, conflicts::labeled};
+use crate::{Error, Label, ProjectView, StoreView, TaskView, conflicts::labeled};
 
 pub struct State {
     identities: BTreeMap<EntityId, Read<Identity>>,
@@ -189,12 +189,7 @@ impl State {
             relations: task
                 .relations
                 .iter()
-                .flat_map(|(relation, peers)| {
-                    peers.iter().map(|&peer| RelationView {
-                        relation: relation.clone(),
-                        peer: Label::of(peer, keys),
-                    })
-                })
+                .map(|(relation, peers)| (relation.clone(), labels_in_order(peers, keys)))
                 .collect(),
             conflicts: labeled(task.id, &task.conflicts, EntityType::Task, identities)?,
             created_at: task.created_at,
@@ -224,6 +219,13 @@ fn project_view(
         created_at: project.created_at,
         updated_at: project.updated_at,
     })
+}
+
+/// The label of each of `ids`, in the order of what they show.
+fn labels_in_order(ids: &BTreeSet<EntityId>, names: &BTreeMap<EntityId, String>) -> Vec<Label> {
+    let mut labels: Vec<_> = ids.iter().map(|&id| Label::of(id, names)).collect();
+    labels.sort_by_cached_key(Label::full);
+    labels
 }
 
 fn load<T>(

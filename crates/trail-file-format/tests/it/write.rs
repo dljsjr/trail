@@ -163,7 +163,7 @@ fn a_subtask_shows_its_parent_after_its_kind() {
 }
 
 #[test]
-fn relations_are_sorted_by_type_and_peer_and_empty_ones_are_left_out() {
+fn relations_are_sorted_by_type_with_peers_as_given_and_empty_ones_are_left_out() {
     let file = TaskFile {
         relations: vec![
             (
@@ -179,7 +179,7 @@ fn relations_are_sorted_by_type_and_peer_and_empty_ones_are_left_out() {
     assert!(
         file.write()
             .unwrap()
-            .ends_with("depends_on:\n  - APP-z\nrelated:\n  - APP-a\n  - APP-b\n---\n")
+            .ends_with("depends_on:\n  - APP-z\nrelated:\n  - APP-b\n  - APP-a\n---\n")
     );
 }
 

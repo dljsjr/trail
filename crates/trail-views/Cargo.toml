@@ -27,3 +27,9 @@ trail-payload = { path = "../trail-payload" }
 trail-recovery = { path = "../trail-recovery" }
 trail-schema = { path = "../trail-schema" }
 trail-store = { path = "../trail-store" }
+
+[dev-dependencies]
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-project = { path = "../trail-project" }
+trail-task = { path = "../trail-task" }
+trail-testkit = { path = "../trail-testkit" }

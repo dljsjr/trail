@@ -7,7 +7,7 @@ use serde::Serialize;
 use trail_commands::{Change, SyncReport};
 use trail_payload::RelationType;
 use trail_schema::Schema;
-use trail_views::{ProjectView, TaskView};
+use trail_views::{Label, ProjectView, TaskView};
 
 mod json;
 mod text;
@@ -107,20 +107,14 @@ fn write(shape: &impl Serialize) -> Result<String, JsonError> {
     Ok(serde_json::to_string(shape)?)
 }
 
-/// The keys of a task's peers, sorted, for each relation type of the schema.
+/// The keys of a task's peers for each relation type of the schema.
 fn relations(task: &TaskView, schema: &Schema) -> Vec<(RelationType, Vec<String>)> {
     schema
         .relation_types()
         .iter()
         .map(|relation| {
-            let mut peers: Vec<_> = task
-                .relations
-                .iter()
-                .filter(|link| &link.relation == relation)
-                .map(|link| link.peer.full())
-                .collect();
-            peers.sort();
-            (relation.clone(), peers)
+            let peers = task.relations.get(relation).into_iter().flatten();
+            (relation.clone(), peers.map(Label::full).collect())
         })
         .collect()
 }

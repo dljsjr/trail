@@ -2444,6 +2444,7 @@ name = "trail-views"
 version = "0.0.0"
 dependencies = [
  "thiserror",
+ "trail-backend-gix",
  "trail-config",
  "trail-conflict-view",
  "trail-entity",
@@ -2456,9 +2457,12 @@ dependencies = [
  "trail-one-line",
  "trail-op",
  "trail-payload",
+ "trail-project",
  "trail-recovery",
  "trail-schema",
  "trail-store",
+ "trail-task",
+ "trail-testkit",
 ]
 
 [[package]]

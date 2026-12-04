@@ -45,10 +45,8 @@ impl TaskFile {
                 .iter()
                 .filter(|(_, peers)| !peers.is_empty())
                 .map(|(relation, peers)| {
-                    let mut peers = peers.clone();
-                    peers.sort();
                     let key = relation.as_str();
-                    (Slot::Relation(key), key, Written::List(peers))
+                    (Slot::Relation(key), key, Written::List(peers.clone()))
                 }),
         );
         write_file(lines, &self.body, &self.conflicts, ty)

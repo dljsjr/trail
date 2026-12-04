@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use trail_jcs::Value as Stored;
 use trail_output::Format;
 use trail_schema::Schema;
-use trail_views::{ConflictSides, ConflictView, FieldValue, Label, RelationView};
+use trail_views::{ConflictSides, ConflictView, FieldValue, Label};
 
 use crate::{TASK_ID, USER_ID, task};
 
@@ -52,21 +52,20 @@ fn a_task_shown_in_json_has_its_empty_collections_and_empty_body() {
     assert_eq!(output.get("resolution"), None);
 }
 
-/// Peers in the order the store gives them, which isn't the order of their keys.
 fn task_with_relations() -> trail_views::TaskView {
-    let link = |relation: &str, name: Option<&str>| RelationView {
-        relation: relation.parse().unwrap(),
-        peer: Label {
-            id: crate::id(USER_ID),
-            name: name.map(str::to_owned),
-        },
+    let peer = |name: Option<&str>| Label {
+        id: crate::id(USER_ID),
+        name: name.map(str::to_owned),
     };
     let mut task = task();
-    task.relations = vec![
-        link("blocked_by", Some("OPS-ef01")),
-        link("blocked_by", Some("APP-ef01")),
-        link("related", None),
-    ];
+    task.relations = [
+        (
+            "blocked_by".parse().unwrap(),
+            vec![peer(Some("APP-ef01")), peer(Some("OPS-ef01"))],
+        ),
+        ("related".parse().unwrap(), vec![peer(None)]),
+    ]
+    .into();
     task
 }
 

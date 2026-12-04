@@ -39,7 +39,7 @@ pub fn task() -> TaskView {
         },
         legacy_key: None,
         body: "Body text\nsecond line\n".into(),
-        relations: vec![],
+        relations: Default::default(),
         conflicts: vec![],
         created_at: 1_796_000_000_123_u64.try_into().unwrap(),
         updated_at: 1_796_000_060_000_u64.try_into().unwrap(),
