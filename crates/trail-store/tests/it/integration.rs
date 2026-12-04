@@ -9,6 +9,7 @@ use trail_op::{
 use trail_recovery::{Recover, Recovery};
 use trail_store::{
     Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Receipt, RefObserver, Store,
+    StoredLog,
 };
 use trail_testkit::{Fixture, GixFixture};
 
@@ -490,6 +491,42 @@ fn an_observer_refusal_leaves_the_ref_and_object_store_unchanged() {
     assert_eq!(source.to_string(), "Refused by test observer");
     assert_eq!(store.tip(REF).unwrap(), Some(local));
     assert_eq!(objects(), before);
+}
+
+/// Refuses every log that it is asked to judge.
+struct RefuseBrought;
+
+impl MergeObserver for RefuseBrought {
+    type Error = Refused;
+
+    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+        Err(Refused)
+    }
+
+    fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
+        panic!("a refused log is combined with nothing");
+    }
+}
+
+#[test]
+fn the_brought_log_of_an_item_changed_on_both_sides_is_judged_before_it_is_combined() {
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
+    let (base, task) = write(&store, None, create());
+    let id = task.entity();
+    let (remote, _) = write(&store, Some(id), body("remote"));
+    reset(&backend, remote, base);
+    let (local, _) = write(&store, Some(id), body("local"));
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = lock.integrate(TY, Some(remote), &mut RefuseBrought, &mut ());
+
+    let Err(trail_store::Error::BroughtLog { entity, .. }) = result else {
+        panic!("the brought log should be refused: {result:?}");
+    };
+    assert_eq!(entity, id);
+    assert_eq!(store.tip(REF).unwrap(), Some(local));
 }
 
 struct RefuseSecond(usize);

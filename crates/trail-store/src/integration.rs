@@ -231,9 +231,11 @@ fn union(
         if their_additions.is_empty() {
             continue;
         }
+        // Judged as the remote holds it, so that damage in it isn't reported
+        // as a failure to combine.
+        judge(merge, ty, &brought)?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
-            judge(merge, ty, &brought)?;
             edits.descend(path()).graft([], change.new);
             continue;
         }

@@ -138,13 +138,9 @@ fn sync_rejects_a_remote_change_to_an_unknown_field_before_moving_refs() {
         assert_eq!(result.code, 1, "diverged = {diverged}: {}", result.stderr);
         assert!(result.stdout.is_empty());
         let entity = bad.entity();
-        let message = if diverged {
-            format!("Couldn't combine changes for {entity}")
-        } else {
-            format!(
-                "Trail data is damaged: the history of item {entity} from the Git remote isn't valid"
-            )
-        };
+        let message = format!(
+            "Trail data is damaged: the history of item {entity} from the Git remote isn't valid"
+        );
         assert!(
             result.stderr.starts_with(&format!("Error: {message}\n")),
             "{}",
