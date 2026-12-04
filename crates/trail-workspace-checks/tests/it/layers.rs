@@ -32,7 +32,7 @@ const DECLARABLE: [(&str, Declared); 5] = [
 pub fn declared_layer(package: &Package) -> Result<Declared, String> {
     let Some(name) = package.metadata["trail"]["layer"].as_str() else {
         return Err(format!(
-            "{} declares no layer: add [package.metadata.trail] layer (SDD 3.2, 3.4)",
+            "{} declares no layer: add [package.metadata.trail] layer",
             package.name
         ));
     };
@@ -42,7 +42,7 @@ pub fn declared_layer(package: &Package) -> Result<Declared, String> {
         .ok_or_else(|| {
             let accepted: Vec<&str> = DECLARABLE.iter().map(|(name, _)| *name).collect();
             format!(
-                "{} declares the unknown layer {name:?}; accepted: {} (SDD 3.2)",
+                "{} declares the unknown layer {name:?}; accepted: {}",
                 package.name,
                 accepted.join(", ")
             )
@@ -67,10 +67,10 @@ fn layer_violations(workspace: &Metadata) -> Vec<String> {
         for dependency in &package.dependencies {
             let problem = match layers.get(dependency.name.as_str()) {
                 Some(Declared::Layered(dependency_layer)) if *dependency_layer > layer => {
-                    "a crate of a higher layer (SDD 3.4, D1)"
+                    "a crate of a higher layer"
                 }
                 Some(Declared::Unlayered) if dependency.kind != DependencyKind::Development => {
-                    "a layer-none crate, which only dev-dependencies may name (SDD 3.4)"
+                    "a layer-none crate, which only dev-dependencies may name"
                 }
                 _ => continue,
             };
@@ -93,7 +93,7 @@ fn binary_violations(workspace: &Metadata) -> Vec<String> {
         .filter(|package| matches!(declared_layer(package), Ok(Declared::Unlayered)))
         .map(|package| {
             format!(
-                "{} builds the {SHIPPED_BINARY} binary but declares layer none (SDD 3.2, 3.4)",
+                "{} builds the {SHIPPED_BINARY} binary but declares layer none",
                 package.name
             )
         })

@@ -32,7 +32,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [repo, count, seed, distribution] = args.as_slice() else {
         return Err(
-            "usage: trail-bench-store NEW_REPOSITORY TASK_COUNT SEED E4_DISTRIBUTION_CSV".into(),
+            "usage: trail-bench-store NEW_REPOSITORY TASK_COUNT SEED DISTRIBUTION_CSV".into(),
         );
     };
     let count: NonZeroUsize = count.to_str().ok_or("expected a task count")?.parse()?;
@@ -45,7 +45,7 @@ fn read_distribution(path: &Path) -> Result<Vec<Row>> {
     let csv = fs::read_to_string(path)?;
     let mut lines = csv.lines();
     if lines.next() != Some("field_changes,body_changes,body_bytes") {
-        return Err(format!("{}: expected the E4 distribution header", path.display()).into());
+        return Err(format!("{}: expected the distribution header", path.display()).into());
     }
     let rows = lines
         .enumerate()
@@ -73,7 +73,7 @@ fn read_distribution(path: &Path) -> Result<Vec<Row>> {
         })
         .collect::<std::result::Result<Vec<_>, _>>()?;
     if rows.is_empty() {
-        return Err(format!("{}: no E4 distribution rows", path.display()).into());
+        return Err(format!("{}: no distribution rows", path.display()).into());
     }
     Ok(rows)
 }

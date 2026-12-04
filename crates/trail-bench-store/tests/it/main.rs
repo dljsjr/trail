@@ -45,9 +45,7 @@ fn missing_arguments_name_the_benchmark_command() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stderr.contains(
-            "usage: trail-bench-store NEW_REPOSITORY TASK_COUNT SEED E4_DISTRIBUTION_CSV"
-        ),
+        stderr.contains("usage: trail-bench-store NEW_REPOSITORY TASK_COUNT SEED DISTRIBUTION_CSV"),
         "{stderr}"
     );
 }
@@ -56,7 +54,6 @@ fn missing_arguments_name_the_benchmark_command() {
 fn builds_task_logs_with_the_sampled_field_and_body_operation_counts() {
     let fixture = Fixture::new();
     let repo = fixture.root().join("repo");
-    // Row from task-storage-spike/revalidation/experiments/e4-read-path/data/op-distribution.csv.
     build(&fixture, &repo, "3", "1", "3,1,797\n");
 
     let logs = task_logs(&repo);
@@ -126,12 +123,11 @@ fn task_logs(repo: &Path) -> Vec<StoredLog> {
 }
 
 #[test]
-fn seeds_reproduce_different_sequences_of_e4_rows() {
+fn seeds_reproduce_different_sequences_of_distribution_rows() {
     let fixture = Fixture::new();
     let title = "title".parse().unwrap();
     for (seed, expected) in [("1", [6, 6, 6, 4, 4]), ("2", [6, 6, 6, 6, 4])] {
         let repo = fixture.root().join(seed);
-        // Rows from task-storage-spike/revalidation/experiments/e4-read-path/data/op-distribution.csv.
         build(&fixture, &repo, "5", seed, "2,0,1213\n3,1,797\n");
         let mut counts = Vec::new();
         for stored in task_logs(&repo) {
