@@ -357,13 +357,41 @@ fn the_command_list_describes_each_command_in_plain_words() {
 }
 
 #[test]
+fn a_bad_identity_setting_stops_a_read_only_when_it_has_an_edit_to_import() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    trail
+        .fixture
+        .git(&trail.dir, &["config", "trail.identity", "BAD"]);
+
+    trail.ok(&["project", "list"]);
+    let file = trail.dir.join(".trail/tasks/APP/PROJECT.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("name: App", "name: Edited")).unwrap();
+    let run = trail.run(&["project", "list"]);
+
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr
+            .starts_with("Error: Git setting `trail.identity` isn't a valid identity ID\n"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("name: Edited")
+    );
+}
+
+#[test]
 fn a_bad_identity_setting_names_the_setting_and_then_the_rule_that_it_breaks() {
     let trail = Trail::initialized();
     trail
         .fixture
         .git(&trail.dir, &["config", "trail.identity", "BAD"]);
 
-    let run = trail.run(&["project", "list"]);
+    let run = trail.run(&["project", "create", "APP", "--name", "App"]);
 
     assert_eq!(run.code, 1);
     assert_eq!(

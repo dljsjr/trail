@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use trail_fsync::Durability;
-use trail_git_config::{GitConfig, PruneExpireWarning, Settings, set_identity};
+use trail_git_config::{GitConfig, PruneExpireWarning, Settings, identity, set_identity};
 use trail_repository::{Checked, open};
 use trail_testkit::Fixture;
 
@@ -64,7 +64,7 @@ fn reads_git_user_from_effective_config() {
 fn rejects_noncanonical_trail_identity() {
     const CHILD: &str = "TRAIL_TEST_BAD_IDENTITY";
     if std::env::var_os(CHILD).is_some() {
-        let error = config(Path::new(".")).settings().unwrap_err();
+        let error = identity(&checked(Path::new("."))).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -95,9 +95,12 @@ fn reads_per_clone_settings() {
     const CHILD: &str = "TRAIL_TEST_READ_CLONE_SETTINGS";
     if std::env::var_os(CHILD).is_some() {
         assert_eq!(
+            identity(&checked(Path::new("."))).unwrap(),
+            Some(ID.parse().unwrap())
+        );
+        assert_eq!(
             config(Path::new(".")).settings().unwrap(),
             Settings {
-                identity: Some(ID.parse().unwrap()),
                 durability: Durability::On,
                 prune_expire_warning: None,
             }

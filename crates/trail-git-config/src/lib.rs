@@ -13,7 +13,6 @@ use trail_repository::Checked;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Settings {
-    pub identity: Option<EntityId>,
     pub durability: Durability,
     pub prune_expire_warning: Option<PruneExpireWarning>,
 }
@@ -112,7 +111,6 @@ impl GitConfig {
     pub fn settings(&self) -> Result<Settings, Error> {
         let config = self.repository.config_snapshot();
         Ok(Settings {
-            identity: configured_identity(&config)?,
             durability: setting(&config, "trail.durability")?
                 .as_deref()
                 .map(str::parse)
@@ -152,15 +150,13 @@ fn text(key: &'static str, value: gix::bstr::BString) -> Result<String, Error> {
     String::from_utf8(value.into()).map_err(|source| Error::ConfigEncoding { key, source })
 }
 
-/// The identity setting as it is now. A writer reads it under the lock,
+/// The identity setting as it is now. Only a command that writes reads it, so
+/// that a bad value stops nothing else, and it reads it under the lock,
 /// because another command may have just set it.
 pub fn identity(repo: &Checked) -> Result<Option<EntityId>, Error> {
     let repo = open_at(repo.git_dir())?;
-    configured_identity(&repo.config_snapshot())
-}
-
-fn configured_identity(config: &gix::config::Snapshot<'_>) -> Result<Option<EntityId>, Error> {
-    Ok(setting(config, "trail.identity")?
+    let config = repo.config_snapshot();
+    Ok(setting(&config, "trail.identity")?
         .as_deref()
         .map(str::parse)
         .transpose()?)
