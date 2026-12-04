@@ -1,4 +1,4 @@
-use trail_hand_edits::{FileContext, FileKeys, FileKind, HeldReason, IdentityKey};
+use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind, IdentityKey};
 use trail_jcs::Value;
 use trail_keys::DisplayKeys;
 use trail_payload::Assignment;
@@ -57,13 +57,13 @@ fn a_removed_unknown_note_counts_beside_another_edit() {
 }
 
 #[test]
-fn removing_a_field_block_without_a_plain_line_is_held() {
+fn removing_a_field_block_without_a_plain_line_is_refused() {
     let base = task(PRIORITY, "");
     let edited = task("title: First", "");
 
     assert_eq!(
         plan(&edited, &base, &base).unwrap_err(),
-        HeldReason::MissingField("priority".into())
+        EditRefusal::MissingField("priority".into())
     );
 }
 
@@ -87,7 +87,7 @@ fn an_explicit_null_replaces_an_optional_field_block_with_one_unsetting_assignme
 }
 
 #[test]
-fn replacing_a_title_with_an_empty_string_is_held() {
+fn replacing_a_title_with_an_empty_string_is_refused() {
     let base = task(
         "\
 <<<<<<< conflict title: side 1 of 2
@@ -102,7 +102,7 @@ title: Second
     let edited = task("title: \"\"", "");
 
     assert!(
-        matches!(plan(&edited, &base, &base), Err(HeldReason::TaskField { field, source: trail_task::FieldValueError::Title(trail_task::Error::Title) }) if field.as_str() == "title")
+        matches!(plan(&edited, &base, &base), Err(EditRefusal::TaskField { field, source: trail_task::FieldValueError::Title(trail_task::Error::Title) }) if field.as_str() == "title")
     );
 }
 

@@ -1,7 +1,7 @@
 mod blocks;
 
 use trail_file_format::{ParsedFile, parse};
-use trail_hand_edits::{FileContext, FileKeys, FileKind, HeldReason, IdentityKey, ImportPlan};
+use trail_hand_edits::{EditRefusal, FileContext, FileKeys, FileKind, IdentityKey, ImportPlan};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
@@ -12,7 +12,7 @@ fn compare(
     edited: &ParsedFile,
     base: &ParsedFile,
     tip: &ParsedFile,
-) -> Result<Vec<Assignment>, HeldReason> {
+) -> Result<Vec<Assignment>, EditRefusal> {
     plan(edited, base, tip).map(|plan| plan.assignments)
 }
 
@@ -20,7 +20,7 @@ fn plan(
     edited: &ParsedFile,
     base: &ParsedFile,
     tip: &ParsedFile,
-) -> Result<ImportPlan, HeldReason> {
+) -> Result<ImportPlan, EditRefusal> {
     let no_keys = DisplayKeys::new(&[], Default::default());
     let keys = FileKeys {
         tasks: &no_keys,
@@ -87,7 +87,7 @@ fn null_unsets_a_field_but_deleting_its_line_holds_the_whole_edit() {
 
     assert_eq!(
         compare(&missing, &base, &base).unwrap_err(),
-        HeldReason::MissingField("legacy_key".into())
+        EditRefusal::MissingField("legacy_key".into())
     );
     assert!(
         compare(&null, &base, &base)
@@ -126,7 +126,7 @@ fn a_timestamp_is_derived_and_cannot_be_edited_or_removed() {
             let edited = read(&base_text.replace(&before, &line));
             assert_eq!(
                 compare(&edited, &base, &base).unwrap_err(),
-                HeldReason::Timestamp(key)
+                EditRefusal::Timestamp(key)
             );
         }
     }
@@ -189,7 +189,7 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
 }
 
 #[test]
-fn a_placement_edit_is_held_as_one_change() {
+fn a_placement_edit_is_refused_as_one_change() {
     let base_text = task_text("title: First", "");
     let base = read(&base_text);
     let tip = read(
@@ -208,7 +208,7 @@ fn a_placement_edit_is_held_as_one_change() {
         let edited = read(&base_text.replace(before, after));
         assert_eq!(
             compare(&edited, &base, &tip).unwrap_err(),
-            HeldReason::Placement
+            EditRefusal::Placement
         );
     }
     let child_text = base_text.replace("kind: TASK", "kind: SUBTASK\nparent: APP-abcd");
@@ -216,7 +216,7 @@ fn a_placement_edit_is_held_as_one_change() {
     let without_parent = read(&child_text.replace("parent: APP-abcd\n", ""));
     assert_eq!(
         compare(&without_parent, &child, &child).unwrap_err(),
-        HeldReason::Placement
+        EditRefusal::Placement
     );
 }
 
@@ -276,7 +276,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
 }
 
 #[test]
-fn project_details_can_be_edited_but_the_key_is_held() {
+fn project_details_can_be_edited_but_the_key_is_refused() {
     let text = "---\nkey: APP\nname: Application\ncreated_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z\n---\n";
     let base = read(text);
     let new_name = read(&text.replace("name: Application", "name: Program"));
@@ -295,7 +295,7 @@ fn project_details_can_be_edited_but_the_key_is_held() {
 
     assert_eq!(
         trail_hand_edits::compare(&new_key, &base, &base, &context).unwrap_err(),
-        HeldReason::ProjectKey
+        EditRefusal::ProjectKey
     );
     assert_eq!(
         trail_hand_edits::compare(&new_name, &base, &base, &context)
@@ -360,9 +360,9 @@ fn only_an_unambiguous_identity_or_null_can_replace_a_reference() {
     let compare = |file| trail_hand_edits::compare(&with_assignee(file), &base, &base, &context);
 
     for (input, expected) in [
-        ("Alice", HeldReason::AmbiguousIdentity("Alice".into())),
-        ("Missing", HeldReason::UnknownIdentity("Missing".into())),
-        ("42", HeldReason::IdentityValue(assignee.clone())),
+        ("Alice", EditRefusal::AmbiguousIdentity("Alice".into())),
+        ("Missing", EditRefusal::UnknownIdentity("Missing".into())),
+        ("42", EditRefusal::IdentityValue(assignee.clone())),
     ] {
         assert_eq!(compare(input).unwrap_err(), expected);
     }
@@ -388,7 +388,7 @@ fn an_edited_body_cannot_store_a_carriage_return() {
 
     assert_eq!(
         compare(&edited, &base, &base).unwrap_err(),
-        HeldReason::Body(trail_task::Error::Body)
+        EditRefusal::Body(trail_task::Error::Body)
     );
 }
 
@@ -402,7 +402,7 @@ fn editing_inside_conflict_markers_holds_the_file() {
     let edited_values = read(&text.replace("priority: HIGH", "priority: MEDIUM"));
     assert_eq!(
         compare(&edited_values, &base, &base).unwrap_err(),
-        HeldReason::ConflictBlock
+        EditRefusal::ConflictBlock
     );
     let plain = file_with_priority("Edited", "LOW");
     let replacement = plan(&plain, &base, &base).unwrap();
@@ -437,7 +437,7 @@ fn editing_inside_conflict_markers_holds_the_file() {
 }
 
 #[test]
-fn replacing_a_placement_block_is_held_as_a_move() {
+fn replacing_a_placement_block_is_refused_as_a_move() {
     let base = read(
         "---\ntitle: First\n<<<<<<< conflict placement: side 1 of 2\nproject: APP\nkind: BUG\n||||||| base\nproject: APP\nkind: TASK\n=======\nproject: WEB\nkind: TASK\n>>>>>>> conflict placement: side 2 of 2\ncreated_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z\n---\n",
     );
@@ -445,12 +445,12 @@ fn replacing_a_placement_block_is_held_as_a_move() {
 
     assert_eq!(
         plan(&edited, &base, &edited).unwrap_err(),
-        HeldReason::Placement
+        EditRefusal::Placement
     );
 }
 
 #[test]
-fn replacing_a_project_key_block_is_held_as_a_rename() {
+fn replacing_a_project_key_block_is_refused_as_a_rename() {
     let times = "created_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z";
     let base = read(&format!(
         "---\n<<<<<<< conflict field key: side 1 of 2\nkey: APP\n||||||| base\nkey: AAA\n=======\nkey: WEB\n>>>>>>> conflict field key: side 2 of 2\nname: App\n{times}\n---\n"
@@ -470,7 +470,7 @@ fn replacing_a_project_key_block_is_held_as_a_rename() {
 
     assert_eq!(
         trail_hand_edits::compare(&edited, &base, &edited, &context).unwrap_err(),
-        HeldReason::ProjectKey
+        EditRefusal::ProjectKey
     );
 }
 

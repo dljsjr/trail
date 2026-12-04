@@ -49,7 +49,7 @@ fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
     };
     assert!(matches!(
         edits[0].reason,
-        trail_commands::FileRefusal::Edit(trail_hand_edits::HeldReason::ConflictBlock)
+        trail_commands::FileRefusal::Edit(trail_hand_edits::EditRefusal::ConflictBlock)
     ));
 }
 

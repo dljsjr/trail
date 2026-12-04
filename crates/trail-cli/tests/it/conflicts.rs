@@ -476,7 +476,7 @@ fn a_note_whose_home_has_newer_data_rejects_the_whole_file() {
     );
     let written = read_task_file(&trail, &peer);
     let edited =
-        remove_note(&trail, &peer, id).replace("title: Conflict target", "title: Held title");
+        remove_note(&trail, &peer, id).replace("title: Conflict target", "title: Refused title");
     std::fs::write(task_file(&trail, &peer), &edited).unwrap();
 
     let run = trail.run(&["task", "show", &peer.key]);

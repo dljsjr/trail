@@ -8,7 +8,7 @@ use trail_payload::{Assignment, FieldName, InvalidFieldName, Relation, RelationT
 use trail_schema::Schema;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum HeldReason {
+pub enum EditRefusal {
     #[error("Field `{0}` was removed from the file")]
     MissingField(String),
     #[error("`{0}` is set by Trail and can't be changed in the file")]
@@ -90,7 +90,7 @@ pub fn compare(
     base: &ParsedFile,
     tip: &ParsedFile,
     context: &FileContext<'_>,
-) -> Result<ImportPlan, HeldReason> {
+) -> Result<ImportPlan, EditRefusal> {
     let BlockChanges {
         replaced,
         removed_notes,
@@ -100,14 +100,14 @@ pub fn compare(
             if replaced.contains(&BlockPart::Placement)
                 || changed(placement(edited), placement(base), placement(tip))
             {
-                return Err(HeldReason::Placement);
+                return Err(EditRefusal::Placement);
             }
         }
         FileKind::Project => {
             let part = BlockPart::Field("key".parse().expect("known field name"));
             let [edited, base, tip] = [edited, base, tip].map(|file| value_at(file, "key"));
             if replaced.contains(&part) || changed(edited, base, tip) {
-                return Err(HeldReason::ProjectKey);
+                return Err(EditRefusal::ProjectKey);
             }
         }
     }
@@ -116,7 +116,7 @@ pub fn compare(
         if current.is_none()
             || changed(current, base.frontmatter.get(key), tip.frontmatter.get(key))
         {
-            return Err(HeldReason::Timestamp(key));
+            return Err(EditRefusal::Timestamp(key));
         }
     }
     for (name, entry) in base.frontmatter.iter() {
@@ -125,7 +125,7 @@ pub fn compare(
             && matches!(entry, Entry::Value(_))
             && key.parse::<FieldName>().is_ok()
         {
-            return Err(HeldReason::MissingField(key.to_owned()));
+            return Err(EditRefusal::MissingField(key.to_owned()));
         }
     }
 
@@ -158,14 +158,14 @@ pub fn compare(
             match context.kind {
                 FileKind::Task => {
                     trail_task::read_field(&field, value, context.schema).map_err(|source| {
-                        HeldReason::TaskField {
+                        EditRefusal::TaskField {
                             field: field.clone(),
                             source,
                         }
                     })
                 }
                 FileKind::Project => trail_project::read_field(&field, value, context.schema)
-                    .map_err(|source| HeldReason::ProjectField {
+                    .map_err(|source| EditRefusal::ProjectField {
                         field: field.clone(),
                         source,
                     }),
@@ -174,7 +174,7 @@ pub fn compare(
             && context.schema.task_identity_fields().contains(&key)
         {
             if !matches!(value, Value::String(_) | Value::Null) {
-                return Err(HeldReason::IdentityValue(field));
+                return Err(EditRefusal::IdentityValue(field));
             }
             let edited = identity_id(&value, context.base.identities)?;
             if known
@@ -221,7 +221,7 @@ pub fn compare(
         let body = edited
             .body
             .parse::<trail_task::Body>()
-            .map_err(HeldReason::Body)?;
+            .map_err(EditRefusal::Body)?;
         let edits = if body_replaced {
             &mut plan.replacements
         } else {
@@ -247,11 +247,11 @@ struct BlockChanges<'a> {
 fn block_changes<'a>(
     edited: &ParsedFile,
     base: &'a ParsedFile,
-) -> Result<BlockChanges<'a>, HeldReason> {
+) -> Result<BlockChanges<'a>, EditRefusal> {
     let mut kept = BTreeSet::new();
     for block in &edited.blocks {
         if !kept.insert(&block.label) || !base.blocks.contains(block) {
-            return Err(HeldReason::ConflictBlock);
+            return Err(EditRefusal::ConflictBlock);
         }
     }
     let mut changes = BlockChanges::default();
@@ -262,7 +262,7 @@ fn block_changes<'a>(
         match &block.label {
             BlockLabel::Part(part @ BlockPart::Field(name)) => {
                 if !matches!(edited.frontmatter.get(name.as_str()), Some(Entry::Value(_))) {
-                    return Err(HeldReason::MissingField(name.to_string()));
+                    return Err(EditRefusal::MissingField(name.to_string()));
                 }
                 changes.replaced.insert(part);
             }
@@ -290,8 +290,8 @@ fn value_at<'a>(file: &'a ParsedFile, key: &str) -> &'a Value {
 
 fn relations(
     file: &ParsedFile,
-    resolve: impl Fn(&str) -> Result<EntityId, HeldReason>,
-) -> Result<BTreeSet<Relation>, HeldReason> {
+    resolve: impl Fn(&str) -> Result<EntityId, EditRefusal>,
+) -> Result<BTreeSet<Relation>, EditRefusal> {
     let mut relations = BTreeSet::new();
     for (name, entry) in file.frontmatter.iter() {
         let Entry::List(peers) = entry else { continue };
@@ -309,11 +309,11 @@ fn relations(
 fn resolve_task<'a>(
     keys: impl IntoIterator<Item = &'a DisplayKeys<'a>>,
     input: &str,
-) -> Result<EntityId, HeldReason> {
+) -> Result<EntityId, EditRefusal> {
     if let Ok(id) = input.parse() {
         return Ok(id);
     }
-    let reference = input.parse().map_err(|source| HeldReason::TaskReference {
+    let reference = input.parse().map_err(|source| EditRefusal::TaskReference {
         reference: input.to_owned(),
         source,
     })?;
@@ -326,7 +326,7 @@ fn resolve_task<'a>(
     Err(ResolveError::NotFound(input.to_owned()).into())
 }
 
-fn identity_id(value: &Value, keys: &[IdentityKey<'_>]) -> Result<Option<EntityId>, HeldReason> {
+fn identity_id(value: &Value, keys: &[IdentityKey<'_>]) -> Result<Option<EntityId>, EditRefusal> {
     let Value::String(label) = value else {
         return Ok(None);
     };
@@ -347,8 +347,8 @@ fn identity_id(value: &Value, keys: &[IdentityKey<'_>]) -> Result<Option<EntityI
     });
     match (matches.next(), matches.next()) {
         (Some(key), None) => Ok(Some(key.id)),
-        (None, _) => Err(HeldReason::UnknownIdentity(label.clone())),
-        _ => Err(HeldReason::AmbiguousIdentity(label.clone())),
+        (None, _) => Err(EditRefusal::UnknownIdentity(label.clone())),
+        _ => Err(EditRefusal::AmbiguousIdentity(label.clone())),
     }
 }
 

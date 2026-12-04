@@ -23,7 +23,7 @@ pub enum FileRefusal {
     #[error(transparent)]
     Page(#[from] trail_file_format::Error),
     #[error(transparent)]
-    Edit(#[from] trail_hand_edits::HeldReason),
+    Edit(#[from] trail_hand_edits::EditRefusal),
     #[error("Trail doesn't have a record of what this file showed before the edit")]
     MissingBase,
     #[error("The file's task or project no longer exists")]
@@ -303,7 +303,7 @@ fn compare_file(
                 _ => None,
             }),
         )
-        .map_err(trail_hand_edits::HeldReason::from)?
+        .map_err(trail_hand_edits::EditRefusal::from)?
     {
         assignments.insert(0, Assignment::Field { field, value });
     }
