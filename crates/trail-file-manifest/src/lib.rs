@@ -1,6 +1,6 @@
-//! The task-file manifest of a working tree (SDD 7.4): the tips the files were
-//! written from, what a write in progress is about to leave, and a record of
-//! each written file.
+//! The task-file manifest of a working tree: the tip the files were written
+//! from, what a write in progress is about to leave, and a record of each
+//! written file. Without it, a hand edit can't be told from a stale file.
 
 mod codec;
 mod entry;

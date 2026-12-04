@@ -69,8 +69,7 @@ pub struct Placement {
     pub parent: Option<TaskReference>,
 }
 
-/// A task as a file names it: by its ID, or by a key that a reader resolves
-/// (spec 13.4).
+/// A task as a file names it: by its ID, or by a key that a reader resolves.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TaskReference {
     Id(EntityId),
@@ -86,7 +85,7 @@ impl fmt::Display for TaskReference {
     }
 }
 
-/// A project as a task file names it (spec 13.3).
+/// A project as a task file names it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectReference {
     Id(EntityId),

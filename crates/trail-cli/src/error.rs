@@ -114,7 +114,7 @@ fn rejected_edit(edit: &RejectedEdit) -> String {
         "Couldn't import an edit to a task file: {}",
         edit.path.display()
     );
-    // A hint about the reason comes before the one about the file (SDD 10).
+    // A hint about the reason comes before the one about the file.
     let about_reason: Vec<_> = rejection_advice(&edit.reason)
         .map(|hint| format!("Hint: {hint}"))
         .into_iter()

@@ -3,7 +3,7 @@ use trail_schema::Schema;
 
 use crate::{field, parse, string};
 
-// The diff3 example in storage spec 13.5, followed by an ordinary field.
+// A field in a conflict with two sides, followed by an ordinary field.
 const DIFF3_FIELD: &str = "\
 <<<<<<< conflict field priority: side 1 of 2
 priority: HIGH

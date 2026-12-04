@@ -112,7 +112,7 @@ Last
 }
 
 #[test]
-fn a_task_file_matches_the_spec_example() {
+fn a_task_file_holds_its_frontmatter_relations_and_body() {
     let file = TaskFile {
         fields: vec![
             (field("title"), text("Import progress indicator")),

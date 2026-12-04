@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 
-/// The text that reads back as `value` (storage spec 13.4).
+/// The text that reads back as `value`.
 pub(crate) fn write_value(value: &Value) -> Result<String, trail_jcs::Error> {
     match value {
         Value::String(text) => write_string(text),
@@ -48,7 +48,7 @@ fn is_plain(text: &str) -> bool {
 }
 
 /// Whether the YAML reader takes plain `text` for something other than text.
-/// It reads binary numbers too, which YAML 1.2 doesn't have (SDD 4.6).
+/// It reads binary numbers too, which YAML 1.2 doesn't have.
 fn is_keyword_or_number(text: &str) -> bool {
     let all = |digits: &str, radix| !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix));
     if text.eq_ignore_ascii_case("true")

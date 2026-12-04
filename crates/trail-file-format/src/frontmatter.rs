@@ -1,5 +1,4 @@
-//! What the keys and values of a file's frontmatter mean (spec 13.3, 13.4,
-//! 13.7).
+//! What the keys and values of a file's frontmatter mean.
 
 use std::collections::{BTreeMap, BTreeSet};
 

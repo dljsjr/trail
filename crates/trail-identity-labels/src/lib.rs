@@ -1,5 +1,5 @@
-//! How a reference to an identity is spelled (storage spec 13.4): one rule
-//! reads a spelling, and a writer only writes what that rule gives back.
+//! How a reference to an identity is spelled: one rule reads a spelling, and a
+//! writer only writes what that rule gives back.
 
 use std::iter;
 

@@ -5,8 +5,8 @@ use trail_id::EntityId;
 use crate::MIN_KEY_LENGTH;
 
 /// Each id of `items` with its shortest prefix that has at least
-/// `MIN_KEY_LENGTH` symbols and is the prefix of no other of them (storage spec
-/// 2.6, 13.1, 13.4), and with its value. They come in the order of the ids.
+/// `MIN_KEY_LENGTH` symbols and is the prefix of no other of them, and with its
+/// value. They come in the order of the ids.
 pub fn unique_prefixes<T>(
     items: BTreeMap<EntityId, T>,
 ) -> impl Iterator<Item = (EntityId, String, T)> {

@@ -79,7 +79,7 @@ fn task_history_of_a_task_that_does_not_exist_fails() {
 }
 
 /// A hand edit as Trail commits it, and the conflict and resolve that a
-/// merge appends, written into the tasks ref (storage spec 12.6, 13.6).
+/// merge appends, written into the data ref.
 fn hand_edit_and_merge(trail: &Trail, key: &str) {
     let task = trail.json(&["task", "show", key]);
     let history = trail.json(&["task", "history", key]);

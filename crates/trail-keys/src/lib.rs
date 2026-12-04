@@ -1,4 +1,4 @@
-//! Project keys and task references (storage spec 2.5–2.7).
+//! Project keys and task references.
 
 mod display;
 mod prefix;

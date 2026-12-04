@@ -1,4 +1,4 @@
-//! Schema for reads, writes and rule checks (storage spec §5).
+//! Schema for reads, writes and rule checks.
 
 pub mod fields;
 mod history;
@@ -8,7 +8,8 @@ use trail_payload::{RelationType, relation_type};
 
 pub use history::{FieldError, LogError};
 
-/// The reserved identity (storage spec 5.4).
+/// The reserved identity that an assignee names when nobody owns a task. No
+/// history holds it.
 pub const UNASSIGNED: EntityId = EntityId::from_bytes([
     0xd1, 0x0e, 0xaf, 0x36, 0x67, 0xd3, 0x4d, 0x9a, 0x09, 0x8e, 0x96, 0xea, 0x2f, 0xdc, 0x92, 0xdc,
     0xdc, 0x7d, 0xeb, 0x6e, 0x56, 0xd4, 0x6a, 0xd7, 0xbd, 0x1c, 0x23, 0xb8, 0xdc, 0x0e, 0x0b, 0xd0,

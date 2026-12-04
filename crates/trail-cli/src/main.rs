@@ -32,7 +32,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// clap reports usage errors itself, with exit status 2; every other failure exits with 1 (SDD 10).
+/// clap reports usage errors itself, with exit status 2; every other failure exits with 1.
 /// A reader that closed the pipe early, as `head` does, is not a failure: the command ends quietly
 /// with 141, the status a shell reports for git and other tools that SIGPIPE ends.
 fn fail(console: &Console, error: &Error) -> ExitCode {

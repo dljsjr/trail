@@ -4,8 +4,7 @@ use trail_schema::Schema;
 
 use crate::{field, parse, peers, string};
 
-// Storage spec appendix A.4.
-const SPEC_FILE: &str = "---
+const TASK_FILE: &str = "---
 title: Import progress indicator
 project: APP
 kind: TASK
@@ -23,8 +22,8 @@ Show progress while large files import. See APP-q8w5 for the parser.
 ";
 
 #[test]
-fn the_spec_example_file_reads_as_its_parts() {
-    let file = parse(SPEC_FILE).unwrap();
+fn a_task_file_reads_as_its_parts() {
+    let file = parse(TASK_FILE).unwrap();
 
     let ParsedKind::Task { placement, .. } = &file.kind else {
         panic!("not a task file");

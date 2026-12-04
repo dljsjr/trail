@@ -57,9 +57,9 @@ pub struct Written<'a> {
     pub identities: &'a Identities<'a>,
 }
 
-/// The changes that the hand edits of a file make (spec 13.6). `base` is the
-/// file as written from the state that the edited file was written from, and
-/// `tip` as written from the current state.
+/// The changes that the hand edits of a file make. `base` is the file as
+/// written from the state that the edited file was written from, and `tip` as
+/// written from the current state.
 pub fn compare(
     edited: &ParsedFile,
     base: &Written<'_>,
@@ -87,7 +87,7 @@ pub fn compare(
 }
 
 /// Refuses an edit of what no change can set: a task's placement, a project's
-/// key, and the two times (spec 13.6 rules 2 and 4).
+/// key, and the two times.
 fn refuse_fixed_changes(
     edited: &ParsedFile,
     written: [&Written<'_>; 2],
@@ -131,9 +131,9 @@ fn at<T>(file: &ParsedFile, part: &BlockPart, value: T) -> Shown<T> {
     }
 }
 
-/// Whether a value in an edited file is a hand edit (spec 13.6 rules 1 and 6):
-/// neither the base nor the tip shows it. A block shows no value, so what
-/// replaced a removed block is an edit unless the tip already shows it.
+/// Whether a value in an edited file is a hand edit: neither the base nor the
+/// tip shows it. A block shows no value, so what replaced a removed block is an
+/// edit unless the tip already shows it.
 fn is_edit<T: PartialEq>(edited: &T, written: [Shown<T>; 2]) -> bool {
     !written
         .iter()

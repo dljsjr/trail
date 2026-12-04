@@ -1,5 +1,4 @@
-//! The Markdown format of task and project files in a
-//! working tree (storage spec 13.2 to 13.5, 13.7).
+//! The Markdown format of task and project files in a working tree.
 
 mod block;
 mod error;

@@ -12,7 +12,7 @@ pub struct ManifestFile {
 
 impl ManifestFile {
     /// `<git common dir>/trail/files/<16 hex of BLAKE3 of the working tree
-    /// path>` (SDD 7).
+    /// path>`.
     pub fn for_working_tree(common_dir: &Path, work_tree: &Path) -> Self {
         let hash = Hash::of(work_tree.as_os_str().as_encoded_bytes()).to_string();
         ManifestFile {

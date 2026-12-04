@@ -54,7 +54,7 @@ proptest! {
         for (task, key) in &keys {
             prop_assert!(seen_keys.insert(key.as_str()), "two tasks show {}", key);
             prop_assert_eq!(display.resolve_task(&key.parse().unwrap()), Ok(*task), "command input {}", key);
-            // Bare ids appear in command input but not in mentions (spec 6.3).
+            // Bare ids appear in command input but not in mentions.
             if key.contains('-') {
                 prop_assert_eq!(display.resolve_mention(key), Ok(*task), "mention {}", key);
             }

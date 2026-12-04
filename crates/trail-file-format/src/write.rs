@@ -11,9 +11,8 @@ use crate::{
     scalar,
 };
 
-/// What a task file shows. The caller replaces tokens (storage spec 6.4),
-/// writes references as display keys or ids, and writes identities as labels
-/// that resolve to them (13.4).
+/// What a task file shows. The caller writes references as display keys or ids,
+/// and identities as labels that resolve to them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskFile {
     pub project: String,
@@ -22,8 +21,9 @@ pub struct TaskFile {
     pub fields: Vec<(FieldName, Value)>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// The peers of each relation type are written in the order given, which
-    /// `TaskView` keeps the same for the same state (storage spec 13.1).
+    /// The peers of each relation type are written in the order given.
+    /// `TaskView` gives the same order for the same state, so that the same
+    /// state always writes the same bytes.
     pub relations: Vec<(RelationType, Vec<String>)>,
     pub body: String,
     pub conflicts: Vec<ConflictBlock>,

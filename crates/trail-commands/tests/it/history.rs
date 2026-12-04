@@ -69,7 +69,7 @@ fn sets(change: &Change) -> &[Set] {
     sets
 }
 
-/// A record as a merge appends it (storage spec 12.6): no nonce and no author.
+/// A record as a merge appends it: no nonce and no author.
 fn merge_record(
     entity: EntityId,
     kind: OpKind,

@@ -1,4 +1,4 @@
-//! Frontmatter and conflict-block sides read as YAML 1.2 (spec 13.4).
+//! Frontmatter and conflict-block sides read as YAML 1.2.
 
 use trail_file_format::{Error, ParsedFile};
 use trail_jcs::Value;

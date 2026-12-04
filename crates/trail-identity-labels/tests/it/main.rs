@@ -128,7 +128,7 @@ fn an_identity_without_a_name_or_that_no_spelling_singles_out_is_written_as_its_
     assert_eq!(identities.label(id("dead")), None);
 }
 
-/// The reserved identity (spec 5.4) has no rule of its own here.
+/// The reserved identity has no rule of its own here.
 #[test]
 fn an_identity_that_a_person_names_unassigned_is_told_apart_from_the_reserved_one() {
     let identities = identities(vec![

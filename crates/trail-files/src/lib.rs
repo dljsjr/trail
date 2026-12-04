@@ -1,4 +1,4 @@
-//! Task files in the working tree (storage spec 13.1, SDD 4.6).
+//! Task files in the working tree.
 
 mod conflicts;
 mod directory;

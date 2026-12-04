@@ -52,8 +52,7 @@ pub(crate) fn labeled(
         .collect()
 }
 
-/// A stored value of the field `name` as it is shown, with an identity labeled
-/// (storage spec 5.1).
+/// A stored value of the field `name` as it is shown, with an identity labeled.
 pub fn field_value(
     entity: EntityId,
     entity_type: EntityType,

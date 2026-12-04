@@ -1,7 +1,7 @@
 use crate::{Error, lines::Line};
 
-/// The fields that consecutive lines of a file hold, read as YAML (spec 13.4),
-/// with their line numbers in the file.
+/// The fields that consecutive lines of a file hold, read as YAML, with their
+/// line numbers in the file.
 pub(crate) fn read(lines: &[Line<'_>]) -> Result<Vec<trail_yaml::Entry>, Error> {
     let Some(first) = lines.first() else {
         return Ok(Vec::new());

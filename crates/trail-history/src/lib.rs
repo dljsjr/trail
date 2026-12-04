@@ -18,7 +18,7 @@ pub struct Change {
     pub id: OpId,
     /// The payload kind as stored.
     pub op: String,
-    /// The conflicts that the change closes (storage spec 12.7).
+    /// The conflicts that the change closes.
     pub resolves: Vec<OpId>,
     pub envelope: Envelope,
     pub detail: Detail,
@@ -67,8 +67,8 @@ pub enum Set {
     },
 }
 
-/// The changes of `task` in log order (storage spec 7.1), with things named as
-/// `state` names them.
+/// The changes of `task` in log order, with things named as `state` names
+/// them.
 pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
     let reader = Reader {
         tasks: state.task_keys()?,
