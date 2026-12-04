@@ -1,11 +1,12 @@
 //! Canonical storage of a log (storage spec §8).
 
 mod append;
+mod chunk;
 mod index;
 
 pub use append::{Append, ChunkWrite, Tail, append};
 
-pub use trail_chunking::{ChunkName, NameError};
+pub use chunk::{ChunkName, NameError};
 use trail_id::OpId;
 use trail_op::Record;
 
@@ -151,7 +152,7 @@ fn fill_chunk<'a>(bytes: &mut Vec<u8>, records: &mut impl Iterator<Item = &'a Re
     for record in records {
         bytes.extend_from_slice(record.as_bytes());
         bytes.push(b'\n');
-        if trail_chunking::ends_after(record.id(), bytes.len()) {
+        if chunk::ends_after(record.id(), bytes.len()) {
             break;
         }
     }

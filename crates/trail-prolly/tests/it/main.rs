@@ -1,5 +1,6 @@
 mod append;
 mod messages;
+mod names;
 mod read;
 
 use std::sync::LazyLock;

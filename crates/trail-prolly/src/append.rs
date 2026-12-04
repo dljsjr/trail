@@ -1,6 +1,7 @@
 use trail_id::OpId;
 use trail_op::Record;
 
+use crate::chunk::ends_after;
 use crate::{ChunkName, Entry, Error, Log, check_distinct, fill_chunk, index, name_of, order};
 
 #[derive(Clone)]
@@ -37,7 +38,7 @@ impl Tail {
             unreachable!("only the last chunk is read")
         };
         let tip = log.records().last().expect("the last chunk holds records");
-        let complete = trail_chunking::ends_after(tip.id(), bytes.len());
+        let complete = ends_after(tip.id(), bytes.len());
         Ok(Self {
             levels,
             open_chunk: (!complete).then_some(bytes),

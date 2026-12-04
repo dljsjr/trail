@@ -1,6 +1,6 @@
 [package]
 name = "trail-prolly"
-description = "Canonical chunk trees for Trail logs"
+description = "Canonical chunk trees for Trail logs, and the chunks' boundaries and names"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ layer = "storage"
 [dependencies]
 blake3.workspace = true
 thiserror.workspace = true
-trail-chunking = { path = "../trail-chunking" }
+trail-base32 = { path = "../trail-base32" }
 trail-id = { path = "../trail-id" }
 trail-op = { path = "../trail-op" }
 

@@ -1792,15 +1792,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-chunking"
-version = "0.0.0"
-dependencies = [
- "thiserror",
- "trail-base32",
- "trail-id",
-]
-
-[[package]]
 name = "trail-cli"
 version = "0.0.0"
 dependencies = [
@@ -2241,7 +2232,7 @@ dependencies = [
  "blake3",
  "proptest",
  "thiserror",
- "trail-chunking",
+ "trail-base32",
  "trail-id",
  "trail-op",
 ]

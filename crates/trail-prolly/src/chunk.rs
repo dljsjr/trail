@@ -50,7 +50,7 @@ const MIN_BYTES: usize = 8_192;
 const MAX_BYTES: usize = 65_536;
 
 /// `size` counts the chunk's bytes after adding the record of `id`.
-pub fn ends_after(id: OpId, size: usize) -> bool {
+pub(crate) fn ends_after(id: OpId, size: usize) -> bool {
     if size < MIN_BYTES {
         return false;
     }
@@ -58,7 +58,34 @@ pub fn ends_after(id: OpId, size: usize) -> bool {
         return true;
     }
 
-    let draw = u32::from_be_bytes(id.as_bytes()[..4].try_into().expect("four bytes"));
+    let [a, b, c, d, ..] = *id.as_bytes();
+    let draw = u32::from_be_bytes([a, b, c, d]);
     let threshold = ((size - MIN_BYTES) as u64 * (1 << 32)) / (MAX_BYTES - MIN_BYTES) as u64;
     u64::from(draw) < threshold
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cuts_at_the_format_bounds_and_uses_a_big_endian_draw() {
+        let low: OpId = "0000008000000000000000000000000000000000000000000000"
+            .parse()
+            .unwrap();
+        let high: OpId = "g000000000000000000000000000000000000000000000000000"
+            .parse()
+            .unwrap();
+        assert!(!ends_after(low, 8_191));
+        assert!(!ends_after(low, 8_192));
+        assert!(ends_after(low, 8_193));
+        assert!(!ends_after(high, 36_864)); // draw equals the halfway threshold
+        assert!(ends_after(high, 36_865));
+        let max: OpId = "zzzzzzr000000000000000000000000000000000000000000000"
+            .parse()
+            .unwrap();
+        assert!(!ends_after(max, 65_535));
+        assert!(ends_after(max, 65_536));
+        assert!(ends_after(max, usize::MAX));
+    }
 }
