@@ -66,7 +66,7 @@ fn operation() -> impl Strategy<Value = Operation> {
             } else {
                 Author::Identity(author)
             };
-            let nonce = Nonce::generate();
+            let nonce = Nonce::generate().unwrap();
             let origin = match source {
                 Source::Command => Origin::Command { nonce, author },
                 Source::ManualEdit => Origin::ManualEdit { nonce, author },

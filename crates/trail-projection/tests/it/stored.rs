@@ -6,7 +6,7 @@ use trail_projection::project;
 use crate::support::id;
 
 fn nonce() -> String {
-    trail_nonce::Nonce::generate().to_string()
+    trail_nonce::Nonce::generate().unwrap().to_string()
 }
 
 fn record(text: String) -> Record {

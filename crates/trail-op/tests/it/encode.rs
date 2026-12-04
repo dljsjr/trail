@@ -34,7 +34,7 @@ fn an_operation_uses_a_typed_subject_and_origin() {
 #[test]
 fn encodes_the_canonical_bytes_of_the_envelope() {
     let sample = sample();
-    let nonce = Nonce::generate();
+    let nonce = Nonce::generate().unwrap();
     let operation = Operation::new(
         EntityType::Task,
         OpKind::Create,
@@ -61,7 +61,7 @@ fn an_encoded_record_parses_back_to_the_operation() {
         OpKind::SetBody,
         Subject::Change(id(3).parse().unwrap()),
         Origin::ManualEdit {
-            nonce: Nonce::generate(),
+            nonce: Nonce::generate().unwrap(),
             author: Author::Identity(id(1).parse().unwrap()),
         },
         OperationData {
@@ -87,7 +87,7 @@ fn omits_empty_resolves() {
 #[test]
 fn only_an_identity_create_can_name_itself_as_its_author() {
     let origin = Origin::Command {
-        nonce: Nonce::generate(),
+        nonce: Nonce::generate().unwrap(),
         author: Author::ThisIdentity,
     };
     for entity_type in [EntityType::Task, EntityType::Project] {

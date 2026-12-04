@@ -84,7 +84,7 @@ fn operation(
         kind,
         subject,
         Origin::Command {
-            nonce: Nonce::generate(),
+            nonce: Nonce::generate().unwrap(),
             author: Author::Identity(id(0)),
         },
         OperationData {
@@ -151,7 +151,7 @@ fn a_stored_author_cannot_be_unassigned() {
         OpKind::SetField,
         Subject::Change(task.entity()),
         Origin::Command {
-            nonce: Nonce::generate(),
+            nonce: Nonce::generate().unwrap(),
             author: Author::Identity(UNASSIGNED),
         },
         OperationData {

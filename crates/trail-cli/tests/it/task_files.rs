@@ -368,7 +368,7 @@ fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
             OpKind::SetField,
             Subject::Change(entity),
             Origin::Command {
-                nonce: Nonce::generate(),
+                nonce: Nonce::generate().unwrap(),
                 author: Author::Identity(reporter),
             },
             OperationData {
@@ -451,7 +451,7 @@ fn colliding(created: &Record) -> [Record; 2] {
     let nonce = operation["nonce"].as_str().unwrap();
     let mut seen = HashMap::new();
     loop {
-        let reissued = text.replace(nonce, &Nonce::generate().to_string());
+        let reissued = text.replace(nonce, &Nonce::generate().unwrap().to_string());
         let candidate = Record::parse(reissued.as_bytes()).unwrap();
         let prefix = candidate.id().to_string()[..4].to_owned();
         if let Some(other) = seen.insert(prefix, candidate.clone()) {

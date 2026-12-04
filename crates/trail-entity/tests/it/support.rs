@@ -66,7 +66,7 @@ pub fn merged(create: &Record, lamport: u64, payload: CanonicalObject) -> Record
 
 fn command() -> Origin {
     Origin::Command {
-        nonce: Nonce::generate(),
+        nonce: Nonce::generate().unwrap(),
         author: Author::Identity(id(0)),
     }
 }

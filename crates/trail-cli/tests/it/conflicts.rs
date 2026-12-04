@@ -34,7 +34,7 @@ impl Item {
                 Origin::Merge
             } else {
                 Origin::Command {
-                    nonce: Nonce::generate(),
+                    nonce: Nonce::generate().unwrap(),
                     author: Author::Identity(self.author),
                 }
             },

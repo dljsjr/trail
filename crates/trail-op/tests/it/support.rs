@@ -7,7 +7,7 @@ pub fn id(n: u8) -> String {
 }
 
 pub fn nonce_text() -> String {
-    trail_nonce::Nonce::generate().to_string()
+    trail_nonce::Nonce::generate().unwrap().to_string()
 }
 
 /// The members of an envelope as raw JSON, to change one at a time.

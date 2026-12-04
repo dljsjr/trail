@@ -94,7 +94,7 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
             Subject::Change(entity),
             if by_hand {
                 Origin::ManualEdit {
-                    nonce: Nonce::generate(),
+                    nonce: Nonce::generate().unwrap(),
                     author: Author::Identity(author.parse().unwrap()),
                 }
             } else {

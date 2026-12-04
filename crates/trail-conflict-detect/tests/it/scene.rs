@@ -114,7 +114,7 @@ pub fn operation(
         kind,
         entity.map_or(Subject::Create, Subject::Change),
         Origin::Command {
-            nonce: Nonce::generate(),
+            nonce: Nonce::generate().unwrap(),
             author: Author::Identity(id(2).parse().unwrap()),
         },
         OperationData {

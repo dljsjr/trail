@@ -26,7 +26,7 @@ pub fn operation(kind: OpKind, entity: Option<EntityId>, lamport: u64, payload: 
         kind,
         entity.map_or(Subject::Create, Subject::Change),
         Origin::Command {
-            nonce: Nonce::generate(),
+            nonce: Nonce::generate().unwrap(),
             author: Author::Identity(entity_id(1)),
         },
         OperationData {

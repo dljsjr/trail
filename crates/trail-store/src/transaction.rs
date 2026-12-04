@@ -139,7 +139,7 @@ impl Txn<'_, '_> {
                 ty,
                 op.kind,
                 target.map_or(Subject::Create, Subject::Change),
-                op.origin.with_nonce(Nonce::generate()),
+                op.origin.with_nonce(Nonce::generate()?),
                 OperationData {
                     lamport,
                     ts: op.ts,

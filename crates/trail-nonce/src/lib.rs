@@ -8,12 +8,16 @@ use std::str::FromStr;
 pub struct Nonce([u8; 16]);
 
 impl Nonce {
-    pub fn generate() -> Self {
+    pub fn generate() -> Result<Self, RandomError> {
         let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).expect("the operating system has a secure random source");
-        Nonce(bytes)
+        getrandom::fill(&mut bytes)?;
+        Ok(Nonce(bytes))
     }
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("Couldn't get random bytes from the operating system")]
+pub struct RandomError(#[from] getrandom::Error);
 
 impl fmt::Display for Nonce {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

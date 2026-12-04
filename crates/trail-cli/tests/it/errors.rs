@@ -605,7 +605,7 @@ fn a_log_from_a_newer_trail_stops_reads_and_writes() {
     let task = trail.json(&["task", "show", &key]);
     let entity = task["id"].as_str().unwrap().parse().unwrap();
     let author = task["reporter"]["id"].as_str().unwrap();
-    let nonce = trail_nonce::Nonce::generate();
+    let nonce = trail_nonce::Nonce::generate().unwrap();
     let record = format!(
         r#"{{"author":"{author}","entity":"{entity}","lamport":2,"nonce":"{nonce}","op":"teleport","payload":{{}},"source":"command","ts":0,"type":"task","v":1}}"#
     );

@@ -57,6 +57,8 @@ pub enum Error {
     },
     #[error("Trail is already set up in this repository")]
     AlreadyInitialized,
+    #[error(transparent)]
+    Random(#[from] trail_nonce::RandomError),
     #[error("This repository's Trail data was written by a newer version of Trail (format {0})")]
     NewerConfig(u64),
     #[error(transparent)]
@@ -184,7 +186,8 @@ impl Recover for Error {
             Self::BroughtLog { source, .. } | Self::MergeObserver { source, .. } => {
                 source.recovery()
             }
-            Self::MissingConfig
+            Self::Random(_)
+            | Self::MissingConfig
             | Self::NoSyncStore(_)
             | Self::ConfigMismatch { .. }
             | Self::AlreadyInitialized

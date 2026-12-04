@@ -60,7 +60,7 @@ impl Op {
             self.kind,
             self.subject,
             Origin::Command {
-                nonce: Nonce::generate(),
+                nonce: Nonce::generate().unwrap(),
                 author: Author::Identity(entity_id(1)),
             },
             self.data,

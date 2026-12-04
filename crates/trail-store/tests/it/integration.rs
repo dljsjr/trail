@@ -358,7 +358,7 @@ fn integration_refuses_a_different_config_even_in_a_descendant() {
         use trail_backend_gix::{BLOB_MODE, Commit, Entry};
         let guard = backend.lock(|_| {}).unwrap();
         let config = trail_config::Config {
-            store: trail_nonce::Nonce::generate(),
+            store: trail_nonce::Nonce::generate().unwrap(),
         };
         let id = backend.write_blob(&guard, &config.encode()).unwrap();
         let tree = backend

@@ -175,7 +175,7 @@ pub(super) fn append_unknown_task_field(trail: &Trail, key: &str) -> Record {
         OpKind::SetField,
         Subject::Change(entity),
         Origin::Command {
-            nonce: Nonce::generate(),
+            nonce: Nonce::generate().unwrap(),
             author: Author::Identity(author),
         },
         OperationData {
@@ -722,7 +722,7 @@ fn a_merge_cant_bring_a_change_written_for_another_item() {
     theirs.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
     theirs.ok(&["sync"]);
     ours.ok(&["task", "update", &key, "--priority", "HIGH"]);
-    let nonce = trail_nonce::Nonce::generate();
+    let nonce = trail_nonce::Nonce::generate().unwrap();
     let stray = format!(
         r#"{{"author":"{author}","entity":"{other_id}","lamport":2,"nonce":"{nonce}","op":"set_body","payload":{{"body":"For the second task"}},"source":"command","ts":0,"type":"task","v":1}}"#
     );

@@ -28,7 +28,7 @@ fn shared_name() -> SharedName {
         OpKind::Create,
         Subject::Create,
         Origin::Command {
-            nonce: trail_nonce::Nonce::generate(),
+            nonce: trail_nonce::Nonce::generate().unwrap(),
             author: Author::Identity(reporter.parse().unwrap()),
         },
         OperationData {

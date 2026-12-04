@@ -59,7 +59,7 @@ pub(crate) fn create(
     }
     refuse_unjoined_data(backend)?;
     let config = Config {
-        store: Nonce::generate(),
+        store: Nonce::generate()?,
     };
     let guard = &lock.guard;
     let id = backend.write_blob(guard, &config.encode())?;

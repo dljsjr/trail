@@ -94,7 +94,7 @@ fn a_format_that_no_version_can_have_is_refused_as_a_bad_member() {
 #[test]
 fn an_encoded_config_round_trips() {
     let config = Config {
-        store: trail_nonce::Nonce::generate(),
+        store: trail_nonce::Nonce::generate().unwrap(),
     };
     assert_eq!(Config::parse(&config.encode()).unwrap(), config);
 }
