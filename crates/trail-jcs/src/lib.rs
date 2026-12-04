@@ -1,5 +1,5 @@
 //! I-JSON values, and their serialization by the JSON Canonicalization
-//! Scheme, RFC 8785 (storage spec 3.2).
+//! Scheme, RFC 8785.
 
 mod depth;
 mod error;

@@ -1,5 +1,5 @@
 //! Nonces: 16 random bytes that make two otherwise identical operations
-//! distinct (storage spec 2.4).
+//! distinct.
 
 use std::fmt;
 use std::str::FromStr;

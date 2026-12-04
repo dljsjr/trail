@@ -1,7 +1,6 @@
 //! Writing a file whole by a temporary file in the same directory and a
 //! rename, so a reader sees the old bytes or the new bytes and never a mix.
-//! The write is not synced: the callers' files are rebuildable or detectable
-//! (SDD 8.2).
+//! The write is not synced: the callers' files are rebuildable or detectable.
 
 use std::fs::Permissions;
 use std::io::Write;

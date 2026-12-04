@@ -24,7 +24,7 @@ pub struct Store {
     backend: Git,
 }
 
-/// How a store ref moved (SDD 5.1).
+/// How a store ref moved.
 #[derive(Debug, Clone, Copy)]
 pub enum Movement<'a> {
     /// A write moved the ref to a new commit on `old`, or to its first one,
@@ -347,7 +347,7 @@ impl<'a> HeldLock<'a> {
     }
 }
 
-/// The commit routine's last steps: every store ref moves here (invariant 8).
+/// The commit routine's last steps: every store ref moves here, under the lock.
 /// When the gc guard fails, the ref may have moved although the observer did
 /// not hear of it, so no observer may count on hearing of every movement.
 fn move_ref<'a>(

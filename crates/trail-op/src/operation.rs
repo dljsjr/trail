@@ -73,7 +73,7 @@ impl OpKind {
     }
 }
 
-/// How an operation was made (storage spec 3.4).
+/// How an operation was made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Command,

@@ -6,7 +6,7 @@ use crate::depth::enter;
 use crate::{Error, Number, Object, Value, canonicalize};
 
 /// Parses `input` like [`parse`] and requires it to be the canonical
-/// serialization of the value it holds (storage spec 3.2).
+/// serialization of the value it holds.
 pub fn parse_canonical(input: &[u8]) -> Result<Value, Error> {
     let value = parse(input)?;
     if canonicalize(&value)? != input {

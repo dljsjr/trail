@@ -1,4 +1,4 @@
-//! Operation ids and entity ids (storage spec 2.2, 2.3).
+//! Operation ids and entity ids.
 
 use std::fmt;
 use std::str::FromStr;

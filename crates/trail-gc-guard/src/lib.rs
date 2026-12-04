@@ -1,5 +1,5 @@
-//! The gc guard (SDD 8.3): a ref movement is confirmed only after every
-//! `git gc` that overlapped it has exited.
+//! The gc guard: a ref movement is confirmed only after every `git gc` that
+//! overlapped it has exited.
 
 use std::{
     fmt::{self, Display},

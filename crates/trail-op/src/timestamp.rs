@@ -1,6 +1,7 @@
 use std::fmt;
 
-/// A UTC millisecond timestamp in the range of storage spec §3.1.
+/// A UTC millisecond timestamp from the Unix epoch to [`Self::MAX_MILLIS`], a
+/// bound that keeps every stored time a date that can be shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timestamp(jiff::Timestamp);
 

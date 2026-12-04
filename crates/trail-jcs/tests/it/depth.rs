@@ -1,5 +1,5 @@
-//! Nesting depth (storage spec 3.2): the top-level value is depth 1 and each
-//! nested object or array adds 1; no more than `MAX_DEPTH`.
+//! Nesting depth: the top-level value is depth 1 and each nested object or
+//! array adds 1; no more than `MAX_DEPTH`.
 
 use trail_jcs::{
     Error, MAX_DEPTH, Object, Value, canonicalize, canonicalize_object, parse, parse_canonical,

@@ -1,4 +1,5 @@
-//! Canonical storage of a log (storage spec §8).
+//! Canonical storage of a log: the same records give the same chunks and the
+//! same tree, in whatever order they arrived.
 
 mod append;
 mod chunk;
@@ -84,7 +85,7 @@ pub struct Log {
 
 impl Log {
     /// Builds the canonical arrangement of a record set. The caller checks
-    /// that the records form a valid entity log (storage spec §7.2).
+    /// that the records form a valid entity log.
     pub fn build(mut records: Vec<Record>) -> Result<Self, Error> {
         if records.is_empty() {
             return Err(Error::EmptyLog);

@@ -1,5 +1,5 @@
 //! What gets a user past a failure, as the crate that raised it knows. The
-//! command line turns it into advice (SDD 10).
+//! command line turns it into advice.
 
 use std::{convert::Infallible, error::Error, fmt};
 

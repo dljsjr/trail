@@ -1,5 +1,4 @@
-//! What a commit holds that another one doesn't, for walks over history
-//! (storage spec 12.1).
+//! What a commit holds that another one doesn't, for walks over history.
 
 use trail_id::EntityId;
 use trail_object_id::ObjectId;

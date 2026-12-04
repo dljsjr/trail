@@ -1,4 +1,4 @@
-//! The text form of ids and nonces: lowercase Crockford base32 (storage spec 2.1).
+//! The text form of ids and nonces: lowercase Crockford base32.
 
 use data_encoding::Encoding;
 

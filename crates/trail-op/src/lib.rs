@@ -1,4 +1,5 @@
-//! The operation envelope (storage spec 3.1) and verbatim records (3.3).
+//! The operation envelope, and records whose bytes are kept as read, so that no
+//! copy can change an operation or its id.
 
 mod canonical_object;
 mod encode;

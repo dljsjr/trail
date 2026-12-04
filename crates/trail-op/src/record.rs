@@ -10,7 +10,7 @@ pub struct Record {
 }
 
 impl Record {
-    /// Reads a stored record with a supported, valid envelope (spec §§3, 15.2).
+    /// Reads a stored record with a supported, valid envelope.
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
         parse::record(bytes)
     }
@@ -42,8 +42,7 @@ impl Record {
         self.operation.lamport().get()
     }
 
-    /// The place of this record in a log: by Lamport time, then by ID (storage
-    /// spec 7.1).
+    /// The place of this record in a log: by Lamport time, then by ID.
     pub fn log_order(&self) -> (u64, OpId) {
         (self.lamport(), self.id)
     }

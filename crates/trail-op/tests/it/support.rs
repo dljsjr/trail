@@ -15,7 +15,7 @@ pub fn nonce_text() -> String {
 pub struct Members(Vec<(&'static str, String)>);
 
 impl Members {
-    /// A valid `create` of a task, as in the storage spec's appendix A.1.
+    /// A valid `create` of a task.
     pub fn task_create() -> Self {
         Members(vec![
             ("v", "1".to_owned()),

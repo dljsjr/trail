@@ -1,4 +1,5 @@
-//! Chunk boundaries and names (storage spec 8.2, 8.3).
+//! Chunk boundaries and names. A boundary depends only on the records, and the
+//! order of names is log order.
 
 use std::{fmt, str::FromStr};
 

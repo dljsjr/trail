@@ -1,6 +1,6 @@
-//! The name grammar of the storage spec: `[a-z][a-z0-9_]` and at most 64
-//! characters for field names and relation types (spec 4.2), at most 32 for
-//! type names such as an entity type or a conflict kind (spec 3.1, 4.9).
+//! The grammar of names: `[a-z][a-z0-9_]` and at most 64 characters for field
+//! names and relation types, at most 32 for type names such as an entity type
+//! or a conflict kind.
 
 use std::{borrow::Cow, fmt, str::FromStr};
 
@@ -14,10 +14,10 @@ pub struct InvalidName;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ident<const LONGEST: usize>(Cow<'static, str>);
 
-/// A field name or a relation type (storage spec 4.2).
+/// A field name or a relation type.
 pub type Name = Ident<64>;
 
-/// An entity type or a conflict kind (storage spec 3.1, 4.9).
+/// An entity type or a conflict kind.
 pub type TypeName = Ident<32>;
 
 impl<const LONGEST: usize> Ident<LONGEST> {

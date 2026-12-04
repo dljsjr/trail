@@ -7,7 +7,8 @@ use trail_op::{EntityType, NewerData};
 pub const STORE_REF_PREFIX: &str = "refs/trail/";
 pub const DATA_REF: &str = "refs/trail/data";
 
-/// Where fetches put the refs of remotes (storage spec 9.6).
+/// Where fetches put the refs of remotes. It is outside `refs/remotes/`, which
+/// jj imports and later deletes from.
 pub const TRACKING_ROOT: &str = "refs/trail-remotes/";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

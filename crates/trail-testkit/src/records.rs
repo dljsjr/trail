@@ -76,7 +76,7 @@ pub fn replace_log(backend: &Git, ty: EntityType, entity: EntityId, records: Vec
 
 /// Merges the commit `other` into the data ref: a
 /// commit with the parents tip and `other`, whose logs are the union of both
-/// and of `appended` (storage spec 11.1, 12.6). Returns it.
+/// and of `appended`. Returns it.
 pub fn merge_commit(open: impl Fn() -> Git, other: ObjectId, appended: &[Record]) -> ObjectId {
     let store = Store::open(open()).unwrap();
     let backend = open();
