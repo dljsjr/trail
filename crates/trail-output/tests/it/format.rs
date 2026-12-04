@@ -19,11 +19,11 @@ fn reports_the_repository_that_init_prepared() {
     let path = std::path::Path::new("/work/repo/.git");
 
     assert_eq!(
-        Format::Text.initialized(path),
+        Format::Text.initialized(path).unwrap(),
         "Initialized Trail in /work/repo/.git"
     );
     assert_eq!(
-        Format::Json.initialized(path),
+        Format::Json.initialized(path).unwrap(),
         r#"{"path":"/work/repo/.git"}"#
     );
 }
@@ -39,19 +39,25 @@ fn a_sync_names_the_remotes_it_fetched_and_where_it_pushed() {
     };
 
     assert_eq!(
-        Format::Text.synced(&report(&["a", "b"], 0, None, 0)),
+        Format::Text
+            .synced(&report(&["a", "b"], 0, None, 0))
+            .unwrap(),
         "Trail data is up to date with Git remotes `a` and `b`."
     );
     assert_eq!(
-        Format::Text.synced(&report(&["a", "b", "c"], 1, Some("d"), 1)),
+        Format::Text
+            .synced(&report(&["a", "b", "c"], 1, Some("d"), 1))
+            .unwrap(),
         "Synced Trail data with Git remotes `a`, `b`, and `c`.\nPushed Trail data to Git remote `d`."
     );
     assert_eq!(
-        Format::Text.synced(&report(&["a"], 0, Some("a"), 0)),
+        Format::Text
+            .synced(&report(&["a"], 0, Some("a"), 0))
+            .unwrap(),
         "Trail data is up to date with Git remote `a`.\nGit remote `a` already has this Trail data."
     );
     assert_eq!(
-        Format::Json.synced(&report(&["a"], 0, None, 0)),
+        Format::Json.synced(&report(&["a"], 0, None, 0)).unwrap(),
         r#"{"fetched":["a"],"integrated":0,"joined":false,"pushed":0}"#
     );
 }

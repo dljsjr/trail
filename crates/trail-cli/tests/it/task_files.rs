@@ -215,7 +215,7 @@ fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description
     fs::write(&path, cleared).unwrap();
     let shown = trail.json(&["project", "show", "APP"]);
     assert_eq!(shown["name"], "App");
-    assert!(shown["description"].is_null());
+    assert_eq!(shown.get("description"), None);
     assert!(!fs::read_to_string(path).unwrap().contains("description:"));
 }
 

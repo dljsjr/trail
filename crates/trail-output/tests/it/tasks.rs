@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use trail_commands::{Label, RelationView};
+use trail_commands::{ConflictSides, ConflictView, FieldValue, Label, RelationView};
 use trail_jcs::Value as Stored;
 use trail_output::Format;
 
@@ -11,7 +11,7 @@ fn parse(text: &str) -> Value {
 
 #[test]
 fn a_task_in_json_has_one_member_per_fact() {
-    let output = Format::Json.task(&task());
+    let output = Format::Json.task(&task()).unwrap();
 
     assert_eq!(
         parse(&output),
@@ -21,12 +21,10 @@ fn a_task_in_json_has_one_member_per_fact() {
             "title": "First task",
             "status": "IN PROGRESS",
             "priority": "LOW",
-            "resolution": null,
             "kind": "TASK",
             "project": "APP",
-            "parent": null,
             "assignee": {"id": USER_ID, "name": "Test User"},
-            "reporter": {"id": USER_ID, "name": null},
+            "reporter": {"id": USER_ID},
             "blocked_by": [],
             "depends_on": [],
             "related": [],
@@ -53,12 +51,38 @@ fn a_task_in_json_shows_values_of_another_type_as_stored() {
         name: Some("APP-ef01".into()),
     });
 
-    let output = parse(&Format::Json.task(&task));
+    let output = parse(&Format::Json.task(&task).unwrap());
 
     assert_eq!(output["priority"], json!(true));
     assert_eq!(output["resolution"], json!([null]));
-    assert_eq!(output["assignee"], json!(null));
+    assert_eq!(output.get("assignee"), None);
     assert_eq!(output["parent"], json!("APP-ef01"));
+}
+
+#[test]
+fn a_task_in_json_leaves_out_each_single_value_that_it_doesnt_have() {
+    let mut task = task();
+    task.project = None;
+    task.kind = None;
+    task.assignee = None;
+    task.reporter = None;
+    task.created_at = None;
+    task.updated_at = None;
+    task.fields = [("resolution".parse().unwrap(), Stored::Null)].into();
+    task.body = String::new();
+
+    assert_eq!(
+        parse(&Format::Json.task_show(&task).unwrap()),
+        json!({
+            "key": "APP-abcd",
+            "id": TASK_ID,
+            "body": "",
+            "blocked_by": [],
+            "depends_on": [],
+            "related": [],
+            "conflicts": [],
+        })
+    );
 }
 
 /// Peers in the order the store gives them, which isn't the order of their keys.
@@ -81,7 +105,7 @@ fn task_with_relations() -> trail_commands::TaskView {
 
 #[test]
 fn a_task_in_json_lists_the_keys_of_its_peers_by_relation_type() {
-    let output = parse(&Format::Json.task_show(&task_with_relations()));
+    let output = parse(&Format::Json.task_show(&task_with_relations()).unwrap());
 
     assert_eq!(output["blocked_by"], json!(["APP-ef01", "OPS-ef01"]));
     assert_eq!(output["depends_on"], json!([]));
@@ -96,7 +120,7 @@ fn a_task_in_text_has_a_line_for_each_relation_type_with_peers() {
         name: Some("APP-0001".into()),
     });
 
-    let output = Format::Text.task_show(&task);
+    let output = Format::Text.task_show(&task).unwrap();
 
     assert!(
         output.contains(&format!(
@@ -113,7 +137,7 @@ Assignee:"
 
 #[test]
 fn a_task_in_text_lists_its_facts_then_the_body() {
-    let output = Format::Text.task(&task());
+    let output = Format::Text.task(&task()).unwrap();
 
     assert_eq!(
         output,
@@ -149,7 +173,7 @@ fn a_task_in_text_names_its_parent_and_resolution_and_omits_unset_facts() {
         Stored::String("WONTFIX".into()),
     );
 
-    let output = Format::Text.task(&task);
+    let output = Format::Text.task(&task).unwrap();
 
     assert!(output.contains("\nParent:     APP-ef01\n"), "{output}");
     assert!(output.contains("\nResolution: WONTFIX\n"), "{output}");
@@ -162,12 +186,12 @@ fn a_task_list_in_json_is_an_array_of_task_objects() {
     let mut second = task();
     second.key = "APP-ef01".into();
 
-    let output = parse(&Format::Json.tasks(&[task(), second]));
+    let output = parse(&Format::Json.tasks(&[task(), second]).unwrap());
 
     assert_eq!(output.as_array().unwrap().len(), 2);
     assert_eq!(output[0]["key"], json!("APP-abcd"));
     assert_eq!(output[1]["key"], json!("APP-ef01"));
-    assert_eq!(parse(&Format::Json.tasks(&[])), json!([]));
+    assert_eq!(parse(&Format::Json.tasks(&[]).unwrap()), json!([]));
 }
 
 #[test]
@@ -184,7 +208,7 @@ fn a_task_list_in_text_aligns_one_row_per_task() {
     bug.fields
         .insert("title".parse().unwrap(), Stored::String("A bug".into()));
 
-    let output = Format::Text.tasks(&[task(), bug]);
+    let output = Format::Text.tasks(&[task(), bug]).unwrap();
 
     assert_eq!(
         output,
@@ -192,5 +216,70 @@ fn a_task_list_in_text_aligns_one_row_per_task() {
 APP-abcd  TASK  IN PROGRESS  LOW   First task
 APP-ef01  BUG   NOT STARTED  HIGH  A bug"
     );
-    assert_eq!(Format::Text.tasks(&[]), "No tasks found.");
+    assert_eq!(Format::Text.tasks(&[]).unwrap(), "No tasks found.");
+}
+
+fn task_with_conflicts() -> trail_commands::TaskView {
+    let id = |digit: char| format!("{digit:0<52}").parse().unwrap();
+    let value = |text: &str| FieldValue::Value(Stored::String(text.into()));
+    let mut task = task();
+    task.conflicts = vec![
+        ConflictView::Field {
+            name: "priority".parse().unwrap(),
+            values: ConflictSides {
+                ids: vec![id('a')],
+                base: FieldValue::Value(Stored::Null),
+                sides: vec![value("LOW"), FieldValue::Value(Stored::Null)],
+            },
+        },
+        ConflictView::Field {
+            name: "assignee".parse().unwrap(),
+            values: ConflictSides {
+                ids: vec![id('b'), id('c')],
+                base: value("x"),
+                sides: vec![FieldValue::Identity(Label {
+                    id: crate::id(USER_ID),
+                    name: None,
+                })],
+            },
+        },
+        ConflictView::Body(ConflictSides {
+            ids: vec![id('d')],
+            base: "Base".into(),
+            sides: vec![String::new(), "Theirs".into()],
+        }),
+    ];
+    task
+}
+
+#[test]
+fn a_task_in_json_shows_each_open_conflict_with_its_sides() {
+    let output = parse(&Format::Json.task_show(&task_with_conflicts()).unwrap());
+
+    let id = |digit: char| format!("{digit:0<52}");
+    assert_eq!(
+        output["conflicts"],
+        json!([
+            {
+                "kind": "concurrent",
+                "part": "field:priority",
+                "ids": [id('a')],
+                "sides": [{"value": "LOW"}, {}],
+            },
+            {
+                "kind": "concurrent",
+                "part": "field:assignee",
+                "ids": [id('b'), id('c')],
+                "base": "x",
+                "sides": [{"value": {"id": USER_ID}}],
+            },
+            {
+                "kind": "concurrent",
+                "part": "body",
+                "ids": [id('d')],
+                "base": "Base",
+                "sides": [{"value": ""}, {"value": "Theirs"}],
+            },
+        ])
+    );
 }

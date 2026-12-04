@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeMap, path::Path, str::FromStr};
 
+use serde::Serialize;
 use trail_commands::{Change, ProjectView, SyncReport, TaskView};
 use trail_jcs::Value;
 use trail_payload::FieldName;
@@ -34,62 +35,71 @@ impl FromStr for Format {
     }
 }
 
+/// The JSON form of a result couldn't be written, which only a bug causes.
+#[derive(Debug, thiserror::Error)]
+#[error("Couldn't write the result as JSON")]
+pub struct JsonError(#[from] serde_json::Error);
+
 impl Format {
-    pub fn initialized(self, repository: &Path) -> String {
-        match self {
+    pub fn initialized(self, repository: &Path) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => format!("Initialized Trail in {}", repository.display()),
-            Self::Json => json::initialized(repository).to_string(),
-        }
+            Self::Json => write(&json::initialized(repository))?,
+        })
     }
 
-    pub fn synced(self, report: &SyncReport) -> String {
-        match self {
+    pub fn synced(self, report: &SyncReport) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => text::synced(report),
-            Self::Json => json::synced(report).to_string(),
-        }
+            Self::Json => write(&json::synced(report))?,
+        })
     }
 
-    pub fn task(self, task: &TaskView) -> String {
-        match self {
+    pub fn task(self, task: &TaskView) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => text::task(task),
-            Self::Json => json::task(task).to_string(),
-        }
+            Self::Json => write(&json::task(task))?,
+        })
     }
 
-    pub fn task_show(self, task: &TaskView) -> String {
-        match self {
+    pub fn task_show(self, task: &TaskView) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => text::task_show(task),
-            Self::Json => json::task_show(task).to_string(),
-        }
+            Self::Json => write(&json::task_show(task))?,
+        })
     }
 
-    pub fn tasks(self, tasks: &[TaskView]) -> String {
-        match self {
+    pub fn tasks(self, tasks: &[TaskView]) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => text::tasks(tasks),
-            Self::Json => json::array(tasks.iter().map(json::task)),
-        }
+            Self::Json => write(&tasks.iter().map(json::task).collect::<Vec<_>>())?,
+        })
     }
 
-    pub fn history(self, changes: &[Change]) -> String {
-        match self {
+    pub fn history(self, changes: &[Change]) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => text::history(changes),
-            Self::Json => json::array(changes.iter().map(json::change)),
-        }
+            Self::Json => write(&changes.iter().map(json::change).collect::<Vec<_>>())?,
+        })
     }
 
-    pub fn project(self, project: &ProjectView) -> String {
-        match self {
+    pub fn project(self, project: &ProjectView) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => text::project(project),
-            Self::Json => json::project(project).to_string(),
-        }
+            Self::Json => write(&json::project(project))?,
+        })
     }
 
-    pub fn projects(self, projects: &[ProjectView]) -> String {
-        match self {
+    pub fn projects(self, projects: &[ProjectView]) -> Result<String, JsonError> {
+        Ok(match self {
             Self::Text => text::projects(projects),
-            Self::Json => json::array(projects.iter().map(json::project)),
-        }
+            Self::Json => write(&projects.iter().map(json::project).collect::<Vec<_>>())?,
+        })
     }
+}
+
+fn write(shape: &impl Serialize) -> Result<String, JsonError> {
+    Ok(serde_json::to_string(shape)?)
 }
 
 /// The keys of a task's peers, sorted, for each relation type of the schema.

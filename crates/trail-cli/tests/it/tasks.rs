@@ -66,8 +66,8 @@ fn task_create_prints_the_new_task_in_json_with_every_option_applied() {
     assert_eq!(task["kind"], "BUG");
     assert_eq!(task["project"], "APP");
     assert_eq!(task["body"], "Line one\nLine two");
-    assert_eq!(task["resolution"], json!(null));
-    assert_eq!(task["assignee"], json!(null));
+    assert_eq!(task.get("resolution"), None);
+    assert_eq!(task.get("assignee"), None);
     assert_eq!(task["reporter"]["name"], "Test User");
     assert!(task["key"].as_str().unwrap().starts_with("APP-"));
 }
@@ -215,7 +215,7 @@ fn task_update_sets_and_clears_the_assignee_by_identity_id() {
     let cleared = trail.json(&["task", "update", &key, "-a", "none"]);
     let assigned = trail.json(&["task", "update", &key, "-a", id]);
 
-    assert_eq!(cleared["assignee"], json!(null));
+    assert_eq!(cleared.get("assignee"), None);
     assert_eq!(assigned["assignee"], picked["assignee"]);
 }
 
@@ -245,7 +245,7 @@ fn task_complete_sets_the_status_and_resolution_and_reopen_clears_the_resolution
     assert_eq!(done["status"], "COMPLETE");
     assert_eq!(done["resolution"], "WONTFIX");
     assert_eq!(reopened["status"], "IN PROGRESS");
-    assert_eq!(reopened["resolution"], json!(null));
+    assert_eq!(reopened.get("resolution"), None);
     assert!(text.contains("\nResolution: DONE\n"), "{text}");
     let text = trail.ok(&["task", "reopen", &key]);
     assert!(text.contains("\nStatus:     IN PROGRESS\n"), "{text}");
@@ -343,4 +343,36 @@ fn the_session_refuses_what_its_rules_forbid() {
         assert_eq!(run.stdout, "");
         assert!(run.stderr.contains(message), "{args:?}: {}", run.stderr);
     }
+}
+
+#[test]
+fn no_output_in_json_uses_null_for_a_value_that_does_not_exist() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let key = trail.json(&["task", "create", "-p", "APP", "-t", "Task"])["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    trail.ok(&["task", "complete", &key, "--resolution", "DONE"]);
+    trail.ok(&["task", "reopen", &key]);
+
+    for args in [
+        &["task", "show", &key][..],
+        &["task", "list"],
+        &["task", "history", &key],
+        &["project", "show", "APP"],
+        &["project", "list"],
+    ] {
+        let output = trail.json(args).to_string();
+        assert!(!output.contains("null"), "{args:?}: {output}");
+    }
+    let history = trail.json(&["task", "history", &key]);
+    assert!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| change["unset"] == json!(["resolution"])),
+        "{history}"
+    );
 }

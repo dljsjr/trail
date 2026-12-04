@@ -43,7 +43,7 @@ pub fn warning_advice(warning: &(dyn StdError + 'static)) -> Option<Advice> {
 
 fn suggestion(error: &Error) -> Option<Advice> {
     match error {
-        Error::Output(_) => None,
+        Error::Format(_) | Error::Output(_) => None,
         Error::Repository(error) => repository(error),
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),

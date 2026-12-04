@@ -99,7 +99,7 @@ fn parse(text: &str) -> Value {
 
 #[test]
 fn changes_in_json_name_what_they_set_as_task_show_names_it() {
-    let output = Format::Json.history(&[created(), hand_edit()]);
+    let output = Format::Json.history(&[created(), hand_edit()]).unwrap();
 
     assert_eq!(
         parse(&output),
@@ -118,7 +118,7 @@ fn changes_in_json_name_what_they_set_as_task_show_names_it() {
                     "title": "First task",
                     "body": "Line one\nLine two",
                 },
-                "conflict": null,
+                "unset": [],
                 "resolves": [],
             },
             {
@@ -128,12 +128,11 @@ fn changes_in_json_name_what_they_set_as_task_show_names_it() {
                 "author": {"id": USER_ID, "name": "Test User"},
                 "time": "2026-11-30T00:53:20.123Z",
                 "set": {
-                    "priority": null,
                     "body": "",
                     "depends_on": {"added": "APP-ef01"},
                     "related": {"removed": "APP-gh23"},
                 },
-                "conflict": null,
+                "unset": ["priority"],
                 "resolves": [],
             },
         ])
@@ -167,10 +166,16 @@ fn merge_resolve() -> Change {
 
 #[test]
 fn a_merges_conflict_and_resolve_in_json_have_no_author() {
-    let output = parse(&Format::Json.history(&[merge_conflict(), merge_resolve()]));
+    let output = parse(
+        &Format::Json
+            .history(&[merge_conflict(), merge_resolve()])
+            .unwrap(),
+    );
 
     assert_eq!(output[0]["source"], "merge");
-    assert_eq!(output[0]["author"], json!(null));
+    assert_eq!(output[0].get("author"), None);
+    assert_eq!(output[1].get("author"), None);
+    assert_eq!(output[1].get("conflict"), None);
     assert_eq!(output[0]["set"], json!({}));
     assert_eq!(
         output[0]["conflict"],
@@ -185,7 +190,7 @@ fn a_merges_conflict_and_resolve_in_json_have_no_author() {
 
 #[test]
 fn changes_in_text_say_when_from_where_and_by_whom_then_what_they_set() {
-    let output = Format::Text.history(&[created(), hand_edit()]);
+    let output = Format::Text.history(&[created(), hand_edit()]).unwrap();
 
     assert_eq!(
         output,
@@ -218,7 +223,9 @@ fn a_merge_in_text_names_the_conflict_and_counts_what_it_resolves() {
         ..merge_resolve()
     };
 
-    let output = Format::Text.history(&[merge_conflict(), merge_resolve(), both]);
+    let output = Format::Text
+        .history(&[merge_conflict(), merge_resolve(), both])
+        .unwrap();
 
     assert_eq!(
         output,
@@ -234,4 +241,22 @@ fn a_merge_in_text_names_the_conflict_and_counts_what_it_resolves() {
   priority: LOW
   Resolved 2 conflicts"
     );
+}
+
+#[test]
+fn a_creation_in_json_has_no_parent_key_for_a_task_without_a_parent() {
+    let placed = change(
+        "create",
+        Source::Command,
+        Some(user("Test User")),
+        Detail::Created(vec![Set::Placement {
+            project: user("APP"),
+            kind: "TASK".into(),
+            parent: None,
+        }]),
+    );
+
+    let output = parse(&Format::Json.history(&[placed]).unwrap());
+
+    assert_eq!(output[0]["set"], json!({"project": "APP", "kind": "TASK"}));
 }

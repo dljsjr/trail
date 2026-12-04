@@ -180,7 +180,7 @@ fn task_history_marks_a_hand_edit_and_what_a_merge_appended() {
             .iter()
             .any(|change| change["set"]["title"] == "Edited by hand")
     );
-    assert_eq!(history[4]["author"], json!(null));
+    assert_eq!(history[4].get("author"), None);
     assert_eq!(history[4]["conflict"]["kind"], "concurrent");
     assert_eq!(history[5]["resolves"], json!([history[4]["id"]]));
     assert!(text.contains("  manual_edit  Test User ("), "{text}");

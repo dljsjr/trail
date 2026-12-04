@@ -27,12 +27,12 @@ pub fn run(cli: Cli, diagnostics: Rc<dyn Diagnostics>) -> Result<String, Error> 
             let (checked, task_files) = prepare(&directory)?;
             let repository = checked.common_dir().to_owned();
             trail_commands_git::init(checked, MinKeyLength::default(), task_files, diagnostics)?;
-            Ok(format.initialized(&repository))
+            Ok(format.initialized(&repository)?)
         }
         Command::Sync { remote, push } => {
             let (checked, task_files) = prepare(&directory)?;
             let report = trail_commands_git::sync(checked, task_files, remote, push, diagnostics)?;
-            Ok(format.synced(&report))
+            Ok(format.synced(&report)?)
         }
         Command::Project(command) => project(&mut open(&directory, diagnostics)?, format, command),
         Command::Task(command) => task(&mut open(&directory, diagnostics)?, format, command),
@@ -56,7 +56,7 @@ fn project(
         }
         ProjectCommand::List => format.projects(&session.project_list()?),
         ProjectCommand::Show { key } => format.project(&session.project_show(&key)?),
-    })
+    }?)
 }
 
 fn task(
@@ -114,7 +114,7 @@ fn task(
             format.task(&session.task_complete(&task, resolution)?)
         }
         TaskCommand::Reopen { task } => format.task(&session.task_reopen(&task)?),
-    })
+    }?)
 }
 
 fn prepare(directory: &Path) -> Result<(Checked, TaskDirectory), Error> {

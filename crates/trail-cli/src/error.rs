@@ -16,6 +16,8 @@ pub enum Error {
     Git(#[from] trail_commands_git::Error),
     #[error(transparent)]
     Session(#[from] trail_commands::Error),
+    #[error(transparent)]
+    Format(#[from] trail_output::JsonError),
     #[error("Couldn't write the output")]
     Output(#[source] io::Error),
 }
@@ -25,6 +27,7 @@ impl Recover for Error {
         match self {
             Self::Git(error) => error.recovery(),
             Self::Session(error) => error.recovery(),
+            Self::Format(_) => Some(Recovery::Bug),
             Self::Repository(_) | Self::Output(_) => None,
         }
     }

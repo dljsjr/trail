@@ -10,14 +10,13 @@ fn parse(text: &str) -> Value {
 #[test]
 fn a_project_in_json_has_one_member_per_fact() {
     assert_eq!(
-        parse(&Format::Json.project(&project())),
+        parse(&Format::Json.project(&project()).unwrap()),
         json!({
             "id": USER_ID,
             "key": "APP",
             "name": "App",
             "description": "Test project",
             "when_to_read": "Tests",
-            "status": null,
             "body": "",
             "created_at": "2026-11-30T00:53:20.123Z",
             "updated_at": "2026-11-30T00:53:20.123Z",
@@ -28,7 +27,7 @@ fn a_project_in_json_has_one_member_per_fact() {
 #[test]
 fn a_project_in_text_lists_its_facts_and_omits_unset_ones() {
     assert_eq!(
-        Format::Text.project(&project()),
+        Format::Text.project(&project()).unwrap(),
         "\
 APP: App
 Description:  Test project
@@ -49,14 +48,14 @@ fn a_project_list_has_one_row_or_object_per_project() {
     other.fields.remove(&"description".parse().unwrap());
 
     assert_eq!(
-        Format::Text.projects(&[project(), other.clone()]),
+        Format::Text.projects(&[project(), other.clone()]).unwrap(),
         "\
 APP  App - Test project
 BUG  Bugs"
     );
-    assert_eq!(Format::Text.projects(&[]), "No projects found.");
-    let listed = parse(&Format::Json.projects(&[project(), other]));
+    assert_eq!(Format::Text.projects(&[]).unwrap(), "No projects found.");
+    let listed = parse(&Format::Json.projects(&[project(), other]).unwrap());
     assert_eq!(listed[1]["key"], json!("BUG"));
-    assert_eq!(listed[1]["description"], json!(null));
-    assert_eq!(parse(&Format::Json.projects(&[])), json!([]));
+    assert_eq!(listed[1].get("description"), None);
+    assert_eq!(parse(&Format::Json.projects(&[]).unwrap()), json!([]));
 }

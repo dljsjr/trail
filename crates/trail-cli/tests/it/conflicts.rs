@@ -386,7 +386,7 @@ fn reopening_by_hand_or_command_clears_a_conflicted_resolution() {
     let hand_shown = comparable(&hand);
     assert_eq!(hand_shown, comparable(&cli));
     assert_eq!(hand_shown["status"], "IN PROGRESS");
-    assert_eq!(hand_shown["resolution"], json!(null));
+    assert_eq!(hand_shown.get("resolution"), None);
     assert_eq!(hand_shown["conflicts"], json!([]));
     for (task, (id, source)) in [&hand, &cli]
         .into_iter()
@@ -399,7 +399,7 @@ fn reopening_by_hand_or_command_clears_a_conflicted_resolution() {
             .iter()
             .rev()
             .take(2)
-            .find(|edit| edit["set"].get("resolution") == Some(&serde_json::Value::Null))
+            .find(|edit| edit["unset"] == json!(["resolution"]))
             .unwrap();
         assert_eq!(clear["resolves"], json!([id]));
         assert_eq!(clear["source"], source);
@@ -444,7 +444,7 @@ fn task_state_rules_apply_to_the_values_actually_imported() {
     .unwrap();
     let shown = trail.json(&show);
     assert_eq!(shown["status"], "IN PROGRESS");
-    assert_eq!(shown["resolution"], json!(null));
+    assert_eq!(shown.get("resolution"), None);
 }
 
 #[test]
@@ -580,12 +580,16 @@ fn null_and_empty_edits_in_a_second_worktree_survive_conflicts_at_the_tip() {
     let history: serde_json::Value =
         serde_json::from_str(&run(&linked, &["-f", "json", "task", "history", key])).unwrap();
     let history = history.as_array().unwrap();
-    for (field, value) in [("memo", json!(null)), ("body", json!(""))] {
-        let change = history[history.len() - 2..]
-            .iter()
-            .find(|change| change["set"].get(field).is_some())
-            .unwrap();
-        assert_eq!(change["set"][field], value);
+    let last_two = &history[history.len() - 2..];
+    let cleared = last_two
+        .iter()
+        .find(|change| change["unset"] == json!(["memo"]))
+        .unwrap();
+    let emptied = last_two
+        .iter()
+        .find(|change| change["set"].get("body") == Some(&json!("")))
+        .unwrap();
+    for change in [cleared, emptied] {
         assert_eq!(change["source"], "manual_edit");
         assert_eq!(change["resolves"].as_array().unwrap().len(), 1);
     }
@@ -605,7 +609,7 @@ fn task_show_json_lists_the_open_conflict_and_its_values() {
             "part": "field:priority",
             "ids": [id.to_string()],
             "base": "MEDIUM",
-            "sides": ["HIGH", "LOW"],
+            "sides": [{"value": "HIGH"}, {"value": "LOW"}],
         }])
     );
 }
@@ -661,7 +665,7 @@ fn body_conflicts_are_written_after_frontmatter_and_listed_in_show() {
     assert_eq!(shown["conflicts"][0]["base"], "");
     assert_eq!(
         shown["conflicts"][0]["sides"],
-        json!(["First", "Second", "Third\n"])
+        json!([{"value": "First"}, {"value": "Second"}, {"value": "Third\n"}])
     );
     assert!(
         trail
@@ -727,8 +731,8 @@ fn an_identity_conflict_shows_known_labels_and_the_full_id_of_a_missing_identity
     );
     let shown = trail.json(&["task", "show", &task.key]);
     let sides = shown["conflicts"][0]["sides"].as_array().unwrap();
-    assert!(sides.contains(&json!({"id": known, "name": "Test User"})));
-    assert!(sides.contains(&json!({"id": missing, "name": null})));
+    assert!(sides.contains(&json!({"value": {"id": known, "name": "Test User"}})));
+    assert!(sides.contains(&json!({"value": {"id": missing}})));
 }
 
 #[test]

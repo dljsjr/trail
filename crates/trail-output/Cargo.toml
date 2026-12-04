@@ -11,6 +11,7 @@ publish.workspace = true
 layer = "cli"
 
 [dependencies]
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 trail-commands = { path = "../trail-commands" }
