@@ -743,6 +743,24 @@ fn a_merge_that_has_no_git_email_to_sign_with_shows_the_command_that_sets_it() {
     assert_eq!(result.code, 1, "{}", result.stdout);
     assert_eq!(
         result.stderr,
-        "Error: Couldn't prepare the commit to combine Trail changes\nCaused by: Git setting `user.email` isn't set\nHint: Trail uses your Git name and email as your identity. Run `git config --global user.email \"you@example.com\"`.\n"
+        "Error: Git setting `user.email` isn't set\nHint: Trail uses your Git name and email as your identity. Run `git config --global user.email \"you@example.com\"`.\n"
     );
+}
+
+#[test]
+fn a_sync_that_only_moves_forward_needs_no_git_name_or_email() {
+    let behind = Trail::initialized();
+    let upstream = bare_remote(&behind, "origin");
+    let task = new_task(&behind, "First");
+    behind.ok(&["sync", "--push"]);
+    let ahead = Trail::default();
+    ahead.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    ahead.ok(&["sync", "--push"]);
+    ahead.ok(&["task", "update", &task, "--priority", "HIGH"]);
+    ahead.ok(&["sync", "--push"]);
+    std::fs::write(behind.fixture.root().join("gitconfig"), "").unwrap();
+
+    behind.ok(&["sync"]);
+
+    assert_eq!(behind.json(&["task", "show", &task])["priority"], "HIGH");
 }

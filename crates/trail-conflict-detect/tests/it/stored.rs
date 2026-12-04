@@ -106,21 +106,19 @@ fn a_merge_of_two_git_histories_records_their_conflict() {
     };
 
     let locked = store.lock(|_| {}).unwrap();
-    let author = || {
-        Ok(MergeAuthor {
-            name: "Test User".to_owned(),
-            email: "test@example.com".to_owned(),
-            seconds: 100,
-        })
-    };
     let integrated = locked
-        .integrate(TASKS, Some(theirs), author, &mut observer, &mut ())
+        .integrate(TASKS, Some(theirs), &mut observer, &mut ())
         .unwrap();
 
-    assert!(
-        matches!(integrated, Integration::Merged(_)),
-        "{integrated:?}"
-    );
+    let Integration::Diverged(merge) = integrated else {
+        panic!("{integrated:?}");
+    };
+    let author = MergeAuthor {
+        name: "Test User".to_owned(),
+        email: "test@example.com".to_owned(),
+        seconds: 100,
+    };
+    merge.commit(&author, &mut ()).unwrap();
     let stored = store.snapshot(TASKS).unwrap().log(task).unwrap();
     let merged = Log::new(EntityType::Task, stored.unwrap().records).unwrap();
     let projection = project(&merged);

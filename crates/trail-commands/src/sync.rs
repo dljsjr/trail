@@ -61,31 +61,27 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             }),
             index: None,
         };
+        let mut author = None;
         let mut changed_refs = 0;
         for source in sources {
             for ty in ORDER {
                 let tip = source.tracking.tip(StoreRef::Entity(ty));
-                let author = || {
-                    let git = session.config.user()?;
-                    Ok(MergeAuthor {
-                        name: git.name().to_owned(),
-                        email: git.email().to_owned(),
-                        seconds: (now()? / 1000).try_into().expect("seconds fit i64"),
-                    })
-                };
-                let result =
-                    session
-                        .lock
-                        .integrate(ty, tip, author, &mut detector, session.observer)?;
-                match result {
-                    Integration::Unchanged => {}
-                    Integration::Adopted(receipt)
-                    | Integration::FastForwarded(receipt)
-                    | Integration::Merged(receipt) => {
-                        detector.index()?.moved(store, ty, receipt.new)?;
-                        changed_refs += 1;
+                let result = session
+                    .lock
+                    .integrate(ty, tip, &mut detector, session.observer)?;
+                let receipt = match result {
+                    Integration::Unchanged => continue,
+                    Integration::Adopted(receipt) | Integration::FastForwarded(receipt) => receipt,
+                    Integration::Diverged(merge) => {
+                        let author = match &author {
+                            Some(author) => author,
+                            None => author.insert(merge_author(session.config)?),
+                        };
+                        merge.commit(author, session.observer)?
                     }
-                }
+                };
+                detector.index()?.moved(store, ty, receipt.new)?;
+                changed_refs += 1;
             }
         }
         session.finish()?;
@@ -102,6 +98,16 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         };
         Ok(Integrated { changed_refs, push })
     }
+}
+
+/// Who signs the commits that combine changes.
+fn merge_author(config: &impl IdentityConfig) -> Result<MergeAuthor, Error> {
+    let git = config.user().map_err(Error::IdentityConfig)?;
+    Ok(MergeAuthor {
+        name: git.name().to_owned(),
+        email: git.email().to_owned(),
+        seconds: (now()? / 1000).cast_signed(),
+    })
 }
 
 /// The permission to push to a source that holds this repository's data or

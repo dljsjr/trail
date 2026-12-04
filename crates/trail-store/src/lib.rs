@@ -1,4 +1,4 @@
-use std::{error::Error as StdError, fmt::Display};
+use std::fmt::Display;
 
 use trail_backend_gix::{CommitMeta, Git, Guard, Swap, TrackingTips};
 use trail_config::{Config, ConfigMatch, MinKeyLength, compare};
@@ -16,7 +16,7 @@ mod stored_log;
 mod transaction;
 mod tree_edits;
 
-pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver};
+pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use snapshot::{Snapshot, StoredLog};
 pub use transaction::{Locked, NewOperation, Receipt, Txn};
 
@@ -177,8 +177,6 @@ pub enum Error {
     ChangeWithoutItem(OpKind),
     #[error("Can't add merge changes outside a merge")]
     MergeAppend,
-    #[error("Couldn't prepare the commit to combine Trail changes")]
-    MergeAuthor(#[source] Box<dyn StdError + Send + Sync>),
     #[error("Trail data is damaged: the history of item {entity} from the Git remote isn't valid")]
     BroughtLog {
         entity: EntityId,
@@ -240,7 +238,6 @@ impl Recover for Error {
             | Self::TreeMode { .. }
             | Self::ChunkName { .. }
             | Self::WrongRecord(_)
-            | Self::MergeAuthor(_)
             | Self::Encode(_)
             | Self::MixedNode(_)
             | Self::RefMoved { .. } => None,

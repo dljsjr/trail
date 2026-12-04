@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, error::Error as StdError};
+use std::{collections::BTreeSet, fmt};
 
 use trail_backend_gix::{Commit, CommitMeta};
 use trail_id::{EntityId, OpId};
@@ -13,12 +13,64 @@ use crate::{
     snapshot::changed_logs, stored_log, tree_edits::TreeEdits,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Integration {
+#[derive(Debug)]
+pub enum Integration<'a> {
     Unchanged,
     Adopted(Receipt),
     FastForwarded(Receipt),
-    Merged(Receipt),
+    /// Both histories have changes. Only a merge commit takes them in, and
+    /// only a commit needs an author.
+    Diverged(PendingMerge<'a>),
+}
+
+/// The combined histories of a diverged ref. The ref moves when they are
+/// committed.
+pub struct PendingMerge<'a> {
+    locked: &'a Locked<'a>,
+    name: StoreRef,
+    local: ObjectId,
+    tracking: ObjectId,
+    local_tree: ObjectId,
+    edits: TreeEdits,
+}
+
+impl fmt::Debug for PendingMerge<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingMerge")
+            .field("name", &self.name)
+            .field("local", &self.local)
+            .field("tracking", &self.tracking)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PendingMerge<'_> {
+    /// Writes the merge commit and moves the ref to it.
+    pub fn commit(
+        self,
+        author: &MergeAuthor,
+        moved: &mut dyn RefObserver,
+    ) -> Result<Receipt, Error> {
+        let backend = &self.locked.store.backend;
+        let guard = &self.locked.lock.guard;
+        let message = format!("Merge Trail data on {}", self.name);
+        let meta = CommitMeta {
+            name: &author.name,
+            email: &author.email,
+            seconds: author.seconds,
+            message: &message,
+        };
+        let tree = self.edits.write(backend, guard, Some(self.local_tree))?;
+        let new = backend.write_commit(
+            guard,
+            Commit {
+                tree,
+                parents: vec![self.local, self.tracking],
+            },
+            &meta,
+        )?;
+        self.locked.advance(self.name, Some(self.local), new, moved)
+    }
 }
 
 pub struct MergeAuthor {
@@ -56,39 +108,26 @@ impl MergeObserver for () {
 }
 
 impl Locked<'_> {
+    /// Takes the commit `tracking` into the ref of `ty`. `moved` hears of the
+    /// movement, unless the histories diverged.
     pub fn integrate(
         &self,
         ty: EntityType,
         tracking: Option<ObjectId>,
-        author: impl FnOnce() -> Result<MergeAuthor, Box<dyn StdError + Send + Sync>>,
         merge: &mut impl MergeObserver,
         moved: &mut dyn RefObserver,
-    ) -> Result<Integration, Error> {
+    ) -> Result<Integration<'_>, Error> {
         let Some(tracking) = tracking else {
             return Ok(Integration::Unchanged);
         };
         let name = StoreRef::Entity(ty);
         let local = self.store.tip(name)?;
         let backend = &self.store.backend;
-        let mut finish = |new| {
-            move_ref(
-                backend,
-                &self.lock,
-                name,
-                local,
-                new,
-                Movement::Moved,
-                moved,
-            )?;
-            Ok(Receipt {
-                name,
-                old: local,
-                new,
-            })
-        };
         let Some(local) = local else {
             check_brought(self.store, ty, None, tracking, merge)?;
-            return finish(tracking).map(Integration::Adopted);
+            return self
+                .advance(name, None, tracking, moved)
+                .map(Integration::Adopted);
         };
         let base = backend.merge_base(local, tracking)?;
         if base == Some(tracking) {
@@ -96,7 +135,9 @@ impl Locked<'_> {
         }
         if base == Some(local) {
             check_brought(self.store, ty, Some(local), tracking, merge)?;
-            return finish(tracking).map(Integration::FastForwarded);
+            return self
+                .advance(name, Some(local), tracking, moved)
+                .map(Integration::FastForwarded);
         }
         let roots = |commit| {
             backend
@@ -107,28 +148,33 @@ impl Locked<'_> {
         let left = roots(local)?;
         let right = roots(tracking)?;
         let edits = union(self.store, ty, [local, tracking], [left, right], merge)?;
-        let MergeAuthor {
-            name: author_name,
-            email,
-            seconds,
-        } = author().map_err(Error::MergeAuthor)?;
-        let message = format!("Merge Trail data on {name}");
-        let meta = CommitMeta {
-            name: &author_name,
-            email: &email,
-            seconds,
-            message: &message,
-        };
-        let tree = edits.write(backend, &self.lock.guard, Some(left))?;
-        let new = backend.write_commit(
-            &self.lock.guard,
-            Commit {
-                tree,
-                parents: vec![local, tracking],
-            },
-            &meta,
+        Ok(Integration::Diverged(PendingMerge {
+            locked: self,
+            name,
+            local,
+            tracking,
+            local_tree: left,
+            edits,
+        }))
+    }
+
+    fn advance(
+        &self,
+        name: StoreRef,
+        old: Option<ObjectId>,
+        new: ObjectId,
+        moved: &mut dyn RefObserver,
+    ) -> Result<Receipt, Error> {
+        move_ref(
+            &self.store.backend,
+            &self.lock,
+            name,
+            old,
+            new,
+            Movement::Moved,
+            moved,
         )?;
-        finish(new).map(Integration::Merged)
+        Ok(Receipt { name, old, new })
     }
 }
 
