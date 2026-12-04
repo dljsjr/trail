@@ -39,17 +39,17 @@ fn set_field_holds_the_field_and_any_json_value() {
 }
 
 #[test]
-fn set_field_null_is_a_value_that_removes_the_field() {
+fn a_set_field_whose_whole_value_is_null_is_corrupt() {
     assert_eq!(
-        payload(
+        decoded(
             EntityType::Task,
             OpKind::SetField,
-            r#"{"field":"assignee","value":null}"#
+            r#"{"field":"resolution","value":null}"#
         ),
-        Payload::SetField {
-            field: name("assignee"),
-            value: Value::Null
-        }
+        Err(Error::WrongForm {
+            member: "value",
+            expected: "a value other than null"
+        })
     );
 }
 

@@ -28,8 +28,8 @@ fn an_operation_that_sets_a_part_gives_it_a_value() {
             PartValue::Field(text("X")),
         ),
         (
-            OpKind::SetField,
-            r#"{"field":"status","value":null}"#,
+            OpKind::UnsetField,
+            r#"{"field":"status"}"#,
             "field:status",
             PartValue::Field(Value::Null),
         ),

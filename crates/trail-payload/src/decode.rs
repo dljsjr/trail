@@ -116,6 +116,12 @@ pub fn decode(operation: &Operation) -> Result<Payload, Error> {
         OpKind::Create => Payload::Create(create(wire(bytes)?, operation.entity_type())?),
         OpKind::SetField => {
             let FieldWire { field, value } = wire(bytes)?;
+            if value == Value::Null {
+                return Err(Error::WrongForm {
+                    member: "value",
+                    expected: "a value other than null",
+                });
+            }
             Payload::SetField {
                 field: named(&field, "field", "a field name")?,
                 value,

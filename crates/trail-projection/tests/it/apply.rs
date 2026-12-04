@@ -86,14 +86,6 @@ fn unset_field_removes_the_key_from_the_projection() {
 }
 
 #[test]
-fn set_field_null_removes_the_field() {
-    let mut build = Build::new(create_op("First", None));
-    build.add(set_field(2, "status", "null"));
-
-    assert_eq!(field(&build.project(), "status"), None);
-}
-
-#[test]
 fn a_field_has_the_value_of_the_last_operation_in_log_order() {
     let mut build = Build::new(create_op("First", None));
     let a = build.add(set_field(2, "status", r#""A""#));

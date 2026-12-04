@@ -63,9 +63,6 @@ pub enum Form {
 
 impl Form {
     pub(crate) fn accepts(self, schema: &Schema, value: &Value) -> bool {
-        if value == &Value::Null {
-            return true;
-        }
         let text = value.as_str();
         match self {
             Self::Title => text.is_some_and(|text| text.parse::<Title>().is_ok()),

@@ -56,15 +56,14 @@ fn a_task_create_without_a_parent_omits_the_parent_member() {
 }
 
 #[test]
-fn set_field_preserves_a_nested_value_or_null() {
-    for value in [parse(br#"{"nested":["name",true]}"#).unwrap(), Value::Null] {
-        let field: trail_payload::FieldName = "field".parse().unwrap();
-        let encoded = encode_set_field(field.clone(), value.clone()).unwrap();
-        assert_eq!(
-            round_trip(OpKind::SetField, encoded),
-            Payload::SetField { field, value }
-        );
-    }
+fn set_field_preserves_null_inside_a_nested_value() {
+    let value = parse(br#"{"nested":["name",null]}"#).unwrap();
+    let field: trail_payload::FieldName = "field".parse().unwrap();
+    let encoded = encode_set_field(field.clone(), value.clone()).unwrap();
+    assert_eq!(
+        round_trip(OpKind::SetField, encoded),
+        Payload::SetField { field, value }
+    );
 }
 
 #[test]

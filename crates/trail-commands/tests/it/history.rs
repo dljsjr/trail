@@ -262,7 +262,7 @@ fn names_the_parts_that_body_and_relation_changes_set() {
         Source::ManualEdit,
         &[
             (OpKind::SetBody, r#"{"body":""}"#),
-            (OpKind::SetField, r#"{"field":"priority","value":null}"#),
+            (OpKind::UnsetField, r#"{"field":"resolution"}"#),
             (OpKind::AddRelation, &relation),
             (OpKind::RemoveRelation, &relation),
         ],
@@ -281,10 +281,7 @@ fn names_the_parts_that_body_and_relation_changes_set() {
     };
     let expected = [
         Set::Body(String::new()),
-        Set::Field {
-            name: "priority".parse().unwrap(),
-            value: FieldValue::Value(Value::Null),
-        },
+        Set::UnsetField("resolution".parse().unwrap()),
         relation(true),
         relation(false),
     ];

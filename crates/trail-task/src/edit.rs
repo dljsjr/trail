@@ -71,10 +71,9 @@ impl Edit {
             patch.push(set_text(fields::PRIORITY, priority.as_str()));
         }
         if let Some(assignee) = changes.assignee {
-            let value = assignee.map_or(Value::Null, |id| Value::String(id.to_string()));
-            patch.push(Assignment::Field {
-                field: fields::ASSIGNEE,
-                value,
+            patch.push(match assignee {
+                Some(id) => set_text(fields::ASSIGNEE, &id.to_string()),
+                None => Assignment::UnsetField(fields::ASSIGNEE),
             });
         }
         if let Some(body) = changes.body {
