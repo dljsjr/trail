@@ -38,6 +38,7 @@ trail-file-format = { path = "../trail-file-format" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-recovery = { path = "../trail-recovery" }
+trail-rules = { path = "../trail-rules" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-schema = { path = "../trail-schema" }

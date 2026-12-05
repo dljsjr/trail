@@ -1967,6 +1967,7 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-recovery",
+ "trail-rules",
  "trail-schema",
  "trail-store",
  "trail-task",
@@ -2444,6 +2445,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-rules"
+version = "0.0.0"
+dependencies = [
+ "trail-entity",
+ "trail-id",
+ "trail-schema",
+]
+
+[[package]]
 name = "trail-schema"
 version = "0.0.0"
 dependencies = [
@@ -2544,6 +2554,7 @@ dependencies = [
  "trail-payload",
  "trail-project",
  "trail-recovery",
+ "trail-rules",
  "trail-schema",
  "trail-store",
  "trail-task",

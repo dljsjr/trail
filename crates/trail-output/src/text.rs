@@ -100,6 +100,13 @@ pub fn task_show(view: &TaskView, schema: &Schema) -> String {
             }
         }
     }
+    if !view.rule_conflicts.is_empty() {
+        text.push_str("\n\nRule conflicts:");
+        for conflict in &view.rule_conflicts {
+            text.push_str("\n  ");
+            text.push_str(&conflict.to_string());
+        }
+    }
     text
 }
 

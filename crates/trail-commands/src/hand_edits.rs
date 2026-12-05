@@ -83,7 +83,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn import_hand_edits(&mut self) -> Result<(), Error> {
         let tip_contents = self
             .task_files
-            .contents(&self.state.view()?)
+            .contents(&self.state.view(self.schema)?)
             .map_err(Error::CheckTaskFiles)?;
         let mut found = self.find_edits(&tip_contents)?;
         if let Some(HandEdits {
@@ -111,7 +111,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     let state = State::read_at(self.store, self.schema, *base)?;
                     let contents = self
                         .task_files
-                        .contents(&state.view()?)
+                        .contents(&state.view(self.schema)?)
                         .map_err(Error::CheckTaskFiles)?;
                     entry.insert((state, contents));
                 }
@@ -166,7 +166,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         }
         let rejected = self
             .task_files
-            .write(&self.state.view()?, checked)
+            .write(&self.state.view(self.schema)?, checked)
             .map_err(Error::CheckTaskFiles)?;
         reject(rejected, false)
     }

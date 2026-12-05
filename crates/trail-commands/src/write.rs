@@ -204,7 +204,7 @@ pub(crate) struct LockedSession<'a, C, R> {
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
         self.state = State::read(self.store, self.schema)?;
-        let view = self.state.view()?;
+        let view = self.state.view(self.schema)?;
         let rejected = self
             .task_files
             .write(&view, Vec::new())
@@ -320,7 +320,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         if let Change::Edit(previous, assignments) = &command.change
             && assignments.is_empty()
         {
-            return Ok((previous.log.entity(), session.state.view()?));
+            return Ok((previous.log.entity(), session.state.view(session.schema)?));
         }
         let author = load_author(&mut txn, cached)?;
         let log = command.change.stage(

@@ -154,7 +154,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
 
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
         let (state, id) = self.read_task(task)?;
-        take_task(state.view()?, id)
+        take_task(state.view(&self.schema)?, id)
     }
 
     pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
@@ -163,7 +163,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             .parent
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
-        let mut tasks = state.view()?.tasks;
+        let mut tasks = state.view(&self.schema)?.tasks;
         tasks.retain(|task| {
             filter
                 .project

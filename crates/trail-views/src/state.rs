@@ -9,7 +9,9 @@ use trail_op::{EntityType, Record};
 use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store};
 
-use crate::{Error, Label, ProjectView, StoreView, TaskView, conflicts::labeled};
+use crate::{
+    Error, Label, ProjectView, RuleConflict, StoreView, TaskView, conflicts::labeled, rule_conflict,
+};
 
 pub struct State {
     identities: BTreeMap<EntityId, Read<Identity>>,
@@ -100,13 +102,25 @@ impl State {
         })
     }
 
-    pub fn view(&self) -> Result<StoreView, Error> {
+    pub fn view(&self, schema: &Schema) -> Result<StoreView, Error> {
         let keys = self.task_keys()?;
         let identities = self.identity_labels();
+        let violations = trail_rules::active(schema, self.tasks(), |id| {
+            self.task(id)
+                .map(|read| &read.entity)
+                .ok_or(Error::Unnamed(id))
+        })?;
+        let mut rule_conflicts = rule_conflict::labeled(violations, &keys)?;
         let tasks = self
-            .tasks
-            .values()
-            .map(|read| self.task_view(&read.entity, &keys, &identities))
+            .tasks()
+            .map(|task| {
+                self.task_view(
+                    task,
+                    &keys,
+                    &identities,
+                    rule_conflicts.remove(&task.id).unwrap_or_default(),
+                )
+            })
             .collect::<Result<_, _>>()?;
         let projects = self
             .projects
@@ -149,6 +163,7 @@ impl State {
         task: &Task,
         keys: &BTreeMap<EntityId, String>,
         identities: &BTreeMap<EntityId, String>,
+        rule_conflicts: Vec<RuleConflict>,
     ) -> Result<TaskView, Error> {
         let identity = |id| Label::of(id, identities);
         Ok(TaskView {
@@ -171,6 +186,7 @@ impl State {
                 .map(|(relation, peers)| (relation.clone(), labels_in_order(peers, keys)))
                 .collect(),
             conflicts: labeled(task.id, &task.conflicts, EntityType::Task, identities)?,
+            rule_conflicts,
             created_at: task.created_at,
             updated_at: task.updated_at,
         })

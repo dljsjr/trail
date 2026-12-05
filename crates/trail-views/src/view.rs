@@ -9,7 +9,7 @@ use trail_op::Timestamp;
 use trail_payload::RelationType;
 use trail_schema::{ProjectStatus, TaskKind, TaskPriority, TaskResolution, TaskStatus};
 
-use crate::ConflictView;
+use crate::{ConflictView, RuleConflict};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
@@ -56,6 +56,7 @@ pub struct TaskView {
     /// The peers of each relation type that has any, in the order of their labels.
     pub relations: BTreeMap<RelationType, Vec<Label>>,
     pub conflicts: Vec<ConflictView>,
+    pub rule_conflicts: Vec<RuleConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -28,6 +28,7 @@ trail-one-line = { path = "../trail-one-line" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 trail-recovery = { path = "../trail-recovery" }
+trail-rules = { path = "../trail-rules" }
 trail-schema = { path = "../trail-schema" }
 trail-store = { path = "../trail-store" }
 

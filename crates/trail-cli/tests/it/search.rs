@@ -25,7 +25,9 @@ fn id(task: &Value) -> &str {
 
 fn current(trail: &Trail, task: &Value) -> Value {
     let mut row = trail.json(&["task", "show", id(task)]);
-    row.as_object_mut().unwrap().remove("conflicts");
+    let fields = row.as_object_mut().unwrap();
+    fields.remove("conflicts");
+    fields.remove("rule_conflicts");
     row
 }
 

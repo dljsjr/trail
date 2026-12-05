@@ -28,6 +28,44 @@ fn key(trail: &Trail, id: &str) -> String {
 }
 
 #[test]
+fn a_merged_open_subtask_is_shown_on_both_tasks_without_a_history_change() {
+    let trail = repository();
+    let parent_id = create_id(&trail, "Parent");
+    let peer = join_origin(&trail);
+    trail.ok(&["task", "complete", &parent_id, "--resolution", "WONTFIX"]);
+    let child = new_child(&peer, &parent_id, "Child");
+    let history = |repo: &Trail, task: &str| -> Vec<_> {
+        repo.json(&["task", "history", task])
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|change| change["id"].clone())
+            .collect()
+    };
+    let parent_history = history(&trail, &parent_id);
+    let child_history = history(&peer, &child);
+    peer.ok(&["sync", "--push"]);
+
+    trail.ok(&["sync"]);
+
+    let parent = key(&trail, &parent_id);
+    let expected = serde_json::json!([{
+        "kind": "open_subtask", "parent": parent, "subtask": child,
+    }]);
+    for task in [&parent, &child] {
+        let shown = trail.json(&["task", "show", task]);
+        assert_eq!(shown["conflicts"], serde_json::json!([]));
+        assert_eq!(shown["rule_conflicts"], expected);
+        let text = trail.ok(&["task", "show", task]);
+        assert!(text.ends_with(&format!(
+            "\n\nRule conflicts:\n  Task `{parent}` is complete while subtask `{child}` is open.\n"
+        )));
+    }
+    assert_eq!(history(&trail, &parent_id), parent_history);
+    assert_eq!(history(&trail, &child), child_history);
+}
+
+#[test]
 fn a_merged_parent_violation_allows_repairs_but_not_a_second_open_child() {
     let trail = repository();
     let parent = create_id(&trail, "Parent");

@@ -44,6 +44,7 @@ pub fn task() -> TaskView {
         body: "Body text\nsecond line\n".into(),
         relations: Default::default(),
         conflicts: vec![],
+        rule_conflicts: vec![],
         created_at: 1_796_000_000_123_u64.try_into().unwrap(),
         updated_at: 1_796_000_060_000_u64.try_into().unwrap(),
     }

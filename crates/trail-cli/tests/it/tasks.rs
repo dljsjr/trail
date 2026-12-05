@@ -191,7 +191,12 @@ fn task_show_prints_what_create_printed() {
         shown.as_object_mut().unwrap().remove("conflicts"),
         Some(json!([]))
     );
+    assert_eq!(
+        shown.as_object_mut().unwrap().remove("rule_conflicts"),
+        Some(json!([]))
+    );
     assert_eq!(shown, created);
+    assert_eq!(trail.json(&["task", "list"]), json!([created]));
     let text = trail.ok(&["task", "show", key]);
     assert!(text.starts_with(&format!("{key}: First task\n")), "{text}");
     assert!(text.ends_with("\n\nBody text\n"), "{text}");

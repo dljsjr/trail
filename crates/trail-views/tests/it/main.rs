@@ -109,7 +109,7 @@ fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
         );
     }
 
-    let view = State::read(&store, &schema).unwrap().view().unwrap();
+    let view = State::read(&store, &schema).unwrap().view(&schema).unwrap();
 
     let shown = view.tasks.iter().find(|task| task.id == subject).unwrap();
     let peers: Vec<_> = shown.relations[&blocked_by]

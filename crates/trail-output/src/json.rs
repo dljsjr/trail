@@ -12,7 +12,9 @@ use trail_layout::RemoteName;
 use trail_one_line::OneLine;
 use trail_payload::Part;
 use trail_schema::{ProjectStatus, Schema, TaskResolution};
-use trail_views::{ConflictSides, ConflictView, FieldValue, Label, ProjectView, TaskView};
+use trail_views::{
+    ConflictSides, ConflictView, FieldValue, Label, ProjectView, RuleConflict, TaskView,
+};
 
 use crate::relations;
 
@@ -98,12 +100,35 @@ pub struct ShownTask<'a> {
     #[serde(flatten)]
     task: TaskObject<'a>,
     conflicts: Vec<OpenConflict<'a>>,
+    rule_conflicts: Vec<ShownRuleConflict>,
 }
 
 pub fn task_show<'a>(view: &'a TaskView, schema: &Schema) -> ShownTask<'a> {
     ShownTask {
         task: task(view, schema),
         conflicts: view.conflicts.iter().map(open_conflict).collect(),
+        rule_conflicts: view
+            .rule_conflicts
+            .iter()
+            .map(ShownRuleConflict::from)
+            .collect(),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ShownRuleConflict {
+    OpenSubtask { parent: String, subtask: String },
+}
+
+impl From<&RuleConflict> for ShownRuleConflict {
+    fn from(conflict: &RuleConflict) -> Self {
+        match conflict {
+            RuleConflict::OpenSubtask { parent, subtask } => Self::OpenSubtask {
+                parent: parent.full(),
+                subtask: subtask.full(),
+            },
+        }
     }
 }
 

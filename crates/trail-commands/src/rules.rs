@@ -191,7 +191,7 @@ impl Proposal<'_> {
         let Some(parent) = child.placement.parent else {
             return Ok(());
         };
-        if self.closed(child) || !self.closed(self.task(parent)?) {
+        if !trail_rules::open_subtask(self.schema, self.task(parent)?, child) {
             return Ok(());
         }
         let subtask = child.id;

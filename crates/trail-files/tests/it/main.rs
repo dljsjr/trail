@@ -61,6 +61,7 @@ pub fn task(key: &str, id_prefix: &str, title: &str) -> TaskView {
         body: String::new(),
         relations: Default::default(),
         conflicts: vec![],
+        rule_conflicts: vec![],
         created_at: CREATED.try_into().unwrap(),
         updated_at: UPDATED.try_into().unwrap(),
     }
