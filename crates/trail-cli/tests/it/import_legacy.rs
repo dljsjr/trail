@@ -117,6 +117,7 @@ fn preview_validates_the_committed_state_without_writing_to_either_repository() 
         })
     );
     assert_eq!(report["dry_run"], true);
+    assert_eq!(report["skipped"], json!({"projects": 0, "tasks": 0}));
     assert_eq!(trail.git(&["for-each-ref"]), refs);
     assert_eq!(trail.git(&["count-objects", "-v"]), objects);
     assert_eq!(fs::read(trail.dir.join(".git/config")).unwrap(), config);
@@ -319,5 +320,102 @@ fn both_modes_refuse_a_missing_relation_target_without_partial_changes() {
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
     assert_eq!(trail.git(&["count-objects", "-v"]), objects);
     assert_eq!(fs::read(trail.dir.join(".git/config")).unwrap(), config);
+    assert!(!trail.dir.join(SOURCE_PATH).exists());
+}
+
+#[test]
+fn repeating_the_same_snapshot_does_not_touch_later_rust_work() {
+    let trail = Trail::initialized();
+    let (repo, commit) = source(&trail);
+    let args = import_args(&repo, &commit);
+    trail.ok(&args);
+    trail.ok(&["task", "update", "APP-1", "--title", "Changed in Rust"]);
+    trail.ok(&["task", "create", "-p", "APP", "-t", "New work"]);
+    let old = trail.json(&["task", "show", "APP-1"]);
+    let target_file = trail
+        .dir
+        .join(SOURCE_PATH)
+        .join("APP")
+        .join(format!("{}.md", old["key"].as_str().unwrap()));
+    let bytes = fs::read(&target_file).unwrap();
+    let config = fs::read(trail.dir.join(".git/config")).unwrap();
+    let writer_state = trail.dir.join(".git/trail");
+    fs::remove_dir_all(&writer_state).unwrap();
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let objects = trail.git(&["count-objects", "-v"]);
+    let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+
+    let preview = trail.json(&preview_args);
+    let repeat = trail.json(&args);
+
+    assert_eq!(preview["skipped"], json!({"projects": 1, "tasks": 1}));
+    assert_eq!(repeat["skipped"], preview["skipped"]);
+    assert!(
+        trail
+            .ok(&args)
+            .contains("Skipped projects: 1. Skipped tasks: 1.")
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+    assert_eq!(trail.git(&["count-objects", "-v"]), objects);
+    assert_eq!(fs::read(trail.dir.join(".git/config")).unwrap(), config);
+    assert_eq!(fs::read(target_file).unwrap(), bytes);
+    assert!(!writer_state.exists());
+}
+
+#[test]
+fn overlapping_keys_do_not_make_a_different_source_commit_a_repeat() {
+    let trail = Trail::initialized();
+    let (repo, first) = source(&trail);
+    trail.ok(&import_args(&repo, &first));
+    let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
+    fs::write(
+        path,
+        LEGACY_TASK.replace("Confirm the shipped files.", "Different work."),
+    )
+    .unwrap();
+    let second = commit_source(&trail, &repo);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let objects = trail.git(&["count-objects", "-v"]);
+    let args = import_args(&repo, &second);
+    let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+
+    let preview = trail.run(&preview_args);
+    let publish = trail.run(&args);
+
+    assert_eq!(preview.code, 1);
+    assert_eq!(publish.code, 1);
+    assert_eq!(preview.stderr, publish.stderr);
+    assert!(
+        publish
+            .stderr
+            .starts_with("Error: This destination already has Trail data\n")
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+    assert_eq!(trail.git(&["count-objects", "-v"]), objects);
+}
+
+#[test]
+fn both_modes_refuse_duplicate_peer_entries_in_one_relation() {
+    let trail = Trail::initialized();
+    let (repo, _) = source(&trail);
+    let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
+    fs::write(path, with_fields(LEGACY_TASK, "related: [APP-1, APP-1]")).unwrap();
+    let commit = commit_source(&trail, &repo);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let args = import_args(&repo, &commit);
+    let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+
+    let preview = trail.run(&preview_args);
+    let publish = trail.run(&args);
+
+    assert_eq!(preview.code, 1);
+    assert_eq!(publish.code, 1);
+    assert_eq!(preview.stderr, publish.stderr);
+    assert!(
+        publish
+            .stderr
+            .starts_with("Error: The `related` list repeats task `APP-1`\n")
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
     assert!(!trail.dir.join(SOURCE_PATH).exists());
 }

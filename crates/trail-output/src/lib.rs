@@ -57,18 +57,23 @@ impl Format {
     }
 
     pub fn imported(self, report: &ImportReport, mode: ImportMode) -> Result<String, JsonError> {
-        let action = match mode {
-            ImportMode::Preview => "Would import",
-            ImportMode::Publish => "Imported",
+        let (action, skipped_projects, skipped_tasks) = if report.repeated {
+            ("Already imported", report.projects, report.tasks)
+        } else {
+            let action = match mode {
+                ImportMode::Preview => "Would import",
+                ImportMode::Publish => "Imported",
+            };
+            (action, 0, 0)
         };
         Ok(match self {
             Self::Text => format!(
-                "{action} {} projects, {} tasks, and {} identities from {}: {}\nParent links: {}. Relations: {} `blocked_by`, {} `depends_on`, {} `related`.",
+                "{action} from {}: {}\nProjects: {}. Tasks: {}. Identities: {}.\nParent links: {}. Relations: {} `blocked_by`, {} `depends_on`, {} `related`.\nSkipped projects: {skipped_projects}. Skipped tasks: {skipped_tasks}.",
+                report.commit,
+                report.path,
                 report.projects,
                 report.tasks,
                 report.identities,
-                report.commit,
-                report.path,
                 report.parent_links,
                 report.relations.blocked_by,
                 report.relations.depends_on,
@@ -85,6 +90,7 @@ impl Format {
                         "related": report.relations.related,
                     },
                 },
+                "skipped": {"projects": skipped_projects, "tasks": skipped_tasks},
                 "dry_run": matches!(mode, ImportMode::Preview),
             }))?,
         })

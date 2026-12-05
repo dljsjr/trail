@@ -66,6 +66,7 @@ pub struct ImportReport {
     pub identities: usize,
     pub parent_links: usize,
     pub relations: ImportRelations,
+    pub repeated: bool,
 }
 
 #[derive(Debug, Default)]
@@ -81,20 +82,28 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         source: &Snapshot,
         mode: ImportMode,
     ) -> Result<ImportReport, Error> {
+        check_source(source)?;
+        let mut staging = self.store.staging()?;
+        let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
+        if self.check_destination(source, &state)? {
+            return Ok(import_report(source, true));
+        }
         let time = now()?;
         match mode {
             ImportMode::Preview => {
-                let mut staging = self.store.staging()?;
-                let (_, report) = self.plan_legacy_import(source, &mut staging, time)?;
+                self.plan_legacy_import(source, &state, &mut staging, time)?;
                 staging.check()?;
-                Ok(report)
             }
             ImportMode::Publish => {
                 let lock = self
                     .store
                     .lock(|message| self.diagnostics.progress(message))?;
                 let mut txn = lock.txn()?;
-                let (author, report) = self.plan_legacy_import(source, txn.staging(), time)?;
+                let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
+                if self.check_destination(source, &state)? {
+                    return Ok(import_report(source, true));
+                }
+                let author = self.plan_legacy_import(source, &state, txn.staging(), time)?;
                 let receipt = author.commit(
                     txn,
                     &self.clone_config,
@@ -107,20 +116,18 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                 self.task_files
                     .write_import(&view)
                     .map_err(ImportError::FilesAfterPublish)?;
-                Ok(report)
             }
         }
+        Ok(import_report(source, false))
     }
 
-    fn plan_legacy_import(
-        &self,
-        source: &Snapshot,
-        staging: &mut Staging<'_>,
-        now: Timestamp,
-    ) -> Result<(Author, ImportReport), Error> {
-        let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
+    fn check_destination(&self, source: &Snapshot, state: &State) -> Result<bool, Error> {
         if !state.is_empty() {
-            return Err(ImportError::Nonempty.into());
+            return if same_import(source, state) {
+                Ok(true)
+            } else {
+                Err(ImportError::Nonempty.into())
+            };
         }
         if let Some(path) = self
             .task_files
@@ -129,29 +136,19 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         {
             return Err(ImportError::Occupied(path).into());
         }
-        if source.projects.is_empty() {
-            return Err(ImportError::Empty(source.root.clone()).into());
-        }
-        if let Some(moved) = source.moves.first() {
-            return Err(ImportError::Unsupported {
-                kind: "moved task keys",
-                path: moved.path.clone(),
-            }
-            .into());
-        }
-        for task in &source.tasks {
-            if task.archived {
-                return Err(ImportError::Unsupported {
-                    kind: "archived tasks",
-                    path: task.path.clone(),
-                }
-                .into());
-            }
-        }
+        Ok(false)
+    }
 
+    fn plan_legacy_import(
+        &self,
+        source: &Snapshot,
+        state: &State,
+        staging: &mut Staging<'_>,
+        time: Timestamp,
+    ) -> Result<Author, Error> {
         let schema = &self.schema;
-        let author = Author::load(&self.clone_config, schema, &state, staging, now)?;
-        let people = import_people(staging, schema, source, &author, now)?;
+        let author = Author::load(&self.clone_config, schema, state, staging, time)?;
+        let people = import_people(staging, schema, source, &author, time)?;
         let mut projects = BTreeMap::new();
         for project in &source.projects {
             let (create, time) = project_payload(project, source)?;
@@ -165,23 +162,93 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
             )?;
             projects.insert(project.key.as_str(), id.entity());
         }
-        let relations = stage_tasks(staging, schema, source, &projects, &people, author.id)?;
-        Ok((
-            author,
-            ImportReport {
-                commit: source.commit,
-                path: source.root.as_str().to_owned(),
-                projects: projects.len(),
-                tasks: source.tasks.len(),
-                identities: people.len(),
-                parent_links: source
-                    .tasks
-                    .iter()
-                    .filter(|task| task.parent.is_some())
-                    .count(),
-                relations,
-            },
-        ))
+        stage_tasks(staging, schema, source, &projects, &people, author.id)?;
+        Ok(author)
+    }
+}
+
+fn check_source(source: &Snapshot) -> Result<(), ImportError> {
+    if source.projects.is_empty() {
+        return Err(ImportError::Empty(source.root.clone()));
+    }
+    if let Some(moved) = source.moves.first() {
+        return Err(ImportError::Unsupported {
+            kind: "moved task keys",
+            path: moved.path.clone(),
+        });
+    }
+    if let Some(task) = source.tasks.iter().find(|task| task.archived) {
+        return Err(ImportError::Unsupported {
+            kind: "archived tasks",
+            path: task.path.clone(),
+        });
+    }
+    Ok(())
+}
+
+fn same_import(source: &Snapshot, state: &State) -> bool {
+    let mut projects: BTreeMap<_, _> = source
+        .projects
+        .iter()
+        .map(|project| (project.path.as_str(), false))
+        .collect();
+    for project in state.projects() {
+        if let Some(path) = imported_path(&project.log, source.commit)
+            && let Some(found) = projects.get_mut(path)
+            && std::mem::replace(found, true)
+        {
+            return false;
+        }
+    }
+    let mut tasks: BTreeMap<_, _> = source
+        .tasks
+        .iter()
+        .map(|task| (task.key.as_str(), (task.path.as_str(), false)))
+        .collect();
+    for task in state.tasks() {
+        for key in task.legacy_keys.iter().flatten() {
+            if let Some((path, found)) = tasks.get_mut(key.as_str()) {
+                let source_path = state
+                    .task(task.id)
+                    .and_then(|read| imported_path(&read.log, source.commit));
+                if std::mem::replace(found, true) || source_path != Some(*path) {
+                    return false;
+                }
+            }
+        }
+    }
+    projects.into_values().all(|found| found) && tasks.into_values().all(|(_, found)| found)
+}
+
+fn imported_path(log: &Log, commit: ObjectId) -> Option<&str> {
+    let provenance = log
+        .entries()
+        .first()?
+        .record()
+        .operation()
+        .origin()
+        .provenance()?;
+    (provenance.commit() == commit).then(|| provenance.path())
+}
+
+fn import_report(source: &Snapshot, repeated: bool) -> ImportReport {
+    let mut relations = ImportRelations::default();
+    let mut parent_links = 0;
+    for task in &source.tasks {
+        parent_links += usize::from(task.parent.is_some());
+        relations.blocked_by += task.blocked_by.len();
+        relations.depends_on += task.depends_on.len();
+        relations.related += task.related.len();
+    }
+    ImportReport {
+        commit: source.commit,
+        path: source.root.as_str().to_owned(),
+        projects: source.projects.len(),
+        tasks: source.tasks.len(),
+        identities: legacy_people(source).len(),
+        parent_links,
+        relations,
+        repeated,
     }
 }
 
@@ -194,7 +261,7 @@ fn stage_tasks(
     projects: &BTreeMap<&str, EntityId>,
     people: &BTreeMap<&str, EntityId>,
     author: EntityId,
-) -> Result<ImportRelations, Error> {
+) -> Result<(), Error> {
     let mut tasks = StagedTasks::new();
     for child in [false, true] {
         for task in source
@@ -225,9 +292,8 @@ fn stage_tasks(
             tasks.insert(task.key.as_str(), (log, time));
         }
     }
-    let mut counts = ImportRelations::default();
     for task in &source.tasks {
-        let assignments = relations(task, schema, &tasks, &mut counts)?;
+        let assignments = relations(task, schema, &tasks)?;
         if !assignments.is_empty() {
             let (log, time) = tasks
                 .get(task.key.as_str())
@@ -245,32 +311,19 @@ fn stage_tasks(
             )?;
         }
     }
-    Ok(counts)
+    Ok(())
 }
 
 fn relations(
     task: &Task,
     schema: &Schema,
     tasks: &StagedTasks<'_>,
-    counts: &mut ImportRelations,
 ) -> Result<Vec<Assignment>, Error> {
     let mut assignments = Vec::new();
-    for (relation, peers, count) in [
-        (
-            schema.blocker_relation(),
-            &task.blocked_by,
-            &mut counts.blocked_by,
-        ),
-        (
-            schema.dependency_relation(),
-            &task.depends_on,
-            &mut counts.depends_on,
-        ),
-        (
-            schema.related_relation(),
-            &task.related,
-            &mut counts.related,
-        ),
+    for (relation, peers) in [
+        (schema.blocker_relation(), &task.blocked_by),
+        (schema.dependency_relation(), &task.depends_on),
+        (schema.related_relation(), &task.related),
     ] {
         let mut seen = BTreeSet::new();
         for peer in peers {
@@ -295,7 +348,6 @@ fn relations(
                 },
                 present: true,
             });
-            *count += 1;
         }
     }
     Ok(assignments)
@@ -308,15 +360,7 @@ fn import_people<'a>(
     author: &Author,
     time: Timestamp,
 ) -> Result<BTreeMap<&'a str, EntityId>, Error> {
-    let names: BTreeSet<_> = source
-        .tasks
-        .iter()
-        .flat_map(|task| {
-            std::iter::once(task.reporter.as_str())
-                .chain(task.assignee.iter().map(|name| name.as_str()))
-        })
-        .collect();
-    names
+    legacy_people(source)
         .into_iter()
         .map(|name| {
             let create = Create {
@@ -337,6 +381,17 @@ fn import_people<'a>(
                 time,
             )?;
             Ok((name, id.entity()))
+        })
+        .collect()
+}
+
+fn legacy_people(source: &Snapshot) -> BTreeSet<&str> {
+    source
+        .tasks
+        .iter()
+        .flat_map(|task| {
+            std::iter::once(task.reporter.as_str())
+                .chain(task.assignee.iter().map(|name| name.as_str()))
         })
         .collect()
 }
