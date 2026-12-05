@@ -6,7 +6,7 @@ use trail_log::{Log, ObservedConflict};
 use trail_op::{EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{Schema, UNASSIGNED};
-use trail_store::{Locked, NewOperation, NewOrigin, RefObserver, Txn};
+use trail_store::{Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
 use crate::{Error, IdentityConfig, Session, TaskFiles, commit_meta, hand_edits, now, rules};
@@ -49,9 +49,9 @@ pub(crate) enum Change<'a> {
 }
 
 impl Change<'_> {
-    fn stage(
+    pub(crate) fn stage(
         self,
-        txn: &mut Txn<'_, '_>,
+        staging: &mut Staging<'_>,
         schema: &Schema,
         ty: EntityType,
         origin: NewOrigin,
@@ -87,11 +87,11 @@ impl Change<'_> {
                 resolves,
             })
             .collect();
-        let staged = txn.append(ty, previous.map(Log::entity), ops)?;
+        let staged = staging.append(ty, previous.map(Log::entity), ops)?;
         let log = validate(schema, ty, previous, staged)?;
         let entity = log.entity();
         schema
-            .check_references(&log, |kind, id| txn.contains(kind, id))
+            .check_references(&log, |kind, id| staging.contains(kind, id))
             .map_err(|source| Error::StagedLog { entity, source })?;
         Ok(log)
     }
@@ -127,19 +127,19 @@ fn validate(
         .map_err(|source| Error::StagedLog { entity, source })
 }
 
-struct Author {
-    id: EntityId,
+pub(crate) struct Author {
+    pub id: EntityId,
     name: String,
     email: String,
     created: bool,
 }
 
 impl Author {
-    fn load(
+    pub(crate) fn load(
         config: &impl IdentityConfig,
         schema: &Schema,
         state: &State,
-        txn: &mut Txn<'_, '_>,
+        staging: &mut Staging<'_>,
         ts: Timestamp,
     ) -> Result<Self, Error> {
         if let Some(id) = config.identity().map_err(Error::IdentityConfig)? {
@@ -160,7 +160,7 @@ impl Author {
         let user = config.user().map_err(Error::IdentityConfig)?;
         let id = Change::Create(user.create(), Vec::new())
             .stage(
-                txn,
+                staging,
                 schema,
                 EntityType::Identity,
                 NewOrigin::CreateIdentity,
@@ -175,19 +175,19 @@ impl Author {
         })
     }
 
-    fn commit(
+    pub(crate) fn commit(
         &self,
         txn: Txn<'_, '_>,
         config: &impl IdentityConfig,
         observer: &mut dyn RefObserver,
         ts: Timestamp,
         message: &str,
-    ) -> Result<(), Error> {
-        txn.commit(&commit_meta(&self.name, &self.email, ts, message), observer)?;
+    ) -> Result<Receipt, Error> {
+        let receipt = txn.commit(&commit_meta(&self.name, &self.email, ts, message), observer)?;
         if self.created {
             config.set_identity(self.id).map_err(Error::SaveIdentity)?;
         }
-        Ok(())
+        Ok(receipt)
     }
 }
 
@@ -224,12 +224,12 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         let ts = now()?;
         while !edits.is_empty() {
             let mut txn = self.lock.txn()?;
-            let author = Author::load(self.config, self.schema, &self.state, &mut txn, ts)?;
+            let author = Author::load(self.config, self.schema, &self.state, txn.staging(), ts)?;
             let origin = NewOrigin::ManualEdit(author.id);
             for (&id, assignments) in &edits.projects {
                 let read = self.state.project(id).ok_or(Error::Unlisted(id))?;
                 Change::Edit(read.into(), assignments.clone()).stage(
-                    &mut txn,
+                    txn.staging(),
                     self.schema,
                     EntityType::Project,
                     origin.clone(),
@@ -240,7 +240,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             for (&id, assignments) in &edits.tasks {
                 let read = self.state.task(id).ok_or(Error::Unlisted(id))?;
                 let log = Change::Edit(read.into(), assignments.clone()).stage(
-                    &mut txn,
+                    txn.staging(),
                     self.schema,
                     EntityType::Task,
                     origin.clone(),
@@ -304,15 +304,15 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let mut session = self.lock()?;
         let ts = now()?;
         let mut txn = session.lock.txn()?;
-        let load_author = |txn: &mut _, cached: Option<Author>| {
+        let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
             cached.map_or_else(
-                || Author::load(session.config, session.schema, &session.state, txn, ts),
+                || Author::load(session.config, session.schema, &session.state, staging, ts),
                 Ok,
             )
         };
         let mut cached = None;
         let command = prepare(&session.state, session.schema, &mut || {
-            let author = load_author(&mut txn, cached.take())?;
+            let author = load_author(txn.staging(), cached.take())?;
             let id = author.id;
             cached = Some(author);
             Ok(id)
@@ -322,9 +322,9 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         {
             return Ok((previous.log.entity(), session.state.view(session.schema)?));
         }
-        let author = load_author(&mut txn, cached)?;
+        let author = load_author(txn.staging(), cached)?;
         let log = command.change.stage(
-            &mut txn,
+            txn.staging(),
             session.schema,
             command.ty,
             NewOrigin::Command(author.id),
@@ -378,7 +378,7 @@ mod tests {
         let author = OpId::of(b"missing author").into();
 
         let result = change.stage(
-            &mut txn,
+            txn.staging(),
             &Schema::format_1(),
             EntityType::Project,
             NewOrigin::Command(author),
@@ -419,7 +419,7 @@ mod tests {
         );
 
         let result = change.stage(
-            &mut txn,
+            txn.staging(),
             &Schema::format_1(),
             EntityType::Project,
             NewOrigin::Command(OpId::of(b"author").into()),

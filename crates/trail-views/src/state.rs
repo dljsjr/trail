@@ -43,6 +43,10 @@ impl State {
         })
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.identities.is_empty() && self.projects.is_empty() && self.tasks.is_empty()
+    }
+
     pub fn identity(&self, id: EntityId) -> Option<&Read<Identity>> {
         self.identities.get(&id)
     }

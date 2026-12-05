@@ -125,9 +125,9 @@ impl<'store> Locked<'store> {
     }
 }
 
-impl Txn<'_, '_> {
-    pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
-        self.staging.contains(ty, entity)
+impl<'store> Txn<'_, 'store> {
+    pub fn staging(&mut self) -> &mut Staging<'store> {
+        &mut self.staging
     }
 
     pub fn append(
