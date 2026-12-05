@@ -426,4 +426,4 @@ if [ -n "${SPRINT5_TRAIL:-}" ]; then
   done
 fi
 unchanged "$src" "$work/source-before" 'Legacy source'
-printf 'legacy import acceptance: ok\n'
+printf 'import-legacy acceptance: ok\n'

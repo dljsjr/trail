@@ -39,6 +39,11 @@ fn synced_workflow_violations_stay_visible_until_repaired() {
     assert_script_passes("workflow-after-sync");
 }
 
+#[test]
+fn legacy_snapshot_import_preserves_old_keys_and_data() {
+    assert_script_passes("import-legacy");
+}
+
 fn assert_script_passes(name: &str) {
     let fixture = Fixture::new();
     for tool in ["git", "jj", "jq"] {
@@ -50,6 +55,8 @@ fn assert_script_passes(name: &str) {
         .command("sh", fixture.root())
         .arg(script)
         .env("TRAIL", env!("CARGO_BIN_EXE_trail"))
+        .env_remove("LEGACY_TRAIL")
+        .env_remove("SPRINT5_TRAIL")
         .output()
         .unwrap();
 
