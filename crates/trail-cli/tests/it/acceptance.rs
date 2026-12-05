@@ -34,6 +34,11 @@ fn daily_work_checks_relations_and_completion() {
     assert_script_passes("daily-work");
 }
 
+#[test]
+fn synced_workflow_violations_stay_visible_until_repaired() {
+    assert_script_passes("workflow-after-sync");
+}
+
 fn assert_script_passes(name: &str) {
     let fixture = Fixture::new();
     for tool in ["git", "jj", "jq"] {

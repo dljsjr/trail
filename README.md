@@ -148,9 +148,15 @@ An open blocker prevents review and completion as `DONE`. It does not prevent cl
 
 Every command takes `-f json`, which is also the easiest form for an agent to read. A value that doesn't exist has no key, and lists are always present, even when empty.
 
+### Repair a workflow conflict
+
+Two clones can each make a valid change that breaks a rule when combined. For example, one clone closes a parent while another creates an open subtask. Sync keeps both changes. `trail task show` and the Markdown files for both tasks explain the problem. Reopen the parent or finish the subtask to clear the rule conflict. Deleting the generated comment does not change the task. An existing violation does not prevent repairs or unrelated edits.
+
+`trail task show -f json` reports these violations in `rule_conflicts`. They are separate from conflicts over field values and do not add anything to task history.
+
 ## Limits
 
-- Local changes cannot introduce a new workflow violation. An existing violation does not prevent repairs or unrelated edits. Two clones can each make a valid change that breaks a rule when combined. For example, one clone can close a parent while another adds an open subtask. Sync preserves both changes but does not flag the broken rule. Tasks cannot move between projects, and projects cannot be renamed.
+- Tasks cannot move between projects, and projects cannot be renamed.
 - Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
 - There is no web or terminal board. The task files and `-f json` are the interfaces.
 
