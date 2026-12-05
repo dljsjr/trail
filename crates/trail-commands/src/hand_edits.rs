@@ -23,6 +23,8 @@ pub enum FileRefusal {
     Page(#[from] trail_file_format::Error),
     #[error(transparent)]
     Edit(#[from] trail_hand_edits::EditRefusal),
+    #[error(transparent)]
+    Rule(#[from] crate::RuleRefusal),
     #[error("Trail doesn't have a record of what this file showed before the edit")]
     MissingBase,
     #[error("The file's task or project no longer exists")]
@@ -154,7 +156,14 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
             };
             checked.push(CheckedFile { file, refusal });
         }
-        self.import(edits)?;
+        let mut refused = self.import(edits)?;
+        for file in &mut checked {
+            if file.refusal.is_none()
+                && let Some(reason) = refused.remove(&file.file.entity)
+            {
+                file.refusal = Some(reason.into());
+            }
+        }
         let rejected = self
             .task_files
             .write(&self.state.view()?, checked)

@@ -211,41 +211,54 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
         Ok(view)
     }
 
-    pub fn import(&mut self, edits: crate::hand_edits::Edits) -> Result<(), Error> {
+    pub fn import(
+        &mut self,
+        mut edits: crate::hand_edits::Edits,
+    ) -> Result<BTreeMap<EntityId, crate::RuleRefusal>, Error> {
+        let mut refused = BTreeMap::new();
         if edits.is_empty() {
-            return Ok(());
+            return Ok(refused);
         }
         let ts = now()?;
-        let mut txn = self.lock.txn()?;
-        let author = Author::load(self.config, self.schema, &self.state, &mut txn, ts)?;
-        let projects = edits.projects.into_iter().map(|(id, edits)| {
-            let read = self.state.project(id).ok_or(Error::Unlisted(id))?;
-            Ok::<_, Error>(Change::Edit(read.into(), edits))
-        });
-        let tasks = edits.tasks.into_iter().map(|(id, edits)| {
-            let read = self.state.task(id).ok_or(Error::Unlisted(id))?;
-            Ok::<_, Error>(Change::Edit(read.into(), edits))
-        });
-        for (ty, changes) in [
-            (
-                EntityType::Project,
-                projects.collect::<Result<Vec<_>, _>>()?,
-            ),
-            (EntityType::Task, tasks.collect::<Result<Vec<_>, _>>()?),
-        ] {
-            for change in changes {
-                change.stage(
+        while !edits.is_empty() {
+            let mut txn = self.lock.txn()?;
+            let author = Author::load(self.config, self.schema, &self.state, &mut txn, ts)?;
+            let origin = NewOrigin::ManualEdit(author.id);
+            for (&id, assignments) in &edits.projects {
+                let read = self.state.project(id).ok_or(Error::Unlisted(id))?;
+                Change::Edit(read.into(), assignments.clone()).stage(
                     &mut txn,
                     self.schema,
-                    ty,
-                    NewOrigin::ManualEdit(author.id),
+                    EntityType::Project,
+                    origin,
                     ts,
                 )?;
             }
+            let mut staged = BTreeMap::new();
+            for (&id, assignments) in &edits.tasks {
+                let read = self.state.task(id).ok_or(Error::Unlisted(id))?;
+                let log = Change::Edit(read.into(), assignments.clone()).stage(
+                    &mut txn,
+                    self.schema,
+                    EntityType::Task,
+                    origin,
+                    ts,
+                )?;
+                staged.insert(id, Task::from_log(self.schema, &log)?);
+            }
+            let rejected = rules::introduced(self.schema, &self.state, &staged)?;
+            if rejected.is_empty() {
+                author.commit(txn, self.config, self.observer, ts, "Import hand edits")?;
+                self.state = State::read(self.store, self.schema)?;
+                break;
+            }
+            // Dropping one file can undo a change that kept another file valid.
+            for (id, reason) in rejected {
+                edits.tasks.remove(&id).ok_or(Error::Unlisted(id))?;
+                refused.insert(id, reason);
+            }
         }
-        author.commit(txn, self.config, self.observer, ts, "Import hand edits")?;
-        self.state = State::read(self.store, self.schema)?;
-        Ok(())
+        Ok(refused)
     }
 }
 

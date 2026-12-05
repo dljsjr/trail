@@ -38,6 +38,7 @@ pub fn advice(error: &Error) -> Option<Advice> {
 /// The advice for why an edit to a task file can't be imported.
 pub fn rejection_advice(reason: &FileRefusal) -> Option<String> {
     match reason {
+        FileRefusal::Rule(error) => Some(error.repair()),
         FileRefusal::Page(trail_file_format::Error::NoValue { list: true, .. }) => {
             Some("To remove these relations, delete the line or write `[]`.".to_owned())
         }
