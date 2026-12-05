@@ -14,7 +14,7 @@ use trail_store::{NewOrigin, Staging};
 use trail_views::{State, StoreView};
 
 use crate::{
-    BoxError, Error, IdentityConfig, Session, TaskFilesError, now,
+    Error, IdentityConfig, Session, TaskFilesError, now,
     write::{Author, Change},
 };
 
@@ -48,8 +48,6 @@ pub enum ImportError {
     Mapping(SourcePath),
     #[error("Saved the import, but couldn't write its task files")]
     FilesAfterPublish(#[source] TaskFilesError),
-    #[error("Saved the import, but couldn't save its local identity")]
-    IdentityAfterPublish(#[source] BoxError),
 }
 
 #[derive(Debug)]
@@ -81,20 +79,13 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                     .lock(|message| self.diagnostics.progress(message))?;
                 let mut txn = lock.txn()?;
                 let (author, report) = self.plan_legacy_import(source, txn.staging(), time)?;
-                let receipt = author
-                    .commit(
-                        txn,
-                        &self.clone_config,
-                        self.observer.as_mut(),
-                        time,
-                        "Import legacy tasks",
-                    )
-                    .map_err(|error| match error {
-                        Error::SaveIdentity(source) => {
-                            ImportError::IdentityAfterPublish(source).into()
-                        }
-                        error => error,
-                    })?;
+                let receipt = author.commit(
+                    txn,
+                    &self.clone_config,
+                    self.observer.as_mut(),
+                    time,
+                    "Import legacy tasks",
+                )?;
                 let view =
                     State::read_at(&self.store, &self.schema, receipt.new)?.view(&self.schema)?;
                 self.task_files

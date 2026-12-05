@@ -215,9 +215,9 @@ fn failure_to_save_the_local_identity_does_not_hide_a_published_import() {
 
     assert_eq!(result.code, 1, "{}", result.stderr);
     assert!(
-        result
-            .stderr
-            .starts_with("Error: Saved the import, but couldn't save its local identity\n"),
+        result.stderr.starts_with(
+            "Error: Saved your change, but couldn't save the Git setting `trail.identity`\n"
+        ),
         "{}",
         result.stderr
     );

@@ -64,7 +64,7 @@ pub enum Error {
     MissingIdentity(EntityId),
     #[error("Git setting `trail.identity` can't name the reserved `UNASSIGNED` identity")]
     ReservedAuthor,
-    #[error("Couldn't save your new identity in Git setting `trail.identity`")]
+    #[error("Saved your change, but couldn't save the Git setting `trail.identity`")]
     SaveIdentity(#[source] BoxError),
     #[error("Couldn't read the system clock")]
     Time(#[from] std::time::SystemTimeError),

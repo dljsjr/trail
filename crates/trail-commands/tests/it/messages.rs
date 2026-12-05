@@ -36,7 +36,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         ),
         (
             Error::SaveIdentity("bad".into()),
-            "Couldn't save your new identity in Git setting `trail.identity`".to_owned(),
+            "Saved your change, but couldn't save the Git setting `trail.identity`".to_owned(),
         ),
         (
             Error::Time(clock),

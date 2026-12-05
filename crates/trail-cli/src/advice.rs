@@ -130,9 +130,6 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         trail_commands::Error::Import(ImportError::FilesAfterPublish(_)) => {
             hint("Resolve the problem with the task files before running another Trail command.")
         }
-        trail_commands::Error::Import(ImportError::IdentityAfterPublish(_)) => {
-            hint("Resolve the Git configuration problem before making another change.")
-        }
         trail_commands::Error::ProjectNotFound(_) => {
             hint("Run `trail project list` to see the projects.")
         }
@@ -160,7 +157,7 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
             "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",
         ),
         trail_commands::Error::SaveIdentity(_) => {
-            hint("Your change wasn't made. Run the command again once this is fixed.")
+            hint("Resolve the Git configuration problem before making another change.")
         }
         trail_commands::Error::Task(error) => task(error),
         trail_commands::Error::Rule(error) => hint(error.repair()),
@@ -374,12 +371,12 @@ mod tests {
     }
 
     #[test]
-    fn an_identity_that_could_not_be_saved_says_the_change_was_not_made() {
+    fn an_identity_save_failure_advises_fixing_the_configuration() {
         let given = session(trail_commands::Error::SaveIdentity("bad".into()));
 
         assert_eq!(
             given,
-            hint("Your change wasn't made. Run the command again once this is fixed.")
+            hint("Resolve the Git configuration problem before making another change.")
         );
     }
 
