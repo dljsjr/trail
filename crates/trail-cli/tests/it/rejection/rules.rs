@@ -7,6 +7,8 @@ use crate::Trail;
 
 use super::{history_length, new_task, replace, repository, saved_copies};
 
+mod merged;
+
 fn task_file(trail: &Trail, key: &str) -> PathBuf {
     trail.dir.join(format!(".trail/tasks/APP/{key}.md"))
 }
@@ -254,7 +256,7 @@ fn reopening_a_blocker_of_a_task_in_review_is_refused() {
     assert_eq!(
         refused.stderr,
         format!(
-            "Error: Task `{blocker}` can't be open while it blocks `{task}`\nHint: Reopen `{task}` or remove the blocker link first.\n"
+            "Error: Task `{blocker}` can't be open while it blocks `{task}`\nHint: Move `{task}` back to `IN PROGRESS` or remove the blocker link first.\n"
         )
     );
     assert_eq!(trail.json(&["task", "history", &blocker]), before);

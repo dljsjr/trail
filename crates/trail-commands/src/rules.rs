@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_entity::Task;
 use trail_id::EntityId;
 use trail_payload::RelationType;
-use trail_schema::Schema;
+use trail_schema::{Schema, TaskStatus};
 use trail_views::State;
 
 use crate::Error;
@@ -19,7 +19,11 @@ pub enum RuleRefusal {
     #[error("Task `{task}` has an open blocker, `{blocker}`")]
     OpenBlocker { task: String, blocker: String },
     #[error("Task `{blocker}` can't be open while it blocks `{task}`")]
-    ReopenedBlocker { task: String, blocker: String },
+    ReopenedBlocker {
+        task: String,
+        blocker: String,
+        resume_status: TaskStatus,
+    },
     #[error("Adding `{relation}` from `{task}` to `{peer}` would make a cycle")]
     Cycle {
         task: String,
@@ -38,8 +42,15 @@ impl RuleRefusal {
             Self::OpenBlocker { blocker, .. } => {
                 format!("Complete `{blocker}` first or remove the blocker link.")
             }
-            Self::ReopenedBlocker { task, .. } => {
-                format!("Reopen `{task}` or remove the blocker link first.")
+            Self::ReopenedBlocker {
+                task,
+                resume_status,
+                ..
+            } => {
+                format!(
+                    "Move `{task}` back to `{}` or remove the blocker link first.",
+                    resume_status.as_str()
+                )
             }
             Self::Cycle { relation, .. } => {
                 format!("Remove a `{relation}` link in the cycle or leave out this link.")
@@ -76,7 +87,11 @@ enum Violation {
 }
 
 impl Violation {
-    fn refusal(self, keys: &BTreeMap<EntityId, String>) -> Result<RuleRefusal, Error> {
+    fn refusal(
+        self,
+        schema: &Schema,
+        keys: &BTreeMap<EntityId, String>,
+    ) -> Result<RuleRefusal, Error> {
         let key = |id| keys.get(&id).cloned().ok_or(Error::Unlisted(id));
         Ok(match self {
             Self::OpenSubtask { parent, subtask } => RuleRefusal::OpenSubtask {
@@ -97,6 +112,7 @@ impl Violation {
             Self::ReopenedBlocker { task, blocker } => RuleRefusal::ReopenedBlocker {
                 task: key(task)?,
                 blocker: key(blocker)?,
+                resume_status: schema.pickup_status().clone(),
             },
             Self::Cycle {
                 task,
@@ -134,7 +150,7 @@ pub(crate) fn introduced(
     let keys = before.task_keys()?;
     violations
         .into_iter()
-        .map(|(id, violation)| Ok((id, violation.refusal(&keys)?)))
+        .map(|(id, violation)| Ok((id, violation.refusal(schema, &keys)?)))
         .collect()
 }
 
