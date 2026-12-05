@@ -39,6 +39,7 @@ fn the_explicit_commit_keeps_a_task_path_that_head_removed() {
 
     assert_eq!(snapshot.commit, source);
     assert_eq!(snapshot.root.as_str(), ".trail/tasks");
+    assert_eq!(snapshot.tasks.first().unwrap().title.as_str(), "First");
 }
 
 #[test]

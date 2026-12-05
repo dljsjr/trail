@@ -23,7 +23,11 @@ pub struct ProjectMetadata {
     pub body: Body,
 }
 
-pub(crate) fn parse(bytes: &[u8], key: &ProjectKey) -> Result<ProjectMetadata, DataError> {
+pub(crate) fn parse(
+    schema: &Schema,
+    bytes: &[u8],
+    key: &ProjectKey,
+) -> Result<ProjectMetadata, DataError> {
     let text = std::str::from_utf8(bytes)?.replace("\r\n", "\n");
     let (yaml, markdown) = sections(&text)?;
     let mut name = None;
@@ -32,7 +36,6 @@ pub(crate) fn parse(bytes: &[u8], key: &ProjectKey) -> Result<ProjectMetadata, D
     let mut status = None;
     let mut created_at = None;
     let mut file_key = None;
-    let schema = Schema::format_1();
     for entry in trail_yaml::read_mapping(yaml)? {
         match entry.key.as_str() {
             "key" => file_key = Some(required_text(&entry.value, "key")?.to_owned()),

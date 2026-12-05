@@ -61,8 +61,14 @@ pub enum DataError {
     Utf8(#[from] std::str::Utf8Error),
     #[error("The file needs a frontmatter block between `---` lines")]
     Frontmatter,
-    #[error("The frontmatter isn't valid for legacy task data")]
-    Yaml(#[source] Box<serde_saphyr::Error>),
+    #[error("The task frontmatter isn't valid YAML")]
+    TaskYaml(#[source] Box<serde_saphyr::granit_parser::ScanError>),
+    #[error("The task frontmatter must map plain field names to text or lists of text")]
+    YamlShape,
+    #[error("The task frontmatter has a duplicate field: `{}`", .0.escape_debug())]
+    DuplicateField(String),
+    #[error("The task frontmatter doesn't match the legacy fields")]
+    TaskFields(#[source] serde_json::Error),
     #[error("The project frontmatter isn't valid YAML")]
     ProjectYaml(#[from] trail_yaml::Error),
     #[error("Unsupported frontmatter field: `{}`", .0.escape_debug())]
@@ -114,6 +120,7 @@ pub(crate) fn sections(text: &str) -> Result<(&str, &str), DataError> {
 }
 
 pub(crate) fn parse(
+    schema: &Schema,
     bytes: &[u8],
     path: SourcePath,
     key: LegacyKey,
@@ -123,15 +130,7 @@ pub(crate) fn parse(
 ) -> Result<Task, DataError> {
     let text = std::str::from_utf8(bytes)?.replace("\r\n", "\n");
     let (yaml, markdown) = sections(&text)?;
-    let options = serde_saphyr::options! {
-        null_as_string: true,
-        duplicate_keys: serde_saphyr::DuplicateKeyPolicy::Error,
-        merge_keys: serde_saphyr::MergeKeyPolicy::Error,
-        with_snippet: false,
-    };
-    let fields: Fields = serde_saphyr::from_str_with_options(yaml, options)
-        .map_err(|error| DataError::Yaml(Box::new(error)))?;
-    let schema = Schema::format_1();
+    let fields: Fields = crate::failsafe::read(yaml)?;
     let title: Title = title_or_person(&fields.title, "title")?;
     let status = field(schema.stored_task_status(&fields.status), "status")?;
     let kind = field(schema.stored_task_kind(&fields.kind), "kind")?;
@@ -147,7 +146,7 @@ pub(crate) fn parse(
         .as_str()
         .strip_prefix(project.as_str())
         .is_some_and(|tail| tail.starts_with('-'))
-        || (kind.as_str() == "SUBTASK") != parent.is_some()
+        || schema.is_subtask(&kind) != parent.is_some()
         || parent.as_ref() == Some(&key)
     {
         return Err(DataError::Placement);
@@ -199,6 +198,12 @@ fn description(markdown: &str) -> Result<&str, DataError> {
         if !lines.peek().is_some_and(|line| activity_date(line)) {
             continue;
         }
+        if let Some(fence) = open_fence(&markdown[..body]) {
+            if tail.lines().any(|line| fence.closes(line)) {
+                continue;
+            }
+            return Err(DataError::AmbiguousActivity);
+        }
         while let Some(heading) = lines.next() {
             if !activity_date(heading) || !lines.next().is_some_and(activity_field) {
                 return Err(DataError::AmbiguousActivity);
@@ -210,6 +215,45 @@ fn description(markdown: &str) -> Result<&str, DataError> {
         return Ok(&markdown[..body]);
     }
     Ok(markdown)
+}
+
+struct Fence {
+    marker: u8,
+    count: usize,
+}
+
+impl Fence {
+    fn closes(&self, line: &str) -> bool {
+        fence_line(line).is_some_and(|(fence, tail)| {
+            self.marker == fence.marker && self.count <= fence.count && tail.trim().is_empty()
+        })
+    }
+}
+
+fn fence_line(line: &str) -> Option<(Fence, &str)> {
+    let content = line.trim_start_matches(' ');
+    let marker = *content.as_bytes().first()?;
+    if line.len() - content.len() > 3 || !matches!(marker, b'`' | b'~') {
+        return None;
+    }
+    let count = content.bytes().take_while(|&byte| byte == marker).count();
+    (count >= 3).then(|| (Fence { marker, count }, &content[count..]))
+}
+
+fn open_fence(markdown: &str) -> Option<Fence> {
+    let mut open: Option<Fence> = None;
+    for line in markdown.lines() {
+        if let Some(fence) = &open {
+            if fence.closes(line) {
+                open = None;
+            }
+        } else if let Some((fence, tail)) = fence_line(line)
+            && (fence.marker != b'`' || !tail.contains('`'))
+        {
+            open = Some(fence);
+        }
+    }
+    open
 }
 
 fn activity_date(line: &str) -> bool {
@@ -232,7 +276,15 @@ fn title_or_person<T: std::str::FromStr>(value: &str, name: &'static str) -> Res
 }
 
 fn utc_millis(text: &str, name: &'static str) -> Result<Timestamp, DataError> {
-    if text.len() != 24 || !text.ends_with('Z') || text.as_bytes().get(19) != Some(&b'.') {
+    if text.len() != 24
+        || !text.ends_with('Z')
+        || text.as_bytes().get(10) != Some(&b'T')
+        || text.as_bytes().get(19) != Some(&b'.')
+        || text
+            .as_bytes()
+            .get(17)
+            .is_none_or(|&digit| !(b'0'..=b'5').contains(&digit))
+    {
         return Err(DataError::Field(name));
     }
     text.parse().map_err(|_| DataError::Field(name))
@@ -244,4 +296,82 @@ fn keys(values: &[String]) -> Result<Vec<LegacyKey>, DataError> {
 
 fn field<T: Clone>(value: Option<&T>, name: &'static str) -> Result<T, DataError> {
     value.cloned().ok_or(DataError::Field(name))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn read_with(fields: &str) -> Result<Task, DataError> {
+        let text = include_str!("../tests/it/task.md")
+            .replacen("updated_at:", &format!("{fields}updated_at:"), 1)
+            .replace("assignee: UNASSIGNED", "assignee: 123")
+            .replace("reporter: USER", "reporter: null");
+        parse(
+            &Schema::format_1(),
+            text.as_bytes(),
+            SourcePath("APP/APP-1.md".into()),
+            LegacyKey::parse("APP-1").unwrap(),
+            "APP".parse().unwrap(),
+            None,
+            false,
+        )
+    }
+
+    #[test]
+    fn explicit_null_or_quoted_blank_is_not_an_empty_legacy_list_or_resolution() {
+        for extra in [
+            "related: null\n",
+            "related: \"\"\n",
+            "related: ~\n",
+            "resolution: null\n",
+            "resolution:\n",
+        ] {
+            assert!(read_with(extra).is_err(), "accepted {extra:?}");
+        }
+    }
+
+    #[test]
+    fn duplicate_and_unknown_fields_are_refused() {
+        assert!(
+            matches!(read_with("priority: HIGH\n"), Err(DataError::DuplicateField(key)) if key == "priority")
+        );
+        assert!(matches!(
+            read_with("extra: something\n"),
+            Err(DataError::TaskFields(_))
+        ));
+    }
+
+    #[test]
+    fn task_timestamps_require_the_legacy_utc_separator() {
+        assert!(utc_millis("2026-03-24 12:00:00.000Z", "created_at").is_err());
+    }
+
+    #[test]
+    fn activity_like_text_in_a_fence_is_not_stripped() {
+        let example =
+            "````markdown\n\n---\n\n# Activity Log\n\n## 2026-03-24\n\n- **Status**: Done\n";
+        assert!(matches!(
+            description(example),
+            Err(DataError::AmbiguousActivity)
+        ));
+        let closed = format!("{example}````\n");
+        assert_eq!(description(&closed).unwrap(), closed);
+    }
+
+    #[test]
+    fn failsafe_text_and_empty_flow_and_block_lists_keep_their_meanings() {
+        let task = read_with(
+            "depends_on:\nblocked_by: [APP-2]\nrelated:\n  - APP-3\nresolution: UNRESOLVED\n",
+        )
+        .unwrap();
+        assert_eq!(task.assignee.unwrap().as_str(), "123");
+        assert_eq!(task.reporter.as_str(), "null");
+        assert!(task.resolution.is_none());
+        assert!(task.depends_on.is_empty());
+        assert_eq!(task.blocked_by.first().unwrap().as_str(), "APP-2");
+        assert_eq!(task.related.first().unwrap().as_str(), "APP-3");
+    }
 }

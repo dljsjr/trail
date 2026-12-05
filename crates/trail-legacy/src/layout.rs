@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use trail_backend_gix::{BLOB_MODE, Git, TREE_MODE};
 use trail_keys::ProjectKey;
 use trail_object_id::ObjectId;
+use trail_schema::Schema;
 
 use crate::{DataError, Error, LegacyKey, Project, SourcePath, Task, project, task};
 
@@ -24,6 +25,7 @@ pub(crate) fn scan(git: &Git, tree: ObjectId, root: &SourcePath) -> Result<Catal
     let mut scanner = Scanner {
         git,
         catalog: Catalog::default(),
+        schema: Schema::format_1(),
     };
     for directory in git.tree(tree)? {
         let name = child_name(root, &directory.name)?;
@@ -50,6 +52,7 @@ pub(crate) fn scan(git: &Git, tree: ObjectId, root: &SourcePath) -> Result<Catal
 struct Scanner<'a> {
     git: &'a Git,
     catalog: Catalog,
+    schema: Schema,
 }
 
 impl Scanner<'_> {
@@ -73,11 +76,12 @@ impl Scanner<'_> {
                     self.folder(entry.id, &file, project, Some(&parent), archived)?;
                 }
                 (mode, "PROJECT.md") if regular(mode) && !archived && parent.is_none() => {
-                    let metadata = project::parse(&self.git.blob(entry.id)?, &project.key)
-                        .map_err(|source| Error::Data {
-                            path: file.clone(),
-                            source,
-                        })?;
+                    let metadata =
+                        project::parse(&self.schema, &self.git.blob(entry.id)?, &project.key)
+                            .map_err(|source| Error::Data {
+                                path: file.clone(),
+                                source,
+                            })?;
                     project.path = file;
                     project.metadata = Some(metadata);
                 }
@@ -109,6 +113,7 @@ impl Scanner<'_> {
                     let key = project_task_key(base, &project.key, &file)?;
                     let bytes = self.git.blob(entry.id)?;
                     let task = task::parse(
+                        &self.schema,
                         &bytes,
                         file.clone(),
                         key,

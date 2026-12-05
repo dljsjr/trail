@@ -2278,6 +2278,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde-saphyr",
+ "serde_json",
  "thiserror",
  "trail-backend-gix",
  "trail-jcs",

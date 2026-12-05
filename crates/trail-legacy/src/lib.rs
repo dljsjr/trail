@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use trail_backend_gix::{Git, TREE_MODE};
 use trail_object_id::ObjectId;
 
+mod failsafe;
 mod layout;
 mod project;
 mod task;
