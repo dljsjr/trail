@@ -27,6 +27,8 @@ pub struct TaskFile {
     pub relations: Vec<(RelationType, Vec<String>)>,
     pub body: String,
     pub conflicts: Vec<ConflictBlock>,
+    /// Generated descriptions of active rules, not editable frontmatter values.
+    pub rule_notes: Vec<String>,
 }
 
 impl TaskFile {
@@ -51,7 +53,7 @@ impl TaskFile {
                     (Slot::Relation(key), key, Written::List(peers.clone()))
                 }),
         );
-        write_file(lines, &self.body, &self.conflicts, ty)
+        write_file(lines, &self.body, &self.conflicts, &self.rule_notes, ty)
     }
 }
 
@@ -69,7 +71,7 @@ impl ProjectFile {
         let ty = EntityType::Project;
         let mut lines: Vec<_> = field_lines(&self.fields, ty).collect();
         lines.extend(times(self.created_at, self.updated_at, ty));
-        write_file(lines, &self.body, &self.conflicts, ty)
+        write_file(lines, &self.body, &self.conflicts, &[], ty)
     }
 }
 
@@ -127,6 +129,7 @@ fn write_file(
     lines: Vec<Keyed<'_>>,
     body: &str,
     conflicts: &[ConflictBlock],
+    rule_notes: &[String],
     ty: EntityType,
 ) -> Result<String, Error> {
     let mut items = BTreeMap::new();
@@ -164,6 +167,18 @@ fn write_file(
                 }
             }
             Item::Block(block) => text.push_str(&write_block(block)?),
+        }
+    }
+    if !rule_notes.is_empty() {
+        text.push_str("# Rule conflicts (generated):\n");
+        for line in rule_notes
+            .iter()
+            .flat_map(|note| note.split_terminator(['\r', '\n']))
+            .filter(|line| !line.is_empty())
+        {
+            text.push_str("# ");
+            text.push_str(line);
+            text.push('\n');
         }
     }
     text.push_str("---\n");

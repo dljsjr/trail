@@ -37,6 +37,11 @@ pub fn task_file(task: &TaskView) -> TaskFile {
             .collect(),
         body: task.body.clone(),
         conflicts: task.conflicts.iter().map(conflict_block).collect(),
+        rule_notes: task
+            .rule_conflicts
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
     }
 }
 

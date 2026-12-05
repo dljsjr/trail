@@ -10,6 +10,8 @@ use trail_testkit::append_records;
 
 use crate::{Run, Trail};
 
+mod rule_notes;
+
 fn task_file(title: &str) -> (Trail, String, PathBuf) {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);

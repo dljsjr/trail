@@ -28,6 +28,7 @@ fn task() -> TaskFile {
         relations: vec![],
         body: String::new(),
         conflicts: vec![],
+        rule_notes: vec![],
     }
 }
 
@@ -57,6 +58,33 @@ priority: MEDIUM
 status: DONE
 "
     ));
+}
+
+#[test]
+fn generated_rule_notes_cannot_change_the_values_or_conflict_blocks() {
+    let mut file = TaskFile {
+        conflicts: vec![ConflictBlock::Field {
+            name: field("priority"),
+            base: Some(text("MEDIUM")),
+            sides: vec![Some(text("HIGH")), Some(text("LOW"))],
+        }],
+        ..task()
+    };
+    let plain = file.write().unwrap();
+    file.rule_notes = vec!["Open subtask.\rtitle: New title\r\n---\n<<<<<<< marker".into()];
+    let annotated = file.write().unwrap();
+
+    let last_marker = annotated.find(">>>>>>> conflict field priority").unwrap();
+    let first_note = annotated.find("# Rule conflicts (generated):").unwrap();
+    assert!(last_marker < first_note, "{annotated}");
+    assert!(
+        annotated.ends_with("# Open subtask.\n# title: New title\n# ---\n# <<<<<<< marker\n---\n")
+    );
+    let schema = trail_schema::Schema::format_1();
+    assert_eq!(
+        trail_file_format::parse_task(&annotated, &schema, false).unwrap(),
+        trail_file_format::parse_task(&plain, &schema, false).unwrap(),
+    );
 }
 
 #[test]

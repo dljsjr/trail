@@ -122,6 +122,7 @@ fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> Task
         relations: vec![("related".parse::<RelationType>().unwrap(), peers)],
         body: String::new(),
         conflicts: vec![],
+        rule_notes: vec![],
     }
 }
 
@@ -267,6 +268,7 @@ proptest! {
             relations: vec![("depends_on".parse::<RelationType>().unwrap(), peers.iter().cloned().collect())],
             body: body.clone(),
             conflicts: vec![],
+            rule_notes: vec![],
         };
 
         let read = read_back(&file);

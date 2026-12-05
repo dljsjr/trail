@@ -84,6 +84,7 @@ impl TaskFiles for BodyBlock {
                 updated_at: task.updated_at,
                 relations: vec![],
                 body: String::new(),
+                rule_notes: vec![],
                 conflicts: vec![trail_file_format::ConflictBlock::Body {
                     base: "Base".into(),
                     sides: vec!["One".into(), "Two".into()],
