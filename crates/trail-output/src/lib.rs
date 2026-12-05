@@ -63,14 +63,27 @@ impl Format {
         };
         Ok(match self {
             Self::Text => format!(
-                "{action} {} projects, {} tasks, and {} identities from {}: {}",
-                report.projects, report.tasks, report.identities, report.commit, report.path,
+                "{action} {} projects, {} tasks, and {} identities from {}: {}\nParent links: {}. Relations: {} `blocked_by`, {} `depends_on`, {} `related`.",
+                report.projects,
+                report.tasks,
+                report.identities,
+                report.commit,
+                report.path,
+                report.parent_links,
+                report.relations.blocked_by,
+                report.relations.depends_on,
+                report.relations.related,
             ),
             Self::Json => write(&serde_json::json!({
                 "source": {"commit": report.commit.to_string(), "path": report.path},
                 "counts": {
                     "projects": report.projects, "tasks": report.tasks, "identities": report.identities,
-                    "parent_links": 0, "relations": {"blocked_by": 0, "depends_on": 0, "related": 0},
+                    "parent_links": report.parent_links,
+                    "relations": {
+                        "blocked_by": report.relations.blocked_by,
+                        "depends_on": report.relations.depends_on,
+                        "related": report.relations.related,
+                    },
                 },
                 "dry_run": matches!(mode, ImportMode::Preview),
             }))?,

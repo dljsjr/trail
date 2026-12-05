@@ -33,13 +33,19 @@ fn source(trail: &Trail) -> (PathBuf, String) {
     fs::create_dir_all(&project).unwrap();
     // The legacy writer uses a task file and directory even without PROJECT.md.
     fs::write(project.join("APP-1.md"), LEGACY_TASK).unwrap();
-    trail.fixture.git(&repo, &["add", "--", SOURCE_PATH]);
-    trail.fixture.git(&repo, &["commit", "-m", "Snapshot"]);
-    let commit = trail.fixture.git(&repo, &["rev-parse", "HEAD"]);
-    (
-        repo,
-        String::from_utf8(commit.stdout).unwrap().trim().to_owned(),
-    )
+    let commit = commit_source(trail, &repo);
+    (repo, commit)
+}
+
+fn commit_source(trail: &Trail, repo: &Path) -> String {
+    trail.fixture.git(repo, &["add", "--", SOURCE_PATH]);
+    trail.fixture.git(repo, &["commit", "-m", "Snapshot"]);
+    let commit = trail.fixture.git(repo, &["rev-parse", "HEAD"]);
+    String::from_utf8(commit.stdout).unwrap().trim().to_owned()
+}
+
+fn with_fields(task: &str, fields: &str) -> String {
+    task.replacen("\n---\n", &format!("\n{fields}\n---\n"), 1)
 }
 
 fn import_args<'a>(repo: &'a Path, commit: &'a str) -> [&'a str; 7] {
@@ -230,4 +236,88 @@ fn failure_to_save_the_local_identity_does_not_hide_a_published_import() {
         "Verify the release"
     );
     assert_eq!(fs::read(lock).unwrap(), b"another Git writer");
+}
+
+#[test]
+fn preview_and_publish_resolve_parents_and_forward_peer_links() {
+    let trail = Trail::initialized();
+    let (repo, _) = source(&trail);
+    let app = repo.join(SOURCE_PATH).join("APP");
+    let subtask_dir = app.join("APP-1");
+    fs::create_dir(&subtask_dir).unwrap();
+    fs::write(
+        app.join("APP-1.md"),
+        with_fields(LEGACY_TASK, "depends_on: [APP-2]"),
+    )
+    .unwrap();
+    let child = LEGACY_TASK
+        .replace("Verify the release", "Write the checklist")
+        .replace("kind: TASK", "kind: SUBTASK")
+        .replace("status: IN PROGRESS", "status: NOT STARTED")
+        .replace("assignee: Alex Owner", "assignee: UNASSIGNED");
+    fs::write(
+        subtask_dir.join("APP-2.md"),
+        with_fields(&child, "blocked_by: [APP-1]\nrelated: [APP-1]"),
+    )
+    .unwrap();
+    let commit = commit_source(&trail, &repo);
+    let args = import_args(&repo, &commit);
+    let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+
+    let preview = trail.json(&preview_args);
+    let text = trail.ok(&preview_args);
+    assert!(
+        text.contains("Parent links: 1. Relations: 1 `blocked_by`, 1 `depends_on`, 1 `related`.")
+    );
+    let publish = trail.json(&args);
+
+    assert_eq!(preview["counts"], publish["counts"]);
+    assert_eq!(preview["counts"]["parent_links"], 1);
+    assert_eq!(
+        preview["counts"]["relations"],
+        json!({"blocked_by": 1, "depends_on": 1, "related": 1})
+    );
+    let parent = trail.json(&["task", "show", "APP-1"]);
+    let child = trail.json(&["task", "show", "APP-2"]);
+    assert_eq!(child["parent"], parent["key"]);
+    assert_eq!(child["blocked_by"], json!([parent["key"]]));
+    assert_eq!(child["related"], json!([parent["key"]]));
+    assert_eq!(parent["depends_on"], json!([child["key"]]));
+    assert_eq!(child["assignee"]["name"], "UNASSIGNED");
+    assert_eq!(child["reporter"]["id"], parent["reporter"]["id"]);
+    let history = trail.json(&["task", "history", "APP-2"]);
+    assert_eq!(history[0]["op"], "create");
+    assert_eq!(history[1]["op"], "add_relation");
+    assert_eq!(history[1]["source"], "command");
+    assert_eq!(history[1]["time"], history[0]["time"]);
+}
+
+#[test]
+fn both_modes_refuse_a_missing_relation_target_without_partial_changes() {
+    let trail = Trail::initialized();
+    let (repo, _) = source(&trail);
+    let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
+    fs::write(path, with_fields(LEGACY_TASK, "related: [APP-99]")).unwrap();
+    let commit = commit_source(&trail, &repo);
+    let args = import_args(&repo, &commit);
+    let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let objects = trail.git(&["count-objects", "-v"]);
+    let config = fs::read(trail.dir.join(".git/config")).unwrap();
+
+    let preview = trail.run(&preview_args);
+    let publish = trail.run(&args);
+
+    assert_eq!(publish.code, 1);
+    assert_eq!(preview.code, 1);
+    assert_eq!(preview.stderr, publish.stderr);
+    assert_eq!(
+        publish.stderr,
+        "Error: Legacy task `APP-1` names missing task `APP-99` in `related`\n"
+    );
+    assert!(preview.stdout.is_empty() && publish.stdout.is_empty());
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+    assert_eq!(trail.git(&["count-objects", "-v"]), objects);
+    assert_eq!(fs::read(trail.dir.join(".git/config")).unwrap(), config);
+    assert!(!trail.dir.join(SOURCE_PATH).exists());
 }

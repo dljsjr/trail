@@ -6,16 +6,17 @@ use std::{
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_legacy::{Project, Snapshot, SourcePath, Task};
+use trail_log::Log;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, ImportProvenance, Timestamp};
-use trail_payload::{Create, Placement};
+use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
 use trail_schema::{Schema, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
 use trail_views::{State, StoreView};
 
 use crate::{
     Error, IdentityConfig, Session, TaskFilesError, now,
-    write::{Author, Change},
+    write::{Author, Change, Previous},
 };
 
 pub trait ImportTaskFiles {
@@ -44,8 +45,14 @@ pub enum ImportError {
     },
     #[error("The creation time is outside the range Trail supports: {0}")]
     Timestamp(SourcePath),
-    #[error("Couldn't map the legacy task to a project and identities: {0}")]
+    #[error("Couldn't map the project, parent, or identities of this legacy task: {0}")]
     Mapping(SourcePath),
+    #[error("Legacy task `{task}` names missing task `{peer}` in `{relation}`")]
+    MissingPeer {
+        task: String,
+        relation: RelationType,
+        peer: String,
+    },
     #[error("Saved the import, but couldn't write its task files")]
     FilesAfterPublish(#[source] TaskFilesError),
 }
@@ -57,6 +64,15 @@ pub struct ImportReport {
     pub projects: usize,
     pub tasks: usize,
     pub identities: usize,
+    pub parent_links: usize,
+    pub relations: ImportRelations,
+}
+
+#[derive(Debug, Default)]
+pub struct ImportRelations {
+    pub blocked_by: usize,
+    pub depends_on: usize,
+    pub related: usize,
 }
 
 impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
@@ -131,17 +147,6 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                 }
                 .into());
             }
-            if task.parent.is_some()
-                || !task.blocked_by.is_empty()
-                || !task.depends_on.is_empty()
-                || !task.related.is_empty()
-            {
-                return Err(ImportError::Unsupported {
-                    kind: "task links",
-                    path: task.path.clone(),
-                }
-                .into());
-            }
         }
 
         let schema = &self.schema;
@@ -158,26 +163,9 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                 import_origin(source.commit, &project.path, author.id)?,
                 time,
             )?;
-            projects.insert(project.key.as_str(), id);
+            projects.insert(project.key.as_str(), id.entity());
         }
-        for task in &source.tasks {
-            let mapping = || ImportError::Mapping(task.path.clone());
-            let project = *projects.get(task.project.as_str()).ok_or_else(mapping)?;
-            let reporter = *people.get(task.reporter.as_str()).ok_or_else(mapping)?;
-            let assignee = match &task.assignee {
-                None => UNASSIGNED,
-                Some(person) => *people.get(person.as_str()).ok_or_else(mapping)?,
-            };
-            let time = stored_time(task.created_at.as_millisecond(), &task.path)?;
-            stage_create(
-                staging,
-                schema,
-                EntityType::Task,
-                task_payload(task, project, reporter, assignee),
-                import_origin(source.commit, &task.path, author.id)?,
-                time,
-            )?;
-        }
+        let relations = stage_tasks(staging, schema, source, &projects, &people, author.id)?;
         Ok((
             author,
             ImportReport {
@@ -186,9 +174,131 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                 projects: projects.len(),
                 tasks: source.tasks.len(),
                 identities: people.len(),
+                parent_links: source
+                    .tasks
+                    .iter()
+                    .filter(|task| task.parent.is_some())
+                    .count(),
+                relations,
             },
         ))
     }
+}
+
+type StagedTasks<'source> = BTreeMap<&'source str, (Log, Timestamp)>;
+
+fn stage_tasks(
+    staging: &mut Staging<'_>,
+    schema: &Schema,
+    source: &Snapshot,
+    projects: &BTreeMap<&str, EntityId>,
+    people: &BTreeMap<&str, EntityId>,
+    author: EntityId,
+) -> Result<ImportRelations, Error> {
+    let mut tasks = StagedTasks::new();
+    for child in [false, true] {
+        for task in source
+            .tasks
+            .iter()
+            .filter(|task| task.parent.is_some() == child)
+        {
+            let mapping = || ImportError::Mapping(task.path.clone());
+            let project = *projects.get(task.project.as_str()).ok_or_else(mapping)?;
+            let reporter = *people.get(task.reporter.as_str()).ok_or_else(mapping)?;
+            let assignee = match &task.assignee {
+                None => UNASSIGNED,
+                Some(person) => *people.get(person.as_str()).ok_or_else(mapping)?,
+            };
+            let parent = match &task.parent {
+                None => None,
+                Some(key) => Some(tasks.get(key.as_str()).ok_or_else(mapping)?.0.entity()),
+            };
+            let time = stored_time(task.created_at.as_millisecond(), &task.path)?;
+            let log = stage_create(
+                staging,
+                schema,
+                EntityType::Task,
+                task_payload(task, project, parent, reporter, assignee),
+                import_origin(source.commit, &task.path, author)?,
+                time,
+            )?;
+            tasks.insert(task.key.as_str(), (log, time));
+        }
+    }
+    let mut counts = ImportRelations::default();
+    for task in &source.tasks {
+        let assignments = relations(task, schema, &tasks, &mut counts)?;
+        if !assignments.is_empty() {
+            let (log, time) = tasks
+                .get(task.key.as_str())
+                .ok_or_else(|| ImportError::Mapping(task.path.clone()))?;
+            let before = Previous {
+                log,
+                conflicts: &[],
+            };
+            Change::Edit(before, assignments).stage(
+                staging,
+                schema,
+                EntityType::Task,
+                NewOrigin::Command(author),
+                *time,
+            )?;
+        }
+    }
+    Ok(counts)
+}
+
+fn relations(
+    task: &Task,
+    schema: &Schema,
+    tasks: &StagedTasks<'_>,
+    counts: &mut ImportRelations,
+) -> Result<Vec<Assignment>, Error> {
+    let mut assignments = Vec::new();
+    for (relation, peers, count) in [
+        (
+            schema.blocker_relation(),
+            &task.blocked_by,
+            &mut counts.blocked_by,
+        ),
+        (
+            schema.dependency_relation(),
+            &task.depends_on,
+            &mut counts.depends_on,
+        ),
+        (
+            schema.related_relation(),
+            &task.related,
+            &mut counts.related,
+        ),
+    ] {
+        let mut seen = BTreeSet::new();
+        for peer in peers {
+            let (target, _) = tasks
+                .get(peer.as_str())
+                .ok_or_else(|| ImportError::MissingPeer {
+                    task: task.key.as_str().to_owned(),
+                    relation: relation.clone(),
+                    peer: peer.as_str().to_owned(),
+                })?;
+            let id = target.entity();
+            if !seen.insert(id) {
+                return Err(Error::RepeatedRelationPeer {
+                    relation: relation.clone(),
+                    key: peer.as_str().to_owned(),
+                });
+            }
+            assignments.push(Assignment::Relation {
+                relation: Relation {
+                    relation: relation.clone(),
+                    peer: id,
+                },
+                present: true,
+            });
+            *count += 1;
+        }
+    }
+    Ok(assignments)
 }
 
 fn import_people<'a>(
@@ -226,7 +336,7 @@ fn import_people<'a>(
                 NewOrigin::Command(author.id),
                 time,
             )?;
-            Ok((name, id))
+            Ok((name, id.entity()))
         })
         .collect()
 }
@@ -265,7 +375,13 @@ fn project_payload(project: &Project, source: &Snapshot) -> Result<(Create, Time
     ))
 }
 
-fn task_payload(task: &Task, project: EntityId, reporter: EntityId, assignee: EntityId) -> Create {
+fn task_payload(
+    task: &Task,
+    project: EntityId,
+    parent: Option<EntityId>,
+    reporter: EntityId,
+    assignee: EntityId,
+) -> Create {
     let mut fields = BTreeMap::from([
         (fields::TITLE, text(task.title.as_str())),
         (fields::STATUS, text(task.status.as_str())),
@@ -285,7 +401,7 @@ fn task_payload(task: &Task, project: EntityId, reporter: EntityId, assignee: En
         body: task.body.as_str().to_owned(),
         placement: Some(Placement {
             kind: task.kind.as_str().to_owned(),
-            parent: None,
+            parent,
             project,
         }),
     }
@@ -298,10 +414,8 @@ fn stage_create(
     create: Create,
     origin: NewOrigin,
     time: Timestamp,
-) -> Result<EntityId, Error> {
-    Ok(Change::Create(create, Vec::new())
-        .stage(staging, schema, ty, origin, time)?
-        .entity())
+) -> Result<Log, Error> {
+    Change::Create(create, Vec::new()).stage(staging, schema, ty, origin, time)
 }
 
 fn import_origin(
