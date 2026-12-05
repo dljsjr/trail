@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use trail_commands::{FileRefusal, ReadCheck, TaskFiles};
+use trail_commands::{FileRefusal, ImportTaskFiles, ReadCheck, TaskFiles};
 use trail_file_manifest::Hash;
 use trail_schema::Schema;
 use trail_views::{RuleConflict, RuleTask};

@@ -130,6 +130,9 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         trail_commands::Error::Import(ImportError::FilesAfterPublish(_)) => {
             hint("Resolve the problem with the task files before running another Trail command.")
         }
+        trail_commands::Error::Import(ImportError::IdentityAfterPublish(_)) => {
+            hint("Resolve the Git configuration problem before making another change.")
+        }
         trail_commands::Error::ProjectNotFound(_) => {
             hint("Run `trail project list` to see the projects.")
         }

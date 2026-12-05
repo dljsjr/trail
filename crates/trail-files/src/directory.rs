@@ -58,33 +58,24 @@ impl TaskDirectory {
             }),
         }
     }
+}
 
-    /// The path that prevents a first materialization, if there is one.
-    pub fn import_obstacle(&self) -> Result<Option<PathBuf>, Error> {
+impl ImportTaskFiles for TaskDirectory {
+    fn import_obstacle(&self) -> Result<Option<PathBuf>, TaskFilesError> {
         self.target
             .as_ref()
             .map_or(Ok(None), Target::import_obstacle)
+            .map_err(Into::into)
     }
 
-    /// Materializes an import without replacing files at its destination.
-    pub fn write_import(&self, view: &StoreView) -> Result<(), Error> {
+    fn write_import(&self, view: &StoreView) -> Result<(), TaskFilesError> {
         if let Some(path) = self.import_obstacle()? {
-            return Err(Error::OccupiedImport(path));
+            return Err(Error::OccupiedImport(path).into());
         }
         if let Some(target) = &self.target {
             target.write(view, Vec::new(), WriteMode::Import)?;
         }
         Ok(())
-    }
-}
-
-impl ImportTaskFiles for TaskDirectory {
-    fn import_obstacle(&self) -> Result<Option<PathBuf>, TaskFilesError> {
-        TaskDirectory::import_obstacle(self).map_err(Into::into)
-    }
-
-    fn write_import(&self, view: &StoreView) -> Result<(), TaskFilesError> {
-        TaskDirectory::write_import(self, view).map_err(Into::into)
     }
 }
 

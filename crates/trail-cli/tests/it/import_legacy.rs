@@ -1,6 +1,11 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-use serde_json::json;
+use serde_json::{Value, json};
+use trail_op::EntityType;
+use trail_store::Store;
 
 use crate::Trail;
 
@@ -35,6 +40,18 @@ fn source(trail: &Trail) -> (PathBuf, String) {
         repo,
         String::from_utf8(commit.stdout).unwrap().trim().to_owned(),
     )
+}
+
+fn import_args<'a>(repo: &'a Path, commit: &'a str) -> [&'a str; 7] {
+    [
+        "import-legacy",
+        "--source",
+        repo.to_str().unwrap(),
+        "--commit",
+        commit,
+        "--path",
+        SOURCE_PATH,
+    ]
 }
 
 #[test]
@@ -106,6 +123,28 @@ fn preview_validates_the_committed_state_without_writing_to_either_repository() 
 }
 
 #[test]
+fn incomplete_explicit_selection_cannot_fall_back_to_configuration() {
+    let trail = Trail::initialized();
+    let (repo, commit) = source(&trail);
+    for (flag, value, missing) in [
+        ("--commit", commit.as_str(), "--path"),
+        ("--path", SOURCE_PATH, "--commit"),
+    ] {
+        let result = trail.run(&[
+            "import-legacy",
+            "--source",
+            repo.to_str().unwrap(),
+            "--dry-run",
+            flag,
+            value,
+        ]);
+        assert_eq!(result.code, 2, "{}", result.stderr);
+        assert!(result.stderr.contains(missing), "{}", result.stderr);
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
 fn publish_appends_one_commit_and_preserves_current_task_data() {
     let trail = Trail::initialized();
     let (repo, commit) = source(&trail);
@@ -136,6 +175,14 @@ fn publish_appends_one_commit_and_preserves_current_task_data() {
     assert_eq!(task["assignee"]["name"], "Alex Owner");
     assert_eq!(task["reporter"]["name"], "Terry Reporter");
     assert_ne!(task["assignee"]["id"], task["reporter"]["id"]);
+    let store = Store::open(trail.backend()).unwrap();
+    let snapshot = store.snapshot().unwrap();
+    for (field, alias) in [("assignee", "Alex Owner"), ("reporter", "Terry Reporter")] {
+        let id = task[field]["id"].as_str().unwrap().parse().unwrap();
+        let log = snapshot.log(EntityType::Identity, id).unwrap().unwrap();
+        let create: Value = serde_json::from_slice(log.records[0].as_bytes()).unwrap();
+        assert_eq!(create["payload"]["fields"]["aliases"], json!([alias]));
+    }
     assert_eq!(task["created_at"], "2026-12-05T02:44:08.274Z");
     assert_eq!(task["updated_at"], task["created_at"]);
     let history = trail.json(&["task", "history", "APP-1"]);
@@ -154,4 +201,33 @@ fn publish_appends_one_commit_and_preserves_current_task_data() {
             .unwrap()
             .contains("Confirm the shipped files.")
     );
+}
+
+#[test]
+fn failure_to_save_the_local_identity_does_not_hide_a_published_import() {
+    let trail = Trail::initialized();
+    let (repo, commit) = source(&trail);
+    let previous = trail.git(&["rev-parse", "refs/trail/data"]);
+    let lock = trail.dir.join(".git/config.lock");
+    fs::write(&lock, b"another Git writer").unwrap();
+
+    let result = trail.run(&import_args(&repo, &commit));
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(
+        result
+            .stderr
+            .starts_with("Error: Saved the import, but couldn't save its local identity\n"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(
+        trail.git(&["show", "-s", "--format=%P", "refs/trail/data"]),
+        previous
+    );
+    assert_eq!(
+        trail.json(&["task", "show", "APP-1"])["title"],
+        "Verify the release"
+    );
+    assert_eq!(fs::read(lock).unwrap(), b"another Git writer");
 }
