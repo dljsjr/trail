@@ -26,8 +26,17 @@ pub struct Locked<'a> {
 
 pub struct Txn<'a, 'store> {
     locked: &'a Locked<'store>,
+    staging: Staging<'store>,
+}
+
+pub struct Staging<'store> {
     snapshot: Snapshot<'store>,
     pending: BTreeMap<(EntityType, EntityId), Pending>,
+}
+
+struct Prepared {
+    edits: TreeEdits,
+    appended: Vec<Record>,
 }
 
 struct Pending {
@@ -93,6 +102,14 @@ impl Store {
         let lock = HeldLock::acquire(&self.backend, waiting)?;
         Ok(Locked { store: self, lock })
     }
+
+    /// Starts an in-memory plan without taking the writer lock.
+    pub fn staging(&self) -> Result<Staging<'_>, Error> {
+        Ok(Staging {
+            snapshot: self.snapshot()?,
+            pending: BTreeMap::new(),
+        })
+    }
 }
 
 impl<'store> Locked<'store> {
@@ -101,18 +118,66 @@ impl<'store> Locked<'store> {
     }
 
     pub fn txn(&self) -> Result<Txn<'_, 'store>, Error> {
-        let snapshot = self.store.snapshot()?;
         Ok(Txn {
             locked: self,
-            snapshot,
-            pending: BTreeMap::new(),
+            staging: self.store.staging()?,
         })
     }
 }
 
 impl Txn<'_, '_> {
     pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
+        self.staging.contains(ty, entity)
+    }
+
+    pub fn append(
+        &mut self,
+        ty: EntityType,
+        entity: Option<EntityId>,
+        ops: Vec<NewOperation>,
+    ) -> Result<&[Record], Error> {
+        self.staging.append(ty, entity, ops)
+    }
+
+    pub fn commit(
+        self,
+        meta: &CommitMeta<'_>,
+        observer: &mut dyn RefObserver,
+    ) -> Result<Receipt, Error> {
+        let Snapshot {
+            backend,
+            tip: old,
+            root,
+            ..
+        } = self.staging.snapshot;
+        let Prepared { edits, appended } = self.staging.prepare()?;
+        let lock = &self.locked.lock;
+        let guard = &lock.guard;
+        let tree = edits.write(backend, guard, Some(root))?;
+        let new = backend.write_commit(
+            guard,
+            Commit {
+                tree,
+                parents: vec![old],
+            },
+            meta,
+        )?;
+        let movement = Movement::Write {
+            appended: &appended,
+        };
+        move_ref(backend, lock, Some(old), new, movement, observer)?;
+        Ok(Receipt { old, new })
+    }
+}
+
+impl Staging<'_> {
+    pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
         self.pending.contains_key(&(ty, entity)) || self.snapshot.contains(ty, entity)
+    }
+
+    /// Runs the same tree planning as a commit, without writing it.
+    pub fn check(self) -> Result<(), Error> {
+        self.prepare().map(|_| ())
     }
 
     /// Stage operations for one entity. `None` starts a new log with a create.
@@ -188,11 +253,7 @@ impl Txn<'_, '_> {
         Ok(&pending.records[start..])
     }
 
-    pub fn commit(
-        self,
-        meta: &CommitMeta<'_>,
-        observer: &mut dyn RefObserver,
-    ) -> Result<Receipt, Error> {
+    fn prepare(self) -> Result<Prepared, Error> {
         if self.pending.is_empty() {
             return Err(Error::EmptyTransaction);
         }
@@ -214,28 +275,71 @@ impl Txn<'_, '_> {
                 )?;
             }
         }
-        let backend = self.snapshot.backend;
-        let lock = &self.locked.lock;
-        let guard = &lock.guard;
-        let old = self.snapshot.tip;
-        let tree = edits.write(backend, guard, Some(self.snapshot.root))?;
-        let new = backend.write_commit(
-            guard,
-            Commit {
-                tree,
-                parents: vec![old],
-            },
-            meta,
-        )?;
-        let appended: Vec<Record> = self
+        let appended = self
             .pending
             .into_values()
             .flat_map(|pending| pending.records)
             .collect();
-        let movement = Movement::Write {
-            appended: &appended,
-        };
-        move_ref(backend, lock, Some(old), new, movement, observer)?;
-        Ok(Receipt { old, new })
+        Ok(Prepared { edits, appended })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_testkit::GixFixture;
+
+    use super::*;
+
+    const META: CommitMeta<'static> = CommitMeta {
+        name: "Store Writer",
+        email: "writer@example.com",
+        seconds: 100,
+        message: "Import legacy data",
+    };
+
+    fn preview(store: &Store) -> Result<(), Error> {
+        let mut staging = store.staging()?;
+        staging.append(
+            EntityType::Identity,
+            None,
+            vec![NewOperation {
+                kind: OpKind::Create,
+                payload: CanonicalObject::from_bytes(br#"{"fields":{"name":"Writer"}}"#).unwrap(),
+                origin: NewOrigin::CreateIdentity,
+                ts: Timestamp::EPOCH,
+                resolves: BTreeSet::new(),
+            }],
+        )?;
+        staging.check()
+    }
+
+    fn object_files(directory: &std::path::Path) -> BTreeSet<std::path::PathBuf> {
+        let mut files = BTreeSet::new();
+        for entry in directory.read_dir().unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                files.extend(object_files(&entry.path()));
+            } else {
+                files.insert(entry.path());
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn a_preview_leaves_the_ref_objects_and_writer_state_untouched() {
+        let fixture = GixFixture::new();
+        let store = Store::init(fixture.open(), &META, |_| {}, &mut ()).unwrap();
+        let writer_state = fixture.path().join("trail");
+        std::fs::remove_dir_all(&writer_state).unwrap();
+        let objects = fixture.path().join("objects");
+        let old_objects = object_files(&objects);
+        let old = store.tip().unwrap();
+
+        preview(&store).unwrap();
+
+        assert_eq!(store.tip().unwrap(), old);
+        assert_eq!(object_files(&objects), old_objects);
+        assert!(!writer_state.exists());
     }
 }
