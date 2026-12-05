@@ -8,6 +8,7 @@ mod errors;
 mod gc;
 mod history;
 mod identities;
+mod import_legacy;
 mod init;
 mod opindex;
 mod projects;

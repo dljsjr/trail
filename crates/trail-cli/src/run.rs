@@ -1,6 +1,6 @@
 use std::{path::Path, rc::Rc, sync::Arc};
 
-use trail_commands::Diagnostics;
+use trail_commands::{Diagnostics, ImportMode};
 use trail_commands_git::GitSession;
 use trail_files::TaskDirectory;
 use trail_output::Format;
@@ -38,6 +38,31 @@ pub fn run(
             let report =
                 trail_commands_git::sync(checked, task_files, remote, push, diagnostics, schema)?;
             Ok(format.synced(&report)?)
+        }
+        Command::ImportLegacy {
+            dry_run,
+            source,
+            commit,
+            path,
+        } => {
+            let mut session = open(&directory, diagnostics, schema)?;
+            let (Some(commit), Some(path)) = (commit, path) else {
+                return Err(Error::ExplicitLegacySource);
+            };
+            let source = source.map_or(directory.clone(), |path| directory.join(path));
+            let snapshot = trail_legacy::read(
+                &source,
+                trail_legacy::Selection::Explicit {
+                    commit,
+                    path: &path,
+                },
+            )?;
+            let mode = if dry_run {
+                ImportMode::Preview
+            } else {
+                ImportMode::Publish
+            };
+            Ok(format.imported(&session.import_legacy(&snapshot, mode)?, mode)?)
         }
         Command::Project(command) => {
             project(&mut open(&directory, diagnostics, schema)?, format, command)

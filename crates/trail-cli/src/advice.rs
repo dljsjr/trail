@@ -5,7 +5,7 @@
 
 use std::error::Error as StdError;
 
-use trail_commands::FileRefusal;
+use trail_commands::{FileRefusal, ImportError};
 use trail_git_config::PruneExpireWarning;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
@@ -59,7 +59,10 @@ pub fn warning_advice(warning: &(dyn StdError + 'static)) -> Option<Advice> {
 
 fn suggestion(error: &Error) -> Option<Advice> {
     match error {
-        Error::Format(_) | Error::Output(_) => None,
+        Error::Format(_)
+        | Error::Output(_)
+        | Error::ExplicitLegacySource
+        | Error::LegacySource(_) => None,
         Error::Repository(error) => repository(error),
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),
@@ -118,6 +121,15 @@ fn push_rejected(
 fn session(error: &trail_commands::Error) -> Option<Advice> {
     match error {
         trail_commands::Error::Store(error) => store(error),
+        trail_commands::Error::Import(ImportError::Nonempty) => {
+            hint("Choose a destination that has no Trail data besides its initialization.")
+        }
+        trail_commands::Error::Import(ImportError::Occupied(_)) => hint(
+            "Keep the existing files in a separate checkout or move them aside before retrying.",
+        ),
+        trail_commands::Error::Import(ImportError::FilesAfterPublish(_)) => {
+            hint("Resolve the problem with the task files before running another Trail command.")
+        }
         trail_commands::Error::ProjectNotFound(_) => {
             hint("Run `trail project list` to see the projects.")
         }

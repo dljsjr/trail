@@ -4,7 +4,7 @@
 use std::{path::Path, str::FromStr};
 
 use serde::Serialize;
-use trail_commands::SyncReport;
+use trail_commands::{ImportMode, ImportReport, SyncReport};
 use trail_history::Change;
 use trail_payload::RelationType;
 use trail_schema::Schema;
@@ -53,6 +53,27 @@ impl Format {
         Ok(match self {
             Self::Text => text::synced(report),
             Self::Json => write(&json::synced(report))?,
+        })
+    }
+
+    pub fn imported(self, report: &ImportReport, mode: ImportMode) -> Result<String, JsonError> {
+        let action = match mode {
+            ImportMode::Preview => "Would import",
+            ImportMode::Publish => "Imported",
+        };
+        Ok(match self {
+            Self::Text => format!(
+                "{action} {} projects, {} tasks, and {} identities from {}: {}",
+                report.projects, report.tasks, report.identities, report.commit, report.path,
+            ),
+            Self::Json => write(&serde_json::json!({
+                "source": {"commit": report.commit.to_string(), "path": report.path},
+                "counts": {
+                    "projects": report.projects, "tasks": report.tasks, "identities": report.identities,
+                    "parent_links": 0, "relations": {"blocked_by": 0, "depends_on": 0, "related": 0},
+                },
+                "dry_run": matches!(mode, ImportMode::Preview),
+            }))?,
         })
     }
 

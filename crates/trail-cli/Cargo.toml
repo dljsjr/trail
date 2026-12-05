@@ -29,7 +29,9 @@ trail-git-config = { path = "../trail-git-config" }
 trail-identity = { path = "../trail-identity" }
 trail-keys = { path = "../trail-keys" }
 trail-layout = { path = "../trail-layout" }
+trail-legacy = { path = "../trail-legacy" }
 trail-lock = { path = "../trail-lock" }
+trail-object-id = { path = "../trail-object-id" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
 trail-files = { path = "../trail-files" }

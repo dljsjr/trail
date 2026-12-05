@@ -21,6 +21,10 @@ pub enum Error {
     Format(#[from] trail_output::JsonError),
     #[error("Couldn't write the output")]
     Output(#[source] io::Error),
+    #[error("Name the legacy commit and task directory with `--commit` and `--path`")]
+    ExplicitLegacySource,
+    #[error(transparent)]
+    LegacySource(#[from] trail_legacy::Error),
 }
 
 impl Recover for Error {
@@ -29,7 +33,10 @@ impl Recover for Error {
             Self::Git(error) => error.recovery(),
             Self::Session(error) => error.recovery(),
             Self::Format(_) => Some(Recovery::Bug),
-            Self::Repository(_) | Self::Output(_) => None,
+            Self::Repository(_)
+            | Self::Output(_)
+            | Self::ExplicitLegacySource
+            | Self::LegacySource(_) => None,
         }
     }
 }

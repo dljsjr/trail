@@ -8,6 +8,7 @@ use clap::{
 use trail_commands::Query;
 use trail_keys::{InvalidTaskRef, ProjectKey, TaskRef};
 use trail_layout::RemoteName;
+use trail_object_id::ObjectId;
 use trail_one_line::{OneLine, Title};
 use trail_output::Format;
 use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus, UnknownValue};
@@ -42,6 +43,21 @@ pub enum Command {
         /// Also push to the Git remote in the Git setting trail.push [default: origin]
         #[arg(long)]
         push: bool,
+    },
+    /// Import tasks from a committed legacy Trail snapshot
+    ImportLegacy {
+        /// Validate the snapshot without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        /// Read from this repository instead of the destination
+        #[arg(long, value_name = "REPO")]
+        source: Option<PathBuf>,
+        /// Full Git commit ID of the source snapshot
+        #[arg(long, requires = "path", value_name = "SHA")]
+        commit: Option<ObjectId>,
+        /// Task directory relative to the source commit
+        #[arg(long, requires = "commit", value_name = "PATH")]
+        path: Option<PathBuf>,
     },
     /// Create, list, and show projects
     #[command(subcommand)]

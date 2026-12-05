@@ -387,12 +387,23 @@ fn the_command_list_describes_each_command_in_plain_words() {
 
     let run = trail.run_in(trail.fixture.root(), &["--help"]);
 
-    assert!(
-        run.stdout
-            .contains("init     Set up Trail in this repository\n"),
-        "{}",
-        run.stdout
-    );
+    for (command, message) in [
+        ("init", "Set up Trail in this repository"),
+        (
+            "import-legacy",
+            "Import tasks from a committed legacy Trail snapshot",
+        ),
+    ] {
+        assert!(
+            run.stdout.lines().any(|line| {
+                line.trim_start()
+                    .split_once(' ')
+                    .is_some_and(|(name, help)| name == command && help.trim_start() == message)
+            }),
+            "{}",
+            run.stdout
+        );
+    }
     let run = trail.run_in(trail.fixture.root(), &["task", "--help"]);
     assert!(
         run.stdout
