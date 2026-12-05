@@ -11,14 +11,14 @@ pub(super) struct Aliases<'source> {
 
 impl<'source> Aliases<'source> {
     pub(super) fn resolve(source: &'source Snapshot) -> Result<Self, ImportError> {
-        let tasks: BTreeSet<_> = source.tasks.iter().map(|task| &task.key).collect();
+        let tasks: BTreeSet<_> = source.tasks().iter().map(|task| &task.key).collect();
         let moves: BTreeMap<_, _> = source
-            .moves
+            .moves()
             .iter()
             .map(|record| (&record.old, record))
             .collect();
         let mut targets = BTreeMap::new();
-        for origin in &source.moves {
+        for origin in source.moves() {
             let mut chain = BTreeSet::new();
             let mut at = &origin.old;
             let terminal = loop {

@@ -93,8 +93,8 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         source: &Snapshot,
         mode: ImportMode,
     ) -> Result<ImportReport, Error> {
-        if source.projects.is_empty() {
-            return Err(ImportError::Empty(source.root.clone()).into());
+        if source.projects().is_empty() {
+            return Err(ImportError::Empty(source.root().clone()).into());
         }
         let aliases = Aliases::resolve(source)?;
         let mut staging = self.store.staging()?;
@@ -158,14 +158,14 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         let author = Author::load(&self.clone_config, schema, state, staging, time)?;
         let people = import_people(staging, schema, source, &author, time)?;
         let mut projects = BTreeMap::new();
-        for project in &source.projects {
+        for project in source.projects() {
             let (create, time) = project_payload(project, source)?;
             let id = stage_create(
                 staging,
                 schema,
                 EntityType::Project,
                 create,
-                import_origin(source.commit, &project.path, author.id)?,
+                import_origin(source.commit(), &project.path, author.id)?,
                 time,
             )?;
             projects.insert(project.key.as_str(), id.entity());
@@ -180,19 +180,19 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
 fn import_report(source: &Snapshot) -> ImportReport {
     let mut relations = ImportRelations::default();
     let mut parent_links = 0;
-    for task in &source.tasks {
+    for task in source.tasks() {
         parent_links += usize::from(task.parent.is_some());
         relations.blocked_by += task.blocked_by.len();
         relations.depends_on += task.depends_on.len();
         relations.related += task.related.len();
     }
     ImportReport {
-        commit: source.commit,
-        path: source.root.as_str().to_owned(),
-        projects: source.projects.len(),
-        tasks: source.tasks.len(),
-        archived_tasks: source.tasks.iter().filter(|task| task.archived).count(),
-        moved_keys: source.moves.len(),
+        commit: source.commit(),
+        path: source.root().as_str().to_owned(),
+        projects: source.projects().len(),
+        tasks: source.tasks().len(),
+        archived_tasks: source.tasks().iter().filter(|task| task.archived).count(),
+        moved_keys: source.moves().len(),
         identities: legacy_people(source).len(),
         parent_links,
         relations,
@@ -213,7 +213,7 @@ fn stage_tasks(
     let mut tasks = StagedTasks::new();
     for child in [false, true] {
         for task in source
-            .tasks
+            .tasks()
             .iter()
             .filter(|task| task.parent.is_some() == child)
         {
@@ -234,13 +234,13 @@ fn stage_tasks(
                 schema,
                 EntityType::Task,
                 task_payload(task, project, parent, reporter, assignee, aliases),
-                import_origin(source.commit, &task.path, author)?,
+                import_origin(source.commit(), &task.path, author)?,
                 time,
             )?;
             tasks.insert(task.key.as_str(), (log, time));
         }
     }
-    for task in &source.tasks {
+    for task in source.tasks() {
         let assignments = relations(task, schema, &tasks, aliases)?;
         if !assignments.is_empty() {
             let (log, time) = tasks
@@ -336,7 +336,7 @@ fn import_people<'a>(
 
 fn legacy_people(source: &Snapshot) -> BTreeSet<&str> {
     source
-        .tasks
+        .tasks()
         .iter()
         .flat_map(|task| {
             std::iter::once(task.reporter.as_str())
@@ -372,7 +372,7 @@ fn project_payload(project: &Project, source: &Snapshot) -> Result<(Create, Time
         body: data.map_or_else(String::new, |data| data.body.as_str().to_owned()),
         placement: None,
     };
-    let timestamp = data.map_or(source.commit_time, |data| data.created_at);
+    let timestamp = data.map_or(source.commit_time(), |data| data.created_at);
     Ok((
         create,
         stored_time(timestamp.as_millisecond(), &project.path)?,

@@ -32,9 +32,9 @@ fn the_explicit_commit_keeps_a_task_path_that_head_removed() {
 
     let snapshot = read(&repository, source, Path::new(".trail/tasks")).unwrap();
 
-    assert_eq!(snapshot.commit, source);
-    assert_eq!(snapshot.root.as_str(), ".trail/tasks");
-    assert_eq!(snapshot.tasks.first().unwrap().title.as_str(), "First");
+    assert_eq!(snapshot.commit(), source);
+    assert_eq!(snapshot.root().as_str(), ".trail/tasks");
+    assert_eq!(snapshot.tasks().first().unwrap().title.as_str(), "First");
 }
 
 #[test]
@@ -49,21 +49,21 @@ fn only_the_selected_blob_supplies_task_fields() {
 
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
     let titles: Vec<_> = snapshot
-        .tasks
+        .tasks()
         .iter()
         .map(|task| task.title.as_str())
         .collect();
     assert_eq!(titles, ["First"]);
-    assert_eq!(snapshot.projects.len(), 1);
-    assert_eq!(snapshot.projects[0].path.as_str(), "APP");
-    assert!(snapshot.projects[0].metadata.is_none());
+    assert_eq!(snapshot.projects().len(), 1);
+    assert_eq!(snapshot.projects()[0].path.as_str(), "APP");
+    assert!(snapshot.projects()[0].metadata.is_none());
     let committed = fixture.git(&repository, &["show", "-s", "--format=%ct", "HEAD"]);
     let seconds: i64 = String::from_utf8(committed.stdout)
         .unwrap()
         .trim()
         .parse()
         .unwrap();
-    assert_eq!(snapshot.commit_time.as_second(), seconds);
+    assert_eq!(snapshot.commit_time().as_second(), seconds);
 }
 
 #[test]
@@ -83,8 +83,8 @@ fn an_empty_legacy_description_stays_empty_with_or_without_activity() {
 
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
 
-    assert_eq!(snapshot.tasks.len(), 2);
-    for task in snapshot.tasks {
+    assert_eq!(snapshot.tasks().len(), 2);
+    for task in snapshot.tasks() {
         assert_eq!(task.body.as_str(), "", "{}", task.key.as_str());
     }
 }
@@ -104,7 +104,7 @@ fn generated_activity_is_removed_without_truncating_a_markdown_lookalike() {
     fs::write(repository.join("APP/APP-1.md"), legacy_body).unwrap();
     let source = commit(&fixture, &repository, "legacy body and history");
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    assert_eq!(snapshot.tasks.first().unwrap().body.as_str(), body);
+    assert_eq!(snapshot.tasks().first().unwrap().body.as_str(), body);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn a_git_replacement_cannot_change_what_the_source_sha_names() {
         &["replace", &source.to_string(), &replacement.to_string()],
     );
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    assert_eq!(snapshot.tasks.first().unwrap().title.as_str(), "First");
+    assert_eq!(snapshot.tasks().first().unwrap().title.as_str(), "First");
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn moved_keys_keep_chains_and_unresolved_targets() {
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
     assert_eq!(
         snapshot
-            .moves
+            .moves()
             .iter()
             .map(|entry| (
                 entry.old.as_str(),
@@ -162,7 +162,7 @@ fn project_metadata_uses_its_file_and_preserves_its_body() {
     let source = commit(&fixture, &repository, "legacy project metadata");
 
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    let project = snapshot.projects.first().unwrap();
+    let project = snapshot.projects().first().unwrap();
     assert_eq!(project.path.as_str(), "APP/PROJECT.md");
     let metadata = project.metadata.as_ref().unwrap();
     assert_eq!(metadata.name.as_str(), "Application");
@@ -190,9 +190,9 @@ fn archived_tasks_keep_their_state_hierarchy_and_relation_targets() {
     let source = commit(&fixture, &repository, "legacy archived work");
 
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    assert_eq!(snapshot.tasks.len(), 3);
+    assert_eq!(snapshot.tasks().len(), 3);
     let child = snapshot
-        .tasks
+        .tasks()
         .iter()
         .find(|task| task.key.as_str() == "APP-2")
         .unwrap();
@@ -204,7 +204,7 @@ fn archived_tasks_keep_their_state_hierarchy_and_relation_targets() {
     );
     assert_eq!(child.status.as_str(), "NEEDS REVIEW");
     let live = snapshot
-        .tasks
+        .tasks()
         .iter()
         .find(|task| task.key.as_str() == "APP-3")
         .unwrap();

@@ -14,14 +14,41 @@ pub use layout::MovedKey;
 pub use project::{Project, ProjectMetadata};
 pub use task::{DataError, LegacyKey, Task};
 
+/// Files read together so their task and move keys are unique across the snapshot.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Snapshot {
-    pub commit: ObjectId,
-    pub root: SourcePath,
-    pub tasks: Vec<Task>,
-    pub projects: Vec<Project>,
-    pub commit_time: jiff::Timestamp,
-    pub moves: Vec<MovedKey>,
+    commit: ObjectId,
+    root: SourcePath,
+    tasks: Vec<Task>,
+    projects: Vec<Project>,
+    commit_time: jiff::Timestamp,
+    moves: Vec<MovedKey>,
+}
+
+impl Snapshot {
+    pub fn commit(&self) -> ObjectId {
+        self.commit
+    }
+
+    pub fn root(&self) -> &SourcePath {
+        &self.root
+    }
+
+    pub fn commit_time(&self) -> jiff::Timestamp {
+        self.commit_time
+    }
+
+    pub fn tasks(&self) -> &[Task] {
+        &self.tasks
+    }
+
+    pub fn projects(&self) -> &[Project] {
+        &self.projects
+    }
+
+    pub fn moves(&self) -> &[MovedKey] {
+        &self.moves
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
