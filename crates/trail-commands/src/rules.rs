@@ -246,10 +246,7 @@ impl Proposal<'_> {
             else {
                 continue;
             };
-            'graphs: for relation in [
-                self.schema.blocker_relation(),
-                self.schema.dependency_relation(),
-            ] {
+            'graphs: for relation in trail_rules::acyclic_relations(self.schema) {
                 let previous = self
                     .previous(task.id)
                     .and_then(|old| old.relations.get(relation));

@@ -4,12 +4,27 @@ use std::collections::BTreeSet;
 
 use trail_entity::Task;
 use trail_id::EntityId;
+use trail_payload::RelationType;
 use trail_schema::Schema;
+
+mod graph;
+
+use graph::Graph;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Violation {
-    OpenSubtask { parent: EntityId, subtask: EntityId },
-    OpenBlocker { task: EntityId, blocker: EntityId },
+    OpenSubtask {
+        parent: EntityId,
+        subtask: EntityId,
+    },
+    OpenBlocker {
+        task: EntityId,
+        blocker: EntityId,
+    },
+    Cycle {
+        relation: RelationType,
+        tasks: Vec<EntityId>,
+    },
 }
 
 pub fn open_subtask(schema: &Schema, parent: &Task, child: &Task) -> bool {
@@ -39,6 +54,10 @@ pub fn open_blockers<'a, E>(
     Ok(open)
 }
 
+pub fn acyclic_relations(schema: &Schema) -> [&RelationType; 2] {
+    [schema.blocker_relation(), schema.dependency_relation()]
+}
+
 /// Reports current violations without attributing them to any change.
 pub fn active<'a, E>(
     schema: &Schema,
@@ -46,6 +65,7 @@ pub fn active<'a, E>(
     mut task_at: impl FnMut(EntityId) -> Result<&'a Task, E>,
 ) -> Result<Vec<Violation>, E> {
     let mut violations = Vec::new();
+    let mut graphs = acyclic_relations(schema).map(|relation| (relation, Graph::default()));
     for task in tasks {
         if let Some(parent) = task.placement.parent
             && open_subtask(schema, task_at(parent)?, task)
@@ -61,6 +81,22 @@ pub fn active<'a, E>(
                 blocker,
             });
         }
+        for (relation, graph) in &mut graphs {
+            for &peer in task.relations.get(*relation).into_iter().flatten() {
+                graph.add_edge(task.id, peer);
+            }
+        }
+    }
+    for (relation, graph) in graphs {
+        violations.extend(
+            graph
+                .cyclic_components()
+                .into_iter()
+                .map(|tasks| Violation::Cycle {
+                    relation: relation.clone(),
+                    tasks,
+                }),
+        );
     }
     Ok(violations)
 }

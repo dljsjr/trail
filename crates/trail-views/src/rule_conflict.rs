@@ -1,9 +1,11 @@
 use std::{
     collections::BTreeMap,
     fmt::{self, Display, Formatter},
+    sync::Arc,
 };
 
 use trail_id::EntityId;
+use trail_payload::RelationType;
 use trail_rules::Violation;
 
 use crate::Error;
@@ -18,25 +20,41 @@ pub struct RuleTask {
 /// A current workflow violation, with the display keys of the tasks involved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleConflict {
-    OpenSubtask { parent: RuleTask, subtask: RuleTask },
-    OpenBlocker { task: RuleTask, blocker: RuleTask },
+    OpenSubtask {
+        parent: RuleTask,
+        subtask: RuleTask,
+    },
+    OpenBlocker {
+        task: RuleTask,
+        blocker: RuleTask,
+    },
+    Cycle {
+        relation: RelationType,
+        tasks: Arc<[RuleTask]>,
+    },
 }
 
 impl RuleConflict {
     pub fn participants(&self) -> impl Iterator<Item = EntityId> + '_ {
-        let (first, second) = match self {
-            Self::OpenSubtask { parent, subtask } => (parent.id, subtask.id),
-            Self::OpenBlocker { task, blocker } => (task.id, blocker.id),
-        };
-        [Some(first), (first != second).then_some(second)]
-            .into_iter()
-            .flatten()
+        self.tasks().map(|task| task.id)
     }
 
-    fn sort_key(&self) -> (u8, [&str; 2]) {
+    fn tasks(&self) -> impl Iterator<Item = &RuleTask> {
+        let (pair, group) = match self {
+            Self::OpenSubtask { parent, subtask } => (Some([parent, subtask]), &[][..]),
+            Self::OpenBlocker { task, blocker } => (Some([task, blocker]), &[][..]),
+            Self::Cycle { tasks, .. } => (None, tasks.as_ref()),
+        };
+        pair.into_iter()
+            .flat_map(|[a, b]| [Some(a), (a.id != b.id).then_some(b)].into_iter().flatten())
+            .chain(group)
+    }
+
+    fn sort_prefix(&self) -> (u8, Option<&RelationType>) {
         match self {
-            Self::OpenSubtask { parent, subtask } => (0, [&parent.key, &subtask.key]),
-            Self::OpenBlocker { task, blocker } => (1, [&task.key, &blocker.key]),
+            Self::OpenSubtask { .. } => (0, None),
+            Self::OpenBlocker { .. } => (1, None),
+            Self::Cycle { relation, .. } => (2, Some(relation)),
         }
     }
 }
@@ -54,6 +72,16 @@ impl Display for RuleConflict {
                 "Task `{}` has an open blocker, `{}`.",
                 task.key, blocker.key,
             ),
+            Self::Cycle { relation, tasks } => {
+                write!(f, "A `{relation}` cycle includes ")?;
+                for (index, task) in tasks.iter().enumerate() {
+                    if index != 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "`{}`", task.key)?;
+                }
+                f.write_str(".")
+            }
         }
     }
 }
@@ -78,10 +106,27 @@ pub(crate) fn labeled(
                     task: label(task)?,
                     blocker: label(blocker)?,
                 },
+                Violation::Cycle { relation, tasks } => {
+                    let mut tasks = tasks
+                        .into_iter()
+                        .map(label)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    tasks.sort_by(|a, b| a.key.cmp(&b.key));
+                    RuleConflict::Cycle {
+                        relation,
+                        tasks: tasks.into(),
+                    }
+                }
             })
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    labeled.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+    labeled.sort_by(|a, b| {
+        a.sort_prefix().cmp(&b.sort_prefix()).then_with(|| {
+            a.tasks()
+                .map(|task| &task.key)
+                .cmp(b.tasks().map(|task| &task.key))
+        })
+    });
     let mut by_task = BTreeMap::<_, Vec<_>>::new();
     for conflict in labeled {
         for id in conflict.participants() {

@@ -2450,6 +2450,7 @@ version = "0.0.0"
 dependencies = [
  "trail-entity",
  "trail-id",
+ "trail-payload",
  "trail-schema",
 ]
 

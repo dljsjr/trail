@@ -192,6 +192,67 @@ fn a_link_only_edit_cant_add_a_second_open_blocker_to_a_merged_violation() {
 }
 
 #[test]
+fn merged_cycles_are_shown_by_relation_and_component_after_fast_forward() {
+    let trail = repository();
+    let [a, b, c, d, e] = ["A", "B", "C", "D", "E"].map(|title| create_id(&trail, title));
+    let peer = join_origin(&trail);
+    trail.ok(&["task", "update", &a, "--blocked-by", &b]);
+    trail.ok(&["task", "update", &b, "--blocked-by", &c, "--depends-on", &c]);
+    trail.ok(&["task", "update", &d, "--blocked-by", &e]);
+    peer.ok(&[
+        "task",
+        "update",
+        &c,
+        "--blocked-by",
+        &format!("{a},{d}"),
+        "--depends-on",
+        &b,
+    ]);
+    peer.ok(&["task", "update", &e, "--blocked-by", &d, "--related", &a]);
+    peer.ok(&["sync", "--push"]);
+
+    trail.ok(&["sync", "--push"]);
+    peer.ok(&["sync"]);
+
+    let [a_key, b_key, c_key, d_key, e_key] = [&a, &b, &c, &d, &e].map(|id| key(&trail, id));
+    let mut first_group = [&a_key, &b_key, &c_key];
+    let mut second_group = [&d_key, &e_key];
+    let mut dependency_group = [&b_key, &c_key];
+    first_group.sort();
+    second_group.sort();
+    dependency_group.sort();
+    let cycle = |relation: &str, tasks: &[&String]| serde_json::json!({ "kind": "cycle", "relation": relation, "tasks": tasks });
+    let first = cycle("blocked_by", &first_group);
+    let second = cycle("blocked_by", &second_group);
+    let depends = cycle("depends_on", &dependency_group);
+    for repo in [&trail, &peer] {
+        for (id, expected) in [
+            (&a, serde_json::json!([first])),
+            (&b, serde_json::json!([first, depends])),
+            (&c, serde_json::json!([first, depends])),
+            (&d, serde_json::json!([second])),
+            (&e, serde_json::json!([second])),
+        ] {
+            let shown = repo.json(&["task", "show", id]);
+            assert_eq!(shown["conflicts"], serde_json::json!([]));
+            assert_eq!(shown["rule_conflicts"], expected);
+            let history = repo.json(&["task", "history", id]);
+            assert!(
+                history
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|change| change["source"] != "merge")
+            );
+        }
+    }
+    let keys = first_group.map(|key| format!("`{key}`")).join(", ");
+    assert!(trail.ok(&["task", "show", &a]).ends_with(&format!(
+        "\n\nRule conflicts:\n  A `blocked_by` cycle includes {keys}.\n"
+    )));
+}
+
+#[test]
 fn a_new_cyclic_edge_is_refused_even_between_tasks_already_in_a_cycle() {
     let trail = repository();
     let start_id = create_id(&trail, "Start");

@@ -118,8 +118,18 @@ pub fn task_show<'a>(view: &'a TaskView, schema: &Schema) -> ShownTask<'a> {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum ShownRuleConflict<'a> {
-    OpenSubtask { parent: &'a str, subtask: &'a str },
-    OpenBlocker { task: &'a str, blocker: &'a str },
+    OpenSubtask {
+        parent: &'a str,
+        subtask: &'a str,
+    },
+    OpenBlocker {
+        task: &'a str,
+        blocker: &'a str,
+    },
+    Cycle {
+        relation: &'a str,
+        tasks: Vec<&'a str>,
+    },
 }
 
 impl<'a> From<&'a RuleConflict> for ShownRuleConflict<'a> {
@@ -132,6 +142,10 @@ impl<'a> From<&'a RuleConflict> for ShownRuleConflict<'a> {
             RuleConflict::OpenBlocker { task, blocker } => Self::OpenBlocker {
                 task: &task.key,
                 blocker: &blocker.key,
+            },
+            RuleConflict::Cycle { relation, tasks } => Self::Cycle {
+                relation: relation.as_str(),
+                tasks: tasks.iter().map(|task| task.key.as_str()).collect(),
             },
         }
     }
