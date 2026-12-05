@@ -165,10 +165,15 @@ pub(crate) fn parse(
     if updated_at < created_at {
         return Err(DataError::Field("updated_at"));
     }
-    let heading = format!("\n# {}\n\n", title.as_str());
-    let body = description(markdown.strip_prefix(&heading).unwrap_or(markdown))?
-        .parse()
-        .map_err(|_| DataError::Field("body"))?;
+    let description = description(markdown)?;
+    let heading = format!("\n# {}\n", title.as_str());
+    let body = match description.strip_prefix(&heading) {
+        Some("") => "",
+        Some(after_heading) => after_heading.strip_prefix('\n').unwrap_or(description),
+        None => description,
+    }
+    .parse()
+    .map_err(|_| DataError::Field("body"))?;
     Ok(Task {
         path,
         key,
@@ -225,7 +230,9 @@ struct Fence {
 impl Fence {
     fn closes(&self, line: &str) -> bool {
         fence_line(line).is_some_and(|(fence, tail)| {
-            self.marker == fence.marker && self.count <= fence.count && tail.trim().is_empty()
+            self.marker == fence.marker
+                && self.count <= fence.count
+                && tail.bytes().all(|byte| matches!(byte, b' ' | b'\t'))
         })
     }
 }
@@ -359,6 +366,11 @@ mod tests {
         ));
         let closed = format!("{example}````\n");
         assert_eq!(description(&closed).unwrap(), closed);
+        let fake_close = example.replacen("markdown\n", "markdown\n````\u{00a0}\n", 1);
+        assert!(matches!(
+            description(&fake_close),
+            Err(DataError::AmbiguousActivity)
+        ));
     }
 
     #[test]

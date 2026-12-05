@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
+mod refusals;
+
 use std::{fs, path::Path};
 
 use trail_legacy::read;
@@ -62,6 +64,29 @@ fn only_the_selected_blob_supplies_task_fields() {
         .parse()
         .unwrap();
     assert_eq!(snapshot.commit_time.as_second(), seconds);
+}
+
+#[test]
+fn an_empty_legacy_description_stays_empty_with_or_without_activity() {
+    let fixture = Fixture::new();
+    let repository = fixture.git_repo("legacy");
+    let app = repository.join("APP");
+    fs::create_dir(&app).unwrap();
+    let bodyless = include_str!("task.md")
+        .strip_suffix("Original description.\n")
+        .unwrap();
+    fs::write(app.join("APP-1.md"), bodyless).unwrap();
+    // Legacy task update appends this section directly after an empty description.
+    let activity = "---\n\n# Activity Log\n\n## 2026-03-24T12:00:00.000Z\n\n- **assignee**: Someone → UNASSIGNED\n";
+    fs::write(app.join("APP-2.md"), format!("{bodyless}{activity}")).unwrap();
+    let source = commit(&fixture, &repository, "tasks without descriptions");
+
+    let snapshot = read(&repository, source, Path::new(".")).unwrap();
+
+    assert_eq!(snapshot.tasks.len(), 2);
+    for task in snapshot.tasks {
+        assert_eq!(task.body.as_str(), "", "{}", task.key.as_str());
+    }
 }
 
 #[test]
