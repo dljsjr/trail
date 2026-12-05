@@ -534,6 +534,65 @@ fn both_modes_refuse_a_move_cycle_or_missing_terminal_before_writing() {
 }
 
 #[test]
+fn non_printable_or_non_ascii_legacy_people_are_refused_before_trimming() {
+    for (field, original, raw) in [
+        ("assignee", "Alex Owner", r#""\u00a0UNASSIGNED""#),
+        ("assignee", "Alex Owner", r#""\tUNASSIGNED""#),
+        ("reporter", "Terry Reporter", "Café Reporter"),
+    ] {
+        let trail = Trail::initialized();
+        let (repo, _) = source(&trail);
+        let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
+        let task = LEGACY_TASK.replace(&format!("{field}: {original}"), &format!("{field}: {raw}"));
+        fs::write(path, task).unwrap();
+        let commit = commit_source(&trail, &repo);
+        let args = import_args(&repo, &commit);
+        let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+        let before = trail.git(&["rev-parse", "refs/trail/data"]);
+        let objects = trail.git(&["count-objects", "-v"]);
+
+        let preview = trail.run(&preview_args);
+        let publish = trail.run(&args);
+
+        assert_eq!(preview.code, 1, "{field}: {raw}");
+        assert_eq!(publish.code, 1);
+        assert_eq!(preview.stderr, publish.stderr);
+        assert!(publish.stderr.contains(".trail/tasks/APP/APP-1.md"));
+        assert!(
+            publish
+                .stderr
+                .contains(&format!("`{field}` must contain only printable ASCII"))
+        );
+        assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+        assert_eq!(trail.git(&["count-objects", "-v"]), objects);
+        assert!(!trail.dir.join(SOURCE_PATH).exists());
+    }
+}
+
+#[test]
+fn the_legacy_person_rule_does_not_limit_the_git_author_or_task_text() {
+    let trail = Trail::initialized();
+    let (repo, _) = source(&trail);
+    let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
+    let task = LEGACY_TASK
+        .replace("Verify the release", "Vérifier la version")
+        .replace("Confirm the shipped files.", "Café on APP-1.");
+    fs::write(path, task).unwrap();
+    let commit = commit_source(&trail, &repo);
+    trail.git(&["config", "user.name", "Élodie Author"]);
+
+    trail.ok(&import_args(&repo, &commit));
+
+    let task = trail.json(&["task", "show", "APP-1"]);
+    assert_eq!(task["title"], "Vérifier la version");
+    assert_eq!(task["body"], "Café on APP-1.\n");
+    assert_eq!(
+        trail.json(&["task", "history", "APP-1"])[0]["author"]["name"],
+        "Élodie Author"
+    );
+}
+
+#[test]
 fn both_modes_refuse_two_spellings_of_the_same_relation_peer() {
     let trail = Trail::initialized();
     let (repo, _) = source(&trail);

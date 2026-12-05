@@ -77,6 +77,8 @@ pub enum DataError {
     AmbiguousActivity,
     #[error("Invalid value for `{0}`")]
     Field(&'static str),
+    #[error("`{0}` must contain only printable ASCII")]
+    ParticipantSpelling(&'static str),
     #[error("Invalid legacy task key: `{}`", .0.escape_debug())]
     Key(String),
     #[error("The task file doesn't match its project or parent folder")]
@@ -131,6 +133,17 @@ pub(crate) fn parse(
     let text = std::str::from_utf8(bytes)?.replace("\r\n", "\n");
     let (yaml, markdown) = sections(&text)?;
     let fields: Fields = crate::failsafe::read(yaml)?;
+    for (name, person) in [
+        ("assignee", &fields.assignee),
+        ("reporter", &fields.reporter),
+    ] {
+        if !person
+            .bytes()
+            .all(|byte| byte == b' ' || byte.is_ascii_graphic())
+        {
+            return Err(DataError::ParticipantSpelling(name));
+        }
+    }
     let title: Title = title_or_person(&fields.title, "title")?;
     let status = field(schema.stored_task_status(&fields.status), "status")?;
     let kind = field(schema.stored_task_kind(&fields.kind), "kind")?;
