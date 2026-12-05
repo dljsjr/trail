@@ -15,6 +15,70 @@ use crate::{Checkout, set_modified, store_view, task};
 
 const TASK_FILE: &str = "APP/APP-abcd.md";
 
+#[test]
+fn import_preflight_refuses_an_occupied_task_directory_without_writing() {
+    let checkout = Checkout::plain_git();
+    let directory = checkout.tasks_dir();
+    let ignore = directory.join(".gitignore");
+    let legacy_bytes = "index.toon\n.tmp/\n.trail.lock\n";
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(&ignore, legacy_bytes).unwrap();
+
+    assert_eq!(
+        checkout.task_files.import_obstacle().unwrap(),
+        Some(directory)
+    );
+    assert_eq!(fs::read_to_string(ignore).unwrap(), legacy_bytes);
+    assert!(checkout.manifest().is_none());
+}
+
+#[test]
+fn import_preflight_refuses_a_link_in_the_task_directory_path() {
+    for relative in [".trail", ".trail/tasks"] {
+        let checkout = Checkout::plain_git();
+        let outside = checkout.fixture.root().join("outside");
+        let link = checkout.root.join(relative);
+        fs::create_dir(&outside).unwrap();
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&outside, &link).unwrap();
+
+        assert_eq!(checkout.task_files.import_obstacle().unwrap(), Some(link));
+        assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn import_materialization_leaves_a_late_legacy_checkout_in_place() {
+    let checkout = Checkout::plain_git();
+    assert_eq!(checkout.task_files.import_obstacle().unwrap(), None);
+    let file = checkout.tasks_dir().join("APP/PROJECT.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"legacy project data\n").unwrap();
+    let view = store_view(vec![], vec![crate::project("APP", "p")]);
+
+    let result = checkout.task_files.write_import(&view);
+
+    assert_eq!(fs::read(file).unwrap(), b"legacy project data\n");
+    assert!(result.is_err());
+    assert!(!checkout.exists(".gitignore"));
+    assert!(checkout.manifest().is_none());
+}
+
+#[test]
+fn import_materialization_records_new_task_files_in_the_manifest() {
+    let checkout = Checkout::plain_git();
+    let view = store_view(vec![task("APP-abcd", "abcd", "Imported")], vec![]);
+
+    checkout.task_files.write_import(&view).unwrap();
+
+    let manifest = checkout.manifest().unwrap();
+    assert_eq!(manifest.tip, view.tip);
+    assert!(manifest.intended.is_empty());
+    assert!(manifest.files.contains_key(TASK_FILE));
+    assert!(checkout.read_file(TASK_FILE).contains("title: Imported\n"));
+    assert_eq!(checkout.read_file(".gitignore"), "*\n");
+}
+
 fn checkout_with_task_files() -> (Checkout, PathBuf) {
     let mut checkout = Checkout::plain_git();
     checkout.write(&store_view(vec![task("APP-abcd", "abcd", "First")], vec![]));

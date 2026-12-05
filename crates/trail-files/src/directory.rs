@@ -33,6 +33,22 @@ struct Target {
     manifest: ManifestFile,
 }
 
+#[derive(Clone, Copy)]
+enum WriteMode {
+    Refresh,
+    Import,
+}
+
+impl WriteMode {
+    fn write_file(self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        match self {
+            Self::Refresh => trail_atomic_write::write(path, bytes)?,
+            Self::Import => trail_atomic_write::create(path, bytes)?,
+        }
+        Ok(())
+    }
+}
+
 impl TaskDirectory {
     pub fn for_working_tree(repository: &Checked) -> Self {
         TaskDirectory {
@@ -41,6 +57,24 @@ impl TaskDirectory {
                 manifest: ManifestFile::for_working_tree(repository.common_dir(), work_tree),
             }),
         }
+    }
+
+    /// The path that prevents a first materialization, if there is one.
+    pub fn import_obstacle(&self) -> Result<Option<PathBuf>, Error> {
+        self.target
+            .as_ref()
+            .map_or(Ok(None), Target::import_obstacle)
+    }
+
+    /// Materializes an import without replacing files at its destination.
+    pub fn write_import(&self, view: &StoreView) -> Result<(), Error> {
+        if let Some(path) = self.import_obstacle()? {
+            return Err(Error::OccupiedImport(path));
+        }
+        if let Some(target) = &self.target {
+            target.write(view, Vec::new(), WriteMode::Import)?;
+        }
+        Ok(())
     }
 }
 
@@ -65,7 +99,9 @@ impl TaskFiles for TaskDirectory {
     ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
         self.target
             .as_ref()
-            .map_or(Ok(Vec::new()), |target| target.write(view, checked))
+            .map_or(Ok(Vec::new()), |target| {
+                target.write(view, checked, WriteMode::Refresh)
+            })
             .map_err(Into::into)
     }
 
@@ -93,6 +129,27 @@ impl TaskFiles for TaskDirectory {
 }
 
 impl Target {
+    fn import_obstacle(&self) -> Result<Option<PathBuf>, Error> {
+        let directory = &self.tasks_dir;
+        let io = |path: &Path, source| trail_file_manifest::Error::Io {
+            path: path.to_owned(),
+            source,
+        };
+        for path in directory.parent().into_iter().chain([directory.as_path()]) {
+            match std::fs::symlink_metadata(path) {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(_) => return Ok(Some(path.to_owned())),
+                Err(source) if source.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(source) => return Err(io(path, source).into()),
+            }
+        }
+        let first = directory
+            .read_dir()
+            .and_then(|mut entries| entries.next().transpose())
+            .map_err(|source| io(directory, source))?;
+        Ok(first.map(|_| directory.clone()))
+    }
+
     fn check_read(&self, scope: Option<&BTreeSet<EntityId>>) -> Result<ReadCheck, Error> {
         let Some(manifest) = self.manifest.load()? else {
             return Ok(if self.tasks_dir.exists() {
@@ -187,10 +244,14 @@ impl Target {
         &self,
         view: &StoreView,
         checked: Vec<CheckedFile>,
+        mode: WriteMode,
     ) -> Result<Vec<RejectedEdit>, Error> {
         let contents = format_contents(view)?;
         let tip = view.tip;
-        let previous = self.manifest.load()?;
+        let previous = match mode {
+            WriteMode::Refresh => self.manifest.load()?,
+            WriteMode::Import => None,
+        };
         let first_write = previous.is_none();
         let old = previous.unwrap_or_else(|| empty_manifest(tip));
         let mut rejected = Vec::new();
@@ -210,7 +271,7 @@ impl Target {
             .collect();
         let plan = self.plan(&contents, &old, &checked)?;
 
-        self.write_ignore_file()?;
+        self.write_ignore_file(mode)?;
         if !first_write
             && plan.to_write.is_empty()
             && plan.removed.is_empty()
@@ -249,10 +310,12 @@ impl Target {
         for (path, (hash, content)) in plan.to_write {
             let examined = checked.get(path.as_str()).copied();
             let file = self.locate(path.as_str())?;
-            let accounted = [examined, Some(hash)];
-            let current = Some(file.clone());
-            rejected.extend(self.save_unexplained(&old, path.as_str(), accounted, current)?);
-            trail_atomic_write::write(&file, &content.bytes)?;
+            if matches!(mode, WriteMode::Refresh) {
+                let accounted = [examined, Some(hash)];
+                let current = Some(file.clone());
+                rejected.extend(self.save_unexplained(&old, path.as_str(), accounted, current)?);
+            }
+            mode.write_file(&file, &content.bytes)?;
             files.insert(
                 path,
                 FileEntry::of_file(content.entity, hash, &file, now_ns)?,
@@ -333,10 +396,10 @@ impl Target {
         Ok(file)
     }
 
-    fn write_ignore_file(&self) -> Result<(), Error> {
+    fn write_ignore_file(&self, mode: WriteMode) -> Result<(), Error> {
         let file = self.locate(".gitignore")?;
         if Hash::of_file(&file)? != Some(Hash::of(IGNORE_FILE)) {
-            trail_atomic_write::write(&file, IGNORE_FILE)?;
+            mode.write_file(&file, IGNORE_FILE)?;
         }
         Ok(())
     }

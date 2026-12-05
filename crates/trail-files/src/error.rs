@@ -30,6 +30,8 @@ pub enum Error {
     Path(#[from] trail_file_manifest::InvalidTaskPath),
     #[error("Task files can't be reached through a symbolic link: {0}")]
     Link(PathBuf),
+    #[error("Couldn't write imported task files because this path is occupied: {0}")]
+    OccupiedImport(PathBuf),
     #[error("Couldn't read the system clock")]
     Clock(#[from] std::time::SystemTimeError),
 }
@@ -44,6 +46,7 @@ impl Recover for Error {
             | Self::SetAside { .. }
             | Self::Path(_)
             | Self::Link(_)
+            | Self::OccupiedImport(_)
             | Self::Clock(_) => None,
         }
     }
