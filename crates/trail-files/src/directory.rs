@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use trail_commands::{
-    CheckedFile, EditedFile, FileContents, FileRefusal, FilesByPath, HandEdits, ReadCheck,
-    RejectedEdit, TaskFiles, TaskFilesError,
+    CheckedFile, EditedFile, FileContents, FileRefusal, FilesByPath, HandEdits, ImportTaskFiles,
+    ReadCheck, RejectedEdit, TaskFiles, TaskFilesError,
 };
 use trail_file_manifest::{FileEntry, Hash, Intended, Manifest, ManifestFile, TaskPath};
 use trail_id::EntityId;
@@ -75,6 +75,16 @@ impl TaskDirectory {
             target.write(view, Vec::new(), WriteMode::Import)?;
         }
         Ok(())
+    }
+}
+
+impl ImportTaskFiles for TaskDirectory {
+    fn import_obstacle(&self) -> Result<Option<PathBuf>, TaskFilesError> {
+        TaskDirectory::import_obstacle(self).map_err(Into::into)
+    }
+
+    fn write_import(&self, view: &StoreView) -> Result<(), TaskFilesError> {
+        TaskDirectory::write_import(self, view).map_err(Into::into)
     }
 }
 

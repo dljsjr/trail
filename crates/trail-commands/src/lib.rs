@@ -20,6 +20,7 @@ use trail_views::{Label, State, StoreView};
 
 mod diagnostics;
 mod hand_edits;
+mod import_legacy;
 mod project;
 mod relations;
 mod rules;
@@ -30,6 +31,7 @@ mod write;
 
 pub use diagnostics::Diagnostics;
 pub use hand_edits::FileRefusal;
+pub use import_legacy::{ImportError, ImportMode, ImportReport, ImportTaskFiles};
 pub use relations::TaskRelations;
 pub use rules::RuleRefusal;
 pub use search::Query;
@@ -105,6 +107,8 @@ pub enum Error {
     #[error(transparent)]
     Rule(#[from] RuleRefusal),
     #[error(transparent)]
+    Import(#[from] ImportError),
+    #[error(transparent)]
     CheckTaskFiles(TaskFilesError),
 
     #[error("Couldn't import edits to task files")]
@@ -168,6 +172,7 @@ impl Recover for Error {
             | Self::RepeatedRelationPeer { .. }
             | Self::Resolve(_)
             | Self::Rule(_)
+            | Self::Import(_)
             | Self::Rejected { .. } => None,
         }
     }

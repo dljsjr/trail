@@ -30,7 +30,9 @@ trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-identity-labels = { path = "../trail-identity-labels" }
 trail-integration = { path = "../trail-integration" }
+trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
+trail-legacy = { path = "../trail-legacy" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
@@ -45,7 +47,6 @@ trail-schema = { path = "../trail-schema" }
 trail-views = { path = "../trail-views" }
 
 [dev-dependencies]
-trail-jcs = { path = "../trail-jcs" }
 trail-object-id = { path = "../trail-object-id" }
 
 trail-testkit = { path = "../trail-testkit" }

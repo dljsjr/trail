@@ -1960,6 +1960,7 @@ dependencies = [
  "trail-jcs",
  "trail-keys",
  "trail-layout",
+ "trail-legacy",
  "trail-log",
  "trail-object-id",
  "trail-op",
