@@ -86,6 +86,21 @@ fn initialized_store() -> (GixFixture, Store) {
 }
 
 #[test]
+fn validation_reads_the_same_tip_as_the_staged_commands() {
+    let (_repo, store) = initialized_store();
+    let schema = Schema::format_1();
+    let staging = store.staging().unwrap();
+    let old = store.tip().unwrap();
+    let added = project(&store, "APP");
+    assert_ne!(store.tip().unwrap(), old);
+
+    let state = State::read_snapshot(staging.snapshot(), &schema).unwrap();
+
+    assert_eq!(state.tip(), old);
+    assert!(state.project(added).is_none());
+}
+
+#[test]
 fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
     let (_repo, store) = initialized_store();
     let schema = Schema::format_1();

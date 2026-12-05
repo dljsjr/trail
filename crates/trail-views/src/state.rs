@@ -26,22 +26,20 @@ impl State {
     }
 
     pub fn read_at(store: &Store, schema: &Schema, tip: ObjectId) -> Result<Self, Error> {
-        let snapshot = store.snapshot_at(tip)?;
+        Self::read_snapshot(&store.snapshot_at(tip)?, schema)
+    }
+
+    pub fn read_snapshot(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<Self, Error> {
         Ok(Self {
             identities: load(
                 schema,
-                &snapshot,
+                snapshot,
                 EntityType::Identity,
                 trail_entity::identity,
             )?,
-            projects: load(
-                schema,
-                &snapshot,
-                EntityType::Project,
-                trail_entity::project,
-            )?,
-            tasks: load(schema, &snapshot, EntityType::Task, trail_entity::task)?,
-            tip,
+            projects: load(schema, snapshot, EntityType::Project, trail_entity::project)?,
+            tasks: load(schema, snapshot, EntityType::Task, trail_entity::task)?,
+            tip: snapshot.tip(),
         })
     }
 

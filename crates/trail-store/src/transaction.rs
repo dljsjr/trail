@@ -171,6 +171,10 @@ impl Txn<'_, '_> {
 }
 
 impl Staging<'_> {
+    pub fn snapshot(&self) -> &Snapshot<'_> {
+        &self.snapshot
+    }
+
     pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
         self.pending.contains_key(&(ty, entity)) || self.snapshot.contains(ty, entity)
     }
