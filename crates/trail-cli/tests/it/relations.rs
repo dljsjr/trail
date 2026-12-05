@@ -186,3 +186,170 @@ fn update_replaces_only_the_named_sets_and_records_only_changed_peers() {
         ]
     );
 }
+
+#[test]
+fn supplying_equal_relation_sets_succeeds_without_writing() {
+    let trail = board();
+    let first = create(&trail, "First");
+    let second = create(&trail, "Second");
+    let (first, second) = (id(&first), id(&second));
+    let task = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Original",
+        "--blocked-by",
+        &format!("{first},{second}"),
+    ]);
+    trail.git(&["config", "--unset", "trail.identity"]);
+    let before = tip(&trail);
+
+    let unchanged = trail.json(&[
+        "task",
+        "update",
+        id(&task),
+        "--blocked-by",
+        &format!("{second},{first}"),
+        "--related",
+        "",
+    ]);
+
+    assert_eq!(unchanged, task);
+    assert_eq!(tip(&trail), before);
+    assert_no_local_identity(&trail);
+}
+
+#[test]
+fn an_empty_argument_clears_only_its_relation_set() {
+    let trail = board();
+    let peer = create(&trail, "Peer");
+    let task = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Task",
+        "--blocked-by",
+        id(&peer),
+        "--related",
+        id(&peer),
+    ]);
+    let peer = show(&trail, &peer);
+
+    let cleared = trail.json(&["task", "update", id(&task), "--blocked-by", ""]);
+
+    assert_eq!(cleared["blocked_by"], json!([]));
+    assert_eq!(cleared["related"], json!([key(&peer)]));
+    let history = trail.json(&["task", "history", id(&task)]);
+    let [_, _, _, last] = history.as_array().unwrap().as_slice() else {
+        panic!("expected one removal after creation and two additions: {history}");
+    };
+    assert_eq!(last["op"], "remove_relation");
+    assert_eq!(last["set"], json!({"blocked_by": {"removed": key(&peer)}}));
+}
+
+#[test]
+fn an_unknown_relation_peer_refuses_the_whole_update() {
+    let trail = board();
+    let peer = create(&trail, "Peer");
+    let task = create(&trail, "Original");
+    let original = show(&trail, &task);
+    let peers = format!("{},MISSING-1", id(&peer));
+    trail.git(&["config", "--unset", "trail.identity"]);
+    let before = tip(&trail);
+
+    let refused = trail.run(&[
+        "-f",
+        "json",
+        "task",
+        "update",
+        id(&task),
+        "--title",
+        "Not saved",
+        "--related",
+        &peers,
+    ]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stdout);
+    assert_eq!(refused.stdout, "");
+    assert!(
+        refused
+            .stderr
+            .starts_with("Error: No task matches `MISSING-1`\n"),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(tip(&trail), before);
+    assert_eq!(show(&trail, &task), original);
+    assert_no_local_identity(&trail);
+}
+
+#[test]
+fn an_ambiguous_relation_ref_lists_the_candidates_without_writing() {
+    let trail = board();
+    let first = create(&trail, "First");
+    let second = create(&trail, "Second");
+    let task = create(&trail, "Target");
+    for peer in [&first, &second] {
+        let peer = show(&trail, peer);
+        let path = trail
+            .dir
+            .join(format!(".trail/tasks/APP/{}.md", key(&peer)));
+        let contents = std::fs::read_to_string(&path).unwrap();
+        let edited = contents.replacen("\n---\n", "\nlegacy_keys: [\"OLD-17\"]\n---\n", 1);
+        std::fs::write(path, edited).unwrap();
+    }
+    trail.ok(&["task", "list"]);
+    let before = tip(&trail);
+
+    let refused = trail.run(&["task", "update", id(&task), "--depends-on", "OLD-17"]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stdout);
+    assert_eq!(refused.stdout, "");
+    assert!(
+        refused
+            .stderr
+            .starts_with("Error: More than one task matches `OLD-17`\n"),
+        "{}",
+        refused.stderr
+    );
+    for peer in [&first, &second] {
+        assert!(refused.stderr.contains(id(peer)), "{}", refused.stderr);
+    }
+    assert_eq!(tip(&trail), before);
+}
+
+#[test]
+fn an_empty_element_in_a_nonempty_relation_list_is_a_usage_error() {
+    let trail = board();
+    let peer = create(&trail, "Peer");
+    let before = tip(&trail);
+
+    let refused = trail.run(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Not saved",
+        "--related",
+        &format!("{},", key(&peer)),
+    ]);
+
+    assert_eq!(refused.code, 2, "{}", refused.stdout);
+    assert_eq!(refused.stdout, "");
+    assert!(
+        refused.stderr.contains("--related <KEYS>"),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stderr.contains("must be a task key or a task ID"),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(tip(&trail), before);
+}

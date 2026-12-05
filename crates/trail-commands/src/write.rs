@@ -300,6 +300,11 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         let mut txn = session.lock.txn()?;
         let author = Author::load(session.config, session.schema, &session.state, &mut txn, ts)?;
         let command = prepare(&session.state, session.schema, author.id)?;
+        if let Change::Edit(previous, assignments) = &command.change
+            && assignments.is_empty()
+        {
+            return Ok((previous.log.entity(), session.state.view()?));
+        }
         let log = command.change.stage(
             &mut txn,
             session.schema,

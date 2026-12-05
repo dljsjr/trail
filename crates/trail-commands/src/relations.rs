@@ -8,6 +8,7 @@ use trail_views::State;
 
 use crate::Error;
 
+/// Replace each supplied set; leave omitted sets untouched.
 #[derive(Debug, Default)]
 pub struct TaskRelations {
     pub blocked_by: Option<Vec<TaskRef>>,
@@ -21,14 +22,14 @@ impl TaskRelations {
         state: &State,
         schema: &Schema,
         previous: Option<&Task>,
-    ) -> Result<Vec<Assignment>, Error> {
+    ) -> Result<Option<Vec<Assignment>>, Error> {
         let wanted = [
             (schema.blocker_relation(), self.blocked_by),
             (schema.dependency_relation(), self.depends_on),
             (schema.related_relation(), self.related),
         ];
         if wanted.iter().all(|(_, peers)| peers.is_none()) {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         let entries = state.key_entries()?;
         let keys = DisplayKeys::new(&entries);
@@ -68,6 +69,6 @@ impl TaskRelations {
                 }));
             }
         }
-        Ok(assignments)
+        Ok(Some(assignments))
     }
 }

@@ -215,6 +215,33 @@ fn setting_the_projected_value_still_records_a_resolution() {
 }
 
 #[test]
+fn an_unchanged_relation_set_does_not_skip_a_field_resolution() {
+    let trail = repo();
+    let (task, conflict) = priority_conflict(&trail);
+    let current = trail.json(&["task", "show", &task.key]);
+    let priority = current["priority"].as_str().unwrap();
+
+    trail.ok(&[
+        "task",
+        "update",
+        &task.key,
+        "--priority",
+        priority,
+        "--related",
+        "",
+    ]);
+
+    let history = trail.json(&["task", "history", &task.key]);
+    let last = history.as_array().unwrap().last().unwrap();
+    assert_eq!(last["set"], json!({"priority": priority}));
+    assert_eq!(last["resolves"], json!([conflict.to_string()]));
+    assert_eq!(
+        trail.json(&["task", "show", &task.key])["conflicts"],
+        json!([])
+    );
+}
+
+#[test]
 fn an_edit_of_a_plain_line_resolves_a_conflict_that_arrived_after_the_file_was_written() {
     let trail = repo();
     let (task, conflict) = priority_conflict(&trail);

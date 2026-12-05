@@ -2,7 +2,6 @@ use trail_id::EntityId;
 use trail_identity_labels::Unresolved;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_op::EntityType;
-use trail_payload::Assignment;
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
 use trail_views::{Label, State, StoreView, TaskView};
@@ -11,7 +10,7 @@ use crate::{
     Error, IdentityConfig, Session, TaskFiles, TaskRelations,
     project::resolve_project,
     search::Query,
-    write::{Change, Command, Previous},
+    write::{Change, Command},
 };
 
 #[derive(Debug)]
@@ -52,7 +51,10 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             let create = draft.create(schema, project, parent, author)?;
             Ok(Command {
                 ty: EntityType::Task,
-                change: Change::Create(create, relations.plan(state, schema, None)?),
+                change: Change::Create(
+                    create,
+                    relations.plan(state, schema, None)?.unwrap_or_default(),
+                ),
                 message: "Create task",
             })
         })?;
@@ -124,8 +126,16 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             let edit = edit(state, author)?;
             let task = &read.entity;
             let mut assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
-            assignments.extend(relations.plan(state, schema, Some(task))?);
-            task_command(read.into(), assignments, message)
+            let relations = relations.plan(state, schema, Some(task))?;
+            if assignments.is_empty() && relations.is_none() {
+                return Err(Error::EmptyUpdate);
+            }
+            assignments.extend(relations.unwrap_or_default());
+            Ok(Command {
+                ty: EntityType::Task,
+                change: Change::Edit(read.into(), assignments),
+                message,
+            })
         })?;
         take_task(view, id)
     }
@@ -204,19 +214,4 @@ fn take_task(view: StoreView, id: EntityId) -> Result<TaskView, Error> {
         .into_iter()
         .find(|task| task.id == id)
         .ok_or(Error::Unlisted(id))
-}
-
-fn task_command<'a>(
-    previous: Previous<'a>,
-    assignments: Vec<Assignment>,
-    message: &'static str,
-) -> Result<Command<'a>, Error> {
-    if assignments.is_empty() {
-        return Err(Error::EmptyUpdate);
-    }
-    Ok(Command {
-        ty: EntityType::Task,
-        change: Change::Edit(previous, assignments),
-        message,
-    })
 }
