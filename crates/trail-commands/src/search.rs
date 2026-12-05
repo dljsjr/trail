@@ -1,15 +1,22 @@
 use std::collections::BTreeMap;
 
+use regex::{Regex, RegexBuilder};
 use trail_views::{TaskView, task_file};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::Error;
+use crate::{Error, task::sort_oldest_first};
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
 
 #[derive(Debug, Clone)]
-pub struct Query(Vec<String>);
+pub struct Query(Pattern);
+
+#[derive(Debug, Clone)]
+enum Pattern {
+    Text(Vec<String>),
+    Regex(Regex),
+}
 
 struct Term<'a> {
     word: &'a str,
@@ -19,18 +26,32 @@ struct Term<'a> {
 
 impl Query {
     pub fn text(input: &str) -> Self {
-        Self(words(&normalize(input)).map(str::to_owned).collect())
+        Self(Pattern::Text(
+            words(&normalize(input)).map(str::to_owned).collect(),
+        ))
     }
 
-    pub(crate) fn rank(&self, tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
-        if self.0.is_empty() || tasks.is_empty() {
+    pub fn regex(input: &str) -> Result<Self, regex::Error> {
+        let regex = RegexBuilder::new(input).case_insensitive(true).build()?;
+        Ok(Self(Pattern::Regex(regex)))
+    }
+
+    pub(crate) fn select(&self, tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
+        match &self.0 {
+            Pattern::Text(query) => Self::rank(query, tasks),
+            Pattern::Regex(regex) => match_regex(regex, tasks),
+        }
+    }
+
+    fn rank(query: &[String], tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
+        if query.is_empty() || tasks.is_empty() {
             return Ok(Vec::new());
         }
         let count = tasks.len();
         let mut total_length = 0;
         let mut matches = Vec::new();
         let mut terms = BTreeMap::new();
-        for word in &self.0 {
+        for word in query {
             terms
                 .entry(word.as_str())
                 .or_insert(Term {
@@ -41,13 +62,7 @@ impl Query {
                 .query_count += 1;
         }
         for task in tasks {
-            let text = task_file(&task)
-                .write()
-                .map_err(|source| Error::SearchText {
-                    key: task.key.clone(),
-                    source,
-                })?;
-            let text = normalize(&text);
+            let text = normalize(&task_text(&task)?);
             let mut term_frequency = BTreeMap::new();
             let mut length = 0;
             for word in words(&text) {
@@ -92,6 +107,24 @@ impl Query {
             .sort_by(|(left, a), (right, b)| b.total_cmp(a).then_with(|| left.key.cmp(&right.key)));
         Ok(scored.into_iter().map(|(task, _)| task).collect())
     }
+}
+
+fn match_regex(regex: &Regex, tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
+    let mut matches = Vec::new();
+    for task in tasks {
+        if regex.is_match(&task_text(&task)?) {
+            matches.push(task);
+        }
+    }
+    sort_oldest_first(&mut matches);
+    Ok(matches)
+}
+
+fn task_text(task: &TaskView) -> Result<String, Error> {
+    task_file(task).write().map_err(|source| Error::SearchText {
+        key: task.key.clone(),
+        source,
+    })
 }
 
 fn normalize(text: &str) -> String {

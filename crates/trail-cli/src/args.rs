@@ -1,9 +1,11 @@
 use std::{ffi::OsStr, path::PathBuf, str::FromStr, sync::Arc};
 
 use clap::{
-    Args, FromArgMatches, Subcommand,
-    builder::{PossibleValue, StringValueParser, TypedValueParser},
+    ArgMatches, Args, FromArgMatches, Subcommand,
+    builder::{NonEmptyStringValueParser, PossibleValue, StringValueParser, TypedValueParser},
+    error::ErrorKind,
 };
+use trail_commands::Query;
 use trail_keys::{InvalidTaskRef, ProjectKey, TaskRef};
 use trail_layout::RemoteName;
 use trail_one_line::{OneLine, Title};
@@ -117,22 +119,9 @@ pub enum TaskCommand {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
     },
-    /// List tasks, oldest first unless searching
+    /// List tasks, oldest first unless ranked by relevance
     #[command(name = LIST)]
-    List {
-        /// Only tasks in this project
-        #[arg(short, long)]
-        project: Option<ProjectKey>,
-        /// Only tasks with this status
-        #[arg(id = STATUS, short, long, value_parser = StringValueParser::new())]
-        status: Option<TaskStatus>,
-        /// Only subtasks of this task
-        #[arg(long)]
-        parent: Option<TaskRef>,
-        /// Search task text and rank matches by relevance
-        #[arg(short = 'q', long, value_name = "TEXT", value_parser = StringValueParser::new().map(|text| trail_commands::Query::text(&text)))]
-        search: Option<trail_commands::Query>,
-    },
+    List(TaskList),
     /// Show a task's changes, oldest first
     History {
         #[arg(help = TASK_HELP)]
@@ -224,10 +213,81 @@ impl FromStr for PeerList {
     }
 }
 
+#[derive(Debug)]
+pub struct TaskList {
+    pub project: Option<ProjectKey>,
+    pub status: Option<TaskStatus>,
+    pub parent: Option<TaskRef>,
+    pub search: Option<Query>,
+}
+
+#[derive(Args)]
+struct ListArgs {
+    /// Only tasks in this project
+    #[arg(short, long)]
+    project: Option<ProjectKey>,
+    /// Only tasks with this status
+    #[arg(id = STATUS, short, long, value_parser = StringValueParser::new())]
+    status: Option<TaskStatus>,
+    /// Only subtasks of this task
+    #[arg(long)]
+    parent: Option<TaskRef>,
+    /// Search task text and rank matches by relevance
+    #[arg(short = 'q', long, value_name = "TEXT", value_parser = NonEmptyStringValueParser::new())]
+    search: Option<String>,
+    /// Match a case-insensitive Rust regular expression instead
+    #[arg(long, requires = "search")]
+    regex: bool,
+}
+
+impl Args for TaskList {
+    fn augment_args(command: clap::Command) -> clap::Command {
+        ListArgs::augment_args(command)
+    }
+
+    fn augment_args_for_update(command: clap::Command) -> clap::Command {
+        ListArgs::augment_args_for_update(command)
+    }
+}
+
+impl FromArgMatches for TaskList {
+    fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
+        let args = ListArgs::from_arg_matches(matches)?;
+        let search = match args.search {
+            Some(input) if args.regex => {
+                Some(Query::regex(&input).map_err(|error| {
+                    clap::Error::raw(
+                        ErrorKind::ValueValidation,
+                        format!(
+                            "invalid value '{}' for '--search <TEXT>': must be a valid Rust regular expression\n\n{error}",
+                            input.escape_debug(),
+                        ),
+                    )
+                })?)
+            }
+            Some(input) => Some(Query::text(&input)),
+            None => None,
+        };
+        Ok(Self {
+            project: args.project,
+            status: args.status,
+            parent: args.parent,
+            search,
+        })
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
+}
+
 impl Cli {
     pub fn parse(schema: &Arc<Schema>) -> Self {
-        let mut matches = Self::command(schema).get_matches();
-        Self::from_arg_matches_mut(&mut matches).unwrap_or_else(|error| error.exit())
+        let mut command = Self::command(schema);
+        let mut matches = command.get_matches_mut();
+        Self::from_arg_matches_mut(&mut matches)
+            .unwrap_or_else(|error| error.format(&mut command).exit())
     }
 
     fn command(schema: &Arc<Schema>) -> clap::Command {

@@ -97,17 +97,12 @@ fn task(
         TaskCommand::Show { task } => {
             format.task_show(&session.task_show(&task)?, session.schema())
         }
-        TaskCommand::List {
-            project,
-            status,
-            parent,
-            search,
-        } => format.tasks(
+        TaskCommand::List(list) => format.tasks(
             &session.task_list(TaskFilter {
-                project: project.as_ref(),
-                status: status.as_ref(),
-                parent: parent.as_ref(),
-                search: search.as_ref(),
+                project: list.project.as_ref(),
+                status: list.status.as_ref(),
+                parent: list.parent.as_ref(),
+                search: list.search.as_ref(),
             })?,
             session.schema(),
         ),

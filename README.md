@@ -81,7 +81,9 @@ Trail creates your identity from your Git `user.name` and `user.email` on your f
 
 Text output uses the same labels as task files. If the name is unambiguous, Trail shows it alone. Otherwise, Trail adds a short ID prefix or shows the full ID. JSON output always includes the full ID.
 
-Trail writes every task as a file under `.trail/tasks/`. A `.gitignore` in that directory makes Git and jj ignore the files, so search tools that honor ignore files skip them too; search `.trail/tasks/` directly or use `trail task list`.
+Find tasks with `trail task list -q 'empty files'`. Trail searches the current task text and the fields at the top of each task file. It ranks matches by relevance. To match a pattern instead, use a regular expression: `trail task list -q 'empty|blank' --regex`.
+
+Trail writes every task as a file under `.trail/tasks/`. A `.gitignore` in that directory keeps the files out of Git and jj. To search the files with ripgrep, run `rg --no-ignore 'empty files' .trail/tasks/`.
 
 ```text
 $ cat .trail/tasks/APP/APP-hwec.md

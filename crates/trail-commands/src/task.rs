@@ -150,11 +150,15 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
                 && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
         });
         if let Some(query) = filter.search {
-            return query.rank(tasks);
+            return query.select(tasks);
         }
-        tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
+        sort_oldest_first(&mut tasks);
         Ok(tasks)
     }
+}
+
+pub(crate) fn sort_oldest_first(tasks: &mut [TaskView]) {
+    tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
 }
 
 fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> {

@@ -185,3 +185,67 @@ fn text_search_without_words_has_no_matches() {
 
     assert_eq!(rows, json!([]));
 }
+
+#[test]
+fn case_insensitive_regex_search_matches_canonical_markdown_in_list_order() {
+    let trail = session();
+    let first = create(&trail, "Café: Restart", "");
+    create(&trail, "Other item", "Café: Restart or retry");
+    let second = create(&trail, "Café: Retry", "");
+    let first = current(&trail, &first);
+    let path = trail
+        .dir
+        .join(format!(".trail/tasks/APP/{}.md", key(&first)));
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.lines().any(|line| line == r#"title: "Café: Restart""#));
+
+    let rows = trail.json(&[
+        "task",
+        "list",
+        "--regex",
+        "-q",
+        r#"(?m)^title: "CAFÉ: re(?:start|try)"$"#,
+    ]);
+
+    let ordinary = trail.json(&["task", "list"]);
+    let expected: Vec<_> = ordinary
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|task| [id(&first), id(&second)].contains(&id(task)))
+        .collect();
+    assert_eq!(rows, json!(expected));
+}
+
+#[test]
+fn search_requires_a_value_and_regex_requires_search() {
+    let trail = Trail::default();
+    for args in [
+        &["task", "list", "--regex"][..],
+        &["task", "list", "--search", ""],
+        &["task", "list", "--regex", "--search", ""],
+    ] {
+        let run = trail.run(args);
+
+        assert_eq!(run.code, 2, "{args:?}: {}", run.stderr);
+        assert_eq!(run.stdout, "");
+        assert!(run.stderr.contains("--search <TEXT>"), "{}", run.stderr);
+    }
+}
+
+#[test]
+fn invalid_regex_reports_the_pattern_error_before_opening_trail_data() {
+    let trail = Trail::default();
+
+    let run = trail.run(&["task", "list", "-f", "json", "-q", "(", "--regex"]);
+
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr
+            .starts_with("error: invalid value '(' for '--search <TEXT>':"),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stderr.contains("unclosed group"), "{}", run.stderr);
+}

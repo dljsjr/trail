@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 trail-backend-gix = { path = "../trail-backend-gix" }
 
+regex.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 
