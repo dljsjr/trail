@@ -355,3 +355,99 @@ fn an_empty_element_in_a_nonempty_relation_list_is_a_usage_error() {
     );
     assert_eq!(tip(&trail), before);
 }
+
+#[test]
+fn updating_to_a_new_blocker_or_dependency_cycle_refuses_the_entire_write() {
+    for flag in ["--blocked-by", "--depends-on"] {
+        let trail = board();
+        let root = create(&trail, "Root");
+        let middle = trail.json(&[
+            "task",
+            "create",
+            "-p",
+            "APP",
+            "-t",
+            "Middle",
+            flag,
+            id(&root),
+        ]);
+        let last = trail.json(&[
+            "task",
+            "create",
+            "-p",
+            "APP",
+            "-t",
+            "Last",
+            flag,
+            id(&middle),
+        ]);
+        let original = show(&trail, &root);
+        trail.git(&["config", "--unset", "trail.identity"]);
+        let before = tip(&trail);
+
+        for peer in [id(&root), id(&last)] {
+            let refused = trail.run(&[
+                "task",
+                "update",
+                id(&root),
+                flag,
+                peer,
+                "--title",
+                "Not saved",
+            ]);
+
+            assert_eq!(refused.code, 1, "{flag} {peer}: {}", refused.stdout);
+            assert_eq!(refused.stdout, "");
+            assert!(
+                refused.stderr.to_ascii_lowercase().contains("cycle"),
+                "{}",
+                refused.stderr
+            );
+            assert!(
+                refused.stderr.contains(key(&original)),
+                "{}",
+                refused.stderr
+            );
+            assert_eq!(tip(&trail), before);
+            assert_eq!(show(&trail, &root), original);
+            assert_no_local_identity(&trail);
+        }
+    }
+}
+
+#[test]
+fn links_may_loop_through_different_graphs_or_through_related_tasks() {
+    let trail = board();
+    let root = create(&trail, "Root");
+    let peer = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Peer",
+        "--blocked-by",
+        id(&root),
+        "--related",
+        id(&root),
+    ]);
+
+    let updated = trail.json(&[
+        "task",
+        "update",
+        id(&root),
+        "--depends-on",
+        id(&peer),
+        "--related",
+        &format!("{},{}", id(&root), id(&peer)),
+    ]);
+
+    let peer = show(&trail, &peer);
+    let mut related = [key(&updated), key(&peer)];
+    related.sort_unstable();
+    assert_eq!(updated["blocked_by"], json!([]));
+    assert_eq!(updated["depends_on"], json!([key(&peer)]));
+    assert_eq!(updated["related"], json!(related));
+    assert_eq!(peer["blocked_by"], json!([key(&updated)]));
+    assert_eq!(peer["related"], json!([key(&updated)]));
+}
