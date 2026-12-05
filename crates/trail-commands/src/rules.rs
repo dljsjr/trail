@@ -216,33 +216,16 @@ impl Proposal<'_> {
         Ok(())
     }
 
-    fn required_blockers<'a>(&self, task: &'a Task) -> Option<&'a BTreeSet<EntityId>> {
-        if self
-            .schema
-            .needs_resolved_blockers(&task.status, task.resolution.as_ref())
-        {
-            task.relations.get(self.schema.blocker_relation())
-        } else {
-            None
-        }
-    }
-
     fn check_blockers(
         &self,
         blocked: &Task,
         violations: &mut BTreeMap<EntityId, Violation>,
     ) -> Result<(), Error> {
-        let Some(blockers) = self.required_blockers(blocked) else {
-            return Ok(());
-        };
         let task = blocked.id;
         let old_blockers = self
             .previous(task)
-            .and_then(|old| self.required_blockers(old));
-        for &blocker in blockers {
-            if self.closed(self.task(blocker)?) {
-                continue;
-            }
+            .and_then(|old| trail_rules::required_blockers(self.schema, old));
+        for blocker in trail_rules::open_blockers(self.schema, blocked, |id| self.task(id))? {
             if !old_blockers.is_some_and(|peers| peers.contains(&blocker)) {
                 violations
                     .entry(task)

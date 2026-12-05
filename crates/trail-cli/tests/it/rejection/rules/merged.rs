@@ -108,6 +108,47 @@ fn a_merged_parent_violation_allows_repairs_but_not_a_second_open_child() {
 }
 
 #[test]
+fn a_merged_open_blocker_is_shown_for_review_and_done_but_not_wontfix() {
+    let trail = repository();
+    let [review, done, wontfix, blocker] =
+        ["Review", "Done", "Wontfix", "Blocker"].map(|title| create_id(&trail, title));
+    let peer = join_origin(&trail);
+    trail.ok(&["task", "update", &review, "--status", "NEEDS REVIEW"]);
+    trail.ok(&["task", "complete", &done, "--resolution", "DONE"]);
+    trail.ok(&["task", "complete", &wontfix, "--resolution", "WONTFIX"]);
+    for task in [&review, &done, &wontfix] {
+        peer.ok(&["task", "update", task, "--blocked-by", &blocker]);
+    }
+    peer.ok(&["sync", "--push"]);
+
+    trail.ok(&["sync"]);
+
+    let mut protected = [key(&trail, &review), key(&trail, &done)];
+    protected.sort();
+    let blocker_key = key(&trail, &blocker);
+    let expected = protected.each_ref().map(
+        |task| serde_json::json!({ "kind": "open_blocker", "task": task, "blocker": blocker_key }),
+    );
+    assert_eq!(
+        trail.json(&["task", "show", &blocker])["rule_conflicts"],
+        serde_json::json!(expected)
+    );
+    for (task, expected) in protected.iter().zip(expected) {
+        assert_eq!(
+            trail.json(&["task", "show", task])["rule_conflicts"],
+            serde_json::json!([expected])
+        );
+        assert!(trail.ok(&["task", "show", task]).ends_with(&format!(
+            "\n\nRule conflicts:\n  Task `{task}` has an open blocker, `{blocker_key}`.\n"
+        )));
+    }
+    assert_eq!(
+        trail.json(&["task", "show", &wontfix])["rule_conflicts"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
 fn a_link_only_edit_cant_add_a_second_open_blocker_to_a_merged_violation() {
     let trail = repository();
     let task_id = create_id(&trail, "Task");

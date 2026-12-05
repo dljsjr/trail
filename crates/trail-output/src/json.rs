@@ -100,7 +100,7 @@ pub struct ShownTask<'a> {
     #[serde(flatten)]
     task: TaskObject<'a>,
     conflicts: Vec<OpenConflict<'a>>,
-    rule_conflicts: Vec<ShownRuleConflict>,
+    rule_conflicts: Vec<ShownRuleConflict<'a>>,
 }
 
 pub fn task_show<'a>(view: &'a TaskView, schema: &Schema) -> ShownTask<'a> {
@@ -117,16 +117,21 @@ pub fn task_show<'a>(view: &'a TaskView, schema: &Schema) -> ShownTask<'a> {
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum ShownRuleConflict {
-    OpenSubtask { parent: String, subtask: String },
+enum ShownRuleConflict<'a> {
+    OpenSubtask { parent: &'a str, subtask: &'a str },
+    OpenBlocker { task: &'a str, blocker: &'a str },
 }
 
-impl From<&RuleConflict> for ShownRuleConflict {
-    fn from(conflict: &RuleConflict) -> Self {
+impl<'a> From<&'a RuleConflict> for ShownRuleConflict<'a> {
+    fn from(conflict: &'a RuleConflict) -> Self {
         match conflict {
             RuleConflict::OpenSubtask { parent, subtask } => Self::OpenSubtask {
-                parent: parent.full(),
-                subtask: subtask.full(),
+                parent: &parent.key,
+                subtask: &subtask.key,
+            },
+            RuleConflict::OpenBlocker { task, blocker } => Self::OpenBlocker {
+                task: &task.key,
+                blocker: &blocker.key,
             },
         }
     }
