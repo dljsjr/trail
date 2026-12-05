@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 
@@ -29,7 +31,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     pub fn project_show(&mut self, key: &ProjectKey) -> Result<ProjectView, Error> {
         let state = State::read(&self.store, &self.schema)?;
         let id = resolve_project(&state, key)?;
-        let state = self.read(Some(id), Some(state))?;
+        let state = self.read(Some(&BTreeSet::from([id])), Some(state))?;
         take_project(state.view(&self.schema)?, id)
     }
 }

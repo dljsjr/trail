@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use trail_id::EntityId;
 use trail_identity_labels::Unresolved;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
@@ -140,21 +142,36 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         take_task(view, id)
     }
 
-    pub(crate) fn read_task(&mut self, task: &TaskRef) -> Result<(State, EntityId), Error> {
+    fn resolve_read_task(&self, task: &TaskRef) -> Result<(State, EntityId), Error> {
         let state = State::read(&self.store, &self.schema)?;
         let id = resolve_task(&state, task)?;
-        Ok((self.read(Some(id), Some(state))?, id))
+        Ok((state, id))
     }
 
     pub fn task_history(&mut self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
-        let (state, id) = self.read_task(task)?;
+        let (state, id) = self.resolve_read_task(task)?;
+        let state = self.read(Some(&BTreeSet::from([id])), Some(state))?;
         let task = state.task(id).ok_or(Error::Unlisted(id))?;
         Ok(trail_history::history(&state, task)?)
     }
 
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        let (state, id) = self.read_task(task)?;
-        take_task(state.view(&self.schema)?, id)
+        let (state, id) = self.resolve_read_task(task)?;
+        let shown = take_task(state.view(&self.schema)?, id)?;
+        let mut scope = BTreeSet::from([id]);
+        scope.extend(
+            shown
+                .rule_conflicts
+                .iter()
+                .flat_map(|rule| rule.participants()),
+        );
+        let tip = state.tip();
+        let state = self.read(Some(&scope), Some(state))?;
+        if state.tip() == tip {
+            Ok(shown)
+        } else {
+            take_task(state.view(&self.schema)?, id)
+        }
     }
 
     pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {

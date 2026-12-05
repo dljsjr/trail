@@ -1,4 +1,4 @@
-use std::{cell::RefCell, io, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, io, rc::Rc};
 
 use trail_backend_gix::CommitMeta;
 use trail_commands::{Error, IdentityConfig, Session, TaskFiles, TaskFilesError};
@@ -259,7 +259,7 @@ struct UnreadableFiles;
 impl TaskFiles for UnreadableFiles {
     fn check_unchanged(
         &mut self,
-        _: Option<EntityId>,
+        _: Option<&BTreeSet<EntityId>>,
     ) -> Result<trail_commands::ReadCheck, TaskFilesError> {
         Err(Failure("Couldn't read APP/a.md".into()).into())
     }

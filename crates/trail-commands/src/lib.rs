@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     error::Error as StdError,
     fmt::Display,
     path::PathBuf,
@@ -233,7 +233,11 @@ pub struct RejectedEdit {
 /// The session scans and updates files under the lock. Reads check for a
 /// mismatch before taking the lock.
 pub trait TaskFiles {
-    fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
+    /// Checks recorded file owners in the supplied set, or all owners if absent.
+    fn check_unchanged(
+        &mut self,
+        _: Option<&BTreeSet<EntityId>>,
+    ) -> Result<ReadCheck, TaskFilesError> {
         Ok(ReadCheck::Unchanged)
     }
 
@@ -325,16 +329,16 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         &self.schema
     }
 
-    /// The state that a read shows, after any changed task file of `entity`,
-    /// or of every entity without one, has been imported.
+    /// The state that a read shows. If a scoped file changed, import under the
+    /// lock before reading. Without a scope, check every recorded file.
     pub(crate) fn read(
         &mut self,
-        entity: Option<EntityId>,
+        scope: Option<&BTreeSet<EntityId>>,
         state: Option<State>,
     ) -> Result<State, Error> {
         match self
             .task_files
-            .check_unchanged(entity)
+            .check_unchanged(scope)
             .map_err(Error::CheckTaskFiles)?
         {
             ReadCheck::Unchanged => match state {

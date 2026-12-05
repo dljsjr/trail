@@ -45,12 +45,15 @@ impl TaskDirectory {
 }
 
 impl TaskFiles for TaskDirectory {
-    fn check_unchanged(&mut self, entity: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
+    fn check_unchanged(
+        &mut self,
+        scope: Option<&BTreeSet<EntityId>>,
+    ) -> Result<ReadCheck, TaskFilesError> {
         self.target
             .as_ref()
             .map_or_else(
                 || Ok(ReadCheck::Unchanged),
-                |target| target.check_read(entity),
+                |target| target.check_read(scope),
             )
             .map_err(Into::into)
     }
@@ -90,7 +93,7 @@ impl TaskFiles for TaskDirectory {
 }
 
 impl Target {
-    fn check_read(&self, scope: Option<EntityId>) -> Result<ReadCheck, Error> {
+    fn check_read(&self, scope: Option<&BTreeSet<EntityId>>) -> Result<ReadCheck, Error> {
         let Some(manifest) = self.manifest.load()? else {
             return Ok(if self.tasks_dir.exists() {
                 ReadCheck::Changed
@@ -99,12 +102,13 @@ impl Target {
             });
         };
         for path in recorded_paths(&manifest) {
-            let entry = manifest.files.get(path);
-            let owner = owner(&manifest, path);
-            if matches!((scope, owner), (Some(wanted), Some(owner)) if wanted != owner) {
+            if let Some(scope) = scope
+                && let Some(id) = owner(&manifest, path)
+                && !scope.contains(&id)
+            {
                 continue;
             }
-            let current = current_hash(&self.locate(path)?, entry)?;
+            let current = current_hash(&self.locate(path)?, manifest.files.get(path))?;
             if current.is_some_and(|hash| !known_hash(&manifest, path, hash)) {
                 return Ok(ReadCheck::Changed);
             }

@@ -1,8 +1,8 @@
-use std::fs;
+use std::{fs, path::PathBuf};
 
 use crate::{Trail, sync::bare_remote};
 
-use super::task_file;
+use super::{run_while_write_locked, task_file};
 
 struct SplitParent {
     closed: Trail,
@@ -54,10 +54,28 @@ impl SplitParent {
             self.parent.key, self.child.key
         )
     }
+
+    fn edit_parent_open(&self) -> String {
+        let original = rendered_task(&self.open, &self.parent.key);
+        assert!(original.contains("status: COMPLETE\n"), "{original}");
+        let edited = original
+            .replace("resolution: DONE\n", "")
+            .replace("status: COMPLETE\n", "status: IN PROGRESS\n");
+        fs::write(path(&self.open, &self.parent.key), &edited).unwrap();
+        edited
+    }
+}
+
+fn path(trail: &Trail, key: &str) -> PathBuf {
+    trail.dir.join(format!(".trail/tasks/APP/{key}.md"))
 }
 
 fn rendered_task(trail: &Trail, key: &str) -> String {
-    fs::read_to_string(trail.dir.join(format!(".trail/tasks/APP/{key}.md"))).unwrap()
+    fs::read_to_string(path(trail, key)).unwrap()
+}
+
+fn tip(trail: &Trail) -> String {
+    trail.git(&["rev-parse", "refs/trail/data"])
 }
 
 fn operation_ids(trail: &Trail, task: &TaskName) -> Vec<String> {
@@ -92,4 +110,56 @@ fn divergent_sync_writes_the_note_even_on_a_task_with_unchanged_history() {
     }
     assert_eq!(operation_ids(&split.open, &split.child), child_history);
     assert_eq!(operation_ids(&split.open, &split.parent), parent_history);
+}
+
+#[test]
+fn showing_the_child_imports_a_repair_to_its_parent_and_refreshes_both_files() {
+    let split = SplitParent::new();
+    split.open.ok(&["sync", "--push"]);
+    let child_history = operation_ids(&split.open, &split.child);
+    split.edit_parent_open();
+
+    let child = split.open.json(&["task", "show", &split.child.id]);
+
+    assert_eq!(child["rule_conflicts"], serde_json::json!([]));
+    for key in [&split.parent.key, &split.child.key] {
+        assert!(!rendered_task(&split.open, key).contains(&split.note()));
+    }
+    assert_eq!(operation_ids(&split.open, &split.child), child_history);
+}
+
+#[test]
+fn showing_a_conflicted_task_ignores_a_pending_edit_on_an_ordinary_relation_peer() {
+    let split = SplitParent::new();
+    let trail = &split.open;
+    trail.ok(&["sync", "--push"]);
+    let peer = TaskName::from_reply(&trail.json(&["task", "create", "-p", "APP", "-t", "Peer"]));
+    trail.ok(&["task", "update", &split.parent.id, "--related", &peer.id]);
+    let before = tip(trail);
+    let original = rendered_task(trail, &peer.key);
+    assert!(original.contains("title: Peer\n"), "{original}");
+    let edited = original.replace("title: Peer\n", "title: Pending\n");
+    fs::write(path(trail, &peer.key), &edited).unwrap();
+
+    let run = run_while_write_locked(trail, &["task", "show", &split.parent.id]);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("Rule conflicts:"), "{}", run.stdout);
+    assert_eq!(tip(trail), before);
+    assert_eq!(rendered_task(trail, &peer.key), edited);
+}
+
+#[test]
+fn history_does_not_check_an_edited_workflow_conflict_peer() {
+    let split = SplitParent::new();
+    let trail = &split.open;
+    trail.ok(&["sync", "--push"]);
+    let before = tip(trail);
+    let edited = split.edit_parent_open();
+
+    let run = run_while_write_locked(trail, &["task", "history", &split.child.id]);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(tip(trail), before);
+    assert_eq!(rendered_task(trail, &split.parent.key), edited);
 }

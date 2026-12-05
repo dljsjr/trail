@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -65,7 +66,10 @@ struct BodyBlock {
 }
 
 impl TaskFiles for BodyBlock {
-    fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
+    fn check_unchanged(
+        &mut self,
+        _: Option<&BTreeSet<EntityId>>,
+    ) -> Result<ReadCheck, TaskFilesError> {
         Ok(ReadCheck::Changed)
     }
 
@@ -153,7 +157,10 @@ struct DuringWrite {
 }
 
 impl TaskFiles for DuringWrite {
-    fn check_unchanged(&mut self, _: Option<EntityId>) -> Result<ReadCheck, TaskFilesError> {
+    fn check_unchanged(
+        &mut self,
+        _: Option<&BTreeSet<EntityId>>,
+    ) -> Result<ReadCheck, TaskFilesError> {
         Ok(ReadCheck::Changed)
     }
 
