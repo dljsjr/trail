@@ -37,7 +37,7 @@ impl Graph {
                         .filter(|peer| visited.insert(*peer)),
                 );
             }
-            if members.len() > 1 {
+            if members.len() > 1 || neighbors(&self.outgoing, start).contains(&start) {
                 components.push(members);
             }
         }
@@ -72,4 +72,28 @@ impl Graph {
 
 fn neighbors(edges: &Edges, id: EntityId) -> &[EntityId] {
     edges.get(&id).map_or(&[], Vec::as_slice)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deep_cycle_fits_on_a_small_thread_stack() {
+        const LENGTH: u32 = 25_000;
+        let worker = std::thread::Builder::new().stack_size(64 * 1024).spawn(|| {
+            let id = |index: u32| {
+                let mut bytes = [0; 32];
+                bytes[..4].copy_from_slice(&index.to_be_bytes());
+                EntityId::from_bytes(bytes)
+            };
+            let mut graph = Graph::default();
+            for from in 0..LENGTH {
+                graph.add_edge(id(from), id((from + 1) % LENGTH));
+            }
+            let components = graph.cyclic_components();
+            assert!(matches!(components.as_slice(), [members] if members.len() == LENGTH as usize));
+        });
+        assert!(worker.is_ok_and(|worker| worker.join().is_ok()));
+    }
 }

@@ -214,6 +214,10 @@ fn merged_cycles_are_shown_by_relation_and_component_after_fast_forward() {
     trail.ok(&["sync", "--push"]);
     peer.ok(&["sync"]);
 
+    assert_eq!(
+        trail.git(&["rev-parse", "refs/trail/data"]),
+        peer.git(&["rev-parse", "refs/trail/data"])
+    );
     let [a_key, b_key, c_key, d_key, e_key] = [&a, &b, &c, &d, &e].map(|id| key(&trail, id));
     let mut first_group = [&a_key, &b_key, &c_key];
     let mut second_group = [&d_key, &e_key];

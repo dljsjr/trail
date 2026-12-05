@@ -8,7 +8,7 @@ use trail_payload::{Relation, encode_create, encode_relation};
 use trail_schema::Schema;
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::GixFixture;
-use trail_views::State;
+use trail_views::{RuleConflict, RuleTask, State};
 
 const META: CommitMeta<'static> = CommitMeta {
     name: "Test User",
@@ -70,8 +70,7 @@ fn task(store: &Store, schema: &Schema, project: EntityId) -> EntityId {
     append(store, EntityType::Task, None, (OpKind::Create, create))
 }
 
-#[test]
-fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
+fn initialized_store() -> (GixFixture, Store) {
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
     append(
@@ -83,6 +82,63 @@ fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
             CanonicalObject::from_bytes(br#"{"fields":{"name":"Test User"}}"#).unwrap(),
         ),
     );
+    (repo, store)
+}
+
+#[test]
+fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
+    let (_repo, store) = initialized_store();
+    let schema = Schema::format_1();
+    let project = project(&store, "APP");
+    let [looped, a, b] = [(); 3].map(|()| task(&store, &schema, project));
+    let blocked_by = schema.blocker_relation();
+    let depends_on = schema.dependency_relation();
+    let related = schema.parse_relation_type("related").unwrap();
+    for (from, relation, peer) in [
+        (looped, blocked_by, looped),
+        (looped, depends_on, looped),
+        (a, blocked_by, b),
+        (b, depends_on, a),
+        (a, &related, a),
+    ] {
+        let payload = encode_relation(Relation {
+            relation: relation.clone(),
+            peer,
+        })
+        .unwrap();
+        append(
+            &store,
+            EntityType::Task,
+            Some(from),
+            (OpKind::AddRelation, payload),
+        );
+    }
+
+    let view = State::read(&store, &schema).unwrap().view(&schema).unwrap();
+
+    let shown = view.tasks.iter().find(|task| task.id == looped).unwrap();
+    let participant = RuleTask {
+        id: looped,
+        key: shown.key.clone(),
+    };
+    assert_eq!(
+        shown.rule_conflicts,
+        [blocked_by, depends_on].map(|relation| RuleConflict::Cycle {
+            relation: relation.clone(),
+            tasks: vec![participant.clone()].into(),
+        })
+    );
+    for conflict in &shown.rule_conflicts {
+        assert_eq!(conflict.participants().collect::<Vec<_>>(), [looped]);
+    }
+    for task in view.tasks.iter().filter(|task| task.id != looped) {
+        assert!(task.rule_conflicts.is_empty());
+    }
+}
+
+#[test]
+fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
+    let (_repo, store) = initialized_store();
     let schema = Schema::format_1();
     let (app, zed) = (project(&store, "APP"), project(&store, "ZED"));
     let subject = task(&store, &schema, app);
