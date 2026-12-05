@@ -160,6 +160,13 @@ impl Git {
         })
     }
 
+    /// Opens Git objects without configured replacements, so IDs name their own bytes.
+    pub fn open_immutable(checked: &Checked) -> Result<Self, Error> {
+        let mut git = Self::open(checked, Durability::default())?;
+        git.repo.objects.ignore_replacements = true;
+        Ok(git)
+    }
+
     fn syncer(&self) -> Syncer<'_> {
         let syncer = Syncer::new(self.durability);
         #[cfg(test)]
@@ -293,6 +300,18 @@ impl Git {
             id,
             source,
         })
+    }
+
+    /// The committer time of an immutable commit, in Unix seconds.
+    pub fn commit_time(&self, id: ObjectId) -> Result<i64, Error> {
+        let commit = self
+            .repo
+            .find_commit(raw(id))
+            .map_err(|source| read_error(Kind::Commit, id, source))?;
+        commit
+            .time()
+            .map(|time| time.seconds)
+            .map_err(|source| read_error(Kind::Commit, id, source))
     }
 
     pub fn tree(&self, id: ObjectId) -> Result<Vec<Entry>, Error> {

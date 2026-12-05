@@ -1,0 +1,32 @@
+[package]
+name = "trail-legacy"
+description = "Read immutable snapshots of legacy Trail task data."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "domain"
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+thiserror.workspace = true
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-keys = { path = "../trail-keys" }
+trail-object-id = { path = "../trail-object-id" }
+trail-one-line = { path = "../trail-one-line" }
+trail-repository = { path = "../trail-repository" }
+trail-schema = { path = "../trail-schema" }
+trail-task = { path = "../trail-task" }
+trail-yaml = { path = "../trail-yaml" }
+trail-jcs = { path = "../trail-jcs" }
+
+[dev-dependencies]
+trail-testkit = { path = "../trail-testkit" }

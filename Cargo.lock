@@ -2272,6 +2272,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-legacy"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "serde",
+ "serde-saphyr",
+ "thiserror",
+ "trail-backend-gix",
+ "trail-jcs",
+ "trail-keys",
+ "trail-object-id",
+ "trail-one-line",
+ "trail-repository",
+ "trail-schema",
+ "trail-task",
+ "trail-testkit",
+ "trail-yaml",
+]
+
+[[package]]
 name = "trail-lock"
 version = "0.0.0"
 dependencies = [
