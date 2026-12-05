@@ -234,6 +234,8 @@ pub struct ChangeObject<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     author: Option<Identity<'a>>,
     time: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<Provenance<'a>>,
     /// The values that the change sets, named as `task show` names them.
     set: BTreeMap<&'a str, SetValue<'a>>,
     /// The fields that the change leaves without a value.
@@ -241,6 +243,12 @@ pub struct ChangeObject<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<RecordedConflict>,
     resolves: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct Provenance<'a> {
+    commit: String,
+    path: &'a str,
 }
 
 #[derive(Serialize)]
@@ -318,6 +326,10 @@ pub fn change(change: &Change) -> ChangeObject<'_> {
         source: envelope.source.as_str(),
         author: envelope.author.as_ref().map(identity),
         time: envelope.time.to_string(),
+        provenance: envelope.provenance.as_ref().map(|source| Provenance {
+            commit: source.commit().to_string(),
+            path: source.path(),
+        }),
         set,
         unset,
         conflict,

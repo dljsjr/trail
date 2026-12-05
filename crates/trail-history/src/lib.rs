@@ -6,7 +6,7 @@ use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Entry;
-use trail_op::{EntityType, Source, Timestamp};
+use trail_op::{EntityType, ImportProvenance, Source, Timestamp};
 use trail_payload::{
     Assignment, ConflictPart, Create, FieldName, Payload, Placement, RelationType,
 };
@@ -29,6 +29,7 @@ pub struct Envelope {
     pub source: Source,
     pub author: Option<Label>,
     pub time: Timestamp,
+    pub provenance: Option<ImportProvenance>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +105,7 @@ impl Reader<'_> {
                     .author()
                     .map(|id| Label::of(id, &self.identities)),
                 time: operation.ts,
+                provenance: operation.origin().provenance().cloned(),
             },
             detail: self.detail(record.entity(), entry.payload())?,
         })

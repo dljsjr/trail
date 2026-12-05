@@ -167,8 +167,14 @@ fn change(change: &Change) -> String {
         1 => lines.push("Resolved a conflict".to_owned()),
         count => lines.push(format!("Resolved {count} conflicts")),
     }
+    let provenance = change
+        .envelope
+        .provenance
+        .as_ref()
+        .map(|source| format!("Imported from {}: {}", source.commit(), source.path()));
     [heading]
         .into_iter()
+        .chain(provenance)
         .chain(lines)
         .collect::<Vec<_>>()
         .join("\n  ")

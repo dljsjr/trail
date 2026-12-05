@@ -2,8 +2,10 @@ use serde_json::json;
 use trail_id::{EntityId, OpId};
 use trail_nonce::Nonce;
 use trail_op::{
-    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Source, Subject,
+    Author, CanonicalObject, EntityType, ImportProvenance, OpKind, Operation, OperationData,
+    Origin, Record, Source, Subject,
 };
+use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::append_records;
 
 use crate::Trail;
@@ -16,6 +18,86 @@ fn task() -> (Trail, String) {
         .unwrap()
         .to_owned();
     (trail, key)
+}
+
+const SOURCE_COMMIT: &str = "1234567890abcdef1234567890abcdef12345678";
+const SOURCE_PATH: &str = ".trail/tasks/APP/APP-5 résumé.md";
+
+fn append_import(trail: &Trail, key: &str) -> Record {
+    let task = trail.json(&["task", "show", key]);
+    let entity = task["id"].as_str().unwrap().parse().unwrap();
+    let store = Store::open(trail.backend()).unwrap();
+    let original = store
+        .snapshot()
+        .unwrap()
+        .log(EntityType::Task, entity)
+        .unwrap()
+        .unwrap();
+    let create = original.records.first().unwrap().operation();
+    let lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn().unwrap();
+    let staged = txn
+        .append(
+            EntityType::Task,
+            None,
+            vec![NewOperation {
+                kind: OpKind::Create,
+                origin: NewOrigin::Import {
+                    author: create.origin().author().unwrap(),
+                    provenance: ImportProvenance::new(SOURCE_COMMIT.parse().unwrap(), SOURCE_PATH)
+                        .unwrap(),
+                },
+                payload: create.payload.clone(),
+                ts: create.ts,
+                resolves: Default::default(),
+            }],
+        )
+        .unwrap()
+        .first()
+        .unwrap()
+        .clone();
+    txn.commit(
+        &trail_backend_gix::CommitMeta {
+            name: "Test User",
+            email: "test@example.com",
+            seconds: 0,
+            message: "Import a task",
+        },
+        &mut (),
+    )
+    .unwrap();
+    staged
+}
+
+#[test]
+fn imported_task_history_names_the_git_snapshot_in_json() {
+    let (trail, old_key) = task();
+    let create = append_import(&trail, &old_key);
+    let imported = create.entity().to_string();
+
+    let history = trail.json(&["task", "history", &imported]);
+
+    assert_eq!(history[0]["source"], "import");
+    assert_eq!(history[0]["id"], create.id().to_string());
+    assert_eq!(
+        history[0]["provenance"],
+        json!({"commit": SOURCE_COMMIT, "path": SOURCE_PATH})
+    );
+}
+
+#[test]
+fn imported_task_history_names_the_git_snapshot_in_text() {
+    let (trail, old_key) = task();
+    let imported = append_import(&trail, &old_key).entity().to_string();
+
+    let history = trail.ok(&["task", "history", &imported]);
+
+    assert!(
+        history
+            .lines()
+            .any(|line| line == format!("  Imported from {SOURCE_COMMIT}: {SOURCE_PATH}")),
+        "{history}"
+    );
 }
 
 #[test]
@@ -34,6 +116,7 @@ fn task_history_lists_each_change_in_json_with_its_author_time_and_source() {
     for change in [create, status, assignee] {
         assert_eq!(change["source"], "command");
         assert_eq!(change["author"], picked["reporter"]);
+        assert_eq!(change.get("provenance"), None);
     }
     assert_eq!(create["time"], picked["created_at"]);
     assert_eq!(assignee["time"], picked["updated_at"]);
