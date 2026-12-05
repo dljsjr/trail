@@ -54,6 +54,7 @@ pub fn run(
             };
             Ok(format.imported(&session.import_legacy(&snapshot, mode)?, mode)?)
         }
+        Command::Skill { command } => Ok(crate::skill::run(&directory, format, command)?),
         Command::Project(command) => {
             project(&mut open(&directory, diagnostics, schema)?, format, command)
         }

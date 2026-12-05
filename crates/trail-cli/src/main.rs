@@ -15,6 +15,7 @@ mod args;
 mod console;
 mod error;
 mod run;
+mod skill;
 
 use args::Cli;
 use console::Console;

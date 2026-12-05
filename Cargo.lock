@@ -1908,9 +1908,14 @@ dependencies = [
 name = "trail-cli"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "clap",
+ "rustix",
+ "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
+ "trail-atomic-write",
  "trail-backend-gix",
  "trail-commands",
  "trail-commands-git",

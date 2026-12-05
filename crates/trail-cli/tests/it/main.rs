@@ -18,6 +18,7 @@ mod relations;
 mod repository;
 mod search;
 mod sharing;
+mod skill;
 mod sync;
 mod task_files;
 mod tasks;

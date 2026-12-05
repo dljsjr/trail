@@ -47,15 +47,7 @@ The task files are ignored and the data sits in its own ref, so `git status` has
 
 ## Install
 
-You need a Rust toolchain; `rustup` installs the version that `rust-toolchain.toml` pins.
-
-```sh
-git clone https://git.dougstephen.dev/git/trail/trail
-cd trail
-cargo install --locked --path crates/trail-cli
-```
-
-This puts a `trail` binary in `~/.cargo/bin`.
+[Install Trail](INSTALL.md) from source, then use its bundled skill in your agent. No plugin is required.
 
 ## First steps
 

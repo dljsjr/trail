@@ -18,8 +18,14 @@ name = "trail"
 path = "src/main.rs"
 
 [dependencies]
+blake3.workspace = true
 clap.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
+trail-atomic-write = { path = "../trail-atomic-write" }
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands = { path = "../trail-commands" }
 trail-commands-git = { path = "../trail-commands-git" }
@@ -51,5 +57,4 @@ trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 trail-fsync = { path = "../trail-fsync" }
 trail-nonce = { path = "../trail-nonce" }
-serde_json.workspace = true
 trail-testkit = { path = "../trail-testkit" }

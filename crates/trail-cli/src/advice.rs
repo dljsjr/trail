@@ -63,7 +63,10 @@ fn suggestion(error: &Error) -> Option<Advice> {
         Error::LegacySource(trail_legacy::Error::Repository(error)) | Error::Repository(error) => {
             repository(error)
         }
-        Error::Format(_) | Error::Output(_) | Error::LegacySource(_) => None,
+        Error::Skill(crate::skill::Error::Modified(_)) => {
+            hint("To replace this copy, run the install command with `--force`.")
+        }
+        Error::Format(_) | Error::Output(_) | Error::LegacySource(_) | Error::Skill(_) => None,
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),
     }

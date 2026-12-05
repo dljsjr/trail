@@ -23,6 +23,8 @@ pub enum Error {
     Output(#[source] io::Error),
     #[error(transparent)]
     LegacySource(#[from] trail_legacy::Error),
+    #[error(transparent)]
+    Skill(#[from] crate::skill::Error),
 }
 
 impl Recover for Error {
@@ -32,7 +34,7 @@ impl Recover for Error {
             Self::Session(error) => error.recovery(),
             Self::Format(_) => Some(Recovery::Bug),
             Self::LegacySource(trail_legacy::Error::Git(error)) => error.recovery(),
-            Self::Repository(_) | Self::Output(_) | Self::LegacySource(_) => None,
+            Self::Repository(_) | Self::Output(_) | Self::LegacySource(_) | Self::Skill(_) => None,
         }
     }
 }

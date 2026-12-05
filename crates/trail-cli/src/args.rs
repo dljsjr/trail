@@ -59,6 +59,11 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         path: PathBuf,
     },
+    /// Print or install the agent skill that matches this binary
+    Skill {
+        #[command(subcommand)]
+        command: Option<crate::skill::Command>,
+    },
     /// Create, list, and show projects
     #[command(subcommand)]
     Project(ProjectCommand),
