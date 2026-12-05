@@ -35,6 +35,8 @@ impl<'a> From<&'a Read<Project>> for Previous<'a> {
     }
 }
 
+pub(crate) type AuthorId<'a> = dyn FnMut() -> Result<EntityId, Error> + 'a;
+
 pub(crate) struct Command<'a> {
     pub ty: EntityType,
     pub change: Change<'a>,
@@ -293,18 +295,34 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
 
     pub(crate) fn write(
         &mut self,
-        prepare: impl for<'a> FnOnce(&'a State, &Schema, EntityId) -> Result<Command<'a>, Error>,
+        prepare: impl for<'a> FnOnce(
+            &'a State,
+            &Schema,
+            &mut AuthorId<'_>,
+        ) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, StoreView), Error> {
         let mut session = self.lock()?;
         let ts = now()?;
         let mut txn = session.lock.txn()?;
-        let author = Author::load(session.config, session.schema, &session.state, &mut txn, ts)?;
-        let command = prepare(&session.state, session.schema, author.id)?;
+        let load_author = |txn: &mut _, cached: Option<Author>| {
+            cached.map_or_else(
+                || Author::load(session.config, session.schema, &session.state, txn, ts),
+                Ok,
+            )
+        };
+        let mut cached = None;
+        let command = prepare(&session.state, session.schema, &mut || {
+            let author = load_author(&mut txn, cached.take())?;
+            let id = author.id;
+            cached = Some(author);
+            Ok(id)
+        })?;
         if let Change::Edit(previous, assignments) = &command.change
             && assignments.is_empty()
         {
             return Ok((previous.log.entity(), session.state.view()?));
         }
+        let author = load_author(&mut txn, cached)?;
         let log = command.change.stage(
             &mut txn,
             session.schema,

@@ -10,7 +10,7 @@ use crate::{
     Error, IdentityConfig, Session, TaskFiles, TaskRelations,
     project::resolve_project,
     search::Query,
-    write::{Change, Command},
+    write::{AuthorId, Change, Command},
 };
 
 #[derive(Debug)]
@@ -48,7 +48,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
                     })
                 })
                 .transpose()?;
-            let create = draft.create(schema, project, parent, author)?;
+            let create = draft.create(schema, project, parent, author()?)?;
             Ok(Command {
                 ty: EntityType::Task,
                 change: Change::Create(
@@ -93,7 +93,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             task,
             "Pick up task",
             TaskRelations::default(),
-            |_, author| Ok(Edit::Pickup(author)),
+            |_, author| Ok(Edit::Pickup(author()?)),
         )
     }
 
@@ -118,7 +118,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         task: &TaskRef,
         message: &'static str,
         relations: TaskRelations,
-        edit: impl FnOnce(&State, EntityId) -> Result<Edit, Error>,
+        edit: impl FnOnce(&State, &mut AuthorId<'_>) -> Result<Edit, Error>,
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
             let id = resolve_task(state, task)?;

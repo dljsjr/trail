@@ -188,7 +188,7 @@ fn update_replaces_only_the_named_sets_and_records_only_changed_peers() {
 }
 
 #[test]
-fn supplying_equal_relation_sets_succeeds_without_writing() {
+fn supplying_equal_relation_sets_succeeds_without_writing_or_an_author() {
     let trail = board();
     let first = create(&trail, "First");
     let second = create(&trail, "Second");
@@ -204,6 +204,8 @@ fn supplying_equal_relation_sets_succeeds_without_writing() {
         &format!("{first},{second}"),
     ]);
     trail.git(&["config", "--unset", "trail.identity"]);
+    trail.git(&["config", "--global", "--unset", "user.name"]);
+    trail.git(&["config", "--global", "--unset", "user.email"]);
     let before = tip(&trail);
 
     let unchanged = trail.json(&[
