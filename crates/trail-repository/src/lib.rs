@@ -90,6 +90,12 @@ pub fn open(directory: &Path) -> Result<Checked, Error> {
     }
 }
 
+/// Finds the repository at a separately named path, not the command's
+/// `GIT_DIR` or `GIT_WORK_TREE`.
+pub fn open_at(directory: &Path) -> Result<Checked, Error> {
+    search(&canonicalize(directory)?)
+}
+
 /// The repository that the user names. As Git does, Trail takes it without a
 /// search and without asking who owns it.
 fn named(start: &Path, git_dir: &Path) -> Result<Checked, Error> {

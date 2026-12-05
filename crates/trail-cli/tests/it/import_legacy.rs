@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use trail_op::EntityType;
 use trail_store::Store;
 
-use crate::Trail;
+use crate::{Run, Trail};
 
 const SOURCE_PATH: &str = ".trail/tasks";
 const LEGACY_TASK: &str = "\
@@ -129,6 +129,40 @@ fn preview_validates_the_committed_state_without_writing_to_either_repository() 
     );
     assert!(!writer_state.exists());
     assert!(!trail.dir.join(SOURCE_PATH).exists());
+}
+
+#[test]
+fn destination_git_overrides_do_not_replace_the_named_source() {
+    let trail = Trail::initialized();
+    let (repo, commit) = source(&trail);
+    let lookup = trail
+        .fixture
+        .command("git", &trail.dir)
+        .args(["cat-file", "-e", &commit])
+        .output()
+        .unwrap();
+    assert!(
+        !lookup.status.success(),
+        "the source commit must not exist in the destination"
+    );
+    let mut command = trail
+        .fixture
+        .command(env!("CARGO_BIN_EXE_trail"), trail.fixture.root());
+    command
+        .env("GIT_DIR", trail.dir.join(".git"))
+        .env("GIT_WORK_TREE", &trail.dir)
+        .args(["-C", trail.dir.to_str().unwrap(), "-f", "json"])
+        .args(import_args(&repo, &commit))
+        .arg("--dry-run");
+
+    let result = Run::of(command);
+
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    let report: Value = serde_json::from_str(&result.stdout).unwrap();
+    assert_eq!(
+        report["source"],
+        json!({"commit": commit, "path": SOURCE_PATH})
+    );
 }
 
 #[test]

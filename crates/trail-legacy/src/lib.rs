@@ -72,7 +72,7 @@ pub enum Error {
 
 pub fn read(source: &Path, commit: ObjectId, path: &Path) -> Result<Snapshot, Error> {
     let root = SourcePath::new(path)?;
-    let repo = trail_repository::open(source)?;
+    let repo = trail_repository::open_at(source)?;
     let git = Git::open_immutable(&repo)?;
     let tree = task_tree(&git, commit, &root)?;
     let catalog = layout::scan(&git, tree, &root)?;
