@@ -28,6 +28,44 @@ fn parses_a_create_into_a_typed_operation_that_keeps_its_bytes() {
 }
 
 #[test]
+fn reads_an_imported_task_create_and_keeps_its_bytes_and_id() {
+    let bytes = Members::imported_task().bytes();
+
+    let record = Record::parse(&bytes).unwrap();
+
+    let origin = record.operation().origin();
+    let provenance = origin.provenance().unwrap();
+    assert_eq!(origin.source(), Source::Import);
+    assert_eq!(
+        provenance.commit().to_string(),
+        crate::support::SOURCE_COMMIT
+    );
+    assert_eq!(provenance.path(), crate::support::SOURCE_PATH);
+    assert_eq!(record.as_bytes(), bytes);
+    assert_eq!(record.id(), OpId::of(&bytes));
+    assert_eq!(record.operation().encode().unwrap(), record);
+}
+
+#[test]
+fn reads_an_imported_project_with_a_directory_as_its_source_path() {
+    let bytes = Members::imported_task()
+        .set("type", r#""project""#)
+        .set("payload", r#"{"fields":{"key":"APP","name":"The app"}}"#)
+        .set("provenance", crate::support::provenance(".trail/tasks/APP"))
+        .bytes();
+
+    let record = Record::parse(&bytes).unwrap();
+
+    let operation = record.operation();
+    assert_eq!(operation.entity_type(), EntityType::Project);
+    assert_eq!(
+        operation.origin().provenance().unwrap().path(),
+        ".trail/tasks/APP"
+    );
+    assert_eq!(operation.encode().unwrap(), record);
+}
+
+#[test]
 fn parses_resolves() {
     let (low, high) = (id(10).min(id(11)), id(10).max(id(11)));
     let bytes = Members::task_create()

@@ -10,6 +10,16 @@ pub fn nonce_text() -> String {
     trail_nonce::Nonce::generate().unwrap().to_string()
 }
 
+pub const SOURCE_COMMIT: &str = "1234567890abcdef1234567890abcdef12345678";
+pub const SOURCE_PATH: &str = ".trail/tasks/APP/APP-5 résumé.md";
+
+pub fn provenance(path: &str) -> String {
+    format!(
+        r#"{{"commit":"{SOURCE_COMMIT}","path":{}}}"#,
+        serde_json::to_string(path).unwrap()
+    )
+}
+
 /// The members of an envelope as raw JSON, to change one at a time.
 #[derive(Clone)]
 pub struct Members(Vec<(&'static str, String)>);
@@ -35,6 +45,13 @@ impl Members {
             ("author", format!(r#""{}""#, id(1))),
             ("source", r#""command""#.to_owned()),
         ])
+    }
+
+    pub fn imported_task() -> Self {
+        Self::task_create()
+            .set("v", "2")
+            .set("source", r#""import""#)
+            .set("provenance", provenance(SOURCE_PATH))
     }
 
     pub fn set(mut self, name: &'static str, raw_json: impl Into<String>) -> Self {

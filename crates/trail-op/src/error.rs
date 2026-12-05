@@ -14,6 +14,8 @@ pub enum Error {
     CreateHasEntity(trail_id::EntityId),
     #[error("The change record is missing key `entity`")]
     ChangeHasNoEntity(crate::OpKind),
+    #[error("An import change must create a task or project")]
+    ImportRequiresCreate,
     #[error("Key `{member}` in the change record isn't {expected}")]
     WrongForm {
         member: &'static str,

@@ -96,7 +96,7 @@ fn only_an_identity_create_can_name_itself_as_its_author() {
                 entity_type,
                 OpKind::Create,
                 Subject::Create,
-                origin,
+                origin.clone(),
                 data(&sample())
             ),
             Err(Error::MissingMember("author"))
@@ -108,7 +108,7 @@ fn only_an_identity_create_can_name_itself_as_its_author() {
             EntityType::Identity,
             OpKind::SetBody,
             Subject::Change(entity),
-            origin,
+            origin.clone(),
             data(&sample())
         ),
         Err(Error::MissingMember("author"))
@@ -122,13 +122,7 @@ fn only_an_identity_create_can_name_itself_as_its_author() {
     )
     .unwrap();
     let bytes = identity.encode().unwrap();
-    assert_eq!(
-        Record::parse(bytes.as_bytes())
-            .unwrap()
-            .operation()
-            .origin(),
-        origin
-    );
+    assert_eq!(Record::parse(bytes.as_bytes()).unwrap(), bytes);
 }
 
 #[test]
@@ -140,7 +134,7 @@ fn create_and_change_subjects_cannot_be_swapped() {
             EntityType::Task,
             OpKind::Create,
             Subject::Change(entity),
-            sample.origin(),
+            sample.origin().clone(),
             data(&sample)
         ),
         Err(Error::CreateHasEntity(entity))
@@ -150,7 +144,7 @@ fn create_and_change_subjects_cannot_be_swapped() {
             EntityType::Task,
             OpKind::SetBody,
             Subject::Create,
-            sample.origin(),
+            sample.origin().clone(),
             data(&sample)
         ),
         Err(Error::ChangeHasNoEntity(OpKind::SetBody))

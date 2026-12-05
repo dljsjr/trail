@@ -82,7 +82,7 @@ impl Change<'_> {
             .map(|(kind, payload, resolves)| NewOperation {
                 kind,
                 payload,
-                origin,
+                origin: origin.clone(),
                 ts,
                 resolves,
             })
@@ -232,7 +232,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     &mut txn,
                     self.schema,
                     EntityType::Project,
-                    origin,
+                    origin.clone(),
                     ts,
                 )?;
             }
@@ -243,7 +243,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     &mut txn,
                     self.schema,
                     EntityType::Task,
-                    origin,
+                    origin.clone(),
                     ts,
                 )?;
                 staged.insert(id, Task::from_log(self.schema, &log)?);

@@ -1,13 +1,12 @@
 use trail_id::OpId;
 use trail_jcs::{Object, Value, canonicalize, parse_canonical};
 
-use crate::{CanonicalObject, Error, Operation, Record, SpecInt};
+use crate::{CanonicalObject, Error, Operation, Record};
 
 impl Operation {
-    /// Writes the operation as a canonical record with `v` 1.
+    /// Writes the operation as a canonical record.
     pub fn encode(&self) -> Result<Record, Error> {
         let mut members = vec![
-            ("v", Value::Number(SpecInt::ONE.into())),
             ("type", text(self.entity_type().as_str())),
             ("op", text(self.kind().as_str())),
             ("payload", object(&self.payload)?),
@@ -15,6 +14,17 @@ impl Operation {
             ("ts", Value::Number(self.ts.millis().into())),
             ("source", text(self.origin().source().as_str())),
         ];
+        let version: u64 = if let Some(provenance) = self.origin().provenance() {
+            let provenance = Object::new([
+                ("commit".to_owned(), text(&provenance.commit().to_string())),
+                ("path".to_owned(), text(provenance.path())),
+            ])?;
+            members.push(("provenance", Value::Object(provenance)));
+            2
+        } else {
+            1
+        };
+        members.push(("v", Value::Number(version.into())));
         if let Some(entity) = self.subject().entity() {
             members.push(("entity", text(&entity.to_string())));
         }

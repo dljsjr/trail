@@ -22,6 +22,7 @@ trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-name-grammar = { path = "../trail-name-grammar" }
 trail-nonce = { path = "../trail-nonce" }
+trail-object-id = { path = "../trail-object-id" }
 
 [dev-dependencies]
 proptest.workspace = true

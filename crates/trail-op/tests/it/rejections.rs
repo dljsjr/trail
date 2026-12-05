@@ -202,6 +202,103 @@ fn rejects_unknown_sources_and_import() {
 }
 
 #[test]
+fn a_revision_one_create_cannot_have_provenance() {
+    assert_rejects(
+        Members::imported_task()
+            .set("v", "1")
+            .set("source", r#""command""#),
+        Error::ForbiddenMember("provenance"),
+    );
+}
+
+#[test]
+fn an_import_create_requires_its_provenance_author_and_nonce() {
+    for member in ["provenance", "author", "nonce"] {
+        assert_rejects(
+            Members::imported_task().without(member),
+            Error::MissingMember(member),
+        );
+        assert!(matches!(
+            Record::parse(&Members::imported_task().set(member, "null").bytes()),
+            Err(Error::Json(_))
+        ));
+    }
+}
+
+#[test]
+fn an_import_must_create_a_task_or_project() {
+    for change in [
+        set_field(Members::imported_task()),
+        Members::imported_task().set("type", r#""identity""#),
+    ] {
+        assert_rejects(change, Error::ImportRequiresCreate);
+    }
+    assert_rejects(
+        Members::imported_task().set("source", r#""merge""#),
+        wrong_form("source", "`import`"),
+    );
+}
+
+#[test]
+fn import_provenance_has_exactly_the_commit_and_path() {
+    for raw in [
+        r#"{"path":"APP"}"#,
+        r#"{"commit":"1234567890abcdef1234567890abcdef12345678"}"#,
+        r#"{"commit":"1234567890abcdef1234567890abcdef12345678","path":"APP","line":1}"#,
+        r#"{"commit":"1234567890abcdef1234567890abcdef12345678","path":null}"#,
+        r#"{"commit":"1234567890abcdef1234567890abcdef12345678","path":42}"#,
+        r#"{"commit":null,"path":"APP"}"#,
+        r#"["1234567890abcdef1234567890abcdef12345678","APP"]"#,
+    ] {
+        let error =
+            Record::parse(&Members::imported_task().set("provenance", raw).bytes()).unwrap_err();
+        assert!(!matches!(error, Error::NewerOperation(_)), "{raw}: {error}");
+    }
+}
+
+#[test]
+fn import_provenance_requires_a_full_lowercase_git_id() {
+    for commit in [
+        "abc",
+        "1234567890ABCDEF1234567890ABCDEF12345678",
+        "x234567890abcdef1234567890abcdef12345678",
+    ] {
+        let raw = format!(r#"{{"commit":"{commit}","path":"APP"}}"#);
+        assert_rejects(
+            Members::imported_task().set("provenance", raw),
+            wrong_form(
+                "provenance.commit",
+                "a Git commit ID of 40 lowercase hexadecimal digits",
+            ),
+        );
+    }
+}
+
+#[test]
+fn import_provenance_requires_an_exact_git_tree_path() {
+    for path in [
+        "",
+        "/APP",
+        "APP/",
+        "APP//a",
+        "./APP",
+        "APP/../a",
+        "APP/.",
+        "APP/a\n.md",
+        "APP/a\t.md",
+        "APP/a\0.md",
+    ] {
+        assert_rejects(
+            Members::imported_task().set("provenance", crate::support::provenance(path)),
+            wrong_form(
+                "provenance.path",
+                "a path relative to the source commit's root, without control characters",
+            ),
+        );
+    }
+}
+
+#[test]
 fn rejects_a_payload_that_is_not_an_object() {
     for raw in ["[]", "null", r#""x""#, "1"] {
         assert_rejects(

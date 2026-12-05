@@ -249,14 +249,14 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
     let origin = match source {
         Source::Command => NewOrigin::Command(author),
         Source::ManualEdit => NewOrigin::ManualEdit(author),
-        Source::Merge => panic!("this fixture appends user changes"),
+        Source::Merge | Source::Import => panic!("this fixture appends ordinary user changes"),
     };
     let ops = changes
         .iter()
         .map(|(kind, payload)| NewOperation {
             kind: kind.clone(),
             payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
-            origin,
+            origin: origin.clone(),
             ts: ts.try_into().unwrap(),
             resolves: Default::default(),
         })

@@ -9,8 +9,8 @@ use trail_layout::entity_path;
 use trail_nonce::Nonce;
 use trail_object_id::ObjectId;
 use trail_op::{
-    CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, SpecInt,
-    Subject, Timestamp,
+    CanonicalObject, EntityType, ImportProvenance, OpKind, Operation, OperationData, Origin,
+    Record, SpecInt, Subject, Timestamp,
 };
 use trail_prolly::Tail;
 
@@ -45,11 +45,15 @@ pub struct NewOperation {
     pub resolves: BTreeSet<OpId>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewOrigin {
     Command(EntityId),
     ManualEdit(EntityId),
     CreateIdentity,
+    Import {
+        author: EntityId,
+        provenance: ImportProvenance,
+    },
 }
 
 impl NewOrigin {
@@ -67,6 +71,11 @@ impl NewOrigin {
             Self::CreateIdentity => Origin::Command {
                 nonce,
                 author: Author::ThisIdentity,
+            },
+            Self::Import { author, provenance } => Origin::Import {
+                nonce,
+                author,
+                provenance,
             },
         }
     }

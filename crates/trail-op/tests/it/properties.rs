@@ -71,6 +71,7 @@ fn operation() -> impl Strategy<Value = Operation> {
                 Source::Command => Origin::Command { nonce, author },
                 Source::ManualEdit => Origin::ManualEdit { nonce, author },
                 Source::Merge => Origin::Merge,
+                Source::Import => unreachable!("the strategy generates ordinary changes"),
             };
             Operation::new(
                 entity_type,

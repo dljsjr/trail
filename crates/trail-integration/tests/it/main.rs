@@ -58,14 +58,13 @@ impl Histories {
                 CanonicalObject::from_bytes(br#"{"fields":{"name":"Test User"}}"#).unwrap(),
                 NewOrigin::CreateIdentity,
             );
-            let origin = NewOrigin::Command(author);
             let project = append(
                 &mut txn,
                 EntityType::Project,
                 None,
                 OpKind::Create,
                 CanonicalObject::from_bytes(br#"{"fields":{"key":"APP","name":"App"}}"#).unwrap(),
-                origin,
+                NewOrigin::Command(author),
             );
             let create = draft
                 .create(&Schema::format_1(), project, None, author)
@@ -76,7 +75,7 @@ impl Histories {
                 None,
                 OpKind::Create,
                 encode_create(create).unwrap(),
-                origin,
+                NewOrigin::Command(author),
             );
             (txn.commit(&META, &mut ()).unwrap().new, task, author)
         };

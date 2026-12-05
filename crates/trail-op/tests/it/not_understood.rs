@@ -5,7 +5,7 @@ use crate::support::Members;
 
 #[test]
 fn an_unsupported_version_type_or_op_stops_decoding() {
-    for (name, value) in [("v", "2"), ("type", r#""sprint""#), ("op", r#""teleport""#)] {
+    for (name, value) in [("v", "3"), ("type", r#""sprint""#), ("op", r#""teleport""#)] {
         let bytes = Members::task_create().set(name, value).bytes();
         assert_eq!(Record::parse(&bytes), Err(Error::NewerOperation(NewerData)));
     }
@@ -23,7 +23,7 @@ fn move_is_not_supported() {
 #[test]
 fn an_unknown_header_does_not_require_the_rest_of_the_current_envelope() {
     assert_eq!(
-        Record::parse(br#"{"op":"create","type":"task","v":2}"#),
+        Record::parse(br#"{"op":"create","type":"task","v":3}"#),
         Err(Error::NewerOperation(NewerData))
     );
 }

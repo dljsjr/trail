@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use trail_id::{EntityId, OpId};
 use trail_jcs::SpecInt;
 use trail_nonce::Nonce;
+use trail_object_id::ObjectId;
 
 use crate::{CanonicalObject, Error, Timestamp};
 
@@ -79,6 +80,7 @@ pub enum Source {
     Command,
     ManualEdit,
     Merge,
+    Import,
 }
 
 impl Source {
@@ -87,16 +89,40 @@ impl Source {
             Source::Command => "command",
             Source::ManualEdit => "manual_edit",
             Source::Merge => "merge",
+            Source::Import => "import",
         }
     }
+}
 
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "command" => Some(Source::Command),
-            "manual_edit" => Some(Source::ManualEdit),
-            "merge" => Some(Source::Merge),
-            _ => None,
+/// The Git snapshot and path that supplied a task or project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportProvenance {
+    commit: ObjectId,
+    path: String,
+}
+
+impl ImportProvenance {
+    pub fn new(commit: ObjectId, path: &str) -> Result<Self, Error> {
+        if path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || path.chars().any(char::is_control)
+        {
+            return Err(Error::WrongForm {
+                member: "provenance.path",
+                expected: "a path relative to the source commit's root, without control characters",
+            });
         }
+        Ok(Self {
+            commit,
+            path: path.to_owned(),
+        })
+    }
+
+    pub fn commit(&self) -> ObjectId {
+        self.commit
+    }
+
+    pub fn path(&self) -> &str {
+        &self.path
     }
 }
 
@@ -121,30 +147,44 @@ pub enum Author {
     ThisIdentity,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
-    Command { nonce: Nonce, author: Author },
-    ManualEdit { nonce: Nonce, author: Author },
+    Command {
+        nonce: Nonce,
+        author: Author,
+    },
+    ManualEdit {
+        nonce: Nonce,
+        author: Author,
+    },
     Merge,
+    Import {
+        nonce: Nonce,
+        author: EntityId,
+        provenance: ImportProvenance,
+    },
 }
 
 impl Origin {
-    pub fn source(self) -> Source {
+    pub fn source(&self) -> Source {
         match self {
             Self::Command { .. } => Source::Command,
             Self::ManualEdit { .. } => Source::ManualEdit,
             Self::Merge => Source::Merge,
+            Self::Import { .. } => Source::Import,
         }
     }
 
-    pub fn nonce(self) -> Option<Nonce> {
+    pub fn nonce(&self) -> Option<Nonce> {
         match self {
-            Self::Command { nonce, .. } | Self::ManualEdit { nonce, .. } => Some(nonce),
+            Self::Command { nonce, .. }
+            | Self::ManualEdit { nonce, .. }
+            | Self::Import { nonce, .. } => Some(*nonce),
             Self::Merge => None,
         }
     }
 
-    pub fn author(self) -> Option<EntityId> {
+    pub fn author(&self) -> Option<EntityId> {
         match self {
             Self::Command {
                 author: Author::Identity(id),
@@ -153,7 +193,15 @@ impl Origin {
             | Self::ManualEdit {
                 author: Author::Identity(id),
                 ..
-            } => Some(id),
+            }
+            | Self::Import { author: id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
+    pub fn provenance(&self) -> Option<&ImportProvenance> {
+        match self {
+            Self::Import { provenance, .. } => Some(provenance),
             _ => None,
         }
     }
@@ -194,6 +242,12 @@ impl Operation {
             (OpKind::Create, Subject::Create) | (_, Subject::Change(_)) => {}
             (_, Subject::Create) => return Err(Error::ChangeHasNoEntity(kind)),
         }
+        if matches!(origin, Origin::Import { .. })
+            && !(kind == OpKind::Create
+                && matches!(entity_type, EntityType::Task | EntityType::Project))
+        {
+            return Err(Error::ImportRequiresCreate);
+        }
         if !matches!(origin, Origin::Merge)
             && origin.author().is_none()
             && !(entity_type == EntityType::Identity && subject == Subject::Create)
@@ -221,8 +275,8 @@ impl Operation {
     pub fn subject(&self) -> Subject {
         self.subject
     }
-    pub fn origin(&self) -> Origin {
-        self.origin
+    pub fn origin(&self) -> &Origin {
+        &self.origin
     }
     pub fn lamport(&self) -> SpecInt {
         self.lamport

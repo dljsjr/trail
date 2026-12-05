@@ -2335,6 +2335,7 @@ dependencies = [
  "trail-jcs",
  "trail-name-grammar",
  "trail-nonce",
+ "trail-object-id",
 ]
 
 [[package]]

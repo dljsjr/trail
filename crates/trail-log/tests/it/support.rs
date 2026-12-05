@@ -44,7 +44,7 @@ pub fn resolving(operation: Operation, resolves: impl IntoIterator<Item = OpId>)
         operation.entity_type(),
         operation.kind().clone(),
         operation.subject(),
-        operation.origin(),
+        operation.origin().clone(),
         OperationData {
             lamport: operation.lamport(),
             ts: operation.ts,
