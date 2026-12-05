@@ -183,6 +183,9 @@ if [ -n "${LEGACY_TRAIL:-}" ]; then
   "$LEGACY_TRAIL" -d "$src" -f json task list -p APP >"$work/tasks.json" 2>>"$work/legacy-errors"
   jq -e 'map(.key) | sort == ["APP-1", "APP-2"]' "$work/tasks.json" >/dev/null ||
     fail 'Legacy Trail did not read both tasks'
+  "$LEGACY_TRAIL" -d "$src" -f json task show APP-1 >"$work/native-parent.json" 2>>"$work/legacy-errors"
+  jq -e '.[0] | .title == "Prepare the release" and (.description // "") == ""' \
+    "$work/native-parent.json" >/dev/null || fail 'Legacy Trail did not read the parent with an empty description'
   "$LEGACY_TRAIL" -d "$src" -f json task show APP-2 >"$work/subtask.json" 2>>"$work/legacy-errors"
   jq -e '.[0] | .kind == "SUBTASK" and .parent == "APP-1" and .related == ["APP-1", "APP-3"] and
     .description == "See APP-1 before shipping."' "$work/subtask.json" >/dev/null ||
@@ -364,6 +367,8 @@ check_board() {
     fail 'Moved key OLD-1 did not resolve to the same task as APP-1'
   jq -e '.title == "Retired experiment" and .status == "COMPLETE" and .resolution == "WONTFIX"' \
     "$work/a" >/dev/null || fail 'Archived task did not keep its original status and resolution'
+  jq -e '.body == ""' "$work/a" >/dev/null || fail 'Archived task did not keep its empty description'
+  jq -e '.body == ""' "$work/p" >/dev/null || fail 'Parent task did not keep its empty description'
   jq -e '.title == "Prepare the release" and .status == "IN PROGRESS" and .priority == "HIGH" and
     .kind == "TASK" and .project == "APP" and .assignee.name == "Alex Owner" and
     .reporter.name == "Terry Reporter" and .assignee.id != .reporter.id' "$work/p" >/dev/null ||
@@ -406,7 +411,7 @@ if [ -n "${SPRINT5_TRAIL:-}" ]; then
       read) set -- task show APP-1 ;;
       write)
         lock_filter=ignore-lock-pid
-        set -- project create OLD --name 'Older writer'
+        set -- project create LATER --name 'Older writer'
         ;;
     esac
     snapshot "$dest" "$lock_filter" >"$work/old-before"
