@@ -42,7 +42,9 @@ macro_rules! schema {
             relation_types: [RelationType; 3],
             initial_status: TaskStatus,
             pickup_status: TaskStatus,
+            review_status: TaskStatus,
             closed_statuses: [TaskStatus; 1],
+            done_resolution: TaskResolution,
             default_kind: TaskKind,
             subtask_kind: TaskKind,
             default_priority: TaskPriority,
@@ -164,10 +166,21 @@ impl Schema {
         self.closed_statuses.contains(status)
     }
 
+    pub fn needs_resolved_blockers(
+        &self,
+        status: &TaskStatus,
+        resolution: Option<&TaskResolution>,
+    ) -> bool {
+        status == &self.review_status
+            || (self.is_closed(status) && resolution == Some(&self.done_resolution))
+    }
+
     pub fn format_1() -> Self {
         let initial_status = TaskStatus("NOT STARTED".into());
         let pickup_status = TaskStatus("IN PROGRESS".into());
+        let review_status = TaskStatus("NEEDS REVIEW".into());
         let closed_status = TaskStatus("COMPLETE".into());
+        let done_resolution = TaskResolution("DONE".into());
         let default_kind = TaskKind("TASK".into());
         let subtask_kind = TaskKind("SUBTASK".into());
         let default_priority = TaskPriority("MEDIUM".into());
@@ -175,7 +188,7 @@ impl Schema {
             task_statuses: [
                 initial_status.clone(),
                 pickup_status.clone(),
-                TaskStatus("NEEDS REVIEW".into()),
+                review_status.clone(),
                 closed_status.clone(),
             ],
             task_kinds: [
@@ -188,7 +201,7 @@ impl Schema {
                 default_priority.clone(),
                 TaskPriority("HIGH".into()),
             ],
-            task_resolutions: ["DONE", "WONTFIX"].map(|value| TaskResolution(value.into())),
+            task_resolutions: [done_resolution.clone(), TaskResolution("WONTFIX".into())],
             project_statuses: ["active", "paused", "archived"]
                 .map(|value| ProjectStatus(value.into())),
             relation_types: [
@@ -198,7 +211,9 @@ impl Schema {
             ],
             initial_status,
             pickup_status,
+            review_status,
             closed_statuses: [closed_status],
+            done_resolution,
             default_kind,
             subtask_kind,
             default_priority,

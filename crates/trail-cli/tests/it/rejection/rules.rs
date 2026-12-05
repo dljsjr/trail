@@ -11,12 +11,12 @@ fn task_file(trail: &Trail, key: &str) -> PathBuf {
     trail.dir.join(format!(".trail/tasks/APP/{key}.md"))
 }
 
-fn close_in_file(path: &Path) {
+fn close_in_file(path: &Path, resolution: &str) -> String {
     replace(
         path,
         "status: NOT STARTED",
-        "status: COMPLETE\nresolution: WONTFIX",
-    );
+        &format!("status: COMPLETE\nresolution: {resolution}"),
+    )
 }
 
 fn new_child(trail: &Trail, parent: &str, title: &str) -> String {
@@ -36,6 +36,25 @@ fn family(trail: &Trail) -> (String, String) {
     (shown["key"].as_str().unwrap().to_owned(), child)
 }
 
+fn blocked_pair(trail: &Trail) -> (String, String) {
+    let blocker = trail.json(&["task", "create", "-p", "APP", "-t", "Blocker"]);
+    let blocker_id = blocker["id"].as_str().unwrap();
+    let task = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Blocked",
+        "--blocked-by",
+        blocker_id,
+    ]);
+    let blocker = trail.json(&["task", "show", blocker_id]);
+    (
+        task["key"].as_str().unwrap().to_owned(),
+        blocker["key"].as_str().unwrap().to_owned(),
+    )
+}
 #[test]
 fn closing_a_parent_with_an_open_subtask_saves_neither_the_change_nor_a_new_identity() {
     let trail = repository();
@@ -129,7 +148,7 @@ fn a_file_that_closes_a_parent_is_refused_but_an_unrelated_edit_is_imported() {
     let before = trail.json(&["task", "history", &parent]);
     let parent_file = task_file(&trail, &parent);
     let written = fs::read_to_string(&parent_file).unwrap();
-    close_in_file(&parent_file);
+    close_in_file(&parent_file, "WONTFIX");
     let edited = replace(&parent_file, "title: Parent", "title: Not kept");
     replace(&task_file(&trail, other_key), "title: Other", "title: Kept");
 
@@ -158,8 +177,8 @@ fn a_file_that_closes_a_parent_is_refused_but_an_unrelated_edit_is_imported() {
 fn closing_a_parent_and_its_subtask_in_one_file_batch_succeeds() {
     let trail = repository();
     let (parent, child) = family(&trail);
-    close_in_file(&task_file(&trail, &parent));
-    close_in_file(&task_file(&trail, &child));
+    close_in_file(&task_file(&trail, &parent), "WONTFIX");
+    close_in_file(&task_file(&trail, &child), "WONTFIX");
 
     let listed = trail.json(&["task", "list"]);
 
@@ -175,4 +194,132 @@ fn closing_a_parent_and_its_subtask_in_one_file_batch_succeeds() {
         assert_eq!(second["source"], "manual_edit");
     }
     assert!(saved_copies(&trail).is_empty());
+}
+
+#[test]
+fn a_task_cant_enter_review_with_an_open_blocker() {
+    let trail = repository();
+    let (task, blocker) = blocked_pair(&trail);
+    let before = trail.json(&["task", "history", &task]);
+
+    let refused = trail.run(&["task", "update", &task, "--status", "NEEDS REVIEW"]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    assert!(refused.stdout.is_empty());
+    assert_eq!(
+        refused.stderr,
+        format!(
+            "Error: Task `{task}` has an open blocker, `{blocker}`\nHint: Complete `{blocker}` first or remove the blocker link.\n"
+        )
+    );
+    assert_eq!(trail.json(&["task", "history", &task]), before);
+}
+
+#[test]
+fn an_open_blocker_prevents_done() {
+    let trail = repository();
+    let (task, blocker) = blocked_pair(&trail);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+
+    let refused = trail.run(&["task", "complete", &task, "--resolution", "DONE"]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    assert!(
+        refused
+            .stderr
+            .contains(&format!("open blocker, `{blocker}`"))
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
+fn reopening_a_blocker_of_a_task_in_review_is_refused() {
+    let trail = repository();
+    let (task, blocker) = blocked_pair(&trail);
+    trail.ok(&["task", "complete", &blocker, "--resolution", "WONTFIX"]);
+    trail.ok(&["task", "update", &task, "--status", "NEEDS REVIEW"]);
+    let before = trail.json(&["task", "history", &blocker]);
+
+    let refused = trail.run(&["task", "reopen", &blocker]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    assert_eq!(
+        refused.stderr,
+        format!(
+            "Error: Task `{blocker}` can't be open while it blocks `{task}`\nHint: Move `{task}` back to `IN PROGRESS` or remove the blocker link.\n"
+        )
+    );
+    assert_eq!(trail.json(&["task", "history", &blocker]), before);
+}
+
+#[test]
+fn wontfix_closes_a_task_even_if_it_is_blocked() {
+    let trail = repository();
+    let (task, blocker) = blocked_pair(&trail);
+
+    let closed = trail.json(&["task", "complete", &task, "--resolution", "WONTFIX"]);
+
+    assert_eq!(closed["status"], "COMPLETE");
+    assert_eq!(closed["resolution"], "WONTFIX");
+    assert_eq!(closed["blocked_by"], serde_json::json!([blocker]));
+}
+
+#[test]
+fn a_file_batch_rechecks_a_parent_close_when_its_childs_close_is_refused() {
+    let trail = repository();
+    let blocker = trail.json(&["task", "create", "-p", "APP", "-t", "Blocker"]);
+    let blocker_id = blocker["id"].as_str().unwrap();
+    let parent = trail.json(&["task", "create", "-p", "APP", "-t", "Parent"]);
+    let parent_id = parent["id"].as_str().unwrap();
+    let child = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Child",
+        "--parent",
+        parent_id,
+        "--blocked-by",
+        blocker_id,
+    ]);
+    let child = child["key"].as_str().unwrap();
+    let parent = trail.json(&["task", "show", parent_id]);
+    let parent = parent["key"].as_str().unwrap();
+    let blocker = trail.json(&["task", "show", blocker_id]);
+    let blocker = blocker["key"].as_str().unwrap();
+    let paths = [task_file(&trail, parent), task_file(&trail, child)];
+    let [parent_bytes, child_bytes] = paths
+        .each_ref()
+        .map(|path| fs::read_to_string(path).unwrap());
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let parent_edit = close_in_file(&paths[0], "WONTFIX");
+    let child_edit = close_in_file(&paths[1], "DONE");
+
+    let refused = trail.run(&["task", "list"]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    assert!(refused.stdout.is_empty());
+    assert!(
+        refused
+            .stderr
+            .contains(&format!("open blocker, `{blocker}`")),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused
+            .stderr
+            .contains(&format!("subtask `{child}` is open")),
+        "{}",
+        refused.stderr
+    );
+    let saved: std::collections::BTreeSet<_> = saved_copies(&trail)
+        .into_iter()
+        .map(|path| fs::read_to_string(path).unwrap())
+        .collect();
+    assert_eq!(saved, [parent_edit, child_edit].into());
+    assert_eq!(fs::read_to_string(&paths[0]).unwrap(), parent_bytes);
+    assert_eq!(fs::read_to_string(&paths[1]).unwrap(), child_bytes);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
 }
