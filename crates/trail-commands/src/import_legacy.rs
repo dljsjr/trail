@@ -66,7 +66,6 @@ pub struct ImportReport {
     pub identities: usize,
     pub parent_links: usize,
     pub relations: ImportRelations,
-    pub repeated: bool,
 }
 
 #[derive(Debug, Default)]
@@ -85,9 +84,7 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         check_source(source)?;
         let mut staging = self.store.staging()?;
         let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
-        if self.check_destination(source, &state)? {
-            return Ok(import_report(source, true));
-        }
+        self.check_destination(&state)?;
         let time = now()?;
         match mode {
             ImportMode::Preview => {
@@ -100,9 +97,7 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                     .lock(|message| self.diagnostics.progress(message))?;
                 let mut txn = lock.txn()?;
                 let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
-                if self.check_destination(source, &state)? {
-                    return Ok(import_report(source, true));
-                }
+                self.check_destination(&state)?;
                 let author = self.plan_legacy_import(source, &state, txn.staging(), time)?;
                 let receipt = author.commit(
                     txn,
@@ -118,16 +113,12 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                     .map_err(ImportError::FilesAfterPublish)?;
             }
         }
-        Ok(import_report(source, false))
+        Ok(import_report(source))
     }
 
-    fn check_destination(&self, source: &Snapshot, state: &State) -> Result<bool, Error> {
+    fn check_destination(&self, state: &State) -> Result<(), Error> {
         if !state.is_empty() {
-            return if same_import(source, state) {
-                Ok(true)
-            } else {
-                Err(ImportError::Nonempty.into())
-            };
+            return Err(ImportError::Nonempty.into());
         }
         if let Some(path) = self
             .task_files
@@ -136,7 +127,7 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         {
             return Err(ImportError::Occupied(path).into());
         }
-        Ok(false)
+        Ok(())
     }
 
     fn plan_legacy_import(
@@ -186,52 +177,7 @@ fn check_source(source: &Snapshot) -> Result<(), ImportError> {
     Ok(())
 }
 
-fn same_import(source: &Snapshot, state: &State) -> bool {
-    let mut projects: BTreeMap<_, _> = source
-        .projects
-        .iter()
-        .map(|project| (project.path.as_str(), false))
-        .collect();
-    for project in state.projects() {
-        if let Some(path) = imported_path(&project.log, source.commit)
-            && let Some(found) = projects.get_mut(path)
-            && std::mem::replace(found, true)
-        {
-            return false;
-        }
-    }
-    let mut tasks: BTreeMap<_, _> = source
-        .tasks
-        .iter()
-        .map(|task| (task.key.as_str(), (task.path.as_str(), false)))
-        .collect();
-    for task in state.tasks() {
-        for key in task.legacy_keys.iter().flatten() {
-            if let Some((path, found)) = tasks.get_mut(key.as_str()) {
-                let source_path = state
-                    .task(task.id)
-                    .and_then(|read| imported_path(&read.log, source.commit));
-                if std::mem::replace(found, true) || source_path != Some(*path) {
-                    return false;
-                }
-            }
-        }
-    }
-    projects.into_values().all(|found| found) && tasks.into_values().all(|(_, found)| found)
-}
-
-fn imported_path(log: &Log, commit: ObjectId) -> Option<&str> {
-    let provenance = log
-        .entries()
-        .first()?
-        .record()
-        .operation()
-        .origin()
-        .provenance()?;
-    (provenance.commit() == commit).then(|| provenance.path())
-}
-
-fn import_report(source: &Snapshot, repeated: bool) -> ImportReport {
+fn import_report(source: &Snapshot) -> ImportReport {
     let mut relations = ImportRelations::default();
     let mut parent_links = 0;
     for task in &source.tasks {
@@ -248,7 +194,6 @@ fn import_report(source: &Snapshot, repeated: bool) -> ImportReport {
         identities: legacy_people(source).len(),
         parent_links,
         relations,
-        repeated,
     }
 }
 

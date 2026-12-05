@@ -117,7 +117,6 @@ fn preview_validates_the_committed_state_without_writing_to_either_repository() 
         })
     );
     assert_eq!(report["dry_run"], true);
-    assert_eq!(report["skipped"], json!({"projects": 0, "tasks": 0}));
     assert_eq!(trail.git(&["for-each-ref"]), refs);
     assert_eq!(trail.git(&["count-objects", "-v"]), objects);
     assert_eq!(fs::read(trail.dir.join(".git/config")).unwrap(), config);
@@ -324,7 +323,7 @@ fn both_modes_refuse_a_missing_relation_target_without_partial_changes() {
 }
 
 #[test]
-fn repeating_the_same_snapshot_does_not_touch_later_rust_work() {
+fn both_modes_refuse_a_repeat_without_touching_later_rust_work() {
     let trail = Trail::initialized();
     let (repo, commit) = source(&trail);
     let args = import_args(&repo, &commit);
@@ -345,15 +344,17 @@ fn repeating_the_same_snapshot_does_not_touch_later_rust_work() {
     let objects = trail.git(&["count-objects", "-v"]);
     let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
 
-    let preview = trail.json(&preview_args);
-    let repeat = trail.json(&args);
+    let preview = trail.run(&preview_args);
+    let repeat = trail.run(&args);
 
-    assert_eq!(preview["skipped"], json!({"projects": 1, "tasks": 1}));
-    assert_eq!(repeat["skipped"], preview["skipped"]);
+    assert_eq!(preview.code, 1);
+    assert_eq!(repeat.code, 1);
+    assert_eq!(preview.stderr, repeat.stderr);
+    assert!(preview.stdout.is_empty() && repeat.stdout.is_empty());
     assert!(
-        trail
-            .ok(&args)
-            .contains("Skipped projects: 1. Skipped tasks: 1.")
+        repeat
+            .stderr
+            .starts_with("Error: This destination already has Trail data\n")
     );
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
     assert_eq!(trail.git(&["count-objects", "-v"]), objects);
@@ -363,20 +364,13 @@ fn repeating_the_same_snapshot_does_not_touch_later_rust_work() {
 }
 
 #[test]
-fn overlapping_keys_do_not_make_a_different_source_commit_a_repeat() {
+fn both_modes_refuse_a_destination_with_independent_rust_data() {
     let trail = Trail::initialized();
-    let (repo, first) = source(&trail);
-    trail.ok(&import_args(&repo, &first));
-    let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
-    fs::write(
-        path,
-        LEGACY_TASK.replace("Confirm the shipped files.", "Different work."),
-    )
-    .unwrap();
-    let second = commit_source(&trail, &repo);
+    let (repo, commit) = source(&trail);
+    trail.ok(&["project", "create", "APP", "--name", "Independent"]);
     let before = trail.git(&["rev-parse", "refs/trail/data"]);
     let objects = trail.git(&["count-objects", "-v"]);
-    let args = import_args(&repo, &second);
+    let args = import_args(&repo, &commit);
     let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
 
     let preview = trail.run(&preview_args);
