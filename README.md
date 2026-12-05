@@ -140,13 +140,17 @@ The task file shows the same conflict as a block of diff3 markers. Replace the b
 
 `trail task pickup APP-hwec` starts a task and assigns it to you, `trail task update APP-hwec -s "NEEDS REVIEW"` submits it, and `trail task complete APP-hwec --resolution DONE` closes it. Statuses are `NOT STARTED`, `IN PROGRESS`, `NEEDS REVIEW`, and `COMPLETE`; kinds are `TASK`, `BUG`, and `SUBTASK` (with `--parent`); priorities are `LOW`, `MEDIUM`, and `HIGH`; resolutions are `DONE` and `WONTFIX`. `trail <command> --help` lists every option.
 
+To make `APP-hwec` wait for another task, run `trail task update APP-hwec --blocked-by APP-k3x9`, replacing `APP-k3x9` with the blocker's key. Each relation option replaces its own list. Use `--blocked-by ''` to clear the blockers without changing dependencies or related tasks.
+
+An open blocker prevents review and completion as `DONE`. It does not prevent closing a task as `WONTFIX`. An open subtask prevents either kind of completion. These checks also apply when you edit the task files.
+
 ### Read tasks from a script
 
 Every command takes `-f json`, which is also the easiest form for an agent to read. A value that doesn't exist has no key, and lists are always present, even when empty.
 
 ## Limits
 
-- The commands cover projects, tasks, bugs, subtasks, field changes, history, and sync. Relations (blockers, dependencies) are shown and can be edited in task files, but have no commands yet. There is no search, no moving a task between projects, and no renaming a project.
+- Local changes cannot introduce a new workflow violation. An existing violation does not prevent repairs or unrelated edits. Two clones can each make a valid change that breaks a rule when combined. For example, one clone can close a parent while another adds an open subtask. Sync preserves both changes but does not flag the broken rule. Tasks cannot move between projects, and projects cannot be renamed.
 - Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
 - There is no web or terminal board. The task files and `-f json` are the interfaces.
 

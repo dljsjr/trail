@@ -8,6 +8,9 @@ fail() {
   exit 1
 }
 
+if [ "$#" -eq 0 ] && [ -n "${TRAIL:-}" ]; then
+  set -- "$TRAIL"
+fi
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || fail "Pass the absolute path to trail and, optionally, one section"
 trail=$1
 case "$trail" in
@@ -31,6 +34,11 @@ t() {
 
 new_task() {
   task=$(t -f json task create -p APP "$@")
+  printf '%s\n' "$task" | jq -er '.id'
+}
+
+current_key() {
+  task=$(t -f json task show "$1")
   printf '%s\n' "$task" | jq -er '.key'
 }
 
@@ -121,9 +129,12 @@ seed_blocker() {
 
 t init >/dev/null
 t project create APP --name "App" >/dev/null
-parent=$(new_task -t "Prepare the release" --desc "After the release, reconcile the lantern inventory.")
-subtask=$(new_task -t "Write the checklist" --parent "$parent")
-blocker=$(new_task -t "Confirm warehouse access")
+parent_id=$(new_task -t "Prepare the release" --desc "After the release, reconcile the lantern inventory.")
+subtask_id=$(new_task -t "Write the checklist" --parent "$parent_id")
+blocker_id=$(new_task -t "Confirm warehouse access")
+parent=$(current_key "$parent_id")
+subtask=$(current_key "$subtask_id")
+blocker=$(current_key "$blocker_id")
 t task pickup "$parent" >/dev/null
 
 case "${2:-all}" in

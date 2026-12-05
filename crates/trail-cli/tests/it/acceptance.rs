@@ -29,6 +29,11 @@ fn bad_edits_and_newer_data_are_refused_and_only_sync_push_publishes() {
     assert_script_passes("edits-sync-and-format");
 }
 
+#[test]
+fn daily_work_checks_relations_and_completion() {
+    assert_script_passes("daily-work");
+}
+
 fn assert_script_passes(name: &str) {
     let fixture = Fixture::new();
     for tool in ["git", "jj", "jq"] {
