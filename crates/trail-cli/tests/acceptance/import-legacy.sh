@@ -41,11 +41,14 @@ dest=$work/destination
 path=.trail/tasks
 parent=$path/APP/APP-1.md
 subtask=$path/APP/APP-1/APP-2.md
+archived=$path/APP/archive/APP-3.md
 project=$path/APP/PROJECT.md
+old_project=$path/OLD/PROJECT.md
+moved=$path/OLD/OLD-1.moved
 
 git init -q --initial-branch=main "$src"
-mkdir -p "$src/$path/APP/APP-1"
-# Captured from legacy initialize, project create, task create, and task update.
+mkdir -p "$src/$path/APP/APP-1" "$src/$path/APP/archive" "$src/$path/OLD"
+# Legacy Trail created these records, including the archive and cross-project move.
 cat >"$src/.trail/config.json" <<'EOF'
 {
   "version": 3,
@@ -74,6 +77,19 @@ created_at: 2026-12-05T02:44:08.147Z
 
 ## Related Projects
 EOF
+cat >"$src/$old_project" <<'EOF'
+---
+key: OLD
+name: "Old queue"
+description: "Earlier planning"
+when_to_read: "Before the move"
+status: active
+created_at: 2026-12-05T02:44:08.150Z
+---
+
+# Old queue
+EOF
+printf 'APP-1\n' >"$src/$moved"
 cat >"$src/$parent" <<'EOF'
 ---
 title: "Prepare the release"
@@ -106,39 +122,76 @@ priority: MEDIUM
 assignee: UNASSIGNED
 reporter: "Terry Reporter"
 created_at: 2026-12-05T02:44:08.401Z
-updated_at: 2026-12-05T02:44:08.401Z
 related:
   - APP-1
+  - APP-3
+updated_at: 2026-12-05T02:44:08.501Z
 ---
 
 # Write the checklist
 
 See APP-1 before shipping.
+
+---
+
+# Activity Log
+
+## 2026-12-05T02:44:08.501Z
+
+- **related**: APP-1 → APP-1, APP-3
+EOF
+cat >"$src/$archived" <<'EOF'
+---
+title: "Retired experiment"
+status: COMPLETE
+resolution: WONTFIX
+kind: TASK
+priority: MEDIUM
+assignee: UNASSIGNED
+reporter: "Terry Reporter"
+created_at: 2026-12-05T02:44:08.433Z
+updated_at: 2026-12-05T02:44:08.489Z
+---
+
+# Retired experiment
+
+---
+
+# Activity Log
+
+## 2026-12-05T02:44:08.489Z
+
+- **status**: NOT STARTED → COMPLETE
+- **resolution**: UNRESOLVED → WONTFIX
 EOF
 
 git -C "$src" add -- .trail
 git -C "$src" commit -qm 'Commit the legacy tasks'
 commit=$(git -C "$src" rev-parse HEAD)
-for file in "$parent" "$subtask" "$project"; do
+for file in "$parent" "$subtask" "$archived" "$project" "$old_project" "$moved"; do
   git -C "$src" show "$commit:$file" >"$work/blob"
   cmp -s "$work/blob" "$src/$file" || fail "Fixture does not match the committed $file"
 done
 if [ -n "${LEGACY_TRAIL:-}" ]; then
   "$LEGACY_TRAIL" -d "$src" -f json project list >"$work/projects.json" 2>"$work/legacy-errors"
   jq -e 'map(.key) == ["APP"] and .[0].name == "Application"' "$work/projects.json" >/dev/null ||
-    fail 'Legacy Trail did not read the expected project metadata'
+    fail 'Legacy Trail did not read the expected active project metadata'
+  "$LEGACY_TRAIL" -d "$src" project show OLD >"$work/old-project" 2>>"$work/legacy-errors"
+  grep -Fq 'Old queue' "$work/old-project" || fail 'Legacy Trail could not read the source project of the move'
+  "$LEGACY_TRAIL" -d "$src" task archive --list >"$work/archived" 2>>"$work/legacy-errors"
+  grep -Eq '^[[:space:]]+APP-3$' "$work/archived" || fail 'Legacy Trail did not find the archived task'
   "$LEGACY_TRAIL" -d "$src" -f json task list -p APP >"$work/tasks.json" 2>>"$work/legacy-errors"
   jq -e 'map(.key) | sort == ["APP-1", "APP-2"]' "$work/tasks.json" >/dev/null ||
     fail 'Legacy Trail did not read both tasks'
   "$LEGACY_TRAIL" -d "$src" -f json task show APP-2 >"$work/subtask.json" 2>>"$work/legacy-errors"
-  jq -e '.[0] | .kind == "SUBTASK" and .parent == "APP-1" and .related == ["APP-1"] and
+  jq -e '.[0] | .kind == "SUBTASK" and .parent == "APP-1" and .related == ["APP-1", "APP-3"] and
     .description == "See APP-1 before shipping."' "$work/subtask.json" >/dev/null ||
     fail 'Legacy Trail did not read the expected subtask, relation, and description'
   [ ! -s "$work/legacy-errors" ] || {
     grep . "$work/legacy-errors" >&2
     fail 'Legacy Trail warned about its fixture'
   }
-  printf 'Legacy Trail validated the project, parent, subtask, relation, and body reference.\n'
+  printf 'Legacy Trail validated the projects, parent, subtask, archive, relations, and body reference.\n'
 fi
 printf 'Committed fixture: %s at %s\n' "$commit" "$path"
 
@@ -148,6 +201,10 @@ awk '{sub(/^status: NOT STARTED$/, "status: INVALID"); print}' "$src/$subtask" >
 mv "$work/bad-task" "$src/$subtask"
 git -C "$src" commit -qam 'Put an invalid task in a second snapshot'
 invalid=$(git -C "$src" rev-parse HEAD)
+git -C "$src" switch -q -c dangling main
+printf 'APP-99\n' >"$src/$moved"
+git -C "$src" commit -qam 'Refer to a moved task that does not exist'
+dangling=$(git -C "$src" rev-parse HEAD)
 git -C "$src" switch -q main
 
 # Reading the working copy instead of the requested commit must give the wrong body.
@@ -165,15 +222,20 @@ snapshot() (
   cd "$1"
   git for-each-ref --format='ref %(refname) %(objectname)'
   git rev-parse HEAD
+  git rev-parse --symbolic-full-name HEAD
+  git ls-files --stage
   git cat-file --batch-all-objects --batch-check='object %(objectname)'
   git config --local --list
   {
     find . -name .git -prune -o -print
-    if [ -d .git/trail ] && [ "${2:-}" != 'published-only' ]; then
+    if [ -d .git/trail ]; then
       find .git/trail -print
     fi
   } | LC_ALL=C sort | while IFS= read -r file; do
     printf '%s\n' "$file"
+    if [ "$file" = .git/trail/lock ] && [ "${2:-}" = ignore-lock-pid ]; then
+      continue
+    fi
     if [ -f "$file" ]; then
       git hash-object --no-filters -- "$file"
     fi
@@ -203,21 +265,33 @@ if [ "$status" -ne 0 ]; then
 fi
 jq -e --arg commit "$commit" --arg path "$path" '
   .dry_run and .source == {commit: $commit, path: $path} and
-  .counts == {projects:1, tasks:2, identities:2, parent_links:1,
-    relations:{blocked_by:0, depends_on:0, related:1}} and
-  .skipped == {projects:0, tasks:0}' "$work/plan" >/dev/null ||
-  fail 'Dry-run did not identify the source and account for its project, tasks, people, and links'
+  .counts == {projects:2, tasks:3, archived_tasks:1, moved_keys:1, identities:2, parent_links:1,
+    relations:{blocked_by:0, depends_on:0, related:2}} and (has("skipped") | not)' "$work/plan" >/dev/null ||
+  fail 'Dry-run did not identify the source and account for its projects, tasks, people, and links'
+
+status=0
+"$trail" -C "$dest" -f json import-legacy --dry-run >"$work/out" 2>"$work/error" || status=$?
+if [ "$status" -ne 2 ] || [ -s "$work/out" ]; then
+  fail 'Import without an explicit source, commit and path did not refuse with a usage error'
+fi
+unchanged "$dest" "$work/destination-before" 'Import without a source'
 
 refuse() {
   denied_dest=$1 denied_commit=$2 denied_path=$3 before=$4 problem=$5
   shift 5
+  lock_filter=''
+  if [ "$#" -eq 0 ]; then
+    lock_filter=ignore-lock-pid
+    before=$work/before-write
+    snapshot "$denied_dest" "$lock_filter" >"$before"
+  fi
   status=0
   import "$denied_dest" "$denied_commit" "$denied_path" "$@" >"$work/out" 2>"$work/error" || status=$?
   if [ "$status" -ne 1 ] || [ -s "$work/out" ] || ! grep -q '^Error:' "$work/error"; then
     fail "Expected $problem to be refused (exit $status) without success output"
   fi
   unchanged "$src" "$work/source-before" "$problem source"
-  unchanged "$denied_dest" "$before" "$problem destination"
+  unchanged "$denied_dest" "$before" "$problem destination" "$lock_filter"
 }
 
 refuse_both() {
@@ -229,6 +303,7 @@ refuse_both() {
 
 refuse_both "$dest" "$commit" absent "$work/destination-before" 'Missing source path'
 refuse_both "$dest" "$invalid" "$path" "$work/destination-before" 'Malformed snapshot'
+refuse_both "$dest" "$dangling" "$path" "$work/destination-before" 'Missing move target'
 
 occupied=$work/occupied
 git init -q --initial-branch=main "$occupied"
@@ -250,6 +325,9 @@ tip() {
 refs "$dest" | grep -v '^refs/trail/data ' >"$work/refs-before"
 init_tip=$(tip "$dest")
 import "$dest" "$commit" "$path" >"$work/imported"
+jq -e --slurpfile preview "$work/plan" '.dry_run == false and
+  del(.dry_run) == ($preview[0] | del(.dry_run))' "$work/imported" >/dev/null ||
+  fail 'Import did not use the previewed plan'
 import_tip=$(tip "$dest")
 [ "$(git -C "$dest" show -s --format=%P "$import_tip")" = "$init_tip" ] ||
   fail 'Import did not publish exactly one Trail commit after initialization'
@@ -259,29 +337,49 @@ unchanged "$src" "$work/source-before" 'Import source'
 
 check_board() {
   checkout=$1
+  [ -f "$checkout/$project" ] && [ -f "$checkout/$old_project" ] || fail 'Project files were not materialized'
+  set -- "$checkout/$path/APP"/APP-*.md
+  [ "$#" -eq 3 ] || fail 'Expected three materialized task files'
+  if [ ! -f "$1" ] || [ ! -f "$2" ] || [ ! -f "$3" ] ||
+    ! grep -Fq 'Prepare the release' "$@" || ! grep -Fq 'Write the checklist' "$@" ||
+    ! grep -Fq 'Retired experiment' "$@"; then
+    fail 'Tasks were not materialized before the first read'
+  fi
   "$trail" -C "$checkout" -f json project list >"$work/projects"
   "$trail" -C "$checkout" -f json task list >"$work/tasks"
   "$trail" -C "$checkout" -f json task show APP-1 >"$work/p"
   "$trail" -C "$checkout" -f json task show APP-2 >"$work/c"
-  jq -e 'length == 1 and (.[0] | .key == "APP" and .name == "Application" and
-    .description == "Release planning" and .when_to_read == "Application release work")' \
+  "$trail" -C "$checkout" -f json task show APP-3 >"$work/a"
+  "$trail" -C "$checkout" -f json task show OLD-1 >"$work/alias"
+  jq -e '(map(.key) | sort == ["APP","OLD"]) and
+    any(.[]; .key == "APP" and .name == "Application" and .description == "Release planning" and
+      .when_to_read == "Application release work") and any(.[]; .key == "OLD" and .name == "Old queue")' \
     "$work/projects" >/dev/null || fail 'Wrong imported project metadata'
   pkey=$(jq -er '.key' "$work/p")
   ckey=$(jq -er '.key' "$work/c")
-  jq -e --arg p "$pkey" --arg c "$ckey" 'map(.key) | sort == ([$p,$c] | sort)' \
+  akey=$(jq -er '.key' "$work/a")
+  jq -e --arg p "$pkey" --arg c "$ckey" --arg a "$akey" 'map(.key) | sort == ([$p,$c,$a] | sort)' \
     "$work/tasks" >/dev/null || fail 'Wrong imported task set'
+  [ "$(jq -er '.id' "$work/alias")" = "$(jq -er '.id' "$work/p")" ] ||
+    fail 'Moved key OLD-1 did not resolve to the same task as APP-1'
+  jq -e '.title == "Retired experiment" and .status == "COMPLETE" and .resolution == "WONTFIX"' \
+    "$work/a" >/dev/null || fail 'Archived task did not keep its original status and resolution'
   jq -e '.title == "Prepare the release" and .status == "IN PROGRESS" and .priority == "HIGH" and
     .kind == "TASK" and .project == "APP" and .assignee.name == "Alex Owner" and
     .reporter.name == "Terry Reporter" and .assignee.id != .reporter.id' "$work/p" >/dev/null ||
     fail 'Old parent key did not resolve to the expected fields and people'
   reporter=$(jq -er '.reporter.id' "$work/p")
-  jq -e --arg parent "$pkey" --arg reporter "$reporter" '.title == "Write the checklist" and
-    .status == "NOT STARTED" and .kind == "SUBTASK" and .parent == $parent and .related == [$parent] and
-    .assignee.name == "UNASSIGNED" and .reporter.id == $reporter and
-    (.body | startswith("See ") and endswith(" before shipping."))' "$work/c" >/dev/null ||
-    fail 'Old subtask key did not resolve to the expected hierarchy, relation, body, and people'
-  for key in APP-1 APP-2; do
-    case $key in APP-1) file=$parent ;; APP-2) file=$subtask ;; esac
+  jq -e --arg parent "$pkey" --arg archive "$akey" --arg reporter "$reporter" '.title == "Write the checklist" and
+    .status == "NOT STARTED" and .kind == "SUBTASK" and .parent == $parent and
+    (.related | sort == ([$parent,$archive] | sort)) and .assignee.name == "UNASSIGNED" and
+    .reporter.id == $reporter and (.body | rtrimstr("\n") == "See APP-1 before shipping.")' "$work/c" >/dev/null ||
+    fail 'Old subtask key did not resolve to the expected hierarchy, relations, literal body, and people'
+  for key in APP-1 APP-2 APP-3; do
+    case $key in
+      APP-1) file=$parent ;;
+      APP-2) file=$subtask ;;
+      APP-3) file=$archived ;;
+    esac
     "$trail" -C "$checkout" -f json task history "$key" >"$work/history"
     jq -e --arg commit "$commit" --arg file "$file" '[.[] | select(.op == "create")] |
       length == 1 and (.[0] | .source == "import" and .provenance == {commit:$commit,path:$file})' \
@@ -290,8 +388,8 @@ check_board() {
 }
 
 check_board "$dest"
-import "$dest" "$commit" "$path" >"$work/repeated"
-[ "$(tip "$dest")" = "$import_tip" ] || fail 'Repeat import changed the Trail ref'
+snapshot "$dest" >"$work/repeat-before"
+refuse_both "$dest" "$commit" "$path" "$work/repeat-before" 'Repeat import'
 check_board "$dest"
 
 "$trail" -C "$dest" sync --push >/dev/null
@@ -302,12 +400,16 @@ git clone -q "$work/remote.git" "$peer"
 check_board "$peer"
 
 if [ -n "${SPRINT5_TRAIL:-}" ]; then
-  snapshot "$dest" published-only >"$work/old-before"
   for action in read write; do
+    lock_filter=''
     case $action in
       read) set -- task show APP-1 ;;
-      write) set -- project create OLD --name 'Older writer' ;;
+      write)
+        lock_filter=ignore-lock-pid
+        set -- project create OLD --name 'Older writer'
+        ;;
     esac
+    snapshot "$dest" "$lock_filter" >"$work/old-before"
     status=0
     "$SPRINT5_TRAIL" -C "$dest" -f json "$@" >"$work/old-out" 2>"$work/old-error" || status=$?
     if [ "$status" -ne 1 ] || [ -s "$work/old-out" ] ||
@@ -315,7 +417,7 @@ if [ -n "${SPRINT5_TRAIL:-}" ]; then
       ! grep -qxF 'Hint: Update Trail.' "$work/old-error"; then
       fail "Older $action did not refuse imported Trail data"
     fi
-    unchanged "$dest" "$work/old-before" "Older $action" published-only
+    unchanged "$dest" "$work/old-before" "Older $action" "$lock_filter"
   done
 fi
 unchanged "$src" "$work/source-before" 'Legacy source'
