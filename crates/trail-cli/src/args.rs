@@ -49,15 +49,15 @@ pub enum Command {
         /// Validate the snapshot without writing anything
         #[arg(long)]
         dry_run: bool,
-        /// Read from this repository instead of the destination
+        /// Repository that holds the legacy snapshot
         #[arg(long, value_name = "REPO")]
-        source: Option<PathBuf>,
+        source: PathBuf,
         /// Full Git commit ID of the source snapshot
-        #[arg(long, requires = "path", value_name = "SHA")]
-        commit: Option<ObjectId>,
+        #[arg(long, value_name = "SHA")]
+        commit: ObjectId,
         /// Task directory relative to the source commit
-        #[arg(long, requires = "commit", value_name = "PATH")]
-        path: Option<PathBuf>,
+        #[arg(long, value_name = "PATH")]
+        path: PathBuf,
     },
     /// Create, list, and show projects
     #[command(subcommand)]

@@ -59,11 +59,11 @@ pub fn warning_advice(warning: &(dyn StdError + 'static)) -> Option<Advice> {
 
 fn suggestion(error: &Error) -> Option<Advice> {
     match error {
-        Error::Format(_)
-        | Error::Output(_)
-        | Error::ExplicitLegacySource
-        | Error::LegacySource(_) => None,
-        Error::Repository(error) => repository(error),
+        Error::LegacySource(trail_legacy::Error::Git(error)) => backend(error),
+        Error::LegacySource(trail_legacy::Error::Repository(error)) | Error::Repository(error) => {
+            repository(error)
+        }
+        Error::Format(_) | Error::Output(_) | Error::LegacySource(_) => None,
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),
     }

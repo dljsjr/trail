@@ -14,10 +14,6 @@ pub use layout::MovedKey;
 pub use project::{Project, ProjectMetadata};
 pub use task::{DataError, LegacyKey, Task};
 
-pub enum Selection<'a> {
-    Explicit { commit: ObjectId, path: &'a Path },
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub commit: ObjectId,
@@ -74,8 +70,7 @@ pub enum Error {
     },
 }
 
-pub fn read(source: &Path, selection: Selection<'_>) -> Result<Snapshot, Error> {
-    let Selection::Explicit { commit, path } = selection;
+pub fn read(source: &Path, commit: ObjectId, path: &Path) -> Result<Snapshot, Error> {
     let root = SourcePath::new(path)?;
     let repo = trail_repository::open(source)?;
     let git = Git::open_immutable(&repo)?;

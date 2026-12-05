@@ -46,17 +46,7 @@ pub fn run(
             path,
         } => {
             let mut session = open(&directory, diagnostics, schema)?;
-            let (Some(commit), Some(path)) = (commit, path) else {
-                return Err(Error::ExplicitLegacySource);
-            };
-            let source = source.map_or(directory.clone(), |path| directory.join(path));
-            let snapshot = trail_legacy::read(
-                &source,
-                trail_legacy::Selection::Explicit {
-                    commit,
-                    path: &path,
-                },
-            )?;
+            let snapshot = trail_legacy::read(&directory.join(source), commit, &path)?;
             let mode = if dry_run {
                 ImportMode::Preview
             } else {

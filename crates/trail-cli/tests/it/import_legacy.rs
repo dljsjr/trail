@@ -63,11 +63,14 @@ fn import_args<'a>(repo: &'a Path, commit: &'a str) -> [&'a str; 7] {
 #[test]
 fn import_refuses_an_uninitialized_destination_in_both_modes_without_writing() {
     let trail = Trail::default();
+    let (repo, commit) = source(&trail);
     let refs = trail.git(&["for-each-ref"]);
     let objects = trail.git(&["count-objects", "-v"]);
+    let args = import_args(&repo, &commit);
+    let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
 
-    for args in [vec!["import-legacy", "--dry-run"], vec!["import-legacy"]] {
-        let result = trail.run(&args);
+    for args in [&preview_args[..], &args[..]] {
+        let result = trail.run(args);
         assert_eq!(result.code, 1, "{}", result.stderr);
         assert_eq!(
             result.stderr,
@@ -129,21 +132,25 @@ fn preview_validates_the_committed_state_without_writing_to_either_repository() 
 }
 
 #[test]
-fn incomplete_explicit_selection_cannot_fall_back_to_configuration() {
+fn all_three_source_flags_are_required() {
     let trail = Trail::initialized();
     let (repo, commit) = source(&trail);
-    for (flag, value, missing) in [
-        ("--commit", commit.as_str(), "--path"),
-        ("--path", SOURCE_PATH, "--commit"),
-    ] {
-        let result = trail.run(&[
-            "import-legacy",
-            "--source",
-            repo.to_str().unwrap(),
-            "--dry-run",
-            flag,
-            value,
-        ]);
+    let options = [
+        ("--source", repo.to_str().unwrap()),
+        ("--commit", commit.as_str()),
+        ("--path", SOURCE_PATH),
+    ];
+    for (missing, _) in options {
+        let args: Vec<_> = ["import-legacy", "--dry-run"]
+            .into_iter()
+            .chain(
+                options
+                    .iter()
+                    .filter(|(flag, _)| *flag != missing)
+                    .flat_map(|&(flag, value)| [flag, value]),
+            )
+            .collect();
+        let result = trail.run(&args);
         assert_eq!(result.code, 2, "{}", result.stderr);
         assert!(result.stderr.contains(missing), "{}", result.stderr);
         assert!(result.stdout.is_empty());

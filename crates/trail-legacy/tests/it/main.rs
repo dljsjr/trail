@@ -2,7 +2,7 @@
 
 use std::{fs, path::Path};
 
-use trail_legacy::{Selection, read};
+use trail_legacy::read;
 use trail_object_id::ObjectId;
 use trail_testkit::Fixture;
 
@@ -28,14 +28,7 @@ fn the_explicit_commit_keeps_a_task_path_that_head_removed() {
     fs::remove_dir_all(&root).unwrap();
     commit(&fixture, &repository, "remove legacy task");
 
-    let snapshot = read(
-        &repository,
-        Selection::Explicit {
-            commit: source,
-            path: Path::new(".trail/tasks"),
-        },
-    )
-    .unwrap();
+    let snapshot = read(&repository, source, Path::new(".trail/tasks")).unwrap();
 
     assert_eq!(snapshot.commit, source);
     assert_eq!(snapshot.root.as_str(), ".trail/tasks");
@@ -52,14 +45,7 @@ fn only_the_selected_blob_supplies_task_fields() {
     let source = commit(&fixture, &repository, "add legacy task");
     fs::write(root.join("APP-1.md"), "uncommitted replacement").unwrap();
 
-    let snapshot = read(
-        &repository,
-        Selection::Explicit {
-            commit: source,
-            path: Path::new("."),
-        },
-    )
-    .unwrap();
+    let snapshot = read(&repository, source, Path::new(".")).unwrap();
     let titles: Vec<_> = snapshot
         .tasks
         .iter()
@@ -92,14 +78,7 @@ fn generated_activity_is_removed_without_truncating_a_markdown_lookalike() {
         .replace('\n', "\r\n");
     fs::write(repository.join("APP/APP-1.md"), legacy_body).unwrap();
     let source = commit(&fixture, &repository, "legacy body and history");
-    let snapshot = read(
-        &repository,
-        Selection::Explicit {
-            commit: source,
-            path: Path::new("."),
-        },
-    )
-    .unwrap();
+    let snapshot = read(&repository, source, Path::new(".")).unwrap();
     assert_eq!(snapshot.tasks.first().unwrap().body.as_str(), body);
 }
 
@@ -118,14 +97,7 @@ fn a_git_replacement_cannot_change_what_the_source_sha_names() {
         &repository,
         &["replace", &source.to_string(), &replacement.to_string()],
     );
-    let snapshot = read(
-        &repository,
-        Selection::Explicit {
-            commit: source,
-            path: Path::new("."),
-        },
-    )
-    .unwrap();
+    let snapshot = read(&repository, source, Path::new(".")).unwrap();
     assert_eq!(snapshot.tasks.first().unwrap().title.as_str(), "First");
 }
 
@@ -138,14 +110,7 @@ fn moved_keys_keep_chains_and_unresolved_targets() {
     fs::write(repository.join("APP/APP-2.moved"), "DOCS-12\n").unwrap();
     let source = commit(&fixture, &repository, "legacy moved records");
 
-    let snapshot = read(
-        &repository,
-        Selection::Explicit {
-            commit: source,
-            path: Path::new("."),
-        },
-    )
-    .unwrap();
+    let snapshot = read(&repository, source, Path::new(".")).unwrap();
     assert_eq!(
         snapshot
             .moves
@@ -171,14 +136,7 @@ fn project_metadata_uses_its_file_and_preserves_its_body() {
     fs::write(repository.join("APP/PROJECT.md"), "---\nkey: APP\nname: Application\ndescription: User-facing work\nwhen_to_read: Use for releases\nstatus: paused\ncreated_at: 2026-03-24T12:00:00+02:00\n---\n\n# Application\n\nPurpose.\n").unwrap();
     let source = commit(&fixture, &repository, "legacy project metadata");
 
-    let snapshot = read(
-        &repository,
-        Selection::Explicit {
-            commit: source,
-            path: Path::new("."),
-        },
-    )
-    .unwrap();
+    let snapshot = read(&repository, source, Path::new(".")).unwrap();
     let project = snapshot.projects.first().unwrap();
     assert_eq!(project.path.as_str(), "APP/PROJECT.md");
     let metadata = project.metadata.as_ref().unwrap();
@@ -206,14 +164,7 @@ fn archived_tasks_keep_their_state_hierarchy_and_relation_targets() {
     .unwrap();
     let source = commit(&fixture, &repository, "legacy archived work");
 
-    let snapshot = read(
-        &repository,
-        Selection::Explicit {
-            commit: source,
-            path: Path::new("."),
-        },
-    )
-    .unwrap();
+    let snapshot = read(&repository, source, Path::new(".")).unwrap();
     assert_eq!(snapshot.tasks.len(), 3);
     let child = snapshot
         .tasks
