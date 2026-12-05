@@ -6,25 +6,23 @@ use crate::{CanonicalObject, Error, Operation, Record};
 impl Operation {
     /// Writes the operation as a canonical record.
     pub fn encode(&self) -> Result<Record, Error> {
+        let source = self.origin().source();
         let mut members = vec![
+            ("v", Value::Number(source.revision().number().into())),
             ("type", text(self.entity_type().as_str())),
             ("op", text(self.kind().as_str())),
             ("payload", object(&self.payload)?),
             ("lamport", Value::Number(self.lamport().into())),
             ("ts", Value::Number(self.ts.millis().into())),
-            ("source", text(self.origin().source().as_str())),
+            ("source", text(source.as_str())),
         ];
-        let version: u64 = if let Some(provenance) = self.origin().provenance() {
+        if let Some(provenance) = self.origin().provenance() {
             let provenance = Object::new([
                 ("commit".to_owned(), text(&provenance.commit().to_string())),
                 ("path".to_owned(), text(provenance.path())),
             ])?;
             members.push(("provenance", Value::Object(provenance)));
-            2
-        } else {
-            1
-        };
-        members.push(("v", Value::Number(version.into())));
+        }
         if let Some(entity) = self.subject().entity() {
             members.push(("entity", text(&entity.to_string())));
         }

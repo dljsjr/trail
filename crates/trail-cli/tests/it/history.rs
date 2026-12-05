@@ -8,7 +8,7 @@ use trail_op::{
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::append_records;
 
-use crate::Trail;
+use crate::{Trail, sync::bare_remote};
 
 fn task() -> (Trail, String) {
     let trail = Trail::initialized();
@@ -24,6 +24,14 @@ const SOURCE_COMMIT: &str = "1234567890abcdef1234567890abcdef12345678";
 const SOURCE_PATH: &str = ".trail/tasks/APP/APP-5 résumé.md";
 
 fn append_import(trail: &Trail, key: &str) -> Record {
+    append_import_with(trail, key, |create| create.payload.clone())
+}
+
+fn append_import_with(
+    trail: &Trail,
+    key: &str,
+    payload: impl FnOnce(&Operation) -> CanonicalObject,
+) -> Record {
     let task = trail.json(&["task", "show", key]);
     let entity = task["id"].as_str().unwrap().parse().unwrap();
     let store = Store::open(trail.backend()).unwrap();
@@ -47,7 +55,7 @@ fn append_import(trail: &Trail, key: &str) -> Record {
                     provenance: ImportProvenance::new(SOURCE_COMMIT.parse().unwrap(), SOURCE_PATH)
                         .unwrap(),
                 },
-                payload: create.payload.clone(),
+                payload: payload(create),
                 ts: create.ts,
                 resolves: Default::default(),
             }],
@@ -98,6 +106,94 @@ fn imported_task_history_names_the_git_snapshot_in_text() {
             .any(|line| line == format!("  Imported from {SOURCE_COMMIT}: {SOURCE_PATH}")),
         "{history}"
     );
+}
+
+#[test]
+fn normal_reads_refuse_an_unknown_member_in_an_imported_create_payload() {
+    let (trail, key) = task();
+    append_import_with(&trail, &key, |create| {
+        let text = std::str::from_utf8(create.payload.as_bytes()).unwrap();
+        let text = text.replacen(r#","placement""#, r#","other":42,"placement""#, 1);
+        CanonicalObject::from_bytes(text.as_bytes()).unwrap()
+    });
+
+    let failed = trail.run(&["task", "list"]);
+
+    assert_eq!(failed.code, 1);
+    assert!(failed.stdout.is_empty());
+    assert!(
+        failed.stderr.starts_with("Error: Trail data is damaged:"),
+        "{}",
+        failed.stderr
+    );
+    assert!(
+        failed.stderr.contains("unknown field `other`"),
+        "{}",
+        failed.stderr
+    );
+}
+
+fn stored_records(trail: &Trail, entity: EntityId) -> Vec<Record> {
+    Store::open(trail.backend())
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .log(EntityType::Task, entity)
+        .unwrap()
+        .unwrap()
+        .records
+}
+
+#[test]
+fn sync_keeps_import_provenance_verbatim_with_divergent_ordinary_edits() {
+    let (seed, original_key) = task();
+    let remote = bare_remote(&seed, "origin");
+    let adopt = Trail::default();
+    let advance = Trail::default();
+    for reader in [&adopt, &advance] {
+        reader.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    }
+    seed.ok(&["sync", "--push"]);
+    advance.ok(&["sync"]);
+    let create = append_import(&seed, &original_key);
+    let id = create.entity().to_string();
+    seed.ok(&["sync", "--push"]);
+
+    adopt.ok(&["sync"]);
+    advance.ok(&["sync"]);
+    for reader in [&adopt, &advance] {
+        assert_eq!(
+            stored_records(reader, create.entity()),
+            std::slice::from_ref(&create)
+        );
+        assert_eq!(reader.json(&["task", "show", &id])["title"], "First");
+    }
+    adopt.ok(&["task", "update", &id, "--priority", "LOW"]);
+    advance.ok(&["task", "update", &id, "--priority", "HIGH"]);
+    let edits = [&adopt, &advance].map(|peer| {
+        let edit = stored_records(peer, create.entity()).pop().unwrap();
+        assert!(edit.as_bytes().ends_with(br#""v":1}"#));
+        edit
+    });
+    advance.ok(&["sync", "--push"]);
+    adopt.ok(&["sync"]);
+
+    let merged = stored_records(&adopt, create.entity());
+    for original in [&create, &edits[0], &edits[1]] {
+        let held = merged
+            .iter()
+            .find(|record| record.id() == original.id())
+            .unwrap();
+        assert_eq!(held.as_bytes(), original.as_bytes());
+    }
+    let history = adopt.json(&["task", "history", &id]);
+    assert_eq!(
+        history[0]["provenance"],
+        json!({"commit": SOURCE_COMMIT, "path": SOURCE_PATH})
+    );
+    assert_eq!(history[3]["source"], "merge");
+    assert_eq!(history[3]["op"], "conflict");
+    assert_eq!(history[3].get("provenance"), None);
 }
 
 #[test]

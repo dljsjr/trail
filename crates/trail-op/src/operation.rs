@@ -74,6 +74,25 @@ impl OpKind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u64)]
+pub(crate) enum Revision {
+    Original = 1,
+    Import = 2,
+}
+
+impl Revision {
+    pub(crate) fn from_number(number: u64) -> Option<Self> {
+        [Self::Original, Self::Import]
+            .into_iter()
+            .find(|revision| revision.number() == number)
+    }
+
+    pub(crate) fn number(self) -> u64 {
+        self as u64
+    }
+}
+
 /// How an operation was made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -84,6 +103,19 @@ pub enum Source {
 }
 
 impl Source {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        [Self::Command, Self::ManualEdit, Self::Merge, Self::Import]
+            .into_iter()
+            .find(|source| source.as_str() == name)
+    }
+
+    pub(crate) fn revision(&self) -> Revision {
+        match self {
+            Self::Command | Self::ManualEdit | Self::Merge => Revision::Original,
+            Self::Import => Revision::Import,
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         match self {
             Source::Command => "command",

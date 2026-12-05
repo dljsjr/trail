@@ -8,7 +8,7 @@ use trail_name_grammar::TypeName;
 
 use crate::{
     Author, CanonicalObject, EntityType, Error, ImportProvenance, NewerData, OpKind, Operation,
-    OperationData, Origin, Record, SpecInt, Subject, Timestamp,
+    OperationData, Origin, Record, Source, SpecInt, Subject, Timestamp, operation::Revision,
 };
 
 #[derive(Deserialize)]
@@ -35,12 +35,6 @@ struct Envelope<'a> {
     resolves: Option<Vec<String>>,
     #[serde(default, deserialize_with = "trail_jcs::present")]
     provenance: Option<Object>,
-}
-
-#[derive(Clone, Copy)]
-enum Revision {
-    Original,
-    Import,
 }
 
 pub(crate) fn record(bytes: &[u8]) -> Result<Record, Error> {
@@ -74,11 +68,7 @@ fn header(object: &Object) -> Result<(Revision, EntityType, OpKind), Error> {
             expected: "a type name",
         })?;
     let op = header_string(object, "op")?;
-    let revision = match version.get() {
-        1 => Revision::Original,
-        2 => Revision::Import,
-        _ => return Err(NewerData.into()),
-    };
+    let revision = Revision::from_number(version.get()).ok_or(NewerData)?;
     let entity_type = EntityType::from_name(name.as_str()).ok_or(NewerData)?;
     let kind = OpKind::from_name(op).ok_or(NewerData)?;
     Ok((revision, entity_type, kind))
@@ -105,11 +95,20 @@ fn operation(
     let lamport = positive_integer(envelope.lamport, "lamport")?;
     let nonce = optional(envelope.nonce, "nonce", "a random value of 26 characters")?;
     let author = optional(envelope.author, "author", AN_ID)?;
-    if matches!(revision, Revision::Original) && envelope.provenance.is_some() {
+    let source = Source::from_name(&envelope.source)
+        .filter(|source| source.revision() == revision)
+        .ok_or(Error::WrongForm {
+            member: "source",
+            expected: match revision {
+                Revision::Original => "`command`, `manual_edit`, or `merge`",
+                Revision::Import => "`import`",
+            },
+        })?;
+    if revision == Revision::Original && envelope.provenance.is_some() {
         return Err(Error::ForbiddenMember("provenance"));
     }
-    let origin = match (revision, envelope.source.as_str()) {
-        (Revision::Original, "merge") => {
+    let origin = match source {
+        Source::Merge => {
             if nonce.is_some() {
                 return Err(Error::ForbiddenMember("nonce"));
             }
@@ -118,16 +117,16 @@ fn operation(
             }
             Origin::Merge
         }
-        (Revision::Original, source @ ("command" | "manual_edit")) => {
+        Source::Command | Source::ManualEdit => {
             let nonce = nonce.ok_or(Error::MissingMember("nonce"))?;
             let author = author.map_or(Author::ThisIdentity, Author::Identity);
-            if source == "command" {
+            if source == Source::Command {
                 Origin::Command { nonce, author }
             } else {
                 Origin::ManualEdit { nonce, author }
             }
         }
-        (Revision::Import, "import") => Origin::Import {
+        Source::Import => Origin::Import {
             nonce: nonce.ok_or(Error::MissingMember("nonce"))?,
             author: author.ok_or(Error::MissingMember("author"))?,
             provenance: provenance(
@@ -136,15 +135,6 @@ fn operation(
                     .ok_or(Error::MissingMember("provenance"))?,
             )?,
         },
-        (revision, _) => {
-            return Err(Error::WrongForm {
-                member: "source",
-                expected: match revision {
-                    Revision::Original => "`command`, `manual_edit`, or `merge`",
-                    Revision::Import => "`import`",
-                },
-            });
-        }
     };
     let data = OperationData {
         lamport,
