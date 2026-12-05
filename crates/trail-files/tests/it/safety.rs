@@ -6,7 +6,10 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use trail_commands::TaskFiles;
+use trail_commands::{FileRefusal, ReadCheck, TaskFiles};
+use trail_file_manifest::Hash;
+use trail_schema::Schema;
+use trail_views::{RuleConflict, RuleTask};
 
 use crate::{Checkout, set_modified, store_view, task};
 
@@ -112,4 +115,49 @@ fn an_edit_that_keeps_the_size_and_time_is_saved_before_the_file_is_replaced() {
     let aside = checkout.write(&moved());
 
     assert_eq!(fs::read_to_string(&aside[0].saved).unwrap(), edited);
+}
+
+#[test]
+fn adding_a_rule_note_saves_a_late_edit_before_replacing_the_file() {
+    let mut checkout = Checkout::plain_git();
+    let schema = Schema::format_1();
+    let mut parent = task("APP-abcd", "abcd", "First");
+    parent.status = schema.closed_status().clone();
+    parent.resolution = Some(schema.parse_task_resolution("DONE").unwrap());
+    checkout.write(&store_view(vec![parent.clone()], vec![]));
+    let original = checkout.read_file(TASK_FILE);
+    assert!(matches!(
+        checkout.task_files.check_unchanged(None).unwrap(),
+        ReadCheck::Unchanged
+    ));
+    let edited = original.replace("title: First\n", "title: Late edit\n");
+    assert_ne!(edited, original);
+    fs::write(checkout.tasks_dir().join(TASK_FILE), &edited).unwrap();
+    parent.rule_conflicts.push(RuleConflict::OpenSubtask {
+        parent: RuleTask {
+            id: parent.id,
+            key: parent.key.clone(),
+        },
+        subtask: RuleTask {
+            id: crate::id("bcde"),
+            key: "APP-bcde".into(),
+        },
+    });
+
+    let aside = checkout
+        .task_files
+        .write(&store_view(vec![parent], vec![]), Vec::new())
+        .unwrap();
+
+    let [aside] = aside.as_slice() else {
+        panic!("expected one file saved aside");
+    };
+    assert!(matches!(aside.reason, FileRefusal::LateEdit));
+    assert_eq!(fs::read(&aside.saved).unwrap(), edited.as_bytes());
+    let written = checkout.read_file(TASK_FILE);
+    assert!(written.contains("title: First\n"));
+    assert!(written.contains("# Task `APP-abcd` is complete while subtask `APP-bcde` is open."));
+    let manifest = checkout.manifest().unwrap();
+    assert!(manifest.intended.is_empty());
+    assert_eq!(manifest.files[TASK_FILE].hash, Hash::of(written.as_bytes()));
 }

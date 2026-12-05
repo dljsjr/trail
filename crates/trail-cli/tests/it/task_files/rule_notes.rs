@@ -7,6 +7,7 @@ use super::{run_while_write_locked, task_file};
 struct SplitParent {
     closed: Trail,
     open: Trail,
+    remote: PathBuf,
     parent: TaskName,
     child: TaskName,
 }
@@ -43,6 +44,7 @@ impl SplitParent {
         Self {
             closed,
             open,
+            remote,
             parent,
             child,
         }
@@ -53,6 +55,10 @@ impl SplitParent {
             "Task `{}` is complete while subtask `{}` is open.",
             self.parent.key, self.child.key
         )
+    }
+
+    fn files(&self, checkout: &Trail) -> [String; 2] {
+        [&self.parent.key, &self.child.key].map(|key| rendered_task(checkout, key))
     }
 
     fn edit_parent_open(&self) -> String {
@@ -162,4 +168,101 @@ fn history_does_not_check_an_edited_workflow_conflict_peer() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(tip(trail), before);
     assert_eq!(rendered_task(trail, &split.parent.key), edited);
+}
+
+#[test]
+fn removing_or_editing_a_generated_note_does_not_record_or_repair_anything() {
+    let split = SplitParent::new();
+    let trail = &split.open;
+    trail.ok(&["sync", "--push"]);
+    let before = tip(trail);
+    let files = split.files(trail);
+    let child = &files[1];
+    let note = split.note();
+    let line = child
+        .lines()
+        .find(|line| line.starts_with('#') && line.contains(&note))
+        .unwrap();
+
+    for replacement in ["", "# Edited rule note\n"] {
+        let edited = child.replacen(&format!("{line}\n"), replacement, 1);
+        assert_ne!(&edited, child);
+        fs::write(path(trail, &split.child.key), edited).unwrap();
+
+        let shown = trail.json(&["task", "show", &split.parent.id]);
+
+        assert_eq!(shown["rule_conflicts"].as_array().unwrap().len(), 1);
+        assert_eq!(tip(trail), before);
+        assert_eq!(split.files(trail), files);
+    }
+}
+
+#[test]
+fn adoption_and_fast_forward_write_the_same_annotated_bytes() {
+    let split = SplitParent::new();
+    split.open.ok(&["sync", "--push"]);
+    let expected = split.files(&split.open);
+    let note = split.note();
+    assert!(expected.iter().all(|file| file.contains(&note)));
+    let fresh = Trail::default();
+    fresh.git(&["remote", "add", "origin", split.remote.to_str().unwrap()]);
+
+    assert_eq!(fresh.json(&["sync"])["joined"], true);
+    assert_eq!(split.closed.json(&["sync"])["integrated"], 1);
+
+    for checkout in [&fresh, &split.closed] {
+        assert_eq!(tip(checkout), tip(&split.open));
+        assert_eq!(split.files(checkout), expected);
+    }
+}
+
+#[test]
+fn fast_forwarding_a_repair_clears_the_note_on_a_task_with_unchanged_history() {
+    let split = SplitParent::new();
+    split.open.ok(&["sync", "--push"]);
+    split.closed.ok(&["sync"]);
+    let child_history = operation_ids(&split.closed, &split.child);
+    let note = split.note();
+    assert!(
+        split
+            .files(&split.closed)
+            .iter()
+            .all(|file| file.contains(&note))
+    );
+    split.open.ok(&["task", "reopen", &split.parent.id]);
+    split.open.ok(&["sync", "--push"]);
+
+    assert_eq!(split.closed.json(&["sync"])["integrated"], 1);
+
+    let files = split.files(&split.closed);
+    assert!(files.iter().all(|file| !file.contains(&note)));
+    assert_eq!(files, split.files(&split.open));
+    assert_eq!(operation_ids(&split.closed, &split.child), child_history);
+}
+
+#[test]
+fn bare_search_matches_the_same_rule_note_without_task_files() {
+    let split = SplitParent::new();
+    split.open.ok(&["sync", "--push"]);
+
+    let run = split.closed.run_in(
+        &split.remote,
+        &[
+            "-f",
+            "json",
+            "task",
+            "list",
+            "--regex",
+            "--search",
+            r"(?m)^# Task .* is complete while subtask .* is open\.$",
+        ],
+    );
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&run.stdout).unwrap();
+    let mut found: Vec<_> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+    found.sort_unstable();
+    let mut expected = [split.parent.id.as_str(), split.child.id.as_str()];
+    expected.sort_unstable();
+    assert_eq!(found, expected);
 }
