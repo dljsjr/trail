@@ -48,6 +48,13 @@ fn with_fields(task: &str, fields: &str) -> String {
     task.replacen("\n---\n", &format!("\n{fields}\n---\n"), 1)
 }
 
+fn add_move(repo: &Path, from: &str, to: &str) {
+    let (project, _) = from.split_once('-').unwrap();
+    let directory = repo.join(SOURCE_PATH).join(project);
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join(format!("{from}.moved")), format!("{to}\n")).unwrap();
+}
+
 fn import_args<'a>(repo: &'a Path, commit: &'a str) -> [&'a str; 7] {
     [
         "import-legacy",
@@ -116,6 +123,7 @@ fn preview_validates_the_committed_state_without_writing_to_either_repository() 
         report["counts"],
         json!({
             "projects": 1, "tasks": 1, "identities": 2, "parent_links": 0,
+            "archived_tasks": 0, "moved_keys": 0,
             "relations": {"blocked_by": 0, "depends_on": 0, "related": 0},
         })
     );
@@ -430,11 +438,108 @@ fn both_modes_refuse_a_destination_with_independent_rust_data() {
 }
 
 #[test]
-fn both_modes_refuse_duplicate_peer_entries_in_one_relation() {
+fn multi_hop_aliases_and_relations_resolve_to_an_archived_task_in_its_original_state() {
+    let trail = Trail::initialized();
+    let (repo, _) = source(&trail);
+    let app = repo.join(SOURCE_PATH).join("APP");
+    fs::create_dir(app.join("archive")).unwrap();
+    fs::write(
+        app.join("APP-1.md"),
+        with_fields(LEGACY_TASK, "related: [OLD-1]"),
+    )
+    .unwrap();
+    let archived = LEGACY_TASK
+        .replace("Verify the release", "Retired work")
+        .replace("status: IN PROGRESS", "status: NEEDS REVIEW")
+        .replace("Confirm the shipped files.", "See OLD-1 and APP-1. Café.");
+    fs::write(app.join("archive/APP-3.md"), archived).unwrap();
+    add_move(&repo, "OLD-1", "MID-2");
+    add_move(&repo, "MID-2", "APP-3");
+    let commit = commit_source(&trail, &repo);
+    let args = import_args(&repo, &commit);
+    let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+
+    let preview = trail.json(&preview_args);
+    let text = trail.ok(&preview_args);
+    let publish = trail.json(&args);
+
+    assert_eq!(preview["counts"], publish["counts"]);
+    assert!(text.contains("Tasks: 2 (including 1 archived)."));
+    assert!(text.contains("Moved keys: 2."));
+    assert_eq!(publish["counts"]["tasks"], 2);
+    assert_eq!(publish["counts"]["archived_tasks"], 1);
+    assert_eq!(publish["counts"]["moved_keys"], 2);
+    let task = trail.json(&["task", "show", "APP-3"]);
+    assert_eq!(task["status"], "NEEDS REVIEW");
+    assert_eq!(task["body"], "See OLD-1 and APP-1. Café.\n");
+    for alias in ["OLD-1", "MID-2"] {
+        assert_eq!(trail.json(&["task", "show", alias])["id"], task["id"]);
+    }
+    assert_eq!(
+        trail.json(&["task", "show", "APP-1"])["related"],
+        json!([task["key"]])
+    );
+    let history = trail.json(&["task", "history", "APP-3"]);
+    assert_eq!(
+        history[0]["provenance"],
+        json!({"commit": commit, "path": ".trail/tasks/APP/archive/APP-3.md"})
+    );
+    let store = Store::open(trail.backend()).unwrap();
+    let id = task["id"].as_str().unwrap().parse().unwrap();
+    let log = store
+        .snapshot()
+        .unwrap()
+        .log(EntityType::Task, id)
+        .unwrap()
+        .unwrap();
+    let create: Value = serde_json::from_slice(log.records[0].as_bytes()).unwrap();
+    assert_eq!(
+        create["payload"]["fields"]["legacy_keys"],
+        json!(["APP-3", "MID-2", "OLD-1"])
+    );
+}
+
+#[test]
+fn both_modes_refuse_a_move_cycle_or_missing_terminal_before_writing() {
+    for (terminal, diagnosis) in [
+        ("OLD-1", "reaches a cycle"),
+        ("APP-99", "ends at missing task `APP-99`"),
+    ] {
+        let trail = Trail::initialized();
+        let (repo, _) = source(&trail);
+        add_move(&repo, "OLD-1", "MID-2");
+        add_move(&repo, "MID-2", terminal);
+        let commit = commit_source(&trail, &repo);
+        let before = trail.git(&["rev-parse", "refs/trail/data"]);
+        let objects = trail.git(&["count-objects", "-v"]);
+        let writers = trail.dir.join(".git/trail");
+        fs::remove_dir_all(&writers).unwrap();
+        let args = import_args(&repo, &commit);
+        let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
+
+        let preview = trail.run(&preview_args);
+        let publish = trail.run(&args);
+
+        assert_eq!(preview.code, 1);
+        assert_eq!(publish.code, 1);
+        assert_eq!(preview.stderr, publish.stderr);
+        assert!(publish.stderr.contains(diagnosis), "{}", publish.stderr);
+        assert!(publish.stderr.contains(".trail/tasks/MID/MID-2.moved"));
+        assert!(preview.stdout.is_empty() && publish.stdout.is_empty());
+        assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+        assert_eq!(trail.git(&["count-objects", "-v"]), objects);
+        assert!(!writers.exists());
+        assert!(!trail.dir.join(SOURCE_PATH).exists());
+    }
+}
+
+#[test]
+fn both_modes_refuse_two_spellings_of_the_same_relation_peer() {
     let trail = Trail::initialized();
     let (repo, _) = source(&trail);
     let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
-    fs::write(path, with_fields(LEGACY_TASK, "related: [APP-1, APP-1]")).unwrap();
+    add_move(&repo, "OLD-1", "APP-1");
+    fs::write(path, with_fields(LEGACY_TASK, "related: [APP-1, OLD-1]")).unwrap();
     let commit = commit_source(&trail, &repo);
     let before = trail.git(&["rev-parse", "refs/trail/data"]);
     let args = import_args(&repo, &commit);
@@ -449,7 +554,7 @@ fn both_modes_refuse_duplicate_peer_entries_in_one_relation() {
     assert!(
         publish
             .stderr
-            .starts_with("Error: The `related` list repeats task `APP-1`\n")
+            .starts_with("Error: The `related` list repeats task `OLD-1`\n")
     );
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
     assert!(!trail.dir.join(SOURCE_PATH).exists());

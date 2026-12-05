@@ -63,12 +63,14 @@ impl Format {
         };
         Ok(match self {
             Self::Text => format!(
-                "{action} from {}: {}\nProjects: {}. Tasks: {}. Identities: {}.\nParent links: {}. Relations: {} `blocked_by`, {} `depends_on`, {} `related`.",
+                "{action} from {}: {}\nProjects: {}. Tasks: {} (including {} archived). Identities: {}. Moved keys: {}.\nParent links: {}. Relations: {} `blocked_by`, {} `depends_on`, {} `related`.",
                 report.commit,
                 report.path,
                 report.projects,
                 report.tasks,
+                report.archived_tasks,
                 report.identities,
+                report.moved_keys,
                 report.parent_links,
                 report.relations.blocked_by,
                 report.relations.depends_on,
@@ -78,6 +80,7 @@ impl Format {
                 "source": {"commit": report.commit.to_string(), "path": report.path},
                 "counts": {
                     "projects": report.projects, "tasks": report.tasks, "identities": report.identities,
+                    "archived_tasks": report.archived_tasks, "moved_keys": report.moved_keys,
                     "parent_links": report.parent_links,
                     "relations": {
                         "blocked_by": report.relations.blocked_by,

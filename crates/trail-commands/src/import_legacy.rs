@@ -1,3 +1,5 @@
+mod aliases;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
@@ -18,6 +20,7 @@ use crate::{
     Error, IdentityConfig, Session, TaskFilesError, now,
     write::{Author, Change, Previous},
 };
+use aliases::Aliases;
 
 pub trait ImportTaskFiles {
     fn import_obstacle(&self) -> Result<Option<PathBuf>, TaskFilesError>;
@@ -38,9 +41,16 @@ pub enum ImportError {
     Occupied(PathBuf),
     #[error("No legacy projects were found in the selected task directory: {0}")]
     Empty(SourcePath),
-    #[error("Can't import {kind} yet: {path}")]
-    Unsupported {
-        kind: &'static str,
+    #[error("Legacy move `{origin}` ends at missing task `{target}`: {path}")]
+    MissingMoveTarget {
+        origin: String,
+        target: String,
+        path: SourcePath,
+    },
+    #[error("Legacy move `{origin}` reaches a cycle at `{at}`: {path}")]
+    MoveCycle {
+        origin: String,
+        at: String,
         path: SourcePath,
     },
     #[error("The creation time is outside the range Trail supports: {0}")]
@@ -63,6 +73,8 @@ pub struct ImportReport {
     pub path: String,
     pub projects: usize,
     pub tasks: usize,
+    pub archived_tasks: usize,
+    pub moved_keys: usize,
     pub identities: usize,
     pub parent_links: usize,
     pub relations: ImportRelations,
@@ -81,14 +93,17 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         source: &Snapshot,
         mode: ImportMode,
     ) -> Result<ImportReport, Error> {
-        check_source(source)?;
+        if source.projects.is_empty() {
+            return Err(ImportError::Empty(source.root.clone()).into());
+        }
+        let aliases = Aliases::resolve(source)?;
         let mut staging = self.store.staging()?;
         let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
         self.check_destination(&state)?;
         let time = now()?;
         match mode {
             ImportMode::Preview => {
-                self.plan_legacy_import(source, &state, &mut staging, time)?;
+                self.plan_legacy_import(source, &aliases, &state, &mut staging, time)?;
                 staging.check()?;
             }
             ImportMode::Publish => {
@@ -98,7 +113,8 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                 let mut txn = lock.txn()?;
                 let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
                 self.check_destination(&state)?;
-                let author = self.plan_legacy_import(source, &state, txn.staging(), time)?;
+                let author =
+                    self.plan_legacy_import(source, &aliases, &state, txn.staging(), time)?;
                 let receipt = author.commit(
                     txn,
                     &self.clone_config,
@@ -133,6 +149,7 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
     fn plan_legacy_import(
         &self,
         source: &Snapshot,
+        aliases: &Aliases<'_>,
         state: &State,
         staging: &mut Staging<'_>,
         time: Timestamp,
@@ -153,28 +170,11 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
             )?;
             projects.insert(project.key.as_str(), id.entity());
         }
-        stage_tasks(staging, schema, source, &projects, &people, author.id)?;
+        stage_tasks(
+            staging, schema, source, aliases, &projects, &people, author.id,
+        )?;
         Ok(author)
     }
-}
-
-fn check_source(source: &Snapshot) -> Result<(), ImportError> {
-    if source.projects.is_empty() {
-        return Err(ImportError::Empty(source.root.clone()));
-    }
-    if let Some(moved) = source.moves.first() {
-        return Err(ImportError::Unsupported {
-            kind: "moved task keys",
-            path: moved.path.clone(),
-        });
-    }
-    if let Some(task) = source.tasks.iter().find(|task| task.archived) {
-        return Err(ImportError::Unsupported {
-            kind: "archived tasks",
-            path: task.path.clone(),
-        });
-    }
-    Ok(())
 }
 
 fn import_report(source: &Snapshot) -> ImportReport {
@@ -191,6 +191,8 @@ fn import_report(source: &Snapshot) -> ImportReport {
         path: source.root.as_str().to_owned(),
         projects: source.projects.len(),
         tasks: source.tasks.len(),
+        archived_tasks: source.tasks.iter().filter(|task| task.archived).count(),
+        moved_keys: source.moves.len(),
         identities: legacy_people(source).len(),
         parent_links,
         relations,
@@ -203,6 +205,7 @@ fn stage_tasks(
     staging: &mut Staging<'_>,
     schema: &Schema,
     source: &Snapshot,
+    aliases: &Aliases<'_>,
     projects: &BTreeMap<&str, EntityId>,
     people: &BTreeMap<&str, EntityId>,
     author: EntityId,
@@ -230,7 +233,7 @@ fn stage_tasks(
                 staging,
                 schema,
                 EntityType::Task,
-                task_payload(task, project, parent, reporter, assignee),
+                task_payload(task, project, parent, reporter, assignee, aliases),
                 import_origin(source.commit, &task.path, author)?,
                 time,
             )?;
@@ -238,7 +241,7 @@ fn stage_tasks(
         }
     }
     for task in &source.tasks {
-        let assignments = relations(task, schema, &tasks)?;
+        let assignments = relations(task, schema, &tasks, aliases)?;
         if !assignments.is_empty() {
             let (log, time) = tasks
                 .get(task.key.as_str())
@@ -263,6 +266,7 @@ fn relations(
     task: &Task,
     schema: &Schema,
     tasks: &StagedTasks<'_>,
+    aliases: &Aliases<'_>,
 ) -> Result<Vec<Assignment>, Error> {
     let mut assignments = Vec::new();
     for (relation, peers) in [
@@ -272,13 +276,13 @@ fn relations(
     ] {
         let mut seen = BTreeSet::new();
         for peer in peers {
-            let (target, _) = tasks
-                .get(peer.as_str())
-                .ok_or_else(|| ImportError::MissingPeer {
+            let (target, _) = tasks.get(aliases.target(peer).as_str()).ok_or_else(|| {
+                ImportError::MissingPeer {
                     task: task.key.as_str().to_owned(),
                     relation: relation.clone(),
                     peer: peer.as_str().to_owned(),
-                })?;
+                }
+            })?;
             let id = target.entity();
             if !seen.insert(id) {
                 return Err(Error::RepeatedRelationPeer {
@@ -381,6 +385,7 @@ fn task_payload(
     parent: Option<EntityId>,
     reporter: EntityId,
     assignee: EntityId,
+    aliases: &Aliases<'_>,
 ) -> Create {
     let mut fields = BTreeMap::from([
         (fields::TITLE, text(task.title.as_str())),
@@ -390,7 +395,7 @@ fn task_payload(
         (fields::ASSIGNEE, text(assignee.to_string())),
         (
             fields::LEGACY_KEYS,
-            Value::Array(vec![text(task.key.as_str())]),
+            Value::Array(aliases.keys_for(&task.key).into_iter().map(text).collect()),
         ),
     ]);
     if let Some(resolution) = &task.resolution {
