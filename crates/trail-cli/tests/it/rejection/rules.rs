@@ -19,6 +19,14 @@ fn close_in_file(path: &Path, resolution: &str) -> String {
     )
 }
 
+fn add_link(path: &Path, relation: &str, peer: &str) -> String {
+    replace(
+        path,
+        "\n---\n",
+        &format!("\n{relation}:\n  - {peer}\n---\n"),
+    )
+}
+
 fn new_child(trail: &Trail, parent: &str, title: &str) -> String {
     trail.json(&[
         "task", "create", "-p", "APP", "-t", title, "--parent", parent,
@@ -246,7 +254,7 @@ fn reopening_a_blocker_of_a_task_in_review_is_refused() {
     assert_eq!(
         refused.stderr,
         format!(
-            "Error: Task `{blocker}` can't be open while it blocks `{task}`\nHint: Move `{task}` back to `IN PROGRESS` or remove the blocker link.\n"
+            "Error: Task `{blocker}` can't be open while it blocks `{task}`\nHint: Reopen `{task}` or remove the blocker link first.\n"
         )
     );
     assert_eq!(trail.json(&["task", "history", &blocker]), before);
@@ -321,5 +329,44 @@ fn a_file_batch_rechecks_a_parent_close_when_its_childs_close_is_refused() {
     assert_eq!(saved, [parent_edit, child_edit].into());
     assert_eq!(fs::read_to_string(&paths[0]).unwrap(), parent_bytes);
     assert_eq!(fs::read_to_string(&paths[1]).unwrap(), child_bytes);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
+fn two_files_that_add_a_cycle_are_both_refused() {
+    let trail = repository();
+    let first = trail.json(&["task", "create", "-p", "APP", "-t", "First"]);
+    let first_id = first["id"].as_str().unwrap();
+    let (second, second_file) = new_task(&trail, "Second");
+    let first = trail.json(&["task", "show", first_id]);
+    let first = first["key"].as_str().unwrap();
+    let first_file = task_file(&trail, first);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let first_edit = add_link(&first_file, "depends_on", &second);
+    let second_edit = add_link(&second_file, "depends_on", first);
+
+    let refused = trail.run(&["task", "list"]);
+
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    assert!(refused.stdout.is_empty());
+    assert!(
+        refused.stderr.contains(&format!(
+            "Adding `depends_on` from `{first}` to `{second}` would make a cycle"
+        )),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stderr.contains(&format!(
+            "Adding `depends_on` from `{second}` to `{first}` would make a cycle"
+        )),
+        "{}",
+        refused.stderr
+    );
+    let saved: std::collections::BTreeSet<_> = saved_copies(&trail)
+        .into_iter()
+        .map(|path| fs::read_to_string(path).unwrap())
+        .collect();
+    assert_eq!(saved, [first_edit, second_edit].into());
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
 }
