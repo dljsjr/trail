@@ -82,14 +82,8 @@ fn cached_view(
     } else {
         BTreeMap::new()
     };
-    let candidate = prepare_cached_view(head, dir, schema, reference, &index, &mut tasks);
-    let candidate = if refresh {
-        // The full read owns diagnostic order for a tree we cannot validate.
-        candidate.ok().flatten()
-    } else {
-        candidate?
-    };
-    let Some(candidate) = candidate else {
+    let Some(candidate) = prepare_cached_view(head, dir, schema, reference, &index, &mut tasks)?
+    else {
         return Ok(None);
     };
     let saved = if refresh {

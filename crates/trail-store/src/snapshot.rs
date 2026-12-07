@@ -133,6 +133,7 @@ impl<'a> Head<'a> {
 
     /// Lists logs needing validation only when the change cannot invalidate a
     /// reference in an unchanged log. The base tree must have been validated.
+    /// `None` includes walk errors; use the full snapshot for the diagnostic.
     pub fn changed_since(&self, base: ObjectId) -> Option<Vec<LogChange<'a>>> {
         let mut additions_and_changes_only = true;
         let logs = changed_types(

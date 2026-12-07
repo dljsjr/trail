@@ -1,10 +1,15 @@
-use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap, TREE_MODE};
-use trail_op::{EntityType, Record};
+use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Guard, Swap, TREE_MODE};
+use trail_layout::entity_path;
+use trail_object_id::ObjectId;
+use trail_op::{EntityType, OpKind, Record};
 use trail_prolly::ChunkName;
 use trail_store::{Error, Store};
-use trail_testkit::Fixture;
+use trail_testkit::{Fixture, GixFixture, append_records};
 
-use crate::{GOOD_CONFIG, META, open_git};
+use crate::{
+    GOOD_CONFIG, META, open_git,
+    transaction::{create, operation},
+};
 
 fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Store {
     {
@@ -61,7 +66,11 @@ fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Sto
 }
 
 fn project() -> Record {
-    Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{}},"source":"command","ts":0,"type":"project","v":1}"#).unwrap()
+    project_at(0)
+}
+
+fn project_at(ts: u64) -> Record {
+    Record::parse(format!(r#"{{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{{"fields":{{}}}},"source":"command","ts":{ts},"type":"project","v":1}}"#).as_bytes()).unwrap()
 }
 
 fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
@@ -123,6 +132,137 @@ fn git_stops_at_a_well_formed_unknown_type_directory() {
         error.to_string(),
         "Trail data was written by a newer version of Trail"
     );
+}
+
+#[test]
+fn the_delta_lists_only_added_and_changed_locations() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn().unwrap();
+    let edited = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
+    txn.append(EntityType::Task, None, vec![create()]).unwrap();
+    txn.commit(&META, &mut ()).unwrap();
+    let before = store.head().unwrap().tree();
+    let mut txn = lock.txn().unwrap();
+    let update = operation(OpKind::SetBody, br#"{"body":"Changed"}"#);
+    txn.append(EntityType::Task, Some(edited), vec![update])
+        .unwrap();
+    let added = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
+    txn.commit(&META, &mut ()).unwrap();
+
+    let head = store.head().unwrap();
+    let changes = head.changed_since(before).unwrap();
+    let mut shown: Vec<_> = changes
+        .into_iter()
+        .map(|change| {
+            assert_eq!(change.ty, EntityType::Task);
+            assert_eq!(
+                change.location.object_id(),
+                head.log_location(change.ty, change.entity)
+                    .unwrap()
+                    .unwrap()
+                    .object_id()
+            );
+            let log = change.location.read().unwrap();
+            assert_eq!(log.entity, change.entity);
+            (log.entity, log.records.len())
+        })
+        .collect();
+    shown.sort();
+    let mut expected = [(edited, 2), (added, 1)];
+    expected.sort();
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_read() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let original = project();
+    let path = entity_path(EntityType::Project, original.entity());
+    append_records(|| repo.open(), &[original]);
+    // Each retained sibling keeps one parent nonempty after its child is removed.
+    for prefix in [2, 1, 0] {
+        let sibling = (1..40_000)
+            .map(project_at)
+            .find(|project| {
+                let id = project.entity().to_string();
+                id[..prefix] == path[3][..prefix]
+                    && id.as_bytes()[prefix] != path[3].as_bytes()[prefix]
+            })
+            .unwrap();
+        append_records(|| repo.open(), &[sibling]);
+    }
+    let before = store.head().unwrap().tree();
+    let backend = repo.open();
+    let guard = backend.lock(|_| {}).unwrap();
+    let mut candidates: Vec<_> = ["type", "first shard", "second shard", "entity"]
+        .into_iter()
+        .enumerate()
+        .map(|(depth, part)| {
+            (
+                part,
+                without_entry(&backend, &guard, before, &path[..=depth]),
+            )
+        })
+        .collect();
+    let config = backend
+        .write_blob(
+            &guard,
+            b"{\"format\":1,\"store\":\"10000000000000000000000000\"}\n",
+        )
+        .unwrap();
+    let mut root = backend.tree(before).unwrap();
+    root.iter_mut()
+        .find(|entry| entry.name == b"config.json")
+        .unwrap()
+        .id = config;
+    candidates.push(("config", backend.write_tree(&guard, root).unwrap()));
+    let mut root = backend.tree(before).unwrap();
+    root.iter_mut()
+        .find(|entry| entry.name == b"project")
+        .unwrap()
+        .mode = BLOB_MODE;
+    candidates.push(("mode", backend.write_tree(&guard, root).unwrap()));
+
+    for (case, tree) in candidates {
+        let old = store.tip().unwrap();
+        let new = backend
+            .write_commit(
+                &guard,
+                Commit {
+                    tree,
+                    parents: vec![old],
+                },
+                &META,
+            )
+            .unwrap();
+        assert_eq!(
+            backend.compare_and_swap(&guard, Some(old), new).unwrap(),
+            Swap::Moved
+        );
+        assert!(
+            store.head().unwrap().changed_since(before).is_none(),
+            "accepted delta for changed {case}: {tree}"
+        );
+    }
+}
+
+fn without_entry(backend: &Git, guard: &Guard, tree: ObjectId, path: &[String]) -> ObjectId {
+    let mut entries = backend.tree(tree).unwrap();
+    let (name, rest) = path.split_first().unwrap();
+    let index = entries
+        .iter()
+        .position(|entry| entry.name == name.as_bytes())
+        .unwrap();
+    if rest.is_empty() {
+        entries.remove(index);
+    } else {
+        entries[index].id = without_entry(backend, guard, entries[index].id, rest);
+    }
+    assert!(!entries.is_empty());
+    backend.write_tree(guard, entries).unwrap()
 }
 
 #[test]
