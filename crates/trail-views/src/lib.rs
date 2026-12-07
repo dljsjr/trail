@@ -9,7 +9,7 @@ mod rule_conflict;
 mod state;
 mod view;
 
-pub use cache::{ShownTask, show};
+pub use cache::{ShownTask, save_lookup_index, show};
 pub use conflicts::{ConflictSides, ConflictView, field_value};
 pub use error::Error;
 pub use file::{project_file, task_file};

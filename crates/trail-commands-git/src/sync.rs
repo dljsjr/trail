@@ -79,7 +79,7 @@ pub fn sync<R: TaskFiles>(
     };
     let mut session =
         Session::open(store, clone, task_files, diagnostics, schema).observing(observer);
-    let integrated = session.integrate(&sources, destination.as_ref(), index)?;
+    let integrated = session.integrate(&sources, destination.as_ref(), index, joined)?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {
         let remote = permit.remote().clone();

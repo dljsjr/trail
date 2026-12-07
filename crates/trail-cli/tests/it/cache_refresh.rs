@@ -59,6 +59,45 @@ impl Drop for HiddenObject {
 }
 
 #[test]
+fn joining_a_store_warms_only_the_lookup_index_before_the_first_show() {
+    let (seed, project) = with_app();
+    let task = app_task(&seed, "Selected");
+    let key = task["key"].as_str().unwrap();
+    let remote = bare_remote(&seed, "origin");
+    seed.ok(&["sync", "--push"]);
+    let joined = Trail::default();
+    joined.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+
+    let result = joined.json(&["sync"]);
+
+    assert_eq!(result["joined"], true);
+    let cache = joined.dir.join(".git/trail/cache");
+    let index = cache.join("index");
+    let published = fs::File::open(&index).expect("the join did not publish the lookup index");
+    let saved = fs::read(&index).unwrap();
+    let records = cache.join("records");
+    assert!(!records.exists(), "sync wrote per-task records");
+    let tip = joined.git(&["rev-parse", DATA]);
+
+    let hidden = HiddenObject::chunk(&joined, project["id"].as_str().unwrap());
+    let shown = joined.json(&["task", "show", key]);
+    drop(hidden);
+
+    assert_eq!(shown["title"], "Selected");
+    assert_eq!(
+        fs::metadata(&index).unwrap().ino(),
+        published.metadata().unwrap().ino()
+    );
+    assert_eq!(fs::read(&index).unwrap(), saved);
+    assert!(records.join(task["id"].as_str().unwrap()).is_file());
+    assert_eq!(fs::read_dir(records).unwrap().count(), 1);
+    fs::remove_dir_all(cache).unwrap();
+    assert_eq!(joined.json(&["task", "show", key]), shown);
+    assert_eq!(fs::read(index).unwrap(), saved);
+    assert_eq!(joined.git(&["rev-parse", DATA]), tip);
+}
+
+#[test]
 fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
     let (trail, _) = with_app();
     let task = app_task(&trail, "Selected");

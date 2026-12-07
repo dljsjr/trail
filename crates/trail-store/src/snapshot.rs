@@ -161,24 +161,18 @@ impl<'a> Head<'a> {
         })
     }
 
-    pub fn snapshot(self) -> Result<Snapshot<'a>, Error> {
-        let Self {
-            backend,
-            tip,
-            root,
-            entries,
-        } = self;
+    pub fn snapshot(&self) -> Result<Snapshot<'a>, Error> {
         let mut locations = Locations::new();
-        for log in changed_types(backend, None, root, &entries, |_, _| {})? {
+        for log in changed_types(self.backend, None, self.root, &self.entries, |_, _| {})? {
             locations
                 .entry(log.ty)
                 .or_default()
                 .insert(log.entity, log.new);
         }
         Ok(Snapshot {
-            backend,
-            tip,
-            root,
+            backend: self.backend,
+            tip: self.tip,
+            root: self.root,
             locations,
         })
     }

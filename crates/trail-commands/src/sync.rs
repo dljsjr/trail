@@ -4,6 +4,7 @@ use trail_config::PushPermit;
 use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_store::MergeAuthor;
+use trail_views::State;
 
 use crate::{Error, IdentityConfig, Session, TaskFiles, now};
 
@@ -26,12 +27,14 @@ pub struct Integrated {
 
 impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     /// Brings in each of `sources` in order, after comparing all of them and
-    /// `destination` with this repository's data.
+    /// `destination` with this repository's data. `joined` marks an adoption
+    /// that took place before this session opened.
     pub fn integrate(
         &mut self,
         sources: &[SyncSource],
         destination: Option<&SyncSource>,
         index_path: PathBuf,
+        joined: bool,
     ) -> Result<Integrated, Error> {
         let diagnostics = Rc::clone(&self.diagnostics);
         let (mut session, permit) = self.lock_with(|store, _| {
@@ -50,16 +53,25 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             sources,
             session.schema,
             index_path,
-            move |error| diagnostics.warn(error),
+            {
+                let diagnostics = Rc::clone(&diagnostics);
+                move |error| diagnostics.warn(error)
+            },
             session.observer,
             || merge_author(session.config),
         )?;
         let store = session.store;
-        session.finish()?;
+        let head = store.head()?;
+        session.finish_with(State::read_snapshot(&head.snapshot()?, session.schema)?)?;
         let push = match permit {
             Some((tracking, permit)) => (Some(store.tip()?) != tracking).then_some(permit),
             None => None,
         };
+        if joined {
+            trail_views::save_lookup_index(&head, &session.state, session.schema, |warning| {
+                diagnostics.warn(warning);
+            });
+        }
         Ok(Integrated { changed_refs, push })
     }
 }

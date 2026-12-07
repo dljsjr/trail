@@ -203,7 +203,11 @@ pub(crate) struct LockedSession<'a, C, R> {
 
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
-        self.state = State::read(self.store, self.schema)?;
+        self.finish_with(State::read(self.store, self.schema)?)
+    }
+
+    pub(super) fn finish_with(&mut self, state: State) -> Result<StoreView, Error> {
+        self.state = state;
         let view = self.state.view(self.schema)?;
         let rejected = self
             .task_files
