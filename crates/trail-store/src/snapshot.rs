@@ -1,15 +1,23 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use trail_backend_gix::{Entry, Git, TREE_MODE};
 use trail_config::FILE_NAME;
 use trail_id::EntityId;
-use trail_layout::{parse_entity_directory, type_directory};
+use trail_layout::{entity_path, parse_entity_directory, type_directory};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 
 use crate::{Error, Store, shared, stored_log};
 
 type Locations = BTreeMap<EntityType, BTreeMap<EntityId, ObjectId>>;
+
+/// A pinned store tip whose configuration and root entries have been checked.
+pub struct Head<'a> {
+    backend: &'a Git,
+    tip: ObjectId,
+    root: ObjectId,
+    entries: Vec<Entry>,
+}
 
 pub struct Snapshot<'a> {
     pub(crate) backend: &'a Git,
@@ -26,19 +34,78 @@ pub struct StoredLog {
 
 impl Store {
     pub fn snapshot(&self) -> Result<Snapshot<'_>, Error> {
-        self.snapshot_at(self.tip()?)
+        self.head()?.snapshot()
     }
 
     pub fn snapshot_at(&self, tip: ObjectId) -> Result<Snapshot<'_>, Error> {
         Snapshot::read(&self.backend, tip)
     }
+
+    pub fn head(&self) -> Result<Head<'_>, Error> {
+        Head::read(&self.backend, self.tip()?)
+    }
 }
 
-impl<'a> Snapshot<'a> {
-    pub(crate) fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
+impl<'a> Head<'a> {
+    fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
         let root = backend.commit(tip)?.tree;
         let entries = entries(backend, root)?;
         shared::read_config(backend, tip, &entries)?;
+        Ok(Self {
+            backend,
+            tip,
+            root,
+            entries,
+        })
+    }
+
+    pub fn tip(&self) -> ObjectId {
+        self.tip
+    }
+
+    pub fn tree(&self) -> ObjectId {
+        self.root
+    }
+
+    pub fn cache_dir(&self) -> Option<PathBuf> {
+        (!self.backend.has_replacements()).then(|| self.backend.state_dir().join("cache"))
+    }
+
+    pub fn check_root_layout(&self) -> Result<(), Error> {
+        for entry in self.entries.iter().filter(|entry| entry.name != FILE_NAME) {
+            entry_type(self.root, entry)?;
+        }
+        Ok(())
+    }
+
+    pub fn log(&self, ty: EntityType, entity: EntityId) -> Result<Option<StoredLog>, Error> {
+        let Some(mut tree) = self
+            .entries
+            .iter()
+            .find(|entry| entry.name == ty.as_str().as_bytes())
+            .map(|entry| entry.id)
+        else {
+            return Ok(None);
+        };
+        for name in entity_path(ty, entity).into_iter().skip(1) {
+            let Some(entry) = directories(self.backend, tree)?
+                .into_iter()
+                .find(|entry| entry.name == name.as_bytes())
+            else {
+                return Ok(None);
+            };
+            tree = entry.id;
+        }
+        stored_log::read(self.backend, entity, tree).map(Some)
+    }
+
+    pub fn snapshot(self) -> Result<Snapshot<'a>, Error> {
+        let Self {
+            backend,
+            tip,
+            root,
+            entries,
+        } = self;
         let mut locations = Locations::new();
         for log in changed_types(backend, None, root, entries)? {
             locations
@@ -46,12 +113,18 @@ impl<'a> Snapshot<'a> {
                 .or_default()
                 .insert(log.entity, log.new);
         }
-        Ok(Self {
+        Ok(Snapshot {
             backend,
             tip,
             root,
             locations,
         })
+    }
+}
+
+impl<'a> Snapshot<'a> {
+    pub(crate) fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
+        Head::read(backend, tip)?.snapshot()
     }
 
     pub fn tip(&self) -> ObjectId {
@@ -107,23 +180,30 @@ pub(crate) fn changed_logs(
     changed_types(backend, old, new, entries(backend, new)?)
 }
 
+fn entry_type(tree: ObjectId, entry: &Entry) -> Result<EntityType, Error> {
+    require_directory(tree, entry)?;
+    type_directory(&entry.name).map_err(|source| match source {
+        trail_layout::Error::NewerDirectory(newer) => newer.into(),
+        source => Error::Layout { tree, source },
+    })
+}
+
 fn changed_types(
     backend: &Git,
     old: Option<ObjectId>,
     new: ObjectId,
-    entries: Vec<Entry>,
+    root_entries: Vec<Entry>,
 ) -> Result<Vec<ChangedLog>, Error> {
     let before = old
-        .map(|root| self::entries(backend, root))
+        .map(|root| entries(backend, root))
         .transpose()?
         .unwrap_or_default();
     let mut logs = Vec::new();
-    for root_entry in entries.into_iter().filter(|entry| entry.name != FILE_NAME) {
-        require_directory(new, &root_entry)?;
-        let ty = type_directory(&root_entry.name).map_err(|source| match source {
-            trail_layout::Error::NewerDirectory(newer) => newer.into(),
-            source => Error::Layout { tree: new, source },
-        })?;
+    for root_entry in root_entries
+        .into_iter()
+        .filter(|entry| entry.name != FILE_NAME)
+    {
+        let ty = entry_type(new, &root_entry)?;
         let Some(ty_dir) = difference(&before, root_entry) else {
             continue;
         };

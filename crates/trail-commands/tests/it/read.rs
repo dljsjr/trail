@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::os::unix::fs::MetadataExt;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -15,6 +16,53 @@ use trail_testkit::GixFixture;
 use trail_views::StoreView;
 
 use crate::{CloneConfig, Failure, project};
+
+#[test]
+fn show_reuses_the_lookup_index_across_sessions_without_moving_the_ref() {
+    let repo = GixFixture::new();
+    let mut session = Session::init(
+        repo.open(),
+        CloneConfig::default(),
+        (),
+        Rc::new(()),
+        crate::schema(),
+        Box::new(()),
+    )
+    .unwrap();
+    session.project_create(project("APP")).unwrap();
+    let expected = session
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            trail_task::Draft {
+                title: "Cache me".parse().unwrap(),
+                kind: None,
+                priority: None,
+                body: Some("This body is not in the lookup index.".parse().unwrap()),
+            },
+            Default::default(),
+        )
+        .unwrap();
+    let reference = expected.key.parse().unwrap();
+    let tip = repo.open().tip().unwrap();
+    let index = repo.path().join("trail/cache/index");
+
+    assert_eq!(session.task_show(&reference).unwrap(), expected);
+    let first = index
+        .metadata()
+        .expect("the first show should write a lookup index");
+    let mut reopened = Session::open(
+        Store::open(repo.open()).unwrap(),
+        CloneConfig::default(),
+        (),
+        Rc::new(()),
+        crate::schema(),
+    );
+    assert_eq!(reopened.task_show(&reference).unwrap(), expected);
+
+    assert_eq!(index.metadata().unwrap().ino(), first.ino());
+    assert_eq!(repo.open().tip().unwrap(), tip);
+}
 
 #[test]
 fn a_hand_edit_to_a_body_conflict_block_is_rejected() {

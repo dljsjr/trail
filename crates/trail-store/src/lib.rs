@@ -17,7 +17,7 @@ mod transaction;
 mod tree_edits;
 
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
-pub use snapshot::{Snapshot, StoredLog};
+pub use snapshot::{Head, Snapshot, StoredLog};
 pub use transaction::{Locked, NewOperation, NewOrigin, Receipt, Staging, Txn};
 
 pub struct Store {

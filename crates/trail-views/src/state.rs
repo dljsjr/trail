@@ -7,7 +7,7 @@ use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
 use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
-use trail_store::{Snapshot, Store};
+use trail_store::{Snapshot, Store, StoredLog};
 
 use crate::{
     Error, Label, ProjectView, RuleConflict, StoreView, TaskView, conflicts::labeled, rule_conflict,
@@ -107,17 +107,19 @@ impl State {
     pub fn view(&self, schema: &Schema) -> Result<StoreView, Error> {
         let keys = self.task_keys()?;
         let identities = self.identity_labels();
-        let violations = trail_rules::active(schema, self.tasks(), |id| {
+        let facts = |task| trail_rules::TaskFacts::of(schema, task);
+        let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
             self.task(id)
-                .map(|read| &read.entity)
+                .map(|read| facts(&read.entity))
                 .ok_or(Error::Unnamed(id))
         })?;
         let mut rule_conflicts = rule_conflict::labeled(violations, &keys)?;
         let tasks = self
             .tasks()
             .map(|task| {
-                self.task_view(
+                task_view(
                     task,
+                    self.project_label(task.placement.project)?,
                     &keys,
                     &identities,
                     rule_conflicts.remove(&task.id).unwrap_or_default(),
@@ -138,21 +140,11 @@ impl State {
 
     /// What each identity can be called, for reading and writing references.
     pub fn identity_names(&self) -> Identities<'_> {
-        let known = self
-            .identities
-            .iter()
-            .map(|(&id, read)| IdentityNames {
-                id,
-                name: Some(read.entity.name.as_str()),
-                aliases: read.entity.aliases.iter().map(String::as_str).collect(),
-            })
-            .chain([IdentityNames {
-                id: UNASSIGNED,
-                name: Some(UNASSIGNED_NAME),
-                aliases: Vec::new(),
-            }])
-            .collect();
-        Identities::new(known)
+        identity_names(self.identities().map(|(id, identity)| IdentityNames {
+            id,
+            name: Some(identity.name.as_str()),
+            aliases: identity.aliases.iter().map(String::as_str).collect(),
+        }))
     }
 
     /// The label of each identity that doesn't need its full id.
@@ -160,39 +152,55 @@ impl State {
         self.identity_names().labels().collect()
     }
 
-    fn task_view(
-        &self,
-        task: &Task,
-        keys: &BTreeMap<EntityId, String>,
-        identities: &BTreeMap<EntityId, String>,
-        rule_conflicts: Vec<RuleConflict>,
-    ) -> Result<TaskView, Error> {
-        let identity = |id| Label::of(id, identities);
-        Ok(TaskView {
-            id: task.id,
-            key: keys.get(&task.id).ok_or(Error::Unnamed(task.id))?.clone(),
-            project: self.project_label(task.placement.project)?,
-            kind: task.placement.kind.clone(),
-            parent: task.placement.parent.map(|id| Label::of(id, keys)),
-            title: task.title.clone(),
-            status: task.status.clone(),
-            priority: task.priority.clone(),
-            resolution: task.resolution.clone(),
-            assignee: identity(task.assignee),
-            reporter: identity(task.reporter),
-            legacy_keys: task.legacy_keys.clone(),
-            body: task.body.clone(),
-            relations: task
-                .relations
-                .iter()
-                .map(|(relation, peers)| (relation.clone(), labels_in_order(peers, keys)))
-                .collect(),
-            conflicts: labeled(task.id, &task.conflicts, EntityType::Task, identities)?,
-            rule_conflicts,
-            created_at: task.created_at,
-            updated_at: task.updated_at,
-        })
+    pub(crate) fn identities(&self) -> impl Iterator<Item = (EntityId, &Identity)> {
+        self.identities.iter().map(|(&id, read)| (id, &read.entity))
     }
+}
+
+pub(crate) fn identity_names<'a>(known: impl Iterator<Item = IdentityNames<'a>>) -> Identities<'a> {
+    Identities::new(
+        known
+            .chain([IdentityNames {
+                id: UNASSIGNED,
+                name: Some(UNASSIGNED_NAME),
+                aliases: Vec::new(),
+            }])
+            .collect(),
+    )
+}
+
+pub(crate) fn task_view(
+    task: &Task,
+    project: Label,
+    keys: &BTreeMap<EntityId, String>,
+    identities: &BTreeMap<EntityId, String>,
+    rule_conflicts: Vec<RuleConflict>,
+) -> Result<TaskView, Error> {
+    let identity = |id| Label::of(id, identities);
+    Ok(TaskView {
+        id: task.id,
+        key: keys.get(&task.id).ok_or(Error::Unnamed(task.id))?.clone(),
+        project,
+        kind: task.placement.kind.clone(),
+        parent: task.placement.parent.map(|id| Label::of(id, keys)),
+        title: task.title.clone(),
+        status: task.status.clone(),
+        priority: task.priority.clone(),
+        resolution: task.resolution.clone(),
+        assignee: identity(task.assignee),
+        reporter: identity(task.reporter),
+        legacy_keys: task.legacy_keys.clone(),
+        body: task.body.clone(),
+        relations: task
+            .relations
+            .iter()
+            .map(|(relation, peers)| (relation.clone(), labels_in_order(peers, keys)))
+            .collect(),
+        conflicts: labeled(task.id, &task.conflicts, EntityType::Task, identities)?,
+        rule_conflicts,
+        created_at: task.created_at,
+        updated_at: task.updated_at,
+    })
 }
 
 fn project_view(
@@ -236,11 +244,24 @@ fn load<T>(
         .into_iter()
         .map(|stored| {
             let entity = stored.entity;
-            let read = read(schema, entity, stored.records)?;
-            schema
-                .check_references(&read.log, |kind, target| snapshot.contains(kind, target))
-                .map_err(|source| trail_entity::Error::Log { entity, source })?;
+            let read = read_stored(schema, stored, &read, |kind, target| {
+                snapshot.contains(kind, target)
+            })?;
             Ok((entity, read))
         })
         .collect()
+}
+
+pub(crate) fn read_stored<T>(
+    schema: &Schema,
+    stored: StoredLog,
+    read: impl FnOnce(&Schema, EntityId, Vec<Record>) -> Result<Read<T>, trail_entity::Error>,
+    contains: impl Fn(EntityType, EntityId) -> bool,
+) -> Result<Read<T>, Error> {
+    let entity = stored.entity;
+    let read = read(schema, entity, stored.records)?;
+    schema
+        .check_references(&read.log, contains)
+        .map_err(|source| trail_entity::Error::Log { entity, source })?;
+    Ok(read)
 }

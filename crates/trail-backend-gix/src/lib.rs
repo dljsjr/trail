@@ -167,6 +167,22 @@ impl Git {
         Ok(git)
     }
 
+    pub fn state_dir(&self) -> &std::path::Path {
+        &self.state_dir
+    }
+
+    /// Replacement objects can return different bytes for the same ID.
+    pub fn has_replacements(&self) -> bool {
+        !self.repo.objects.ignore_replacements
+            && self
+                .repo
+                .objects
+                .store_ref()
+                .replacements()
+                .next()
+                .is_some()
+    }
+
     fn syncer(&self) -> Syncer<'_> {
         let syncer = Syncer::new(self.durability);
         #[cfg(test)]

@@ -9,7 +9,7 @@ use trail_task::{Changes, Draft, Edit, Parent};
 use trail_views::{Label, State, StoreView, TaskView};
 
 use crate::{
-    Error, IdentityConfig, Session, TaskFiles, TaskRelations,
+    Error, IdentityConfig, ReadCheck, Session, TaskFiles, TaskRelations,
     project::resolve_project,
     search::Query,
     write::{AuthorId, Change, Command},
@@ -156,19 +156,24 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
     }
 
     pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        let (state, id) = self.resolve_read_task(task)?;
-        let shown = take_task(state.view(&self.schema)?, id)?;
+        let shown = trail_views::show(&self.store, &self.schema, task, |warning| {
+            self.diagnostics.warn(warning);
+        })?;
+        let id = shown.view.id;
         let mut scope = BTreeSet::from([id]);
         scope.extend(
             shown
+                .view
                 .rule_conflicts
                 .iter()
                 .flat_map(|rule| rule.participants()),
         );
-        let tip = state.tip();
-        let state = self.read(Some(&scope), Some(state))?;
-        if state.tip() == tip {
-            Ok(shown)
+        if matches!(self.check_task_files(Some(&scope))?, ReadCheck::Unchanged) {
+            return Ok(shown.view);
+        }
+        let state = self.lock()?.state;
+        if state.tip() == shown.tip {
+            Ok(shown.view)
         } else {
             take_task(state.view(&self.schema)?, id)
         }

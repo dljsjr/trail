@@ -126,6 +126,7 @@ impl From<trail_views::Error> for Error {
         match error {
             trail_views::Error::Store(error) => Self::Store(error),
             trail_views::Error::Entity(error) => Self::Entity(error),
+            trail_views::Error::Resolve(error) => Self::Resolve(error),
             error @ (trail_views::Error::Unnamed(_) | trail_views::Error::UnnamedProject(_)) => {
                 Self::Views(error)
             }
@@ -341,17 +342,19 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         scope: Option<&BTreeSet<EntityId>>,
         state: Option<State>,
     ) -> Result<State, Error> {
-        match self
-            .task_files
-            .check_unchanged(scope)
-            .map_err(Error::CheckTaskFiles)?
-        {
+        match self.check_task_files(scope)? {
             ReadCheck::Unchanged => match state {
                 Some(state) => Ok(state),
                 None => Ok(State::read(&self.store, &self.schema)?),
             },
             ReadCheck::Changed => Ok(self.lock()?.state),
         }
+    }
+
+    fn check_task_files(&mut self, scope: Option<&BTreeSet<EntityId>>) -> Result<ReadCheck, Error> {
+        self.task_files
+            .check_unchanged(scope)
+            .map_err(Error::CheckTaskFiles)
     }
 }
 

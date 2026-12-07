@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use trail_entity::Task;
 use trail_id::EntityId;
 use trail_payload::RelationType;
-use trail_schema::Schema;
+use trail_schema::{Schema, TaskResolution, TaskStatus};
 
 mod graph;
 
@@ -27,17 +27,46 @@ pub enum Violation {
     },
 }
 
+/// What active rules need about a task, without its text or history.
+#[derive(Clone, Copy)]
+pub struct TaskFacts<'a> {
+    pub id: EntityId,
+    pub parent: Option<EntityId>,
+    pub status: &'a TaskStatus,
+    pub resolution: Option<&'a TaskResolution>,
+    pub blockers: Option<&'a BTreeSet<EntityId>>,
+    pub dependencies: Option<&'a BTreeSet<EntityId>>,
+}
+
+impl<'a> TaskFacts<'a> {
+    pub fn of(schema: &Schema, task: &'a Task) -> Self {
+        Self {
+            id: task.id,
+            parent: task.placement.parent,
+            status: &task.status,
+            resolution: task.resolution.as_ref(),
+            blockers: task.relations.get(schema.blocker_relation()),
+            dependencies: task.relations.get(schema.dependency_relation()),
+        }
+    }
+
+    fn required_blockers(self, schema: &Schema) -> Option<&'a BTreeSet<EntityId>> {
+        self.blockers
+            .filter(|_| schema.needs_resolved_blockers(self.status, self.resolution))
+    }
+}
+
 pub fn open_subtask(schema: &Schema, parent: &Task, child: &Task) -> bool {
-    schema.is_closed(&parent.status) && !schema.is_closed(&child.status)
+    subtask_open(schema, &parent.status, &child.status)
+}
+
+fn subtask_open(schema: &Schema, parent: &TaskStatus, child: &TaskStatus) -> bool {
+    schema.is_closed(parent) && !schema.is_closed(child)
 }
 
 /// The blockers that must be closed for a task in this state.
 pub fn required_blockers<'a>(schema: &Schema, task: &'a Task) -> Option<&'a BTreeSet<EntityId>> {
-    if schema.needs_resolved_blockers(&task.status, task.resolution.as_ref()) {
-        task.relations.get(schema.blocker_relation())
-    } else {
-        None
-    }
+    TaskFacts::of(schema, task).required_blockers(schema)
 }
 
 pub fn open_blockers<'a, E>(
@@ -45,9 +74,19 @@ pub fn open_blockers<'a, E>(
     task: &Task,
     mut task_at: impl FnMut(EntityId) -> Result<&'a Task, E>,
 ) -> Result<Vec<EntityId>, E> {
+    blockers_open(schema, required_blockers(schema, task), |id| {
+        task_at(id).map(|task| &task.status)
+    })
+}
+
+fn blockers_open<'a, E>(
+    schema: &Schema,
+    blockers: Option<&BTreeSet<EntityId>>,
+    mut status_at: impl FnMut(EntityId) -> Result<&'a TaskStatus, E>,
+) -> Result<Vec<EntityId>, E> {
     let mut open = Vec::new();
-    for &blocker in required_blockers(schema, task).into_iter().flatten() {
-        if !schema.is_closed(&task_at(blocker)?.status) {
+    for &blocker in blockers.into_iter().flatten() {
+        if !schema.is_closed(status_at(blocker)?) {
             open.push(blocker);
         }
     }
@@ -61,28 +100,30 @@ pub fn acyclic_relations(schema: &Schema) -> [&RelationType; 2] {
 /// Reports current violations without attributing them to any change.
 pub fn active<'a, E>(
     schema: &Schema,
-    tasks: impl IntoIterator<Item = &'a Task>,
-    mut task_at: impl FnMut(EntityId) -> Result<&'a Task, E>,
+    tasks: impl IntoIterator<Item = TaskFacts<'a>>,
+    mut task_at: impl FnMut(EntityId) -> Result<TaskFacts<'a>, E>,
 ) -> Result<Vec<Violation>, E> {
     let mut violations = Vec::new();
     let mut graphs = acyclic_relations(schema).map(|relation| (relation, Graph::default()));
     for task in tasks {
-        if let Some(parent) = task.placement.parent
-            && open_subtask(schema, task_at(parent)?, task)
+        if let Some(parent) = task.parent
+            && subtask_open(schema, task_at(parent)?.status, task.status)
         {
             violations.push(Violation::OpenSubtask {
                 parent,
                 subtask: task.id,
             });
         }
-        for blocker in open_blockers(schema, task, &mut task_at)? {
+        for blocker in blockers_open(schema, task.required_blockers(schema), |id| {
+            task_at(id).map(|facts| facts.status)
+        })? {
             violations.push(Violation::OpenBlocker {
                 task: task.id,
                 blocker,
             });
         }
-        for (relation, graph) in &mut graphs {
-            for &peer in task.relations.get(*relation).into_iter().flatten() {
+        for ((_, graph), peers) in graphs.iter_mut().zip([task.blockers, task.dependencies]) {
+            for &peer in peers.into_iter().flatten() {
                 graph.add_edge(task.id, peer);
             }
         }
