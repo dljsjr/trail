@@ -54,8 +54,8 @@ pub struct IdentityRow {
 }
 
 impl Index {
-    pub fn read(cache_dir: &Path, tree: ObjectId) -> Option<Self> {
-        trail_cache_file::read(&cache_dir.join("index"), MAGIC, tree)
+    pub fn read(cache_dir: &Path) -> Option<(ObjectId, Self)> {
+        trail_cache_file::read_keyed(&cache_dir.join("index"), MAGIC)
     }
 
     pub fn write(&self, cache_dir: &Path, tree: ObjectId) -> Result<(), Warning> {

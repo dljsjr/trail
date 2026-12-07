@@ -26,16 +26,30 @@ pub struct Warning {
 }
 
 pub fn read<T: DeserializeOwned>(path: &Path, magic: &[u8], key: ObjectId) -> Option<T> {
+    read_entry(path, magic, Some(key)).map(|(_, value)| value)
+}
+
+pub fn read_keyed<T: DeserializeOwned>(path: &Path, magic: &[u8]) -> Option<(ObjectId, T)> {
+    read_entry(path, magic, None)
+}
+
+fn read_entry<T: DeserializeOwned>(
+    path: &Path,
+    magic: &[u8],
+    expected: Option<ObjectId>,
+) -> Option<(ObjectId, T)> {
     let bytes = std::fs::read(path).ok()?;
     let (hash, payload) = bytes
         .strip_prefix(magic)?
         .strip_prefix(COMPATIBILITY_ID)?
         .split_at_checked(blake3::OUT_LEN)?;
-    let json = payload.strip_prefix(&key.into_bytes())?;
-    if blake3::hash(payload).as_bytes() != hash {
+    let (key, json) = payload.split_first_chunk::<20>()?;
+    let key = (*key).into();
+    if expected.is_some_and(|expected| expected != key) || blake3::hash(payload).as_bytes() != hash
+    {
         return None;
     }
-    serde_json::from_slice(json).ok()
+    Some((key, serde_json::from_slice(json).ok()?))
 }
 
 pub fn write<T: Serialize>(

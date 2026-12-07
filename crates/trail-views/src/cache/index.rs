@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_entity::Task;
+use trail_entity::{Identity, Task};
 use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
@@ -18,21 +18,7 @@ pub(super) fn build(state: &State, schema: &Schema) -> Index {
     Index {
         tasks: state
             .tasks()
-            .map(|task| {
-                let facts = TaskFacts::of(schema, task);
-                (
-                    task.id,
-                    TaskRow {
-                        project: task.placement.project,
-                        status: facts.status.as_str().to_owned(),
-                        resolution: facts.resolution.map(|word| word.as_str().to_owned()),
-                        parent: facts.parent,
-                        legacy_keys: task.legacy_keys.clone().unwrap_or_default(),
-                        blockers: facts.blockers.cloned().unwrap_or_default(),
-                        dependencies: facts.dependencies.cloned().unwrap_or_default(),
-                    },
-                )
-            })
+            .map(|task| (task.id, task_row(schema, task)))
             .collect(),
         projects: state
             .projects()
@@ -40,16 +26,36 @@ pub(super) fn build(state: &State, schema: &Schema) -> Index {
             .collect(),
         identities: state
             .identities()
-            .map(|(id, identity)| {
-                (
-                    id,
-                    IdentityRow {
-                        name: identity.name.as_str().to_owned(),
-                        aliases: identity.aliases.clone(),
-                    },
-                )
-            })
+            .map(|(id, identity)| (id, identity_row(identity)))
             .collect(),
+    }
+}
+
+pub(super) fn task_row(schema: &Schema, task: &Task) -> TaskRow {
+    let facts = TaskFacts::of(schema, task);
+    TaskRow {
+        project: task.placement.project,
+        status: facts.status.as_str().to_owned(),
+        resolution: facts.resolution.map(|word| word.as_str().to_owned()),
+        parent: facts.parent,
+        legacy_keys: task.legacy_keys.clone().unwrap_or_default(),
+        blockers: facts.blockers.cloned().unwrap_or_default(),
+        dependencies: facts.dependencies.cloned().unwrap_or_default(),
+    }
+}
+
+pub(super) fn identity_row(identity: &Identity) -> IdentityRow {
+    IdentityRow {
+        name: identity.name.as_str().to_owned(),
+        aliases: identity.aliases.clone(),
+    }
+}
+
+pub(super) fn contains(index: &Index, ty: EntityType, id: EntityId) -> bool {
+    match ty {
+        EntityType::Task => index.tasks.contains_key(&id),
+        EntityType::Project => index.projects.contains_key(&id),
+        EntityType::Identity => index.identities.contains_key(&id),
     }
 }
 
@@ -103,14 +109,6 @@ impl<'a> Lookup<'a> {
                 })
             })
             .collect()
-    }
-
-    pub(super) fn contains(&self, kind: EntityType, id: EntityId) -> bool {
-        match kind {
-            EntityType::Task => self.index.tasks.contains_key(&id),
-            EntityType::Project => self.projects.contains_key(&id),
-            EntityType::Identity => self.index.identities.contains_key(&id),
-        }
     }
 
     pub(super) fn view(

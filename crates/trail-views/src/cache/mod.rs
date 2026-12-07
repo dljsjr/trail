@@ -1,12 +1,15 @@
 mod index;
+mod refresh;
 
-use std::{error::Error as StdError, path::Path};
+use std::{collections::BTreeMap, error::Error as StdError, path::Path};
 
-use trail_entity::Task;
+use trail_entity::{Read, Task};
+use trail_id::EntityId;
 use trail_keys::{DisplayKeys, TaskRef};
 use trail_list_index::Index;
 use trail_object_id::ObjectId;
 use trail_op::EntityType;
+use trail_projection::Projection;
 use trail_schema::Schema;
 use trail_store::{Head, Store};
 
@@ -67,10 +70,58 @@ fn cached_view(
     reference: &TaskRef,
     warn: impl Fn(&(dyn StdError + 'static)),
 ) -> Result<Option<TaskView>, Error> {
-    let Some(index) = Index::read(dir, head.tree()) else {
+    let Some((base, mut index)) = Index::read(dir) else {
         return Ok(None);
     };
-    let Some(lookup) = index::Lookup::new(&index, schema) else {
+    let refresh = base != head.tree();
+    let mut tasks = if refresh {
+        let Some(tasks) = refresh::index(head, base, schema, &mut index) else {
+            return Ok(None);
+        };
+        tasks
+    } else {
+        BTreeMap::new()
+    };
+    let candidate = prepare_cached_view(head, dir, schema, reference, &index, &mut tasks);
+    let candidate = if refresh {
+        // The full read owns diagnostic order for a tree we cannot validate.
+        candidate.ok().flatten()
+    } else {
+        candidate?
+    };
+    let Some(candidate) = candidate else {
+        return Ok(None);
+    };
+    let saved = if refresh {
+        index.write(dir, head.tree())
+    } else {
+        Ok(())
+    };
+    if let Err(warning) = saved.and_then(|()| {
+        if let Some((log, projection)) = candidate.record {
+            trail_state_record::write(dir, log, projection)?;
+        }
+        Ok(())
+    }) {
+        warn(&warning);
+    }
+    Ok(Some(candidate.view))
+}
+
+struct CachedTask {
+    view: TaskView,
+    record: Option<(ObjectId, Projection)>,
+}
+
+fn prepare_cached_view(
+    head: &Head<'_>,
+    dir: &Path,
+    schema: &Schema,
+    reference: &TaskRef,
+    index: &Index,
+    changed: &mut BTreeMap<EntityId, Read<Task>>,
+) -> Result<Option<CachedTask>, Error> {
+    let Some(lookup) = index::Lookup::new(index, schema) else {
         return Ok(None);
     };
     let Some(entries) = lookup.key_entries() else {
@@ -83,20 +134,23 @@ fn cached_view(
         .log_location(EntityType::Task, id)?
         .ok_or(Error::MissingIndexedTask(id))?;
     let log_id = location.object_id();
-    if let Some(projection) = trail_state_record::read(dir, id, EntityType::Task, log_id)
-        && let Ok(task) = Task::from_projection(schema, projection)
-    {
-        return lookup.view(schema, &display, &task).map(Some);
-    }
-
-    let read = read_stored(schema, location.read()?, trail_entity::task, |kind, id| {
-        lookup.contains(kind, id)
-    })?;
-    let view = lookup.view(schema, &display, &read.entity)?;
-    if let Err(warning) =
-        trail_state_record::write(dir, log_id, trail_projection::project(&read.log))
-    {
-        warn(&warning);
-    }
-    Ok(Some(view))
+    let read = if let Some(read) = changed.remove(&id) {
+        read
+    } else {
+        if let Some(projection) = trail_state_record::read(dir, id, EntityType::Task, log_id)
+            && let Ok(task) = Task::from_projection(schema, projection)
+        {
+            return Ok(Some(CachedTask {
+                view: lookup.view(schema, &display, &task)?,
+                record: None,
+            }));
+        }
+        read_stored(schema, location.read()?, trail_entity::task, |kind, id| {
+            index::contains(index, kind, id)
+        })?
+    };
+    Ok(Some(CachedTask {
+        view: lookup.view(schema, &display, &read.entity)?,
+        record: Some((log_id, trail_projection::project(&read.log))),
+    }))
 }

@@ -2,6 +2,7 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 mod acceptance;
+mod cache_refresh;
 mod conflicts;
 mod diagnostics;
 mod errors;
