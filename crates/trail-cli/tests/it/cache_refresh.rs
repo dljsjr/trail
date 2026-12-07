@@ -1,4 +1,8 @@
-use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
+use std::{
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 
 use serde_json::Value;
 use trail_id::EntityId;
@@ -63,10 +67,7 @@ fn joining_a_store_warms_only_the_lookup_index_before_the_first_show() {
     let (seed, project) = with_app();
     let task = app_task(&seed, "Selected");
     let key = task["key"].as_str().unwrap();
-    let remote = bare_remote(&seed, "origin");
-    seed.ok(&["sync", "--push"]);
-    let joined = Trail::default();
-    joined.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    let joined = unjoined_peer(&seed);
 
     let result = joined.json(&["sync"]);
 
@@ -146,6 +147,117 @@ fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
         assert_ne!(fs::read(&record).unwrap(), before_record);
         assert_cold_show_matches(&trail, key, &shown, &saved);
     }
+}
+
+#[test]
+fn sync_without_incoming_changes_leaves_the_lookup_index_alone() {
+    let (trail, _) = with_app();
+    bare_remote(&trail, "origin");
+    let task = app_task(&trail, "Selected");
+    let key = task["key"].as_str().unwrap();
+    trail.ok(&["sync", "--push"]);
+    trail.ok(&["task", "show", key]);
+    let cache = trail.dir.join(".git/trail/cache");
+    let index = cache.join("index");
+    let prior = fs::File::open(&index).unwrap();
+    let saved = fs::read(&index).unwrap();
+
+    let result = trail.json(&["sync"]);
+
+    assert_eq!(result["integrated"], 0);
+    assert_same_index(&index, &prior, &saved);
+
+    trail.ok(&["task", "update", key, "--title", "Only local"]);
+    let result = trail.json(&["sync", "--push"]);
+
+    assert_eq!(result["integrated"], 0);
+    assert_eq!(result["pushed"], 1);
+    assert_same_index(&index, &prior, &saved);
+
+    let file = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
+    let edited = fs::read_to_string(&file)
+        .unwrap()
+        .replace("title: Only local\n", "title: Local hand edit\n");
+    fs::write(&file, edited).unwrap();
+    let before_edit = trail.git(&["rev-parse", DATA]);
+    let result = trail.json(&["sync"]);
+
+    assert_eq!(result["integrated"], 0);
+    assert_ne!(trail.git(&["rev-parse", DATA]), before_edit);
+    assert_same_index(&index, &prior, &saved);
+
+    fs::remove_dir_all(cache).unwrap();
+    assert_eq!(trail.json(&["sync"])["integrated"], 0);
+    assert!(!index.exists());
+}
+
+#[test]
+fn effective_git_replacements_keep_sync_from_warming_the_index() {
+    let (seed, _) = with_app();
+    let task = app_task(&seed, "Selected");
+    let key = task["key"].as_str().unwrap();
+    let trail = unjoined_peer(&seed);
+    let before = trail.git(&["rev-parse", "HEAD"]);
+    let tree = trail.git(&["rev-parse", "HEAD^{tree}"]);
+    let replacement = trail.git(&["commit-tree", &tree, "-m", "Unrelated replacement"]);
+    trail.git(&["replace", &before, &replacement]);
+    assert!(trail.backend().has_replacements());
+    let index = trail.dir.join(".git/trail/cache/index");
+
+    let result = trail.json(&["sync"]);
+
+    assert_eq!(result["joined"], true);
+    assert!(
+        !index.exists(),
+        "joining wrote an index with replacements active"
+    );
+
+    seed.ok(&["task", "update", key, "--title", "From sync"]);
+    seed.ok(&["sync", "--push"]);
+    let result = trail.json(&["sync"]);
+
+    assert_eq!(result["joined"], false);
+    assert_eq!(result["integrated"], 1);
+    assert_eq!(
+        trail.git(&["rev-parse", DATA]),
+        seed.git(&["rev-parse", DATA])
+    );
+    assert!(
+        !index.exists(),
+        "integration wrote an index with replacements active"
+    );
+}
+
+#[test]
+fn sync_does_not_warm_the_index_if_writing_task_files_fails() {
+    let (seed, _) = with_app();
+    app_task(&seed, "Selected");
+    let trail = unjoined_peer(&seed);
+    trail.ok(&["sync"]);
+    let index = trail.dir.join(".git/trail/cache/index");
+    let prior = fs::File::open(&index).unwrap();
+    let saved = fs::read(&index).unwrap();
+    let before = trail.git(&["rev-parse", DATA]);
+    seed.ok(&["project", "create", "NEW", "--name", "New project"]);
+    seed.ok(&["task", "create", "-p", "NEW", "-t", "New task"]);
+    seed.ok(&["sync", "--push"]);
+    fs::write(trail.dir.join(".trail/tasks/NEW"), b"not a directory").unwrap();
+
+    let result = trail.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result
+            .stderr
+            .contains("Saved your change, but couldn't update the task files"),
+        "{}",
+        result.stderr
+    );
+    let after = trail.git(&["rev-parse", DATA]);
+    assert_ne!(after, before);
+    assert_eq!(after, seed.git(&["rev-parse", DATA]));
+    assert_same_index(&index, &prior, &saved);
 }
 
 #[test]
@@ -555,12 +667,25 @@ fn show_from_synced_index(trail: &Trail, key: &str, untouched: &str) -> (Value, 
     let hidden = HiddenObject::chunk(trail, untouched);
     let shown = trail.json(&["task", "show", key]);
     drop(hidden);
-    assert_eq!(
-        fs::metadata(&index).unwrap().ino(),
-        published.metadata().unwrap().ino()
-    );
-    assert_eq!(fs::read(index).unwrap(), saved);
+    assert_same_index(&index, &published, &saved);
     (shown, saved)
+}
+
+fn unjoined_peer(seed: &Trail) -> Trail {
+    let remote = bare_remote(seed, "origin");
+    seed.ok(&["sync", "--push"]);
+    let peer = Trail::default();
+    peer.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    peer
+}
+
+#[track_caller]
+fn assert_same_index(path: &Path, prior: &fs::File, bytes: &[u8]) {
+    assert_eq!(
+        fs::metadata(path).unwrap().ino(),
+        prior.metadata().unwrap().ino()
+    );
+    assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
 fn assert_cold_show_matches(trail: &Trail, key: &str, shown: &Value, index: &[u8]) {

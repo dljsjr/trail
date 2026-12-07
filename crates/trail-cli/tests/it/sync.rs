@@ -1,4 +1,8 @@
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::Path,
+};
 
 use trail_jcs::Value;
 use trail_nonce::Nonce;
@@ -236,6 +240,15 @@ fn two_remotes() -> ([Trail; 2], std::path::PathBuf, std::path::PathBuf) {
     ([owner, contributor], upstream, fork)
 }
 
+fn receives_both(upstream: &Path, fork: &Path) -> Trail {
+    let trail = Trail::default();
+    trail.git(&["remote", "add", "upstream", upstream.to_str().unwrap()]);
+    trail.git(&["remote", "add", "fork", fork.to_str().unwrap()]);
+    trail.git(&["config", "--add", "trail.fetch", "upstream"]);
+    trail.git(&["config", "--add", "trail.fetch", "fork"]);
+    trail
+}
+
 fn titles(trail: &Trail) -> Vec<String> {
     let mut titles: Vec<_> = trail
         .json(&["task", "list"])
@@ -251,11 +264,7 @@ fn titles(trail: &Trail) -> Vec<String> {
 #[test]
 fn sync_fetches_from_every_trail_fetch_remote_and_pushes_none() {
     let (_owner, upstream, fork) = two_remotes();
-    let trail = Trail::default();
-    trail.git(&["remote", "add", "upstream", upstream.to_str().unwrap()]);
-    trail.git(&["remote", "add", "fork", fork.to_str().unwrap()]);
-    trail.git(&["config", "--add", "trail.fetch", "upstream"]);
-    trail.git(&["config", "--add", "trail.fetch", "fork"]);
+    let trail = receives_both(&upstream, &fork);
     let before = [store_refs(&trail, &upstream), store_refs(&trail, &fork)];
 
     let synced = trail.json(&["sync"]);
@@ -267,6 +276,72 @@ fn sync_fetches_from_every_trail_fetch_remote_and_pushes_none() {
         [store_refs(&trail, &upstream), store_refs(&trail, &fork)],
         before
     );
+}
+
+#[test]
+fn an_unwritable_lookup_index_warns_once_after_a_join_and_a_merge() {
+    let (_owners, upstream, fork) = two_remotes();
+    let trail = receives_both(&upstream, &fork);
+    let state = trail.dir.join(".git/trail");
+    fs::create_dir_all(&state).unwrap();
+    let cache = state.join("cache");
+    fs::write(&cache, b"not a directory").unwrap();
+
+    let result = trail.run(&["-f", "json", "sync"]);
+
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    let report: serde_json::Value = serde_json::from_str(&result.stdout).unwrap();
+    assert_eq!(
+        report,
+        serde_json::json!({"fetched": ["upstream", "fork"], "joined": true, "integrated": 2, "pushed": 0})
+    );
+    assert_eq!(titles(&trail), ["From the fork", "From upstream", "Shared"]);
+    let warning = format!(
+        "Warning: Couldn't save Trail's local read cache: {}",
+        cache.join("index").display()
+    );
+    assert_eq!(result.stderr.lines().next(), Some(warning.as_str()));
+    assert_eq!(result.stderr.matches("Warning:").count(), 1);
+    assert_eq!(fs::read(cache).unwrap(), b"not a directory");
+}
+
+#[test]
+fn a_rejected_later_remote_does_not_publish_the_intermediate_lookup_index() {
+    let ([owner, contributor], upstream, fork) = two_remotes();
+    let trail = receives_both(&upstream, &fork);
+    trail.ok(&["sync", "upstream"]);
+    let index = trail.dir.join(".git/trail/cache/index");
+    let prior = fs::File::open(&index).unwrap();
+    let saved = fs::read(&index).unwrap();
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    owner.ok(&["task", "create", "-p", "APP", "-t", "Valid incoming task"]);
+    owner.ok(&["sync", "--push"]);
+    let task = contributor.json(&["task", "create", "-p", "APP", "-t", "Damaged task"]);
+    let bad = append_unknown_task_field(&contributor, task["key"].as_str().unwrap());
+    contributor.git(&["push", "--quiet", "fork", "refs/trail/data:refs/trail/data"]);
+
+    let result = trail.run(&["sync"]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result.stderr.contains("Unknown field `unlisted`"),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result.stderr.contains(&bad.id().to_string()),
+        "{}",
+        result.stderr
+    );
+    let after = trail.git(&["rev-parse", "refs/trail/data"]);
+    assert_ne!(after, before);
+    assert_eq!(after, owner.git(&["rev-parse", "refs/trail/data"]));
+    assert_eq!(
+        fs::metadata(&index).unwrap().ino(),
+        prior.metadata().unwrap().ino()
+    );
+    assert_eq!(fs::read(index).unwrap(), saved);
 }
 
 #[test]
