@@ -40,6 +40,11 @@ fn synced_workflow_violations_stay_visible_until_repaired() {
 }
 
 #[test]
+fn cached_show_matches_git_and_stays_current() {
+    assert_script_passes("show-cache");
+}
+
+#[test]
 fn legacy_snapshot_import_preserves_old_keys_and_data() {
     assert_script_passes("import-legacy");
 }
