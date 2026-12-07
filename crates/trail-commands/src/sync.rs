@@ -4,9 +4,9 @@ use trail_config::PushPermit;
 use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_store::MergeAuthor;
-use trail_views::State;
+use trail_views::PinnedState;
 
-use crate::{Error, IdentityConfig, Session, TaskFiles, now};
+use crate::{Error, IdentityConfig, Session, TaskFiles, now, write::write_files};
 
 #[derive(Debug)]
 pub struct SyncReport {
@@ -37,7 +37,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         joined: bool,
     ) -> Result<Integrated, Error> {
         let diagnostics = Rc::clone(&self.diagnostics);
-        let (mut session, permit) = self.lock_with(|store, _| {
+        let (session, permit) = self.lock_with(|store, _| {
             for source in sources {
                 store.compare_config(&source.remote, source.tracking)?;
             }
@@ -61,14 +61,15 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             || merge_author(session.config),
         )?;
         let store = session.store;
-        let head = store.head()?;
-        session.finish_with(State::read_snapshot(&head.snapshot()?, session.schema)?)?;
+        drop(session.state);
+        let pinned = PinnedState::read(store.head()?, session.schema)?;
+        write_files(session.task_files, &pinned.state().view(session.schema)?)?;
         let push = match permit {
             Some((tracking, permit)) => (Some(store.tip()?) != tracking).then_some(permit),
             None => None,
         };
-        if joined {
-            trail_views::save_lookup_index(&head, &session.state, session.schema, |warning| {
+        if joined || changed_refs != 0 {
+            pinned.save_lookup_index(session.schema, |warning| {
                 diagnostics.warn(warning);
             });
         }

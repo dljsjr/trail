@@ -201,19 +201,18 @@ pub(crate) struct LockedSession<'a, C, R> {
     pub state: State,
 }
 
+pub(super) fn write_files(task_files: &mut impl TaskFiles, view: &StoreView) -> Result<(), Error> {
+    let rejected = task_files
+        .write(view, Vec::new())
+        .map_err(Error::WriteTaskFiles)?;
+    hand_edits::reject(rejected, true)
+}
+
 impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     pub fn finish(&mut self) -> Result<StoreView, Error> {
-        self.finish_with(State::read(self.store, self.schema)?)
-    }
-
-    pub(super) fn finish_with(&mut self, state: State) -> Result<StoreView, Error> {
-        self.state = state;
+        self.state = State::read(self.store, self.schema)?;
         let view = self.state.view(self.schema)?;
-        let rejected = self
-            .task_files
-            .write(&view, Vec::new())
-            .map_err(Error::WriteTaskFiles)?;
-        hand_edits::reject(rejected, true)?;
+        write_files(self.task_files, &view)?;
         Ok(view)
     }
 

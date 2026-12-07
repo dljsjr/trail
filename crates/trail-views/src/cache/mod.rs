@@ -20,21 +20,31 @@ pub struct ShownTask {
     pub view: TaskView,
 }
 
-/// Saves only the lookup index for state read from this pinned head.
-pub fn save_lookup_index(
-    head: &Head<'_>,
-    state: &State,
-    schema: &Schema,
-    warn: impl Fn(&(dyn StdError + 'static)),
-) {
-    if state.tip() == head.tip()
-        && let Some(dir) = head.cache_dir()
-    {
-        write_lookup_index(state, schema, &dir, head.tree(), &warn);
+/// Validated state and the head that it was read from.
+pub struct PinnedState<'a> {
+    head: Head<'a>,
+    state: State,
+}
+
+impl<'a> PinnedState<'a> {
+    pub fn read(head: Head<'a>, schema: &Schema) -> Result<Self, Error> {
+        let state = State::read_snapshot(&head.snapshot()?, schema)?;
+        Ok(Self { head, state })
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    /// Saves only the lookup index, not per-task records.
+    pub fn save_lookup_index(&self, schema: &Schema, warn: impl Fn(&(dyn StdError + 'static))) {
+        if let Some(dir) = self.head.cache_dir() {
+            try_write_lookup_index(&self.state, schema, &dir, self.head.tree(), &warn);
+        }
     }
 }
 
-fn write_lookup_index(
+fn try_write_lookup_index(
     state: &State,
     schema: &Schema,
     dir: &Path,
@@ -74,7 +84,7 @@ pub fn show(
         .find(|task| task.id == id)
         .ok_or(Error::Unnamed(id))?;
     if let Some(dir) = cache_dir
-        && write_lookup_index(&state, schema, &dir, tree, &warn)
+        && try_write_lookup_index(&state, schema, &dir, tree, &warn)
         && let Some(log_id) = snapshot.log_id(EntityType::Task, id)
         && let Some(read) = state.task(id)
         && let Err(warning) =

@@ -72,28 +72,16 @@ fn joining_a_store_warms_only_the_lookup_index_before_the_first_show() {
 
     assert_eq!(result["joined"], true);
     let cache = joined.dir.join(".git/trail/cache");
-    let index = cache.join("index");
-    let published = fs::File::open(&index).expect("the join did not publish the lookup index");
-    let saved = fs::read(&index).unwrap();
     let records = cache.join("records");
     assert!(!records.exists(), "sync wrote per-task records");
     let tip = joined.git(&["rev-parse", DATA]);
 
-    let hidden = HiddenObject::chunk(&joined, project["id"].as_str().unwrap());
-    let shown = joined.json(&["task", "show", key]);
-    drop(hidden);
+    let (shown, saved) = show_from_synced_index(&joined, key, project["id"].as_str().unwrap());
 
     assert_eq!(shown["title"], "Selected");
-    assert_eq!(
-        fs::metadata(&index).unwrap().ino(),
-        published.metadata().unwrap().ino()
-    );
-    assert_eq!(fs::read(&index).unwrap(), saved);
     assert!(records.join(task["id"].as_str().unwrap()).is_file());
     assert_eq!(fs::read_dir(records).unwrap().count(), 1);
-    fs::remove_dir_all(cache).unwrap();
-    assert_eq!(joined.json(&["task", "show", key]), shown);
-    assert_eq!(fs::read(index).unwrap(), saved);
+    assert_cold_show_matches(&joined, key, &shown, &saved);
     assert_eq!(joined.git(&["rev-parse", DATA]), tip);
 }
 
@@ -114,7 +102,7 @@ fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
 }
 
 #[test]
-fn the_first_show_after_sync_does_not_replay_an_unchanged_project() {
+fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
     for merge in [false, true] {
         let (trail, project) = with_app();
         let upstream = bare_remote(&trail, "origin");
@@ -122,6 +110,11 @@ fn the_first_show_after_sync_does_not_replay_an_unchanged_project() {
         let key = task["key"].as_str().unwrap();
         trail.ok(&["sync", "--push"]);
         assert_eq!(trail.json(&["task", "show", key])["title"], "Selected");
+        let cache = trail.dir.join(".git/trail/cache");
+        let index = cache.join("index");
+        let before_index = fs::File::open(&index).unwrap();
+        let record = cache.join("records").join(task["id"].as_str().unwrap());
+        let before_record = fs::read(&record).unwrap();
         let peer = Trail::default();
         peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
         peer.ok(&["sync"]);
@@ -139,9 +132,19 @@ fn the_first_show_after_sync_does_not_replay_an_unchanged_project() {
             if merge { 3 } else { 2 }
         );
 
-        let shown = show_without_reopening(&trail, key, project["id"].as_str().unwrap());
+        assert_ne!(
+            fs::metadata(&index).unwrap().ino(),
+            before_index.metadata().unwrap().ino(),
+            "sync did not publish a new lookup index"
+        );
+        assert_eq!(fs::read(&record).unwrap(), before_record);
+
+        let (shown, saved) = show_from_synced_index(&trail, key, project["id"].as_str().unwrap());
+
         assert_eq!(shown["title"], "From sync");
         assert_eq!(shown["priority"], if merge { "HIGH" } else { "MEDIUM" });
+        assert_ne!(fs::read(&record).unwrap(), before_record);
+        assert_cold_show_matches(&trail, key, &shown, &saved);
     }
 }
 
@@ -543,6 +546,28 @@ fn assert_same_git_error(trail: &Trail, key: &str) -> String {
     assert_eq!(warm.stderr, cold.stderr);
     assert_eq!(trail.git(&["rev-parse", DATA]), tip);
     cold.stderr
+}
+
+fn show_from_synced_index(trail: &Trail, key: &str, untouched: &str) -> (Value, Vec<u8>) {
+    let index = trail.dir.join(".git/trail/cache/index");
+    let published = fs::File::open(&index).expect("sync did not publish the lookup index");
+    let saved = fs::read(&index).unwrap();
+    let hidden = HiddenObject::chunk(trail, untouched);
+    let shown = trail.json(&["task", "show", key]);
+    drop(hidden);
+    assert_eq!(
+        fs::metadata(&index).unwrap().ino(),
+        published.metadata().unwrap().ino()
+    );
+    assert_eq!(fs::read(index).unwrap(), saved);
+    (shown, saved)
+}
+
+fn assert_cold_show_matches(trail: &Trail, key: &str, shown: &Value, index: &[u8]) {
+    let cache = trail.dir.join(".git/trail/cache");
+    fs::remove_dir_all(&cache).unwrap();
+    assert_eq!(&trail.json(&["task", "show", key]), shown);
+    assert_eq!(fs::read(cache.join("index")).unwrap(), index);
 }
 
 fn show_without_reopening(trail: &Trail, key: &str, untouched: &str) -> Value {
