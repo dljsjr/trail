@@ -15,7 +15,6 @@ workspace = true
 
 [dependencies]
 thiserror.workspace = true
-trail-cache-file = { path = "../trail-cache-file" }
 trail-conflict-view = { path = "../trail-conflict-view" }
 trail-entity = { path = "../trail-entity" }
 trail-file-format = { path = "../trail-file-format" }
@@ -29,9 +28,11 @@ trail-log = { path = "../trail-log" }
 trail-one-line = { path = "../trail-one-line" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
+trail-projection = { path = "../trail-projection" }
 trail-recovery = { path = "../trail-recovery" }
 trail-rules = { path = "../trail-rules" }
 trail-schema = { path = "../trail-schema" }
+trail-state-record = { path = "../trail-state-record" }
 trail-store = { path = "../trail-store" }
 
 [dev-dependencies]

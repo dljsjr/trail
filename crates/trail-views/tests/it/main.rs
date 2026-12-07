@@ -10,6 +10,8 @@ use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::GixFixture;
 use trail_views::{RuleConflict, RuleTask, State};
 
+mod cache;
+
 const META: CommitMeta<'static> = CommitMeta {
     name: "Test User",
     email: "test@example.com",

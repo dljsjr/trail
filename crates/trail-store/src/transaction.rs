@@ -199,7 +199,7 @@ impl Staging<'_> {
             (Some(id), None) => {
                 let tree = self
                     .snapshot
-                    .location(ty, id)
+                    .log_id(ty, id)
                     .ok_or(Error::MissingEntity(id))?;
                 (
                     Some(tree),
@@ -243,7 +243,7 @@ impl Staging<'_> {
             records.push(stage(Some(id), op)?);
         }
         if entity.is_none()
-            && (self.pending.contains_key(&(ty, id)) || self.snapshot.location(ty, id).is_some())
+            && (self.pending.contains_key(&(ty, id)) || self.snapshot.log_id(ty, id).is_some())
         {
             return Err(Error::EntityExists(id));
         }

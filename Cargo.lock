@@ -1911,6 +1911,7 @@ dependencies = [
  "blake3",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "trail-atomic-write",
  "trail-object-id",
@@ -2524,6 +2525,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-state-record"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "trail-cache-file",
+ "trail-id",
+ "trail-jcs",
+ "trail-log",
+ "trail-object-id",
+ "trail-op",
+ "trail-payload",
+ "trail-projection",
+]
+
+[[package]]
 name = "trail-store"
 version = "0.0.0"
 dependencies = [
@@ -2594,7 +2611,6 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-backend-gix",
- "trail-cache-file",
  "trail-conflict-view",
  "trail-entity",
  "trail-file-format",
@@ -2609,9 +2625,11 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-project",
+ "trail-projection",
  "trail-recovery",
  "trail-rules",
  "trail-schema",
+ "trail-state-record",
  "trail-store",
  "trail-task",
  "trail-testkit",

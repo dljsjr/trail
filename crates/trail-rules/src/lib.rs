@@ -104,7 +104,8 @@ pub fn active<'a, E>(
     mut task_at: impl FnMut(EntityId) -> Result<TaskFacts<'a>, E>,
 ) -> Result<Vec<Violation>, E> {
     let mut violations = Vec::new();
-    let mut graphs = acyclic_relations(schema).map(|relation| (relation, Graph::default()));
+    let mut blockers = Graph::default();
+    let mut dependencies = Graph::default();
     for task in tasks {
         if let Some(parent) = task.parent
             && subtask_open(schema, task_at(parent)?.status, task.status)
@@ -122,13 +123,19 @@ pub fn active<'a, E>(
                 blocker,
             });
         }
-        for ((_, graph), peers) in graphs.iter_mut().zip([task.blockers, task.dependencies]) {
+        for (graph, peers) in [
+            (&mut blockers, task.blockers),
+            (&mut dependencies, task.dependencies),
+        ] {
             for &peer in peers.into_iter().flatten() {
                 graph.add_edge(task.id, peer);
             }
         }
     }
-    for (relation, graph) in graphs {
+    for (relation, graph) in [
+        (schema.blocker_relation(), blockers),
+        (schema.dependency_relation(), dependencies),
+    ] {
         violations.extend(
             graph
                 .cyclic_components()

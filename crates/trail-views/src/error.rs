@@ -13,6 +13,8 @@ pub enum Error {
     Unnamed(EntityId),
     #[error("Couldn't find the key of project {0}")]
     UnnamedProject(EntityId),
+    #[error("Couldn't find the log of task {0}, which the local index had found")]
+    MissingIndexedTask(EntityId),
 }
 
 impl Recover for Error {
@@ -21,7 +23,9 @@ impl Recover for Error {
             Self::Store(error) => error.recovery(),
             Self::Entity(error) => error.recovery(),
             Self::Resolve(_) => None,
-            Self::Unnamed(_) | Self::UnnamedProject(_) => Some(Recovery::Bug),
+            Self::Unnamed(_) | Self::UnnamedProject(_) | Self::MissingIndexedTask(_) => {
+                Some(Recovery::Bug)
+            }
         }
     }
 }

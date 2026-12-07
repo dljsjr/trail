@@ -5,6 +5,7 @@ use trail_log::{Log, ObservedConflict};
 use trail_one_line::Title;
 use trail_op::Timestamp;
 use trail_payload::{Relation, RelationType};
+use trail_projection::Projection;
 use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus, fields};
 
 use crate::{
@@ -40,7 +41,12 @@ pub struct Placement {
 impl Task {
     /// Projects a task log that has passed the schema checks.
     pub fn from_log(schema: &Schema, log: &Log) -> Result<Self, Error> {
-        build(schema, Values::from_log(log))
+        Self::from_projection(schema, trail_projection::project(log))
+    }
+
+    /// Interprets projected values using the same schema as a log read.
+    pub fn from_projection(schema: &Schema, projection: Projection) -> Result<Self, Error> {
+        build(schema, Values { projection })
     }
 }
 

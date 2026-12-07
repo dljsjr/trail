@@ -20,3 +20,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 trail-atomic-write = { path = "../trail-atomic-write" }
 trail-object-id = { path = "../trail-object-id" }
+
+[dev-dependencies]
+tempfile.workspace = true

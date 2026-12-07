@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
 use std::rc::Rc;
@@ -17,8 +18,7 @@ use trail_views::StoreView;
 
 use crate::{CloneConfig, Failure, project};
 
-#[test]
-fn show_reuses_the_lookup_index_across_sessions_without_moving_the_ref() {
+fn board_for_show() -> (GixFixture, Session<CloneConfig, ()>) {
     let repo = GixFixture::new();
     let mut session = Session::init(
         repo.open(),
@@ -30,19 +30,39 @@ fn show_reuses_the_lookup_index_across_sessions_without_moving_the_ref() {
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
-    let expected = session
+    (repo, session)
+}
+
+fn create_task(session: &mut Session<CloneConfig, ()>, title: &str) -> trail_views::TaskView {
+    session
         .task_create(
             &"APP".parse().unwrap(),
             None,
             trail_task::Draft {
-                title: "Cache me".parse().unwrap(),
+                title: title.parse().unwrap(),
                 kind: None,
                 priority: None,
                 body: Some("This body is not in the lookup index.".parse().unwrap()),
             },
             Default::default(),
         )
-        .unwrap();
+        .unwrap()
+}
+
+fn reopen(repo: &GixFixture) -> Session<CloneConfig, ()> {
+    Session::open(
+        Store::open(repo.open()).unwrap(),
+        CloneConfig::default(),
+        (),
+        Rc::new(()),
+        crate::schema(),
+    )
+}
+
+#[test]
+fn show_reuses_the_lookup_index_across_sessions_without_moving_the_ref() {
+    let (repo, mut session) = board_for_show();
+    let expected = create_task(&mut session, "Cache me");
     let reference = expected.key.parse().unwrap();
     let tip = repo.open().tip().unwrap();
     let index = repo.path().join("trail/cache/index");
@@ -51,17 +71,216 @@ fn show_reuses_the_lookup_index_across_sessions_without_moving_the_ref() {
     let first = index
         .metadata()
         .expect("the first show should write a lookup index");
-    let mut reopened = Session::open(
-        Store::open(repo.open()).unwrap(),
-        CloneConfig::default(),
-        (),
-        Rc::new(()),
-        crate::schema(),
-    );
-    assert_eq!(reopened.task_show(&reference).unwrap(), expected);
+    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), expected);
 
     assert_eq!(index.metadata().unwrap().ino(), first.ino());
     assert_eq!(repo.open().tip().unwrap(), tip);
+}
+
+#[test]
+fn show_writes_and_reuses_a_state_record_only_for_the_requested_entity() {
+    let (repo, mut session) = board_for_show();
+    let expected = create_task(&mut session, "Selected");
+    let peer = create_task(&mut session, "Not selected");
+    let reference = expected.key.parse().unwrap();
+    let records = repo.path().join("trail/cache/records");
+
+    assert_eq!(session.task_show(&reference).unwrap(), expected);
+    let record = records.join(expected.id.to_string());
+    let first = record
+        .metadata()
+        .expect("show should write the selected entity's state record");
+    assert!(!records.join(peer.id.to_string()).exists());
+    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), expected);
+    assert_eq!(record.metadata().unwrap().ino(), first.ino());
+}
+
+#[test]
+fn show_refuses_a_record_from_an_older_log_at_the_current_tree() {
+    let (repo, mut session) = board_for_show();
+    let initial = create_task(&mut session, "Old title");
+    let reference = initial.key.parse().unwrap();
+    session.task_show(&reference).unwrap();
+    let record = repo
+        .path()
+        .join("trail/cache/records")
+        .join(initial.id.to_string());
+    let old = std::fs::read(&record).unwrap();
+    let current = session
+        .task_update(
+            &reference,
+            trail_task::Changes {
+                title: Some("Current title".parse().unwrap()),
+                ..Default::default()
+            },
+            Default::default(),
+        )
+        .unwrap();
+    session.task_show(&reference).unwrap();
+    std::fs::write(&record, old).unwrap();
+    let index = repo.path().join("trail/cache/index");
+    let index_inode = index.metadata().unwrap().ino();
+
+    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), current);
+
+    assert_eq!(index.metadata().unwrap().ino(), index_inode);
+}
+
+#[test]
+fn show_does_not_take_a_hit_when_git_has_effective_replacements() {
+    let (repo, mut session) = board_for_show();
+    let shown = create_task(&mut session, "Selected");
+    let peer = create_task(&mut session, "Replaced");
+    let reference = shown.key.parse().unwrap();
+    session.task_show(&reference).unwrap();
+    let store = Store::open(repo.open()).unwrap();
+    let snapshot = store.snapshot().unwrap();
+    let replaced = snapshot
+        .log_id(trail_op::EntityType::Task, peer.id)
+        .unwrap();
+    let other = snapshot
+        .log_id(trail_op::EntityType::Task, shown.id)
+        .unwrap();
+    let replacements = repo.path().join("refs/replace");
+    std::fs::create_dir_all(&replacements).unwrap();
+    std::fs::write(
+        replacements.join(replaced.to_string()),
+        format!("{other}\n"),
+    )
+    .unwrap();
+    let store = Store::open(repo.open()).unwrap();
+    let expected = trail_views::State::read(&store, &crate::schema())
+        .err()
+        .expect("replacing the peer log by a different entity's log should fail strict reads");
+
+    let error = reopen(&repo).task_show(&reference).unwrap_err();
+
+    assert_eq!(error.to_string(), expected.to_string());
+}
+
+#[test]
+fn warm_show_checks_the_named_task_and_current_rule_peer_only() {
+    let (repo, mut session) = board_for_show();
+    let target = create_task(&mut session, "Selected");
+    let peer = create_task(&mut session, "Open blocker");
+    create_task(&mut session, "Unrelated");
+    let reference = target.key.parse().unwrap();
+    session
+        .task_complete(
+            &reference,
+            session.schema().parse_task_resolution("DONE").unwrap(),
+        )
+        .unwrap();
+    let store = Store::open(repo.open()).unwrap();
+    let guard = store.lock(|_| {}).unwrap();
+    let mut txn = guard.txn().unwrap();
+    // This log is the result of integrating a new block into a completed task.
+    let payload = trail_payload::encode_relation(trail_payload::Relation {
+        relation: session.schema().blocker_relation().clone(),
+        peer: peer.id,
+    })
+    .unwrap();
+    txn.append(
+        trail_op::EntityType::Task,
+        Some(target.id),
+        vec![trail_store::NewOperation {
+            kind: trail_op::OpKind::AddRelation,
+            ts: trail_op::Timestamp::EPOCH,
+            payload,
+            origin: trail_store::NewOrigin::Command(target.reporter.id),
+            resolves: Default::default(),
+        }],
+    )
+    .unwrap();
+    txn.commit(
+        &trail_backend_gix::CommitMeta {
+            name: "Test User",
+            email: "test@example.com",
+            seconds: 0,
+            message: "Integrate the blocker",
+        },
+        &mut (),
+    )
+    .unwrap();
+    drop(guard);
+    let initial = session.task_show(&reference).unwrap();
+    assert!(
+        matches!(&initial.rule_conflicts[..], [trail_views::RuleConflict::OpenBlocker { blocker, .. }] if blocker.id == peer.id)
+    );
+    let scopes = RecordScopes::default();
+    let mut session = Session::open(
+        store,
+        CloneConfig::default(),
+        &scopes,
+        Rc::new(()),
+        crate::schema(),
+    );
+
+    assert_eq!(session.task_show(&reference).unwrap(), initial);
+
+    assert_eq!(*scopes.0.borrow(), [BTreeSet::from([target.id, peer.id])]);
+}
+
+#[derive(Default)]
+struct RecordScopes(RefCell<Vec<BTreeSet<EntityId>>>);
+
+impl TaskFiles for &RecordScopes {
+    fn check_unchanged(
+        &mut self,
+        scope: Option<&BTreeSet<EntityId>>,
+    ) -> Result<ReadCheck, TaskFilesError> {
+        self.0.borrow_mut().push(scope.unwrap().clone());
+        Ok(ReadCheck::Unchanged)
+    }
+
+    fn write(
+        &mut self,
+        _: &StoreView,
+        _: Vec<CheckedFile>,
+    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
+        panic!("an unchanged read must not write task files");
+    }
+}
+
+#[test]
+fn an_unwritable_cache_reports_one_warning_and_still_shows_the_task() {
+    let (repo, mut session) = board_for_show();
+    let expected = create_task(&mut session, "Cache cannot be reached");
+    let cache = repo.path().join("trail/cache");
+    std::fs::write(&cache, b"A file blocks the cache directory").unwrap();
+    let warnings = Rc::new(RecordWarnings::default());
+    let mut session = Session::open(
+        Store::open(repo.open()).unwrap(),
+        CloneConfig::default(),
+        (),
+        warnings.clone(),
+        crate::schema(),
+    );
+
+    assert_eq!(
+        session.task_show(&expected.key.parse().unwrap()).unwrap(),
+        expected
+    );
+
+    let warnings = warnings.0.borrow();
+    let [warning] = warnings.as_slice() else {
+        panic!("expected one cache warning: {warnings:?}");
+    };
+    assert!(
+        warning.starts_with("Couldn't save Trail's local read cache:"),
+        "{warning}"
+    );
+}
+
+#[derive(Default)]
+struct RecordWarnings(RefCell<Vec<String>>);
+
+impl Diagnostics for RecordWarnings {
+    fn progress(&self, _: &dyn Display) {}
+
+    fn warn(&self, warning: &(dyn Error + 'static)) {
+        self.0.borrow_mut().push(warning.to_string());
+    }
 }
 
 #[test]

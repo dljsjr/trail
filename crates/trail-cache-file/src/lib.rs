@@ -1,6 +1,11 @@
 //! The local envelope and atomic publication shared by read caches.
 
-use std::{fmt::Display, path::Path, str::FromStr};
+use std::{
+    error::Error as StdError,
+    fmt::Display,
+    path::{Path, PathBuf},
+    str::FromStr,
+};
 
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
@@ -13,11 +18,11 @@ use trail_object_id::ObjectId;
 const COMPATIBILITY_ID: &[u8] = b"dfbc76de-3a4e-4c75-a31f-a73ee04c0099\n";
 
 #[derive(Debug, thiserror::Error)]
-pub enum Warning {
-    #[error("Couldn't encode the local read cache")]
-    Encode(#[from] serde_json::Error),
-    #[error(transparent)]
-    Write(#[from] trail_atomic_write::Error),
+#[error("Couldn't save Trail's local read cache: {path}")]
+pub struct Warning {
+    path: PathBuf,
+    #[source]
+    source: Box<dyn StdError + Send + Sync>,
 }
 
 pub fn read<T: DeserializeOwned>(path: &Path, magic: &[u8], key: ObjectId) -> Option<T> {
@@ -39,15 +44,19 @@ pub fn write<T: Serialize>(
     key: ObjectId,
     data: &T,
 ) -> Result<(), Warning> {
+    let warning = |source| Warning {
+        path: path.to_owned(),
+        source,
+    };
     let mut payload = Vec::from(key.into_bytes());
-    serde_json::to_writer(&mut payload, data)?;
+    serde_json::to_writer(&mut payload, data).map_err(|source| warning(Box::new(source)))?;
     let mut bytes =
         Vec::with_capacity(magic.len() + COMPATIBILITY_ID.len() + blake3::OUT_LEN + payload.len());
     bytes.extend_from_slice(magic);
     bytes.extend_from_slice(COMPATIBILITY_ID);
     bytes.extend_from_slice(blake3::hash(&payload).as_bytes());
     bytes.extend_from_slice(&payload);
-    trail_atomic_write::write(path, &bytes)?;
+    trail_atomic_write::write(path, &bytes).map_err(|source| warning(Box::new(source)))?;
     Ok(())
 }
 
@@ -70,5 +79,70 @@ where
             .parse()
             .map(Self)
             .map_err(de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    const MAGIC: &[u8] = b"trail-test-cache 1\n";
+    const DATA: &str = "cache value";
+
+    fn key() -> ObjectId {
+        [1; 20].into()
+    }
+
+    fn corrupt(mutate: impl FnOnce(&mut Vec<u8>)) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cache");
+        write(&file, MAGIC, key(), &DATA).unwrap();
+        assert_eq!(read::<String>(&file, MAGIC, key()).as_deref(), Some(DATA));
+        let mut bytes = std::fs::read(&file).unwrap();
+        mutate(&mut bytes);
+        std::fs::write(&file, bytes).unwrap();
+        assert_eq!(read::<String>(&file, MAGIC, key()), None);
+    }
+
+    #[test]
+    fn a_parseable_change_to_the_payload_is_a_miss() {
+        corrupt(|bytes| {
+            let json = bytes.strip_suffix(br#""cache value""#).unwrap().len();
+            let first_letter = bytes.get_mut(json + 1).unwrap();
+            *first_letter = b'C';
+        });
+    }
+
+    #[test]
+    fn a_torn_file_is_a_miss() {
+        corrupt(|bytes| {
+            bytes.pop();
+        });
+    }
+
+    #[test]
+    fn another_compatibility_id_is_a_miss() {
+        corrupt(|bytes| {
+            *bytes.get_mut(MAGIC.len()).unwrap() = b'0';
+        });
+    }
+
+    #[test]
+    fn a_newer_local_format_is_a_miss() {
+        corrupt(|bytes| {
+            let version = bytes.strip_prefix(b"trail-test-cache ").unwrap().len();
+            let version = bytes.len() - version;
+            *bytes.get_mut(version).unwrap() = b'2';
+        });
+    }
+
+    #[test]
+    fn another_content_key_is_a_miss_even_with_valid_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cache");
+        write(&file, MAGIC, key(), &DATA).unwrap();
+        assert_eq!(read::<String>(&file, MAGIC, [2; 20].into()), None);
     }
 }

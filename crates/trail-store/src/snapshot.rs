@@ -26,6 +26,23 @@ pub struct Snapshot<'a> {
     locations: Locations,
 }
 
+/// The log at a checked path in a pinned snapshot of the ref.
+pub struct LogLocation<'a> {
+    backend: &'a Git,
+    entity: EntityId,
+    tree: ObjectId,
+}
+
+impl LogLocation<'_> {
+    pub fn object_id(&self) -> ObjectId {
+        self.tree
+    }
+
+    pub fn read(self) -> Result<StoredLog, Error> {
+        stored_log::read(self.backend, self.entity, self.tree)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct StoredLog {
     pub entity: EntityId,
@@ -78,15 +95,20 @@ impl<'a> Head<'a> {
         Ok(())
     }
 
-    pub fn log(&self, ty: EntityType, entity: EntityId) -> Result<Option<StoredLog>, Error> {
-        let Some(mut tree) = self
+    pub fn log_location(
+        &self,
+        ty: EntityType,
+        entity: EntityId,
+    ) -> Result<Option<LogLocation<'a>>, Error> {
+        let Some(entry) = self
             .entries
             .iter()
             .find(|entry| entry.name == ty.as_str().as_bytes())
-            .map(|entry| entry.id)
         else {
             return Ok(None);
         };
+        require_directory(self.root, entry)?;
+        let mut tree = entry.id;
         for name in entity_path(ty, entity).into_iter().skip(1) {
             let Some(entry) = directories(self.backend, tree)?
                 .into_iter()
@@ -96,7 +118,11 @@ impl<'a> Head<'a> {
             };
             tree = entry.id;
         }
-        stored_log::read(self.backend, entity, tree).map(Some)
+        Ok(Some(LogLocation {
+            backend: self.backend,
+            entity,
+            tree,
+        }))
     }
 
     pub fn snapshot(self) -> Result<Snapshot<'a>, Error> {
@@ -131,12 +157,12 @@ impl<'a> Snapshot<'a> {
         self.tip
     }
 
-    pub(crate) fn location(&self, ty: EntityType, entity: EntityId) -> Option<ObjectId> {
+    pub fn log_id(&self, ty: EntityType, entity: EntityId) -> Option<ObjectId> {
         self.locations.get(&ty)?.get(&entity).copied()
     }
 
     pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
-        self.location(ty, entity).is_some()
+        self.log_id(ty, entity).is_some()
     }
 
     pub(crate) fn contains_all_from(&self, other: &Self) -> bool {
@@ -147,7 +173,7 @@ impl<'a> Snapshot<'a> {
     }
 
     pub fn log(&self, ty: EntityType, entity: EntityId) -> Result<Option<StoredLog>, Error> {
-        self.location(ty, entity)
+        self.log_id(ty, entity)
             .map(|tree| stored_log::read(self.backend, entity, tree))
             .transpose()
     }

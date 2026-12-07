@@ -213,8 +213,18 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
         vec![conflict.id()],
         r#"{"field":"priority","value":"LOW"}"#,
     );
-    append_records(|| repo.open(), &[conflict.clone(), resolve]);
+    append_records(|| repo.open(), std::slice::from_ref(&conflict));
+    let store = Store::open(repo.open()).unwrap();
+    let view = trail_views::State::read(&store, session.schema())
+        .unwrap()
+        .view(session.schema())
+        .unwrap();
+    let expected = view.tasks.into_iter().find(|view| view.id == id).unwrap();
+    assert_eq!(expected.conflicts.len(), 1);
+    assert_eq!(session.task_show(&task).unwrap(), expected);
+    assert_eq!(session.task_show(&task).unwrap(), expected);
 
+    append_records(|| repo.open(), &[resolve]);
     let changes = session.task_history(&task).unwrap();
 
     let [_, _, _, found, resolved] = &changes[..] else {

@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use trail_cache_file::Text;
 use trail_entity::Task;
 use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
@@ -22,12 +21,12 @@ pub(super) fn build(state: &State, schema: &Schema) -> Index {
             .map(|task| {
                 let facts = TaskFacts::of(schema, task);
                 (
-                    Text(task.id),
+                    task.id,
                     TaskRow {
-                        project: Text(task.placement.project),
+                        project: task.placement.project,
                         status: facts.status.as_str().to_owned(),
                         resolution: facts.resolution.map(|word| word.as_str().to_owned()),
-                        parent: facts.parent.map(Text),
+                        parent: facts.parent,
                         legacy_keys: task.legacy_keys.clone().unwrap_or_default(),
                         blockers: facts.blockers.cloned().unwrap_or_default(),
                         dependencies: facts.dependencies.cloned().unwrap_or_default(),
@@ -37,13 +36,13 @@ pub(super) fn build(state: &State, schema: &Schema) -> Index {
             .collect(),
         projects: state
             .projects()
-            .map(|read| (Text(read.entity.id), read.entity.key.to_string()))
+            .map(|read| (read.entity.id, read.entity.key.to_string()))
             .collect(),
         identities: state
             .identities()
             .map(|(id, identity)| {
                 (
-                    Text(id),
+                    id,
                     IdentityRow {
                         name: identity.name.as_str().to_owned(),
                         aliases: identity.aliases.clone(),
@@ -57,7 +56,7 @@ pub(super) fn build(state: &State, schema: &Schema) -> Index {
 pub(super) struct Lookup<'a> {
     index: &'a Index,
     projects: BTreeMap<EntityId, ProjectKey>,
-    facts: Vec<TaskFacts<'a>>,
+    facts: BTreeMap<EntityId, TaskFacts<'a>>,
 }
 
 impl<'a> Lookup<'a> {
@@ -67,23 +66,26 @@ impl<'a> Lookup<'a> {
             projects: index
                 .projects
                 .iter()
-                .map(|(&Text(id), key)| Some((id, key.parse().ok()?)))
+                .map(|(&id, key)| Some((id, key.parse().ok()?)))
                 .collect::<Option<_>>()?,
             facts: index
                 .tasks
                 .iter()
-                .map(|(&Text(id), row)| {
-                    Some(TaskFacts {
+                .map(|(&id, row)| {
+                    Some((
                         id,
-                        parent: row.parent.map(|id| id.0),
-                        status: schema.stored_task_status(&row.status)?,
-                        resolution: match row.resolution.as_deref() {
-                            Some(word) => Some(schema.stored_task_resolution(word)?),
-                            None => None,
+                        TaskFacts {
+                            id,
+                            parent: row.parent,
+                            status: schema.stored_task_status(&row.status)?,
+                            resolution: match row.resolution.as_deref() {
+                                Some(word) => Some(schema.stored_task_resolution(word)?),
+                                None => None,
+                            },
+                            blockers: Some(&row.blockers),
+                            dependencies: Some(&row.dependencies),
                         },
-                        blockers: Some(&row.blockers),
-                        dependencies: Some(&row.dependencies),
-                    })
+                    ))
                 })
                 .collect::<Option<_>>()?,
         })
@@ -93,10 +95,10 @@ impl<'a> Lookup<'a> {
         self.index
             .tasks
             .iter()
-            .map(|(&Text(id), row)| {
+            .map(|(&id, row)| {
                 Some(TaskKeyEntry {
                     id,
-                    project_key: self.projects.get(&row.project.0)?,
+                    project_key: self.projects.get(&row.project)?,
                     legacy_keys: &row.legacy_keys,
                 })
             })
@@ -105,9 +107,9 @@ impl<'a> Lookup<'a> {
 
     pub(super) fn contains(&self, kind: EntityType, id: EntityId) -> bool {
         match kind {
-            EntityType::Task => self.index.tasks.contains_key(&Text(id)),
+            EntityType::Task => self.index.tasks.contains_key(&id),
             EntityType::Project => self.projects.contains_key(&id),
-            EntityType::Identity => self.index.identities.contains_key(&Text(id)),
+            EntityType::Identity => self.index.identities.contains_key(&id),
         }
     }
 
@@ -123,7 +125,7 @@ impl<'a> Lookup<'a> {
                 self.index
                     .identities
                     .iter()
-                    .map(|(&Text(id), row)| IdentityNames {
+                    .map(|(&id, row)| IdentityNames {
                         id,
                         name: Some(&row.name),
                         aliases: row.aliases.iter().map(String::as_str).collect(),
@@ -131,12 +133,8 @@ impl<'a> Lookup<'a> {
             )
             .labels()
             .collect();
-        let violations = trail_rules::active(schema, self.facts.iter().copied(), |id| {
-            self.facts
-                .binary_search_by_key(&id, |facts| facts.id)
-                .ok()
-                .and_then(|index| self.facts.get(index).copied())
-                .ok_or(Error::Unnamed(id))
+        let violations = trail_rules::active(schema, self.facts.values().copied(), |id| {
+            self.facts.get(&id).copied().ok_or(Error::Unnamed(id))
         })?;
         let conflicts = rule_conflict::labeled(violations, &keys)?
             .remove(&task.id)

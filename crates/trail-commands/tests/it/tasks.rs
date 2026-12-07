@@ -222,7 +222,13 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
         .task_create(&app, None, draft("Second"), Default::default())
         .unwrap();
 
-    let by_first = second.task_show(&by_first.key.parse().unwrap()).unwrap();
+    let reference = by_first.key.parse().unwrap();
+    let by_first = second.task_show(&reference).unwrap();
+    assert_eq!(second.task_show(&reference).unwrap(), by_first);
+    assert_eq!(
+        second.task_show(&by_second.key.parse().unwrap()).unwrap(),
+        by_second
+    );
 
     let labels: Vec<_> = [by_first, by_second]
         .iter()
