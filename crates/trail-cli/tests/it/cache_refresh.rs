@@ -2,21 +2,22 @@ use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
 
 use serde_json::Value;
 use trail_id::EntityId;
+use trail_layout::entity_path;
 use trail_nonce::Nonce;
 use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
-use trail_testkit::append_records;
+use trail_testkit::{append_records, append_unchecked_record};
 
-use crate::{Trail, sync::bare_remote};
+use crate::{Run, Trail, sync::bare_remote};
 
 const DATA: &str = "refs/trail/data";
 
-struct HiddenChunk {
+struct HiddenObject {
     object: PathBuf,
     hidden: PathBuf,
 }
 
-impl HiddenChunk {
-    fn new(trail: &Trail, entity: &str) -> Self {
+impl HiddenObject {
+    fn chunk(trail: &Trail, entity: &str) -> Self {
         let needle = format!("/{entity}/");
         let entries = trail.git(&["ls-tree", "-r", "--format=%(objectname)%x09%(path)", DATA]);
         let chunks: Vec<_> = entries
@@ -28,10 +29,14 @@ impl HiddenChunk {
         let [id] = chunks.as_slice() else {
             panic!("expected a single log part for {entity}: {chunks:?}");
         };
+        Self::by_id(trail, id)
+    }
+
+    fn by_id(trail: &Trail, id: &str) -> Self {
         let path = format!("objects/{}/{}", &id[..2], &id[2..]);
         let object =
             PathBuf::from(trail.git(&["rev-parse", "--path-format=absolute", "--git-path", &path]));
-        let hidden = trail.fixture.root().join("hidden-chunk");
+        let hidden = trail.fixture.root().join(format!("hidden-object-{id}"));
         fs::rename(&object, &hidden).unwrap();
         let chunk = Self { object, hidden };
         let accessible = trail
@@ -42,12 +47,12 @@ impl HiddenChunk {
             .unwrap()
             .status
             .success();
-        assert!(!accessible, "Git has another copy of chunk {id}");
+        assert!(!accessible, "Git has another copy of object {id}");
         chunk
     }
 }
 
-impl Drop for HiddenChunk {
+impl Drop for HiddenObject {
     fn drop(&mut self) {
         fs::rename(&self.hidden, &self.object).unwrap();
     }
@@ -55,11 +60,10 @@ impl Drop for HiddenChunk {
 
 #[test]
 fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
-    let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let task = trail.json(&["task", "create", "-p", "APP", "-t", "Selected"]);
+    let (trail, _) = with_app();
+    let task = app_task(&trail, "Selected");
     let key = task["key"].as_str().unwrap();
-    let other = trail.json(&["task", "create", "-p", "APP", "-t", "Unchanged"]);
+    let other = app_task(&trail, "Unchanged");
     assert_eq!(trail.json(&["task", "show", key])["title"], "Selected");
     let before = trail.git(&["rev-parse", DATA]);
     trail.ok(&["task", "update", key, "--title", "Changed"]);
@@ -73,10 +77,9 @@ fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
 #[test]
 fn the_first_show_after_sync_does_not_replay_an_unchanged_project() {
     for merge in [false, true] {
-        let trail = Trail::initialized();
+        let (trail, project) = with_app();
         let upstream = bare_remote(&trail, "origin");
-        let project = trail.json(&["project", "create", "APP", "--name", "App"]);
-        let task = trail.json(&["task", "create", "-p", "APP", "-t", "Selected"]);
+        let task = app_task(&trail, "Selected");
         let key = task["key"].as_str().unwrap();
         trail.ok(&["sync", "--push"]);
         assert_eq!(trail.json(&["task", "show", key])["title"], "Selected");
@@ -105,16 +108,15 @@ fn the_first_show_after_sync_does_not_replay_an_unchanged_project() {
 
 #[test]
 fn a_delta_across_several_commits_recomputes_the_unchanged_tasks_labels_and_rules() {
-    let trail = Trail::initialized();
-    let project = trail.json(&["project", "create", "APP", "--name", "App"]);
-    let parent = trail.json(&["task", "create", "-p", "APP", "-t", "Parent"]);
+    let (trail, project) = with_app();
+    let parent = app_task(&trail, "Parent");
     let parent_key = parent["key"].as_str().unwrap();
     let parent_id = parent["id"].as_str().unwrap();
     let peer = trail.json(&[
         "task", "create", "-p", "APP", "-t", "Peer", "--parent", parent_key,
     ]);
     let peer_id = peer["id"].as_str().unwrap();
-    let untouched = trail.json(&["task", "create", "-p", "APP", "-t", "Untouched"]);
+    let untouched = app_task(&trail, "Untouched");
     trail.ok(&["task", "complete", peer_id, "--resolution", "DONE"]);
     trail.ok(&["task", "complete", parent_id, "--resolution", "DONE"]);
     let before = trail.json(&["task", "show", parent_id]);
@@ -141,7 +143,7 @@ fn a_delta_across_several_commits_recomputes_the_unchanged_tasks_labels_and_rule
     for (ty, entity, field, value) in changes {
         append_records(
             || trail.backend(),
-            &[set_field(ty, entity, author, field, value)],
+            &[set_field(ty, entity, author, field, value, 100)],
         );
     }
 
@@ -160,6 +162,7 @@ fn set_field(
     author: EntityId,
     field: &str,
     value: &str,
+    time: u64,
 ) -> Record {
     let payload = trail_payload::encode_set_field(
         field.parse().unwrap(),
@@ -175,7 +178,7 @@ fn set_field(
             author: Author::Identity(author),
         },
         OperationData {
-            lamport: 100_u64.try_into().unwrap(),
+            lamport: time.try_into().unwrap(),
             ts: 1_u64.try_into().unwrap(),
             resolves: Default::default(),
             payload,
@@ -188,9 +191,8 @@ fn set_field(
 
 #[test]
 fn a_missing_task_after_a_valid_delta_does_not_retry_an_uncached_read() {
-    let trail = Trail::initialized();
-    let project = trail.json(&["project", "create", "APP", "--name", "App"]);
-    let task = trail.json(&["task", "create", "-p", "APP", "-t", "Selected"]);
+    let (trail, project) = with_app();
+    let task = app_task(&trail, "Selected");
     let key = task["key"].as_str().unwrap();
     trail.ok(&["task", "show", key]);
     trail.ok(&["task", "update", key, "--title", "Changed"]);
@@ -198,7 +200,7 @@ fn a_missing_task_after_a_valid_delta_does_not_retry_an_uncached_read() {
     let missing = "0".repeat(52);
     let args = ["task", "show", &missing];
 
-    let hidden = HiddenChunk::new(&trail, project["id"].as_str().unwrap());
+    let hidden = HiddenObject::chunk(&trail, project["id"].as_str().unwrap());
     let refreshed = trail.run(&args);
     drop(hidden);
     fs::remove_dir_all(trail.dir.join(".git/trail/cache")).unwrap();
@@ -214,9 +216,8 @@ fn a_missing_task_after_a_valid_delta_does_not_retry_an_uncached_read() {
 
 #[test]
 fn a_new_task_can_reference_another_addition_in_the_same_delta() {
-    let trail = Trail::initialized();
-    let project = trail.json(&["project", "create", "APP", "--name", "App"]);
-    let original = trail.json(&["task", "create", "-p", "APP", "-t", "Already present"]);
+    let (trail, project) = with_app();
+    let original = app_task(&trail, "Already present");
     trail.ok(&["task", "show", original["id"].as_str().unwrap()]);
     trail.ok(&["project", "create", "NEW", "--name", "New"]);
     let mut tasks = ["First addition", "Second addition"]
@@ -231,12 +232,286 @@ fn a_new_task_can_reference_another_addition_in_the_same_delta() {
     assert_eq!(shown["related"], serde_json::json!([second]));
 }
 
+#[test]
+fn a_reset_or_unusable_base_reads_the_current_tree_in_full() {
+    #[derive(Debug)]
+    enum Case {
+        Reset,
+        MissingTree,
+        WrongMagic,
+        WrongCompatibility,
+    }
+    for case in [
+        Case::Reset,
+        Case::MissingTree,
+        Case::WrongMagic,
+        Case::WrongCompatibility,
+    ] {
+        let (trail, project) = with_app();
+        let shown = app_task(&trail, "Original");
+        let key = shown["key"].as_str().unwrap();
+        let original = trail.git(&["rev-parse", DATA]);
+        if matches!(case, Case::Reset) {
+            trail.ok(&["task", "create", "-p", "APP", "-t", "Added"]);
+        }
+        trail.ok(&["task", "show", key]);
+        let base = trail.git(&["rev-parse", "refs/trail/data^{tree}"]);
+        if matches!(case, Case::Reset) {
+            let current = trail.git(&["rev-parse", DATA]);
+            trail.git(&["update-ref", DATA, &original, &current]);
+        } else {
+            trail.ok(&["task", "update", key, "--title", "Changed"]);
+        }
+        let tip = trail.git(&["rev-parse", DATA]);
+        let index = trail.dir.join(".git/trail/cache/index");
+        let mut bytes = fs::read(&index).unwrap();
+        let hidden_base = match case {
+            Case::Reset => None,
+            Case::MissingTree => Some(HiddenObject::by_id(&trail, &base)),
+            Case::WrongMagic | Case::WrongCompatibility => {
+                let compatibility = bytes.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+                let offset = if matches!(case, Case::WrongMagic) {
+                    0
+                } else {
+                    compatibility
+                };
+                bytes[offset] ^= 1;
+                fs::write(&index, &bytes).unwrap();
+                None
+            }
+        };
+        let hidden = HiddenObject::chunk(&trail, project["id"].as_str().unwrap());
+
+        let run = trail.run(&["task", "show", key]);
+        drop(hidden);
+        drop(hidden_base);
+
+        assert_eq!(run.code, 1, "{case:?}: {}", run.stdout);
+        assert_eq!(run.stdout, "");
+        assert!(
+            run.stderr.contains("Couldn't read Git blob"),
+            "{case:?}: {}",
+            run.stderr
+        );
+        assert_eq!(
+            fs::read(index).unwrap(),
+            bytes,
+            "{case:?}: published an unvalidated index"
+        );
+        let actual = trail.json(&["task", "show", key]);
+        assert_eq!(
+            actual["title"],
+            if matches!(case, Case::Reset) {
+                "Original"
+            } else {
+                "Changed"
+            }
+        );
+        assert_eq!(trail.git(&["rev-parse", DATA]), tip);
+    }
+}
+
+#[test]
+fn a_delta_rejects_a_missing_reference_even_when_later_operations_overwrite_it() {
+    let (trail, _) = with_app();
+    let selected = app_task(&trail, "Selected");
+    let other = app_task(&trail, "Other task");
+    let key = selected["key"].as_str().unwrap();
+    trail.ok(&["task", "show", key]);
+    let entity = other["id"].as_str().unwrap().parse().unwrap();
+    let author = other["reporter"]["id"].as_str().unwrap();
+    let author_id = author.parse().unwrap();
+    let missing = "0".repeat(52);
+    let changed = [
+        set_field(
+            EntityType::Task,
+            entity,
+            author_id,
+            "assignee",
+            &missing,
+            100,
+        ),
+        set_field(EntityType::Task, entity, author_id, "assignee", author, 101),
+    ];
+    append_records(|| trail.backend(), &changed);
+
+    let error = assert_same_git_error(&trail, key);
+    assert!(
+        error.contains(&format!("the history of item {entity}")),
+        "{error}"
+    );
+    assert!(
+        error.contains(&format!("refers to missing identity {missing}")),
+        "{error}"
+    );
+}
+
+#[test]
+fn removing_a_task_also_rechecks_inactive_references_in_unchanged_logs() {
+    let (trail, _) = with_app();
+    let target = app_task(&trail, "Selected");
+    let history = app_task(&trail, "Has history");
+    let removed = app_task(&trail, "Will disappear");
+    let key = target["key"].as_str().unwrap();
+    let former = removed["id"].as_str().unwrap();
+    let history_id = history["id"].as_str().unwrap();
+    trail.ok(&["task", "update", history_id, "--related", former]);
+    trail.ok(&["task", "update", history_id, "--related", ""]);
+    assert_eq!(
+        trail.json(&["task", "show", history_id])["related"],
+        serde_json::json!([])
+    );
+    trail.ok(&["task", "show", key]);
+    let tip = trail.git(&["rev-parse", DATA]);
+    let path = entity_path(EntityType::Task, former.parse().unwrap()).join("/");
+    let index = trail.fixture.root().join("private-index");
+    let edit_tree = |args: &[&str]| {
+        let mut command = trail.fixture.command("git", &trail.dir);
+        command.env("GIT_INDEX_FILE", &index).args(args);
+        let run = Run::of(command);
+        assert_eq!(run.code, 0, "git {args:?}: {}", run.stderr);
+        run.stdout.trim().to_owned()
+    };
+    edit_tree(&["read-tree", &tip]);
+    edit_tree(&["rm", "-rf", "--cached", "--", &path]);
+    let tree = edit_tree(&["write-tree"]);
+    let broken = trail.git(&[
+        "commit-tree",
+        &tree,
+        "-p",
+        &tip,
+        "-m",
+        "Remove historical peer",
+    ]);
+    trail.git(&["update-ref", DATA, &broken, &tip]);
+
+    let error = assert_same_git_error(&trail, key);
+    assert!(
+        error.contains(&format!("the history of item {history_id}")),
+        "{error}"
+    );
+    assert!(
+        error.contains(&format!("refers to missing task {former}")),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_invalid_delta_keeps_uncached_error_order_across_logs() {
+    let (trail, _) = with_app();
+    let selected = app_task(&trail, "Selected");
+    let mut others = ["One damaged log", "One newer log"].map(|title| app_task(&trail, title));
+    others.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    let key = selected["key"].as_str().unwrap();
+    let damaged = others[0]["id"].as_str().unwrap().parse().unwrap();
+    let newer = others[1]["id"].as_str().unwrap().parse().unwrap();
+    let author = selected["reporter"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    trail.ok(&["task", "show", key]);
+    append_records(
+        || trail.backend(),
+        &[set_field(
+            EntityType::Task,
+            damaged,
+            author,
+            "unlisted",
+            "x",
+            2,
+        )],
+    );
+    let nonce = Nonce::generate().unwrap();
+    let unknown = format!(
+        r#"{{"author":"{author}","entity":"{newer}","lamport":2,"nonce":"{nonce}","op":"teleport","payload":{{}},"source":"command","ts":1,"type":"task","v":1}}"#
+    );
+    append_unchecked_record(
+        || trail.backend(),
+        EntityType::Task,
+        newer,
+        unknown.as_bytes(),
+    );
+
+    // The cold reader decodes all task histories before validating their projections.
+    assert_eq!(
+        assert_same_git_error(&trail, key),
+        "Error: Trail data was written by a newer version of Trail\nHint: Update Trail.\n"
+    );
+}
+
+#[test]
+fn a_refreshed_show_leaves_an_unrelated_markdown_edit_pending() {
+    let (trail, _) = with_app();
+    let selected = app_task(&trail, "Selected");
+    let unrelated = app_task(&trail, "Unrelated");
+    let key = selected["key"].as_str().unwrap();
+    let other = unrelated["key"].as_str().unwrap();
+    trail.ok(&["task", "show", key]);
+    trail.ok(&["task", "update", key, "--title", "Changed"]);
+    let tip = trail.git(&["rev-parse", DATA]);
+    let file = trail.dir.join(format!(".trail/tasks/APP/{other}.md"));
+    let original = fs::read_to_string(&file).unwrap();
+    let edited = original.replace("title: Unrelated\n", "title: Unrelated with a hand edit\n");
+    assert_ne!(original, edited);
+    fs::write(&file, &edited).unwrap();
+
+    assert_eq!(trail.json(&["task", "show", key])["title"], "Changed");
+    assert_eq!(trail.git(&["rev-parse", DATA]), tip);
+    assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+
+    let shown = trail.json(&["task", "show", other]);
+    assert_eq!(shown["title"], "Unrelated with a hand edit");
+    let imported = trail.git(&["rev-parse", DATA]);
+    assert_ne!(imported, tip);
+    assert_eq!(trail.json(&["task", "show", other]), shown);
+    let history = trail.json(&["task", "history", other]);
+    assert_eq!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|op| op["source"] == "manual_edit")
+            .count(),
+        1
+    );
+    assert_eq!(trail.git(&["rev-parse", DATA]), imported);
+}
+
+fn with_app() -> (Trail, Value) {
+    let trail = Trail::initialized();
+    let project = trail.json(&["project", "create", "APP", "--name", "App"]);
+    (trail, project)
+}
+
+fn app_task(trail: &Trail, title: &str) -> Value {
+    trail.json(&["task", "create", "-p", "APP", "-t", title])
+}
+
+fn assert_same_git_error(trail: &Trail, key: &str) -> String {
+    let tip = trail.git(&["rev-parse", DATA]);
+    let cache = trail.dir.join(".git/trail/cache");
+    let index = cache.join("index");
+    let old = fs::read(&index).unwrap();
+    let warm = trail.run(&["task", "show", key]);
+    assert_eq!(warm.code, 1, "{}", warm.stdout);
+    assert_eq!(fs::read(index).unwrap(), old);
+    fs::remove_dir_all(cache).unwrap();
+    let cold = trail.run(&["task", "show", key]);
+    assert_eq!(cold.code, 1);
+    assert_eq!(cold.stdout, "");
+    assert_eq!(warm.stdout, "");
+    assert_eq!(warm.stderr, cold.stderr);
+    assert_eq!(trail.git(&["rev-parse", DATA]), tip);
+    cold.stderr
+}
+
 fn show_without_reopening(trail: &Trail, key: &str, untouched: &str) -> Value {
     let tip = trail.git(&["rev-parse", DATA]);
     let index = trail.dir.join(".git/trail/cache/index");
     let before = fs::metadata(&index).unwrap().ino();
     // The chunk can only stop this read if it reopens a log with the same Git ID.
-    let hidden = HiddenChunk::new(trail, untouched);
+    let hidden = HiddenObject::chunk(trail, untouched);
     let run = trail.run(&["-f", "json", "task", "show", key]);
     drop(hidden);
 

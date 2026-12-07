@@ -305,9 +305,8 @@ fn named<'a>(entries: &'a [Entry], name: &[u8]) -> Option<&'a Entry> {
 
 fn keeps_entries(before: &[Entry], after: &[Entry]) -> bool {
     before.iter().all(|entry| {
-        named(after, &entry.name).is_some_and(|current| {
-            current.mode == entry.mode && (entry.name != FILE_NAME || entry.id == current.id)
-        })
+        named(after, &entry.name)
+            .is_some_and(|current| entry.name != FILE_NAME || entry.id == current.id)
     })
 }
 
