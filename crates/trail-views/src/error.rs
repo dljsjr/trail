@@ -13,7 +13,7 @@ pub enum Error {
     Unnamed(EntityId),
     #[error("Couldn't find the key of project {0}")]
     UnnamedProject(EntityId),
-    #[error("Couldn't find the log of task {0}, which the local index had found")]
+    #[error("Couldn't find the history of task {0}, which Trail's local index had found")]
     MissingIndexedTask(EntityId),
 }
 

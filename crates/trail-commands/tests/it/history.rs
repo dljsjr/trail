@@ -250,6 +250,76 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
     assert_eq!(resolved.resolves, [conflict.id()]);
 }
 
+#[test]
+fn a_cached_record_preserves_body_conflicts_and_unset_field_sides() {
+    let repo = GixFixture::new();
+    let mut session = session(&repo);
+    let created = session
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            draft("A conflicted task"),
+            Default::default(),
+        )
+        .unwrap();
+    let id = created.id;
+    let task = created.key.parse().unwrap();
+    append(
+        &repo,
+        &created,
+        1,
+        Source::Command,
+        &[
+            (OpKind::SetBody, r#"{"body":"One\nline"}"#),
+            (OpKind::SetBody, r#"{"body":"Two \"quotes\""}"#),
+            (
+                OpKind::SetField,
+                r#"{"field":"legacy_keys","value":["OLD-1"]}"#,
+            ),
+            (OpKind::UnsetField, r#"{"field":"legacy_keys"}"#),
+            (
+                OpKind::SetField,
+                r#"{"field":"legacy_keys","value":["OLD-2"]}"#,
+            ),
+        ],
+    );
+    let history = session.task_history(&task).unwrap();
+    let [
+        create,
+        body_left,
+        body_right,
+        alias_base,
+        alias_left,
+        alias_right,
+    ] = &history[..]
+    else {
+        panic!("expected the create and both changes to each part: {history:?}");
+    };
+    let observations = [
+        (7, "body", create.id, [body_left.id, body_right.id]),
+        (8, "field:legacy_keys", alias_base.id, [alias_left.id, alias_right.id]),
+    ].map(|(time, part, base, mut parents)| {
+        parents.sort();
+        let [left, right] = parents;
+        merge_record(id, OpKind::Conflict, time, vec![], &format!(
+            r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{left}","{right}"],"targets":[{{"entity":"{id}","part":"{part}"}}]}}"#,
+        ))
+    });
+    append_records(|| repo.open(), &observations);
+    let store = Store::open(repo.open()).unwrap();
+    let view = trail_views::State::read(&store, session.schema())
+        .unwrap()
+        .view(session.schema())
+        .unwrap();
+    let expected = view.tasks.into_iter().find(|view| view.id == id).unwrap();
+    assert!(matches!(&expected.conflicts[..], [
+        trail_views::ConflictView::Field { values, .. }, trail_views::ConflictView::Body(_),
+    ] if values.sides.contains(&None)));
+    assert_eq!(session.task_show(&task).unwrap(), expected);
+
+    assert_eq!(session.task_show(&task).unwrap(), expected);
+}
+
 /// Appends changes through the store's writer, as a hand edit import does.
 fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: &[(OpKind, &str)]) {
     let store = Store::open(repo.open()).unwrap();

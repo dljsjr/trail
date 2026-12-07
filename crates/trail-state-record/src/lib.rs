@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
 use serde_json::value::RawValue;
 use trail_cache_file::{Text, Warning};
 use trail_id::{EntityId, OpId};
-use trail_jcs::{Value, canonical_text, canonicalize};
+use trail_jcs::{Value, canonical_text};
 use trail_log::{ConflictValues, ObservedConflict, Values};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Timestamp};
@@ -159,9 +159,9 @@ impl Image {
                 .conflicts
                 .into_iter()
                 .map(Conflict::into_observed)
-                .collect::<Option<_>>()?,
-            created_at: Some(self.created_at?.try_into().ok()?),
-            updated_at: Some(self.updated_at?.try_into().ok()?),
+                .collect(),
+            created_at: self.created_at.map(Timestamp::try_from).transpose().ok()?,
+            updated_at: self.updated_at.map(Timestamp::try_from).transpose().ok()?,
         })
     }
 }
@@ -181,12 +181,53 @@ enum Part {
     Field {
         name: Text<FieldName>,
         base: FieldValue,
-        sides: Vec<FieldValue>,
+        sides: Vec<Side<FieldValue>>,
     },
     Body {
         base: String,
-        sides: Vec<String>,
+        sides: Vec<Side<String>>,
     },
+}
+
+/// Keep the log's ordering keys instead of deriving them again on a cache hit.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Side<T> {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "trail_jcs::present"
+    )]
+    key: Option<OrderKey>,
+    value: T,
+}
+
+struct OrderKey(Vec<u8>);
+
+impl Serialize for OrderKey {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let text = std::str::from_utf8(&self.0).map_err(ser::Error::custom)?;
+        serializer.serialize_str(text)
+    }
+}
+
+impl<'de> Deserialize<'de> for OrderKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(|text| Self(text.into_bytes()))
+    }
+}
+
+impl<T> Side<T> {
+    fn new((key, value): (Option<Vec<u8>>, T)) -> Self {
+        Self {
+            key: key.map(OrderKey),
+            value,
+        }
+    }
+
+    fn into_pair(self) -> (Option<Vec<u8>>, T) {
+        (self.key.map(|key| key.0), self.value)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -214,11 +255,15 @@ impl From<ObservedConflict> for Conflict {
             ConflictValues::Field { name, values } => Part::Field {
                 name: Text(name),
                 base: values.base.into(),
-                sides: values.sides.into_values().map(FieldValue::from).collect(),
+                sides: values
+                    .sides
+                    .into_iter()
+                    .map(|(key, value)| Side::new((key, value.into())))
+                    .collect(),
             },
             ConflictValues::Body(values) => Part::Body {
                 base: values.base,
-                sides: values.sides.into_values().collect(),
+                sides: values.sides.into_iter().map(Side::new).collect(),
             },
         };
         Self {
@@ -231,7 +276,7 @@ impl From<ObservedConflict> for Conflict {
 }
 
 impl Conflict {
-    fn into_observed(self) -> Option<ObservedConflict> {
+    fn into_observed(self) -> ObservedConflict {
         let values = match self.values {
             Part::Field {
                 name: Text(name),
@@ -243,30 +288,21 @@ impl Conflict {
                     base: base.value.map(|value| value.0),
                     sides: sides
                         .into_iter()
-                        .map(|field| {
-                            let value = field.value.map(|value| value.0);
-                            let key = value.as_ref().map(canonicalize).transpose().ok()?;
-                            Some((key, value))
-                        })
-                        .collect::<Option<_>>()?,
+                        .map(Side::into_pair)
+                        .map(|(key, field)| (key, field.value.map(|value| value.0)))
+                        .collect(),
                 },
             },
             Part::Body { base, sides } => ConflictValues::Body(Values {
                 base,
-                sides: sides
-                    .into_iter()
-                    .map(|value| {
-                        let key = canonicalize(&Value::String(value.clone())).ok()?;
-                        Some((Some(key), value))
-                    })
-                    .collect::<Option<_>>()?,
+                sides: sides.into_iter().map(Side::into_pair).collect(),
             }),
         };
-        Some(ObservedConflict {
+        ObservedConflict {
             id: self.id.0,
             parents: self.parents.into_iter().map(|id| id.0).collect(),
             base_rank: (self.base_rank.0, self.base_rank.1.0),
             values,
-        })
+        }
     }
 }
