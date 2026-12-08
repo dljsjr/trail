@@ -16,6 +16,7 @@ mod stored_log;
 mod transaction;
 mod tree_edits;
 
+pub use added::HistoryReader;
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use snapshot::{Head, LogChange, LogLocation, Snapshot, StoredLog};
 pub use transaction::{Locked, NewOperation, NewOrigin, Receipt, Staging, Txn};

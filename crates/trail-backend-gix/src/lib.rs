@@ -1,6 +1,8 @@
 #[cfg(test)]
 #[allow(clippy::unreachable)]
 mod durability_tests;
+#[cfg(test)]
+mod history_tests;
 mod read_back;
 mod records;
 mod refs;
@@ -181,6 +183,22 @@ impl Git {
                 .replacements()
                 .next()
                 .is_some()
+    }
+
+    /// Reads history with a temporary cache for objects shared by nearby commits.
+    pub fn with_cached_history<T>(&self, read: impl FnOnce(&Self) -> T) -> T {
+        if self.has_replacements() {
+            return read(self);
+        }
+        let mut repo = self.repo.clone();
+        repo.object_cache_size(32 * 1024 * 1024);
+        read(&Self {
+            repo,
+            state_dir: self.state_dir.clone(),
+            durability: self.durability,
+            #[cfg(test)]
+            observe: None,
+        })
     }
 
     fn syncer(&self) -> Syncer<'_> {

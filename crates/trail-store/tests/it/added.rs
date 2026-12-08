@@ -70,22 +70,24 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
     let entity = created[0].entity();
     let (second, appended) = commit(&store, vec![(Some(entity), vec![body("a"), body("b")])]);
 
-    assert_eq!(store.parents(first).unwrap().len(), 1);
-    assert_eq!(store.parents(second).unwrap(), [first]);
-    assert_eq!(
-        sorted(store.added(None, first).unwrap()),
-        sorted(
-            created
-                .into_iter()
-                .map(|record| (TASKS, record.entity(), vec![record]))
-                .collect()
-        )
-    );
-    assert_eq!(
-        store.added(Some(first), second).unwrap(),
-        [(TASKS, entity, appended)]
-    );
-    assert_eq!(store.added(Some(second), second).unwrap(), []);
+    store.with_cached_history(|history| {
+        assert_eq!(history.parents(first).unwrap().len(), 1);
+        assert_eq!(history.parents(second).unwrap(), [first]);
+        assert_eq!(
+            sorted(history.added(None, first).unwrap()),
+            sorted(
+                created
+                    .into_iter()
+                    .map(|record| (TASKS, record.entity(), vec![record]))
+                    .collect()
+            )
+        );
+        assert_eq!(
+            history.added(Some(first), second).unwrap(),
+            [(TASKS, entity, appended)]
+        );
+        assert_eq!(history.added(Some(second), second).unwrap(), []);
+    });
 }
 
 #[test]
@@ -104,7 +106,9 @@ fn a_newer_record_stops_store_reads_and_appends_without_reporting_damage() {
 
     for error in [
         snapshot.log(TASKS, entity).unwrap_err(),
-        store.added(Some(before), tip).unwrap_err(),
+        store
+            .with_cached_history(|history| history.added(Some(before), tip))
+            .unwrap_err(),
         txn.append(TASKS, Some(entity), vec![body("new body")])
             .unwrap_err(),
     ] {
@@ -128,15 +132,17 @@ fn a_merge_adds_to_each_parent_what_the_other_one_brought() {
 
     let merge = merge_commit(|| repo.open(), left, &[]);
 
-    assert_eq!(store.parents(merge).unwrap(), [right, left]);
-    assert_eq!(
-        store.added(Some(right), merge).unwrap(),
-        [(TASKS, task, left_appended)]
-    );
-    assert_eq!(
-        store.added(Some(left), merge).unwrap(),
-        [(TASKS, task, right_appended)]
-    );
+    store.with_cached_history(|history| {
+        assert_eq!(history.parents(merge).unwrap(), [right, left]);
+        assert_eq!(
+            history.added(Some(right), merge).unwrap(),
+            [(TASKS, task, left_appended)]
+        );
+        assert_eq!(
+            history.added(Some(left), merge).unwrap(),
+            [(TASKS, task, right_appended)]
+        );
+    });
 }
 
 fn reset(repository: &Git, commit: GitId) {
@@ -172,7 +178,9 @@ fn a_commit_to_a_long_log_reads_only_the_history_parts_that_changed() {
     assert!(reopened.blob(unchanged).is_err());
     let store = Store::open(reopened).unwrap();
 
-    let added = store.added(Some(old), new).unwrap();
+    let added = store
+        .with_cached_history(|history| history.added(Some(old), new))
+        .unwrap();
 
     assert_eq!(added, [(TASKS, entity, appended)]);
 }

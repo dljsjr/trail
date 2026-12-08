@@ -296,7 +296,10 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     assert!(moved.0.is_empty());
 
     let receipt = commit(integrated, &mut moved);
-    assert_eq!(store.parents(receipt.new).unwrap(), [local, remote]);
+    assert_eq!(
+        backend.commit(receipt.new).unwrap().parents,
+        [local, remote]
+    );
     assert_eq!(store.tip().unwrap(), receipt.new);
     assert_eq!(moved.0, [(Some(local), receipt.new, None)]);
     let snapshot = store.snapshot().unwrap();
@@ -425,7 +428,10 @@ fn independent_histories_keep_both_sides_without_a_common_parent() {
     let integrated = lock.integrate(remote, &mut (), &mut ()).unwrap();
 
     let receipt = commit(integrated, &mut ());
-    assert_eq!(store.parents(receipt.new).unwrap(), [local, remote]);
+    assert_eq!(
+        backend.commit(receipt.new).unwrap().parents,
+        [local, remote]
+    );
     let snapshot = store.snapshot().unwrap();
     for task in [ours, theirs] {
         assert_eq!(

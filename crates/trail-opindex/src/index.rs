@@ -4,7 +4,7 @@ use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::OpId;
 use trail_object_id::ObjectId;
 use trail_op::Record;
-use trail_store::Store;
+use trail_store::{HistoryReader, Store};
 
 use crate::{
     Error, SaveError,
@@ -141,18 +141,22 @@ impl OpIndex {
         if let Some(position) = self.graph.position(tip) {
             return Ok(position);
         }
+        store.with_cached_history(|history| self.walk_missing(&history, tip))
+    }
+
+    fn walk_missing(&mut self, history: &HistoryReader<'_>, tip: ObjectId) -> Result<usize, Error> {
         // Each commit here waits for the one after it.
         let mut waiting = Vec::new();
-        let mut next = (tip, store.parents(tip)?);
+        let mut next = (tip, history.parents(tip)?);
         loop {
             match self.graph.positions(&next.1) {
                 Err(missing) => {
                     waiting.push(next);
-                    next = (missing, store.parents(missing)?);
+                    next = (missing, history.parents(missing)?);
                 }
                 Ok(positions) => {
                     let (commit, parents) = next;
-                    let position = self.record(store, commit, parents, positions)?;
+                    let position = self.record(history, commit, parents, positions)?;
                     let Some(child) = waiting.pop() else {
                         return Ok(position);
                     };
@@ -165,12 +169,12 @@ impl OpIndex {
     /// Adds `commit`, whose parents the graph holds, and what it introduced.
     fn record(
         &mut self,
-        store: &Store,
+        history: &HistoryReader<'_>,
         commit: ObjectId,
         parents: Vec<ObjectId>,
         positions: Vec<usize>,
     ) -> Result<usize, Error> {
-        let introduced = introduced(store, commit, &parents)?;
+        let introduced = introduced(history, commit, &parents)?;
         let position = self.graph.add(commit, positions);
         self.unsaved.push(Entry::Commit {
             id: commit,
@@ -185,10 +189,14 @@ impl OpIndex {
 }
 
 /// The operations that `commit` holds and none of its parents does.
-fn introduced(store: &Store, commit: ObjectId, parents: &[ObjectId]) -> Result<Vec<OpId>, Error> {
+fn introduced(
+    history: &HistoryReader<'_>,
+    commit: ObjectId,
+    parents: &[ObjectId],
+) -> Result<Vec<OpId>, Error> {
     let added = |parent| -> Result<Vec<OpId>, Error> {
         let mut ids = Vec::new();
-        for (ty, entity, records) in store.added(parent, commit)? {
+        for (ty, entity, records) in history.added(parent, commit)? {
             for record in records {
                 trail_log::check_record_location(ty, entity, &record).map_err(|source| {
                     Error::Location {
