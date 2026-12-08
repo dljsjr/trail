@@ -69,35 +69,40 @@ pub(crate) enum CheckedValue {
 impl Form {
     pub(crate) fn check(self, schema: &Schema, value: &Value) -> Option<CheckedValue> {
         let text = value.as_str();
-        let valid = match self {
-            Self::Title => text.is_some_and(|text| text.parse::<Title>().is_ok()),
-            Self::Line => text.is_some_and(|text| text.parse::<OneLine>().is_ok()),
-            Self::ProjectKey => text.is_some_and(|text| text.parse::<ProjectKey>().is_ok()),
+        let plain = |valid: bool| valid.then_some(CheckedValue::Plain);
+        match self {
+            Self::Title => plain(text.is_some_and(|text| text.parse::<Title>().is_ok())),
+            Self::Line => plain(text.is_some_and(|text| text.parse::<OneLine>().is_ok())),
+            Self::ProjectKey => plain(text.is_some_and(|text| text.parse::<ProjectKey>().is_ok())),
             Self::IdentityId | Self::ReporterId => {
                 let id = text?.parse().ok()?;
-                return if id != UNASSIGNED {
-                    Some(CheckedValue::IdentityReference(id))
-                } else if self == Self::IdentityId {
-                    Some(CheckedValue::Plain)
+                if self == Self::ReporterId && !can_report_task(id) {
+                    return None;
+                }
+                Some(if id == UNASSIGNED {
+                    CheckedValue::Plain
                 } else {
-                    None
-                };
+                    CheckedValue::IdentityReference(id)
+                })
             }
-            Self::StringSet => stored_strings(value).is_some(),
-            Self::TaskStatus => text
-                .and_then(|word| schema.stored_task_status(word))
-                .is_some(),
-            Self::TaskPriority => text
-                .and_then(|word| schema.stored_task_priority(word))
-                .is_some(),
-            Self::TaskResolution => text
-                .and_then(|word| schema.stored_task_resolution(word))
-                .is_some(),
-            Self::ProjectStatus => text
-                .and_then(|word| schema.stored_project_status(word))
-                .is_some(),
-        };
-        valid.then_some(CheckedValue::Plain)
+            Self::StringSet => plain(stored_strings(value).is_some()),
+            Self::TaskStatus => plain(
+                text.and_then(|word| schema.stored_task_status(word))
+                    .is_some(),
+            ),
+            Self::TaskPriority => plain(
+                text.and_then(|word| schema.stored_task_priority(word))
+                    .is_some(),
+            ),
+            Self::TaskResolution => plain(
+                text.and_then(|word| schema.stored_task_resolution(word))
+                    .is_some(),
+            ),
+            Self::ProjectStatus => plain(
+                text.and_then(|word| schema.stored_project_status(word))
+                    .is_some(),
+            ),
+        }
     }
 }
 
