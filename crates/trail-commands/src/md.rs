@@ -50,6 +50,11 @@ impl MdDraft {
 }
 
 impl<C: IdentityConfig, R> Session<C, R> {
+    pub fn md_tasks(&self) -> Result<Vec<TaskView>, Error> {
+        let state = State::read(&self.store, &self.schema)?;
+        Ok(state.view(&self.schema)?.tasks)
+    }
+
     pub fn md_show(&self, task: &TaskRef) -> Result<String, Error> {
         Ok(self.md_draft(task)?.document.text)
     }

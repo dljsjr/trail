@@ -32,10 +32,17 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         editor: Option<PathBuf>,
     },
+    /// Export all tasks as Markdown in a new directory
+    Export {
+        /// New destination directory
+        destination: PathBuf,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(transparent)]
+    Export(#[from] trail_files::ExportError),
     #[error("Couldn't create the Markdown draft")]
     Create(#[source] io::Error),
     #[error(transparent)]
@@ -82,6 +89,12 @@ pub fn run(
     match command {
         Command::Show { task } => Ok(Output::Raw(session.md_show(&task)?)),
         Command::Edit { task, editor } => edit(&mut session, directory, task, editor),
+        Command::Export { destination } => {
+            let tasks = session.md_tasks()?;
+            trail_files::export_tasks(&directory.join(destination), &tasks)
+                .map_err(Error::Export)?;
+            Ok(Output::Silent)
+        }
     }
 }
 
