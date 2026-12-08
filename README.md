@@ -8,7 +8,7 @@
 
 # Trail
 
-Trail is a task tracker that lives in your Git repository, for anyone who works in one: alone, with a team, or alongside coding agents. You work on tasks with the `trail` command or by editing their Markdown files, and both change the same data.
+Trail is a task tracker that lives in your Git repository, for anyone who works in one: alone, with a team, or alongside coding agents. You can change a task with a command or open it as Markdown in your editor. Both work on the same Git data.
 
 This repository's home is at <https://git.dougstephen.dev/trail/trail>; other hosts like GitHub are read-only mirrors.
 
@@ -18,7 +18,7 @@ Tasks belong next to the code they describe: versioned with the project, there w
 
 Trail keeps its data in a Git ref of its own, `refs/trail/data`, so tasks never show up in your commits or your diffs. The idea comes from tools such as [git-bug](https://github.com/git-bug/git-bug), [git-appraise](https://github.com/google/git-appraise), and [git-pad](https://github.com/kwhkim/git-pad), which keep issues and reviews in custom refs. Task ids are random, so clones and forks create tasks without colliding. `trail sync` merges their changes, and when two edits change the same value, both survive as a visible conflict rather than one silently replacing the other.
 
-The task files are the part I care about most, and the reason is Emacs. Magit turns Git into buffers that you read and edit: a status buffer, a commit message, a rebase list that you rearrange and save. Trail's task files work the same way. Change a status, rewrite a title, or resolve a conflict in your editor, and the next `trail` command records the edit. The task files are to `trail` what Magit is to `git`: a text interface over the same data that the command line works on. Plain text is also the easiest thing for a coding agent to read, but Trail doesn't need an agent to be useful; I use it without one in some of my projects.
+I wanted an editor interface for the same reason I use Magit. A buffer can act on Git without being the source of truth. `trail md edit` opens a draft where you can change a status, rewrite a title, or resolve a conflict. Trail records the edit when the editor closes. You can also use the command line for every ordinary change; no editor or agent is required.
 
 On top of that sit the work-management rules a project needs: statuses with a review step, bugs and subtasks, blockers, and resolutions.
 
@@ -36,7 +36,7 @@ Updated:    2026-12-04T20:49:39.925Z
 $ git status --short
 ```
 
-The task files are ignored and the data sits in its own ref, so `git status` has nothing to report.
+The task data sits in its own ref, so `git status` has nothing to report.
 
 ## Before you start
 
@@ -71,14 +71,16 @@ APP-hwec  BUG  NOT STARTED  HIGH  Import crashes on empty files
 
 Trail creates your identity from your Git `user.name` and `user.email` on your first write. It records your changes under that identity. `UNASSIGNED` means nobody owns the task.
 
-Text output uses the same labels as task files. If the name is unambiguous, Trail shows it alone. Otherwise, Trail adds a short ID prefix or shows the full ID. JSON output always includes the full ID.
+Text and Markdown output use the same identity labels. If the name is unambiguous, Trail shows it alone. Otherwise, Trail adds a short ID prefix or shows the full ID. JSON output always includes the full ID.
 
-Find tasks with `trail task list -q 'empty files'`. Trail searches the current task text and the fields at the top of each task file. It ranks matches by relevance. To match a pattern instead, use a regular expression: `trail task list -q 'empty|blank' --regex`.
+Find tasks with `trail task list -q 'empty files'`. Trail searches the current task text and the fields in each task's Markdown. It ranks matches by relevance. To match a pattern instead, use a regular expression: `trail task list -q 'empty|blank' --regex`.
 
-Trail writes every task as a file under `.trail/tasks/`. A `.gitignore` in that directory keeps the files out of Git and jj. To search the files with ripgrep, run `rg --no-ignore 'empty files' .trail/tasks/`.
+### Read and edit Markdown
+
+`trail md show` prints a task as Markdown without creating a file.
 
 ```text
-$ cat .trail/tasks/APP/APP-hwec.md
+$ trail md show APP-hwec
 ---
 title: Import crashes on empty files
 project: APP
@@ -92,7 +94,7 @@ updated_at: 2026-12-04T20:49:39.925Z
 ---
 ```
 
-A task's description is the file's body, below the frontmatter. You can edit the file instead of running a command. Change `status: NOT STARTED` to `status: IN PROGRESS`, and the next Trail command imports the edit and records who made it:
+Run `trail md edit APP-hwec` to open that document in your editor. Trail uses `VISUAL` or `EDITOR`, unless you pass an executable with `--editor`. If your editor normally returns immediately, set its wait option before running the command. The YAML between the `---` lines holds the fields. Change the status, save the draft, and close the editor to record the edit:
 
 ```text
 $ trail task list
@@ -103,7 +105,9 @@ $ trail task history APP-hwec
   status: IN PROGRESS
 ```
 
-If Trail can't import an edit, for example a status that doesn't exist, the command fails and says why, saves your edited file under `.trail/tasks/.rejected/`, and writes the task file again from the stored data.
+If Trail refuses the edit, it reports why and gives you the draft's path. It leaves files from the old `.trail/tasks/` mirror alone.
+
+For file-based search, export a snapshot to a new directory with `trail md export /tmp/app-tasks`, then run `rg 'empty files' /tmp/app-tasks`. Trail does not read changes from the export. If writing the export fails, it can leave an incomplete directory. Use a new directory when you retry.
 
 ## Common jobs
 
@@ -126,7 +130,7 @@ Conflicts:
     Side 2: MEDIUM
 ```
 
-The task file shows the same conflict as a block of diff3 markers. Replace the block with the value you want, or run `trail task update APP-hwec --priority LOW`, and the conflict closes.
+`trail md show` shows the same conflict as a block of diff3 markers. Open it with `trail md edit` to resolve it in your editor. Replace the block with the value you want, or run `trail task update APP-hwec --priority LOW`, and the conflict closes.
 
 ### Work through a task
 
@@ -134,7 +138,7 @@ The task file shows the same conflict as a block of diff3 markers. Replace the b
 
 To make `APP-hwec` wait for another task, run `trail task update APP-hwec --blocked-by APP-k3x9`, replacing `APP-k3x9` with the blocker's key. Each relation option replaces its own list. Use `--blocked-by ''` to clear the blockers without changing dependencies or related tasks.
 
-An open blocker prevents review and completion as `DONE`. It does not prevent closing a task as `WONTFIX`. An open subtask prevents either kind of completion. These checks also apply when you edit the task files.
+An open blocker prevents review and completion as `DONE`. It does not prevent closing a task as `WONTFIX`. An open subtask prevents either kind of completion. These checks also apply when you edit a task with `trail md edit`.
 
 ### Read tasks from a script
 
@@ -150,7 +154,7 @@ Two clones can each make a valid change that breaks a rule when combined. For ex
 
 - Tasks cannot move between projects, and projects cannot be renamed.
 - Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
-- There is no web or terminal board. The task files and `-f json` are the interfaces.
+- There is no web or terminal board. Use `trail md` for Markdown and `-f json` for structured output.
 
 If you want different trade-offs: [git-bug](https://github.com/git-bug/git-bug) keeps its data in Git refs and merges without conflicts, but it has no files to edit and no subtasks, blockers, or review step. [Backlog.md](https://github.com/MrLesk/Backlog.md) keeps tasks as files in your code branches. [Beads](https://github.com/steveyegge/beads) is built for coding agents and stores its data in Dolt rather than Git; Trail aims to be a conventional tool instead: one binary, plain Git, no services, and as useful to a person working alone as to an agent.
 

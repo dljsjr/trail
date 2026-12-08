@@ -49,6 +49,11 @@ fn legacy_snapshot_import_preserves_old_keys_and_data() {
     assert_script_passes("import-legacy");
 }
 
+#[test]
+fn task_markdown_is_explicit_and_keeps_unapplied_drafts() {
+    assert_script_passes("explicit-markdown");
+}
+
 fn assert_script_passes(name: &str) {
     let fixture = Fixture::new();
     for tool in ["git", "jj", "jq"] {
