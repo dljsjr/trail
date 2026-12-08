@@ -32,7 +32,7 @@ mod write;
 
 pub use diagnostics::Diagnostics;
 pub use import_legacy::{ImportError, ImportMode, ImportReport, ImportTaskFiles};
-pub use md::{FileRefusal, MdDraft};
+pub use md::{ExportDocument, FileRefusal, MdDraft};
 pub use relations::TaskRelations;
 pub use rules::RuleRefusal;
 pub use search::Query;

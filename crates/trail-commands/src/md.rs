@@ -49,10 +49,35 @@ impl MdDraft {
     }
 }
 
+pub struct ExportDocument {
+    filename: String,
+    text: String,
+}
+
+impl ExportDocument {
+    pub fn filename(&self) -> &str {
+        &self.filename
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 impl<C: IdentityConfig, R> Session<C, R> {
-    pub fn md_tasks(&self) -> Result<Vec<TaskView>, Error> {
+    pub fn md_documents(&self) -> Result<Vec<ExportDocument>, Error> {
         let state = State::read(&self.store, &self.schema)?;
-        Ok(state.view(&self.schema)?.tasks)
+        state
+            .view(&self.schema)?
+            .tasks
+            .into_iter()
+            .map(|task| {
+                Ok(ExportDocument {
+                    filename: format!("{}.md", task.key),
+                    text: task_markdown(&task)?,
+                })
+            })
+            .collect()
     }
 
     pub fn md_show(&self, task: &TaskRef) -> Result<String, Error> {
