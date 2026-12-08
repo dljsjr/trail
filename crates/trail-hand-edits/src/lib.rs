@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use trail_file_format::{BlockPart, ParsedFile, ParsedKind, Placement, TaskReference};
+use trail_file_format::{BlockPart, ParsedFile, TaskReference};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, Unresolved};
 use trail_jcs::Value;
@@ -15,8 +15,6 @@ pub enum EditRefusal {
     Timestamp(&'static str),
     #[error("Moving a task by editing its project, kind, or parent isn't supported yet")]
     Placement,
-    #[error("Renaming a project in its file isn't supported yet")]
-    ProjectKey,
     #[error("A conflict block was added or edited without removing its markers")]
     ConflictBlock,
     #[error(transparent)]
@@ -39,12 +37,6 @@ pub enum EditRefusal {
         field: FieldName,
         #[source]
         source: trail_task::FieldValueError,
-    },
-    #[error("Couldn't use the value of field `{field}`")]
-    ProjectField {
-        field: FieldName,
-        #[source]
-        source: trail_project::FieldValueError,
     },
     #[error(transparent)]
     Resolution(#[from] trail_task::Error),
@@ -104,27 +96,14 @@ pub fn compare(
     Ok(edits)
 }
 
-/// Refuses an edit of what no change can set: a task's placement, a project's
-/// key, and the two times.
+/// Refuses edits to placement and the two derived dates.
 fn refuse_fixed_changes(
     edited: &ParsedFile,
     written: [&Written<'_>; 2],
 ) -> Result<(), EditRefusal> {
-    match &edited.kind {
-        ParsedKind::Task { .. } => {
-            let shown = written.map(|written| Shown::Plain(placement(&written.file)));
-            if is_edit(&placement(edited), shown) {
-                return Err(EditRefusal::Placement);
-            }
-        }
-        ParsedKind::Project => {
-            let part = BlockPart::Field(fields::KEY);
-            let shown = written
-                .map(|written| at(&written.file, &part, written.file.fields.get(&fields::KEY)));
-            if !has_part(edited, &part) && is_edit(&edited.fields.get(&fields::KEY), shown) {
-                return Err(EditRefusal::ProjectKey);
-            }
-        }
+    let shown = written.map(|written| Shown::Plain(&written.file.placement));
+    if is_edit(&&edited.placement, shown) {
+        return Err(EditRefusal::Placement);
     }
     check_time("created_at", edited, written, |file| {
         file.created_at.as_ref()
@@ -188,27 +167,12 @@ fn field_edit(
     if !is_edit(&value, shown()) {
         return Ok(None);
     }
-    let (ty, value) = match &edited.kind {
-        ParsedKind::Task { .. } => (
-            EntityType::Task,
-            trail_task::read_field(&field, value, schema).map_err(|source| {
-                EditRefusal::TaskField {
-                    field: field.clone(),
-                    source,
-                }
-            })?,
-        ),
-        ParsedKind::Project => (
-            EntityType::Project,
-            trail_project::read_field(&field, value, schema).map_err(|source| {
-                EditRefusal::ProjectField {
-                    field: field.clone(),
-                    source,
-                }
-            })?,
-        ),
-    };
-    let value = if fields::is_identity_reference(ty, &field) {
+    let value =
+        trail_task::read_field(&field, value, schema).map_err(|source| EditRefusal::TaskField {
+            field: field.clone(),
+            source,
+        })?;
+    let value = if fields::is_identity_reference(EntityType::Task, &field) {
         // Each file names identities as its own state does.
         let [base, _] = written;
         let id = identity_id(label(&field, value.as_ref())?, base.identities)?;
@@ -327,21 +291,11 @@ fn replaced_blocks<'a>(
     Ok(replaced)
 }
 
-fn placement(file: &ParsedFile) -> Option<&Placement> {
-    match &file.kind {
-        ParsedKind::Task { placement, .. } => Some(placement),
-        ParsedKind::Project => None,
-    }
-}
-
 fn relations<'k, const N: usize>(
     file: &ParsedFile,
     keys: [&DisplayKeys<'k>; N],
 ) -> Result<BTreeSet<Relation>, EditRefusal> {
-    let ParsedKind::Task { relations, .. } = &file.kind else {
-        return Ok(BTreeSet::new());
-    };
-    relations
+    file.relations
         .iter()
         .flat_map(|(relation, peers)| peers.iter().map(move |peer| (relation, peer)))
         .map(|(relation, peer)| {

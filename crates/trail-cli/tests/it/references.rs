@@ -125,7 +125,9 @@ fn a_bad_remote_reference_leaves_adoption_fast_forward_and_merge_unchanged() {
             ])
         };
         let before = refs();
-        let file_before = std::fs::read(&task_file).ok();
+        let file_before = b"An old task file";
+        std::fs::create_dir_all(task_file.parent().unwrap()).unwrap();
+        std::fs::write(&task_file, file_before).unwrap();
         append_records(
             || seed.backend(),
             &[task.set_identity(fields::ASSIGNEE, missing(), 2)],
@@ -135,7 +137,11 @@ fn a_bad_remote_reference_leaves_adoption_fast_forward_and_merge_unchanged() {
         assert_damage(local.run(&["sync", "--push"]), task.id, missing());
 
         assert_eq!(refs(), before, "{scenario}");
-        assert_eq!(std::fs::read(&task_file).ok(), file_before, "{scenario}");
+        assert_eq!(
+            std::fs::read(&task_file).unwrap(),
+            file_before,
+            "{scenario}"
+        );
     }
 }
 

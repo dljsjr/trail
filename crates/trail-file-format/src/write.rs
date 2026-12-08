@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_jcs::Value;
-use trail_op::{EntityType, Timestamp};
+use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
 
 use crate::{
@@ -33,17 +33,16 @@ pub struct TaskFile {
 
 impl TaskFile {
     pub fn write(&self) -> Result<String, Error> {
-        let ty = EntityType::Task;
-        let mut lines: Vec<_> = field_lines(&self.fields, ty).collect();
+        let mut lines: Vec<_> = field_lines(&self.fields).collect();
         lines.extend(
             placement_fields(&self.project, &self.kind, self.parent.as_deref()).map(
                 |(key, text)| {
                     let value = Written::Value(Value::String(text.to_owned()));
-                    (Slot::of(key, ty), key, value)
+                    (Slot::of(key), key, value)
                 },
             ),
         );
-        lines.extend(times(self.created_at, self.updated_at, ty));
+        lines.extend(times(self.created_at, self.updated_at));
         lines.extend(
             self.relations
                 .iter()
@@ -53,25 +52,7 @@ impl TaskFile {
                     (Slot::Relation(key), key, Written::List(peers.clone()))
                 }),
         );
-        write_file(lines, &self.body, &self.conflicts, &self.rule_notes, ty)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ProjectFile {
-    pub fields: Vec<(FieldName, Value)>,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-    pub body: String,
-    pub conflicts: Vec<ConflictBlock>,
-}
-
-impl ProjectFile {
-    pub fn write(&self) -> Result<String, Error> {
-        let ty = EntityType::Project;
-        let mut lines: Vec<_> = field_lines(&self.fields, ty).collect();
-        lines.extend(times(self.created_at, self.updated_at, ty));
-        write_file(lines, &self.body, &self.conflicts, &[], ty)
+        write_file(lines, &self.body, &self.conflicts, &self.rule_notes)
     }
 }
 
@@ -106,17 +87,17 @@ enum Written {
 
 type Keyed<'a> = (Slot<'a>, &'a str, Written);
 
-fn field_lines(fields: &[(FieldName, Value)], ty: EntityType) -> impl Iterator<Item = Keyed<'_>> {
-    fields.iter().map(move |(name, value)| {
+fn field_lines(fields: &[(FieldName, Value)]) -> impl Iterator<Item = Keyed<'_>> {
+    fields.iter().map(|(name, value)| {
         let key = name.as_str();
-        (Slot::of(key, ty), key, Written::Value(value.clone()))
+        (Slot::of(key), key, Written::Value(value.clone()))
     })
 }
 
-fn times<'a>(created_at: Timestamp, updated_at: Timestamp, ty: EntityType) -> [Keyed<'a>; 2] {
+fn times<'a>(created_at: Timestamp, updated_at: Timestamp) -> [Keyed<'a>; 2] {
     [("created_at", created_at), ("updated_at", updated_at)].map(|(key, instant)| {
         let value = Written::Value(Value::String(instant.to_string()));
-        (Slot::of(key, ty), key, value)
+        (Slot::of(key), key, value)
     })
 }
 
@@ -130,7 +111,6 @@ fn write_file(
     body: &str,
     conflicts: &[ConflictBlock],
     rule_notes: &[String],
-    ty: EntityType,
 ) -> Result<String, Error> {
     let mut items = BTreeMap::new();
     for (slot, key, value) in lines {
@@ -149,7 +129,7 @@ fn write_file(
                 continue;
             }
         };
-        let old = items.insert(Slot::of(key, ty), Item::Block(block));
+        let old = items.insert(Slot::of(key), Item::Block(block));
         if matches!(old, Some(Item::Block(_))) {
             return Err(Error::DuplicateKey(key.to_owned()));
         }

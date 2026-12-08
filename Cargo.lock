@@ -1888,7 +1888,6 @@ version = "0.0.0"
 dependencies = [
  "trail-backend-gix",
  "trail-commands-git",
- "trail-files",
  "trail-fsync",
  "trail-git-config",
  "trail-id",
@@ -1934,7 +1933,6 @@ dependencies = [
  "trail-commands-git",
  "trail-editor",
  "trail-file-format",
- "trail-file-manifest",
  "trail-files",
  "trail-fsync",
  "trail-gc-guard",
@@ -2109,47 +2107,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-file-manifest"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "trail-atomic-write",
- "trail-id",
- "trail-object-id",
- "trail-recovery",
-]
-
-[[package]]
 name = "trail-files"
 version = "0.0.0"
 dependencies = [
- "tempfile",
  "thiserror",
- "trail-atomic-write",
- "trail-backend-gix",
  "trail-commands",
- "trail-commands-git",
- "trail-file-format",
- "trail-file-manifest",
- "trail-fsync",
- "trail-id",
- "trail-jcs",
- "trail-keys",
- "trail-object-id",
- "trail-op",
- "trail-payload",
- "trail-project",
- "trail-recovery",
- "trail-repository",
- "trail-schema",
- "trail-store",
- "trail-task",
- "trail-testkit",
- "trail-views",
 ]
 
 [[package]]
@@ -2200,7 +2162,6 @@ dependencies = [
  "trail-one-line",
  "trail-op",
  "trail-payload",
- "trail-project",
  "trail-schema",
  "trail-task",
 ]
@@ -2460,11 +2421,9 @@ dependencies = [
 name = "trail-project"
 version = "0.0.0"
 dependencies = [
- "thiserror",
  "trail-jcs",
  "trail-keys",
  "trail-one-line",
- "trail-op",
  "trail-payload",
  "trail-schema",
 ]

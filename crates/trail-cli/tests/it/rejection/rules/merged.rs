@@ -1,6 +1,6 @@
-use crate::Trail;
+use crate::{Trail, task_files::edit_to};
 
-use super::{add_link, close_in_file, new_child, replace, repository, task_file};
+use super::{new_child, repository};
 
 fn join_origin(local: &Trail) -> Trail {
     let remote = local.fixture.bare_repo("origin");
@@ -103,7 +103,13 @@ fn a_merged_parent_violation_allows_repairs_but_not_a_second_open_child() {
     );
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
 
-    close_in_file(&task_file(&trail, &child), "WONTFIX");
+    let original = trail.ok(&["md", "show", &child]);
+    let edited = original.replace(
+        "status: NOT STARTED",
+        "status: COMPLETE\nresolution: WONTFIX",
+    );
+    let repair = edit_to(&trail, &child, &edited);
+    assert_eq!(repair.code, 0, "{}", repair.stderr);
     assert_eq!(trail.json(&["task", "show", &child])["status"], "COMPLETE");
 }
 
@@ -159,7 +165,7 @@ fn a_link_only_edit_cant_add_a_second_open_blocker_to_a_merged_violation() {
     let extra = key(&trail, &extra_id);
     let peer = join_origin(&trail);
     trail.ok(&["task", "update", &task, "--status", "NEEDS REVIEW"]);
-    add_link(&task_file(&peer, &task), "blocked_by", &blocker);
+    peer.ok(&["task", "update", &task, "--blocked-by", &blocker]);
     peer.ok(&["sync", "--push"]);
     trail.ok(&["sync"]);
     let shown = trail.json(&["task", "show", &task]);
@@ -167,14 +173,13 @@ fn a_link_only_edit_cant_add_a_second_open_blocker_to_a_merged_violation() {
     assert_eq!(shown["blocked_by"], serde_json::json!([blocker]));
     trail.ok(&["task", "update", &task, "--priority", "HIGH"]);
     let before = trail.json(&["task", "history", &task]);
-    let path = task_file(&trail, &task);
-    replace(
-        &path,
+    let original = trail.ok(&["md", "show", &task]);
+    let edited = original.replace(
         &format!("blocked_by:\n  - {blocker}\n"),
         &format!("blocked_by:\n  - {blocker}\n  - {extra}\n"),
     );
 
-    let refused = trail.run(&["task", "show", &task]);
+    let refused = edit_to(&trail, &task, &edited);
 
     assert_eq!(refused.code, 1, "{}", refused.stderr);
     assert!(
@@ -266,11 +271,9 @@ fn a_new_cyclic_edge_is_refused_even_between_tasks_already_in_a_cycle() {
     let middle = key(&trail, &middle_id);
     let end = key(&trail, &end_id);
     let peer = join_origin(&trail);
-    let path = task_file(&trail, &start);
-    add_link(&path, "depends_on", &middle);
-    add_link(&task_file(&trail, &middle), "depends_on", &end);
-    trail.ok(&["task", "list"]);
-    add_link(&task_file(&peer, &end), "depends_on", &start);
+    trail.ok(&["task", "update", &start, "--depends-on", &middle]);
+    trail.ok(&["task", "update", &middle, "--depends-on", &end]);
+    peer.ok(&["task", "update", &end, "--depends-on", &start]);
     peer.ok(&["sync", "--push"]);
     trail.ok(&["sync"]);
     assert_eq!(
@@ -278,13 +281,13 @@ fn a_new_cyclic_edge_is_refused_even_between_tasks_already_in_a_cycle() {
         serde_json::json!([start])
     );
     let before = trail.git(&["rev-parse", "refs/trail/data"]);
-    replace(
-        &path,
+    let original = trail.ok(&["md", "show", &start]);
+    let edited = original.replace(
         &format!("depends_on:\n  - {middle}\n"),
         &format!("depends_on:\n  - {middle}\n  - {end}\n"),
     );
 
-    let refused = trail.run(&["task", "show", &start]);
+    let refused = edit_to(&trail, &start, &edited);
 
     assert_eq!(refused.code, 1, "{}", refused.stderr);
     assert!(
@@ -295,7 +298,9 @@ fn a_new_cyclic_edge_is_refused_even_between_tasks_already_in_a_cycle() {
         refused.stderr
     );
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
-    replace(&path, &format!("depends_on:\n  - {middle}\n"), "");
+    let edited = original.replace(&format!("depends_on:\n  - {middle}\n"), "");
+    let repair = edit_to(&trail, &start, &edited);
+    assert_eq!(repair.code, 0, "{}", repair.stderr);
     assert_eq!(
         trail.json(&["task", "show", &start])["depends_on"],
         serde_json::json!([])

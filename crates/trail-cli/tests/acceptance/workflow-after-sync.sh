@@ -39,7 +39,7 @@ history() {
 }
 
 frontmatter_comments() {
-  awk '/^---$/ && ++delimiters == 2 { exit } delimiters == 1 && /^#/' "$1"
+  awk '/^---$/ && ++delimiters == 2 { exit } delimiters == 1 && /^#/'
 }
 
 git init -q --bare --initial-branch=main "$work/remote.git"
@@ -109,7 +109,7 @@ check_conflict() {
   printf '%s\n' "$json" | jq -e --arg parent "$parent" --arg child "$child" \
     '.rule_conflicts == [{kind: "open_subtask", parent: $parent, subtask: $child}] and .conflicts == []' >/dev/null ||
     fail "Wrong workflow diagnostic for $key in $checkout JSON: $json"
-  comments=$(frontmatter_comments "$work/$checkout/.trail/tasks/APP/$key.md")
+  comments=$(t "$checkout" md show "$entity" | frontmatter_comments)
   printf '%s\n' "$comments" | grep -Fq "$diagnostic" || fail "Missing workflow diagnostic for $key in $checkout file"
 }
 
@@ -123,25 +123,29 @@ check_conflict c "$parent_id" "$parent"
 check_conflict c "$child_id" "$child"
 [ "$(tip c)" = "$merged_tip" ] || fail "Showing diagnostics moved Trail data in C"
 
-# Leave the generated comment in the edited bytes; only the changed fields can fix the rule.
-child_file="$work/c/.trail/tasks/APP/$child.md"
+# The editor changes fields and leaves the generated comment alone.
+cat >"$work/repair" <<'EOF'
+#!/usr/bin/env sh
+set -eu
 awk '
   /^---$/ { delimiters++ }
   delimiters == 1 && /^status: NOT STARTED$/ { print "status: COMPLETE\nresolution: DONE"; changed++; next }
   { print }
   END { if (changed != 1) exit 1 }
-' "$child_file" >"$work/edited.md" || fail "No open status to edit in $child's frontmatter"
-mv "$work/edited.md" "$child_file"
+' "$1" >"$1.new"
+mv "$1.new" "$1"
+EOF
+chmod +x "$work/repair"
+t c md edit "$child_id" --editor "$work/repair"
 
-# Show the parent before issuing any command that names the edited child.
 repaired=$(t c task show "$parent_id")
 repaired_tip=$(tip c)
-[ "$repaired_tip" != "$merged_tip" ] || fail "Showing $parent did not import the repair to $child"
+[ "$repaired_tip" != "$merged_tip" ] || fail "Editing $child did not record the repair"
 if printf '%s\n' "$repaired" | grep -qxF 'Rule conflicts:'; then
   fail "Showing $parent still reports a workflow diagnostic after the repair"
 fi
 for key in "$parent" "$child"; do
-  comments=$(frontmatter_comments "$work/c/.trail/tasks/APP/$key.md")
+  comments=$(t c md show "$key" | frontmatter_comments)
   if printf '%s\n' "$comments" | grep -Fq "$diagnostic"; then
     fail "The repair left a stale workflow diagnostic in the file for $key"
   fi

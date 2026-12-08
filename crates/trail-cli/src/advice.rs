@@ -36,10 +36,8 @@ pub fn advice(error: &Error) -> Option<Advice> {
     }
 }
 
-/// The advice for why an edit to a task file can't be imported.
-pub fn rejection_advice(reason: &FileRefusal) -> Option<String> {
+fn draft_advice(reason: &FileRefusal) -> Option<String> {
     match reason {
-        FileRefusal::Rule(error) => Some(error.repair()),
         FileRefusal::Edit(EditRefusal::AmbiguousIdentity { candidates, .. }) => {
             Some(identity_candidate_hint(candidates))
         }
@@ -139,12 +137,6 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         trail_commands::Error::Import(ImportError::Nonempty) => {
             hint("Choose a destination that has no Trail data besides its initialization.")
         }
-        trail_commands::Error::Import(ImportError::Occupied(_)) => hint(
-            "Keep the existing files in a separate checkout or move them aside before retrying.",
-        ),
-        trail_commands::Error::Import(ImportError::FilesAfterPublish(_)) => {
-            hint("Resolve the problem with the task files before running another Trail command.")
-        }
         trail_commands::Error::ProjectNotFound(_) => {
             hint("Run `trail project list` to see the projects.")
         }
@@ -172,7 +164,7 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         }
         trail_commands::Error::Task(error) => task(error),
         trail_commands::Error::Rule(error) => hint(error.repair()),
-        trail_commands::Error::DraftRefused(reason) => rejection_advice(reason).map(Advice::Hint),
+        trail_commands::Error::DraftRefused(reason) => draft_advice(reason).map(Advice::Hint),
         _ => None,
     }
 }

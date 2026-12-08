@@ -6,11 +6,10 @@ use trail_testkit::GixFixture;
 
 use crate::{CloneConfig, project};
 
-fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
+fn session(repo: &GixFixture) -> Session<CloneConfig> {
     let mut session = Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),
@@ -199,7 +198,6 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
     let mut first = Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),
@@ -211,13 +209,7 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
         .task_create(&app, None, draft("First"), Default::default())
         .unwrap();
     let store = trail_store::Store::open(repo.open()).unwrap();
-    let mut second = Session::open(
-        store,
-        CloneConfig::default(),
-        (),
-        Rc::new(()),
-        crate::schema(),
-    );
+    let mut second = Session::open(store, CloneConfig::default(), Rc::new(()), crate::schema());
     let by_second = second
         .task_create(&app, None, draft("Second"), Default::default())
         .unwrap();

@@ -54,37 +54,76 @@ fn sync_fetches_from_a_named_remote_then_trail_fetch_then_origin() {
 }
 
 #[test]
-fn a_rejected_edit_fails_a_sync_before_it_integrates_or_pushes() {
+fn ordinary_commands_leave_old_markdown_untouched() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
+    let other = local.json(&["task", "create", "-p", "APP", "-t", "Second"]);
+    let other = other["key"].as_str().unwrap();
+    let original = local.json(&["task", "show", &task]);
     local.ok(&["sync", "--push"]);
     let peer = Trail::default();
     peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    peer.ok(&["sync", "--push"]);
+    peer.ok(&["sync"]);
     peer.ok(&["task", "update", &task, "--priority", "HIGH"]);
     peer.ok(&["sync", "--push"]);
-    fs::write(
-        local.dir.join(format!(".trail/tasks/APP/{task}.md")),
-        "invalid page",
-    )
-    .unwrap();
-    let before = store_refs(&local, &local.dir);
 
-    let result = local.run(&["sync", "--push"]);
-
-    assert_eq!(result.code, 1, "{}", result.stderr);
-    assert!(result.stdout.is_empty());
-    assert!(
-        result
-            .stderr
-            .contains("Couldn't import an edit to a task file"),
-        "{}",
-        result.stderr
+    let old = local.dir.join(".trail/tasks");
+    let task_file = old.join(format!("APP/{task}.md"));
+    let deleted = old.join(format!("APP/{other}.md"));
+    let project_file = old.join("APP/PROJECT.md");
+    let rejected = old.join(".rejected/old-draft.md");
+    let old_ignore = old.join(".gitignore");
+    fs::create_dir_all(old.join("APP")).unwrap();
+    fs::create_dir_all(old.join(".rejected")).unwrap();
+    let task_bytes = format!(
+        "---\ntitle: Old edited title\nproject: APP\nkind: TASK\nstatus: NOT STARTED\npriority: MEDIUM\nassignee: UNASSIGNED\nreporter: Test User\ncreated_at: {}\nupdated_at: {}\n---\n",
+        original["created_at"].as_str().unwrap(),
+        original["updated_at"].as_str().unwrap(),
     );
-    assert_eq!(store_refs(&local, &local.dir), before);
-    local.ok(&["sync", "--push"]);
-    assert_eq!(local.json(&["task", "show", &task])["priority"], "HIGH");
+    let preserved = [
+        (&task_file, task_bytes.as_bytes()),
+        (&project_file, b"An old project file".as_slice()),
+        (&old_ignore, b"# Keep this old ignore file\n*\n".as_slice()),
+        (&rejected, b"A rejected edit from an old Trail".as_slice()),
+    ];
+    for (path, bytes) in preserved {
+        fs::write(path, bytes).unwrap();
+    }
+    fs::write(&deleted, b"An old task file").unwrap();
+    fs::remove_file(&deleted).unwrap();
+
+    assert_eq!(local.json(&["task", "show", &task]), original);
+    assert_eq!(
+        local
+            .json(&["task", "history", &task])
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(local.json(&["task", "list"]).as_array().unwrap().len(), 2);
+    assert_eq!(
+        local
+            .json(&["task", "list", "-q", "Edited"])
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(local.json(&["project", "show", "APP"])["name"], "App");
+    assert_eq!(local.json(&["project", "list"])[0]["name"], "App");
+    let report = local.json(&["sync"]);
+    assert_eq!(report["integrated"], 1);
+    let updated = local.json(&["task", "update", &task, "--desc", "Current body"]);
+    assert_eq!(updated["title"], "First");
+    assert_eq!(updated["priority"], "HIGH");
+    assert_eq!(updated["body"], "Current body");
+    assert!(!deleted.exists());
+    for (path, bytes) in preserved {
+        assert_eq!(fs::read(path).unwrap(), bytes, "{} changed", path.display());
+    }
+    assert!(!peer.dir.join(".trail").exists());
 }
 
 #[test]
@@ -452,7 +491,7 @@ fn a_bad_remote_name_in_a_sync_setting_names_the_setting() {
 }
 
 #[test]
-fn a_foreign_store_refusal_precedes_even_the_hand_edit_import() {
+fn a_foreign_store_refusal_does_not_change_either_store() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "fork");
     let foreign = Trail::initialized();
@@ -462,12 +501,7 @@ fn a_foreign_store_refusal_precedes_even_the_hand_edit_import() {
         upstream.to_str().unwrap(),
         "refs/trail/*:refs/trail/*",
     ]);
-    let task = new_task(&local, "Only here");
-    let file = local.dir.join(format!(".trail/tasks/APP/{task}.md"));
-    let original = fs::read_to_string(&file).unwrap();
-    let edited = original.replace("title: Only here", "title: An unimported edit");
-    assert_ne!(original, edited);
-    fs::write(&file, &edited).unwrap();
+    new_task(&local, "Only here");
     let before = store_refs(&local, &local.dir);
     let remote_before = store_refs(&local, &upstream);
 
@@ -481,7 +515,6 @@ fn a_foreign_store_refusal_precedes_even_the_hand_edit_import() {
     );
     assert_eq!(store_refs(&local, &local.dir), before);
     assert_eq!(store_refs(&local, &upstream), remote_before);
-    assert_eq!(fs::read_to_string(file).unwrap(), edited);
     assert!(
         local
             .git(&["show-ref", "refs/trail-remotes/fork/data"])
@@ -577,28 +610,23 @@ fn an_up_to_date_sync_does_not_rebuild_a_missing_operation_index() {
 }
 
 #[test]
-fn a_failed_index_save_warns_once_even_when_sync_imports_and_integrates() {
-    let local = Trail::initialized();
-    let upstream = bare_remote(&local, "origin");
-    let task = new_task(&local, "First");
-    local.ok(&["sync", "--push"]);
-    let other = Trail::default();
-    other.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    other.ok(&["sync", "--push"]);
-    other.ok(&["project", "create", "OTHER", "--name", "Other"]);
-    other.ok(&["sync", "--push"]);
-    let file = local.dir.join(format!(".trail/tasks/APP/{task}.md"));
-    let edited = fs::read_to_string(&file)
-        .unwrap()
-        .replace("title: First", "title: Changed locally");
-    fs::write(&file, edited).unwrap();
+fn a_failed_history_index_save_warns_once_during_sync() {
+    let ([owner, contributor], upstream, fork) = two_remotes();
+    let local = receives_both(&upstream, &fork);
+    local.ok(&["sync", "upstream"]);
+    owner.ok(&["task", "create", "-p", "APP", "-t", "Later upstream task"]);
+    owner.ok(&["sync", "--push"]);
+    contributor.ok(&["task", "create", "-p", "APP", "-t", "Later fork task"]);
+    contributor.ok(&["sync", "--push"]);
     let index = local.dir.join(".git/trail/opindex");
     fs::remove_file(&index).unwrap();
     fs::create_dir(&index).unwrap();
 
-    let run = local.run(&["sync", "--push"]);
+    let run = local.run(&["-f", "json", "sync"]);
 
     assert_eq!(run.code, 0, "{}", run.stderr);
+    let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(report["integrated"], 2);
     assert_eq!(
         run.stderr
             .matches("Warning: Couldn't save Trail's local history index")
@@ -608,10 +636,15 @@ fn a_failed_index_save_warns_once_even_when_sync_imports_and_integrates() {
         run.stderr
     );
     assert_eq!(
-        local.json(&["task", "show", &task])["title"],
-        "Changed locally"
+        titles(&local),
+        [
+            "From the fork",
+            "From upstream",
+            "Later fork task",
+            "Later upstream task",
+            "Shared"
+        ]
     );
-    assert_eq!(local.json(&["project", "show", "OTHER"])["name"], "Other");
 }
 
 #[test]

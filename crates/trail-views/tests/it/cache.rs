@@ -50,7 +50,7 @@ fn an_old_index_cannot_hide_a_new_cycle() {
     let [id, peer] = [(); 2].map(|()| task(&store, &schema, project));
     let reference = id.to_string().parse().unwrap();
     let initial = show(&store, &schema, &reference, |_| {}).unwrap();
-    assert!(initial.view.rule_conflicts.is_empty());
+    assert!(initial.rule_conflicts.is_empty());
     let path = repo.path().join("trail/cache/index");
     let original = std::fs::read(&path).unwrap();
     for (source, target) in [(id, peer), (peer, id)] {
@@ -63,14 +63,8 @@ fn an_old_index_cannot_hide_a_new_cycle() {
     );
     std::fs::write(&path, original).unwrap();
 
-    assert_eq!(
-        show(&store, &schema, &reference, |_| {}).unwrap().view,
-        expected
-    );
-    assert_eq!(
-        show(&store, &schema, &reference, |_| {}).unwrap().view,
-        expected
-    );
+    assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);
+    assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);
 }
 
 #[test]
@@ -121,47 +115,45 @@ fn warm_show_includes_the_same_open_subtask_and_blocker_as_the_store() {
     let reference = id.to_string().parse().unwrap();
     show(&store, &schema, &reference, |_| {}).unwrap();
 
-    assert_eq!(
-        show(&store, &schema, &reference, |_| {}).unwrap().view,
-        expected
-    );
+    assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);
 }
 
 #[test]
-fn a_new_commit_with_the_same_tree_uses_the_index_and_returns_the_new_tip() {
+fn a_new_commit_with_the_same_tree_reuses_the_index() {
     let (repo, store) = initialized_store();
     let schema = Schema::format_1();
     let project = project(&store, "APP");
     let id = task(&store, &schema, project);
     let reference = id.to_string().parse().unwrap();
     let initial = show(&store, &schema, &reference, |_| {}).unwrap();
+    let before = store.tip().unwrap();
     let path = repo.path().join("trail/cache/index");
     let inode = path.metadata().unwrap().ino();
     let backend = repo.open();
     let guard = backend.lock(|_| {}).unwrap();
-    let tree = backend.commit(initial.tip).unwrap().tree;
+    let tree = backend.commit(before).unwrap().tree;
     let next = backend
         .write_commit(
             &guard,
             Commit {
                 tree,
-                parents: vec![initial.tip],
+                parents: vec![before],
             },
             &META,
         )
         .unwrap();
     assert_eq!(
         backend
-            .compare_and_swap(&guard, Some(initial.tip), next)
+            .compare_and_swap(&guard, Some(before), next)
             .unwrap(),
         Swap::Moved
     );
 
     let after = show(&store, &schema, &reference, |_| {}).unwrap();
 
-    assert_ne!(next, initial.tip);
-    assert_eq!(after.tip, next);
-    assert_eq!(after.view, initial.view);
+    assert_ne!(next, before);
+    assert_eq!(store.tip().unwrap(), next);
+    assert_eq!(after, initial);
     assert_eq!(path.metadata().unwrap().ino(), inode);
 }
 
@@ -190,9 +182,7 @@ fn warm_lookup_resolves_the_same_legacy_keys_prefixes_and_failures_as_the_store(
     let prefix = id.get(..id.len() - 1).unwrap();
     for spelling in ["OLD-1", prefix] {
         assert_eq!(
-            show(&store, &schema, &spelling.parse().unwrap(), |_| {})
-                .unwrap()
-                .view,
+            show(&store, &schema, &spelling.parse().unwrap(), |_| {}).unwrap(),
             expected
         );
     }
@@ -217,7 +207,7 @@ fn a_record_at_the_right_path_with_the_wrong_entity_is_a_miss() {
     let project = project(&store, "APP");
     let [id, peer] = [(); 2].map(|()| task(&store, &schema, project));
     let reference = id.to_string().parse().unwrap();
-    let expected = show(&store, &schema, &reference, |_| {}).unwrap().view;
+    let expected = show(&store, &schema, &reference, |_| {}).unwrap();
     let state = State::read(&store, &schema).unwrap();
     let wrong = projection_of(&state.task(peer).unwrap().log);
     let log = store
@@ -230,10 +220,7 @@ fn a_record_at_the_right_path_with_the_wrong_entity_is_a_miss() {
     let records = dir.join("records");
     std::fs::rename(records.join(peer.to_string()), records.join(id.to_string())).unwrap();
 
-    assert_eq!(
-        show(&store, &schema, &reference, |_| {}).unwrap().view,
-        expected
-    );
+    assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);
 }
 
 #[test]
@@ -243,7 +230,7 @@ fn a_record_with_a_refused_projection_is_rebuilt_from_its_log() {
     let project = project(&store, "APP");
     let id = task(&store, &schema, project);
     let reference = id.to_string().parse().unwrap();
-    let expected = show(&store, &schema, &reference, |_| {}).unwrap().view;
+    let expected = show(&store, &schema, &reference, |_| {}).unwrap();
     let state = State::read(&store, &schema).unwrap();
     let original = projection_of(&state.task(id).unwrap().log);
     let mut invalid = original.clone();
@@ -256,10 +243,7 @@ fn a_record_with_a_refused_projection_is_rebuilt_from_its_log() {
     let dir = repo.path().join("trail/cache");
     trail_state_record::write(&dir, log, invalid).unwrap();
 
-    assert_eq!(
-        show(&store, &schema, &reference, |_| {}).unwrap().view,
-        expected
-    );
+    assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);
     assert_eq!(
         trail_state_record::read(&dir, id, EntityType::Task, log),
         Some(original)

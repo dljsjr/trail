@@ -42,7 +42,7 @@ fn a_relative_git_dir_starts_at_the_directory_option() {
 }
 
 #[test]
-fn git_work_tree_names_where_the_task_files_of_a_named_repository_go() {
+fn git_work_tree_override_does_not_create_task_files() {
     let trail = Trail::initialized();
     let tree = trail.fixture.root().join("tree");
     fs::create_dir(&tree).unwrap();
@@ -56,7 +56,8 @@ fn git_work_tree_names_where_the_task_files_of_a_named_repository_go() {
     );
 
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(tree.join(".trail/tasks/APP/PROJECT.md").exists());
+    assert_eq!(trail.json(&["project", "show", "APP"])["name"], "App");
+    assert!(!tree.join(".trail").exists());
     assert!(!trail.dir.join(".trail").exists());
 }
 

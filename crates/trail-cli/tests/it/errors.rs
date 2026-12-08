@@ -414,31 +414,12 @@ fn the_command_list_describes_each_command_in_plain_words() {
 }
 
 #[test]
-fn a_bad_identity_setting_stops_a_read_only_when_it_has_an_edit_to_import() {
+fn reads_do_not_consult_the_bad_identity_setting() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
-    trail
-        .fixture
-        .git(&trail.dir, &["config", "trail.identity", "BAD"]);
+    trail.git(&["config", "trail.identity", "BAD"]);
 
-    trail.ok(&["project", "list"]);
-    let file = trail.dir.join(".trail/tasks/APP/PROJECT.md");
-    let text = std::fs::read_to_string(&file).unwrap();
-    std::fs::write(&file, text.replace("name: App", "name: Edited")).unwrap();
-    let run = trail.run(&["project", "list"]);
-
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    assert!(
-        run.stderr
-            .starts_with("Error: Git setting `trail.identity` isn't a valid identity ID\n"),
-        "{}",
-        run.stderr
-    );
-    assert!(
-        std::fs::read_to_string(&file)
-            .unwrap()
-            .contains("name: Edited")
-    );
+    assert_eq!(trail.json(&["project", "list"])[0]["name"], "App");
 }
 
 #[test]
@@ -699,33 +680,22 @@ fn a_sha256_repository_gets_a_hint_with_the_format_trail_supports() {
 }
 
 #[test]
-fn a_task_file_record_from_a_newer_trail_says_to_update_trail() {
+fn ordinary_commands_ignore_an_old_manifest() {
     let trail = Trail::initialized();
+    let repository = trail_repository::open(&trail.dir).unwrap();
+    let tree = repository.work_tree().unwrap();
+    let hash = blake3::hash(tree.as_os_str().as_encoded_bytes()).to_hex();
+    let record = repository
+        .common_dir()
+        .join("trail/files")
+        .join(&hash[..16]);
+    let bytes = b"trail-file-manifest 2\n";
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(&record, bytes).unwrap();
+
     trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let record = std::fs::read_dir(trail.dir.join(".git/trail/files"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let bytes = std::fs::read(&record).unwrap();
-    let header = bytes.iter().position(|&byte| byte == b'\n').unwrap();
-    std::fs::write(
-        &record,
-        [b"trail-file-manifest 2".as_slice(), &bytes[header..]].concat(),
-    )
-    .unwrap();
-
-    let run = trail.run(&["project", "list"]);
-
-    assert_eq!(run.code, 1);
-    assert_eq!(
-        run.stderr,
-        format!(
-            "Error: Trail's record of the task files was written by a newer version of Trail: {}\nHint: Update Trail.\n",
-            record.display()
-        )
-    );
+    assert_eq!(trail.json(&["project", "list"])[0]["name"], "App");
+    assert_eq!(std::fs::read(record).unwrap(), bytes);
 }
 
 #[test]

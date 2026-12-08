@@ -10,7 +10,7 @@ mod structure;
 mod write;
 mod yaml;
 
-use trail_file_format::{Error, ParsedFile, ParsedKind, parse_task};
+use trail_file_format::{Error, ParsedFile, parse_task};
 use trail_jcs::Value;
 use trail_schema::Schema;
 
@@ -26,10 +26,7 @@ fn field<'a>(file: &'a ParsedFile, name: &str) -> Option<&'a Value> {
 
 /// The tasks that the file lists under the relation type `name`, as text.
 fn peers(file: &ParsedFile, name: &str) -> Option<Vec<String>> {
-    let ParsedKind::Task { relations, .. } = &file.kind else {
-        panic!("not a task file");
-    };
-    let peers = relations.get(&name.parse().unwrap())?;
+    let peers = file.relations.get(&name.parse().unwrap())?;
     Some(peers.iter().map(ToString::to_string).collect())
 }
 

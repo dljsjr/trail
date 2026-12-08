@@ -15,11 +15,6 @@ use trail_store::{Head, Store};
 
 use crate::{Error, State, TaskView, state::read_stored};
 
-pub struct ShownTask {
-    pub tip: ObjectId,
-    pub view: TaskView,
-}
-
 /// Validated state and the head that it was read from.
 pub struct PinnedState<'a> {
     head: Head<'a>,
@@ -30,10 +25,6 @@ impl<'a> PinnedState<'a> {
     pub fn read(head: Head<'a>, schema: &Schema) -> Result<Self, Error> {
         let state = State::read_snapshot(&head.snapshot()?, schema)?;
         Ok(Self { head, state })
-    }
-
-    pub fn state(&self) -> &State {
-        &self.state
     }
 
     /// Saves only the lookup index, not per-task records.
@@ -63,15 +54,14 @@ pub fn show(
     schema: &Schema,
     reference: &TaskRef,
     warn: impl Fn(&(dyn StdError + 'static)),
-) -> Result<ShownTask, Error> {
+) -> Result<TaskView, Error> {
     let head = store.head()?;
-    let tip = head.tip();
     let tree = head.tree();
     let cache_dir = head.cache_dir();
     if let Some(dir) = cache_dir.as_deref()
         && let Some(view) = cached_view(&head, dir, schema, reference, &warn)?
     {
-        return Ok(ShownTask { tip, view });
+        return Ok(view);
     }
 
     let snapshot = head.snapshot()?;
@@ -92,7 +82,7 @@ pub fn show(
     {
         warn(&warning);
     }
-    Ok(ShownTask { tip, view })
+    Ok(view)
 }
 
 fn cached_view(

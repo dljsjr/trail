@@ -3,7 +3,6 @@ use std::{collections::BTreeMap, fmt};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{ProjectKey, TaskRef};
-use trail_op::EntityType;
 use trail_payload::{FieldName, RelationType};
 use trail_schema::{TaskKind, fields};
 
@@ -23,25 +22,25 @@ pub(crate) enum Slot<'a> {
 
 impl<'a> Slot<'a> {
     /// The place of a key that isn't a relation type.
-    pub(crate) fn of(key: &'a str, ty: EntityType) -> Self {
-        let task = ty == EntityType::Task;
-        match (task, key) {
-            (true, key) if key == fields::TITLE.as_str() => Self::Title,
-            (true, "project") => Self::Project,
-            (true, "kind") => Self::Kind,
-            (true, "parent") => Self::Parent,
-            (_, "created_at") => Self::Created,
-            (_, "updated_at") => Self::Updated,
+    pub(crate) fn of(key: &'a str) -> Self {
+        match key {
+            key if key == fields::TITLE.as_str() => Self::Title,
+            "project" => Self::Project,
+            "kind" => Self::Kind,
+            "parent" => Self::Parent,
+            "created_at" => Self::Created,
+            "updated_at" => Self::Updated,
             _ => Self::Field(key),
         }
     }
 }
 
-/// A task or project file as read from the working tree. A part that is in
-/// conflict, or whose line was removed, has no value here.
+/// A task's Markdown as read from a draft. A part in conflict, or whose line
+/// was removed, has no value here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedFile {
-    pub kind: ParsedKind,
+    pub placement: Placement,
+    pub relations: BTreeMap<RelationType, Vec<TaskReference>>,
     /// The fields with their values as read, none of which is null. The
     /// schema judges them.
     pub fields: BTreeMap<FieldName, Value>,
@@ -50,15 +49,6 @@ pub struct ParsedFile {
     pub updated_at: Option<Value>,
     pub body: String,
     pub blocks: Vec<ParsedBlock>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum ParsedKind {
-    Task {
-        placement: Placement,
-        relations: BTreeMap<RelationType, Vec<TaskReference>>,
-    },
-    Project,
 }
 
 /// Where a task file says its task is.

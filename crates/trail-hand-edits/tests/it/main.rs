@@ -3,7 +3,7 @@
 
 mod blocks;
 
-use trail_file_format::{ParsedFile, parse_project, parse_task};
+use trail_file_format::{ParsedFile, parse_task};
 use trail_hand_edits::{CompareError, EditRefusal, Written};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
@@ -350,27 +350,6 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
 }
 
 #[test]
-fn project_details_can_be_edited_but_the_key_is_refused() {
-    let text = "---\nkey: APP\nname: Application\ncreated_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z\n---\n";
-    let read = |text: &str| parse_project(text, false).unwrap();
-    let base = read(text);
-    let new_name = read(&text.replace("name: Application", "name: Program"));
-    let new_key = read(&text.replace("key: APP", "key: XYZ"));
-
-    assert_eq!(
-        compare(&new_key, &base, &base).unwrap_err(),
-        EditRefusal::ProjectKey
-    );
-    assert_eq!(
-        compare(&new_name, &base, &base).unwrap(),
-        [Assignment::Field {
-            field: "name".parse().unwrap(),
-            value: Value::String("Program".into())
-        }]
-    );
-}
-
-#[test]
 fn changed_values_must_match_the_schema_and_are_stored_in_their_standard_form() {
     let base = file_with_priority("Original", "MEDIUM");
     let invalid = file_with_priority("Edited", "Urgent");
@@ -481,22 +460,6 @@ fn editing_inside_conflict_markers_holds_the_file() {
     assert_eq!(compare(&unedited_block, &base, &base).unwrap(), [title]);
 }
 
-#[test]
-fn replacing_a_project_key_block_is_refused_as_a_rename() {
-    let times = "created_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z";
-    let base = parse_project(&format!(
-        "---\n<<<<<<< conflict field key: side 1 of 2\nkey: APP\n||||||| base\nkey: AAA\n=======\nkey: WEB\n>>>>>>> conflict field key: side 2 of 2\nname: App\n{times}\n---\n"
-    ), false).unwrap();
-    let edited =
-        parse_project(&format!("---\nkey: APP\nname: App\n{times}\n---\n"), false).unwrap();
-
-    // The tip is still in conflict.
-    assert_eq!(
-        compare(&edited, &base, &base).unwrap_err(),
-        EditRefusal::ProjectKey
-    );
-}
-
 fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
 }
@@ -507,35 +470,6 @@ fn a_kind_written_in_another_way_is_no_move() {
     let edited = read(&task_text("title: Original", "").replace("kind: TASK", "kind: task"));
 
     assert_eq!(compare(&edited, &base, &base).unwrap(), []);
-}
-
-const TIMES: &str = "created_at: 2026-12-02T00:00:00.000Z\nupdated_at: 2026-12-02T00:00:00.000Z";
-
-fn project(lines: &str) -> ParsedFile {
-    parse_project(&format!("---\n{lines}\n{TIMES}\n---\n"), false).unwrap()
-}
-
-fn key_in_conflict() -> ParsedFile {
-    project(
-        "<<<<<<< conflict field key: side 1 of 2\nkey: APP\n||||||| base\nkey: AAA\n=======\nkey: WEB\n>>>>>>> conflict field key: side 2 of 2\nname: App",
-    )
-}
-
-#[test]
-fn a_removed_key_block_that_the_tip_already_settled_the_same_way_is_no_rename() {
-    let edited = project("key: APP\nname: App");
-
-    assert_eq!(compare(&edited, &key_in_conflict(), &edited).unwrap(), []);
-}
-
-#[test]
-fn deleting_the_key_line_while_the_tip_shows_a_key_conflict_is_a_refused_rename() {
-    let base = project("key: APP\nname: App");
-
-    assert_eq!(
-        compare(&project("name: App"), &base, &key_in_conflict()).unwrap_err(),
-        EditRefusal::ProjectKey
-    );
 }
 
 #[test]

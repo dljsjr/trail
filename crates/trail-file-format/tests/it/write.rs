@@ -1,4 +1,4 @@
-use trail_file_format::{ConflictBlock, Error, ProjectFile, TaskFile};
+use trail_file_format::{ConflictBlock, Error, TaskFile};
 use trail_jcs::Value;
 use trail_payload::{FieldName, RelationType};
 
@@ -244,72 +244,6 @@ fn times_are_written_in_utc_to_the_millisecond() {
     assert_eq!(times(1_709_164_800_123), "2024-02-29T00:00:00.123Z");
     assert_eq!(times(951_782_399_999), "2000-02-28T23:59:59.999Z");
     assert_eq!(times(4_102_444_799_000), "2099-12-31T23:59:59.000Z");
-}
-
-#[test]
-fn a_project_file_has_conflicted_fields_before_the_times() {
-    let file = ProjectFile {
-        fields: vec![
-            (field("key"), text("APP")),
-            (field("name"), text("Projected name")),
-        ],
-        created_at: NOVEMBER_27.try_into().unwrap(),
-        updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
-        body: String::new(),
-        conflicts: vec![ConflictBlock::Field {
-            name: field("name"),
-            base: Some(text("Original name")),
-            sides: vec![Some(text("First name")), Some(text("Second name"))],
-        }],
-    };
-    let text = file.write().unwrap();
-    assert_eq!(
-        text,
-        r#"---
-key: APP
-<<<<<<< conflict field name: side 1 of 2
-name: First name
-||||||| base
-name: Original name
-=======
-name: Second name
->>>>>>> conflict field name: side 2 of 2
-created_at: 2026-11-27T00:00:00.000Z
-updated_at: 2026-11-28T12:00:00.000Z
----
-"#
-    );
-    let parsed = trail_file_format::parse_project(&text, false).unwrap();
-    assert_eq!(parsed.blocks.len(), 1);
-}
-
-#[test]
-fn a_project_file_has_sorted_fields_then_its_times() {
-    let file = ProjectFile {
-        fields: vec![
-            (field("name"), text("Application")),
-            (field("key"), text("APP")),
-            (field("status"), text("active")),
-        ],
-        created_at: NOVEMBER_27.try_into().unwrap(),
-        updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
-        body: "About the app.".to_owned(),
-        conflicts: vec![],
-    };
-
-    assert_eq!(
-        file.write().unwrap(),
-        "---
-key: APP
-name: Application
-status: active
-created_at: 2026-11-27T00:00:00.000Z
-updated_at: 2026-11-28T12:00:00.000Z
----
-
-About the app.
-"
-    );
 }
 
 #[test]

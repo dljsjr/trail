@@ -34,64 +34,60 @@ new_task() {
   t "$1" -f json task create -p APP -t "$2" | jq -r .key
 }
 
-task_file() {
-  echo "$work/$1/.trail/tasks/APP/$2.md"
-}
-
 shown() {
   t "$1" -f json task show "$2"
 }
 
-# Changes a file in place with a sed script, which must change something.
+export TRAIL_TEST_EDIT_AREA="$work"
+cat >"$work/editor" <<'EOF'
+#!/usr/bin/env sh
+set -eu
+sed "$TRAIL_TEST_SED" "$1" >"$1.new"
+! cmp -s "$1" "$1.new"
+mv "$1.new" "$1"
+printf '%s\n' "$1" >"$TRAIL_TEST_EDIT_AREA/retained-path"
+EOF
+chmod +x "$work/editor"
+
 edit() {
-  sed "$2" "$1" >"$work/sed"
-  ! cmp -s "$work/sed" "$1" || fail "'$2' changes nothing in $1"
-  cat "$work/sed" >"$1"
+  TRAIL_TEST_SED=$3
+  export TRAIL_TEST_SED
+  t "$1" md edit "$2" --editor "$work/editor"
 }
 
-# Edits a task file so that Trail can't import it, runs a command, and checks
-# that the command rejects the edit for a reason that names the field.
+# Refusing a draft keeps the edited bytes and leaves the stored task unchanged.
 reject() {
   d=$1 key=$2 script=$3 field=$4
-  shift 4
-  file=$(task_file "$d" "$key")
-  cp "$file" "$work/original"
-  edit "$file" "$script"
-  cp "$file" "$work/edited"
+  t "$d" md show "$key" >"$work/original"
+  sed "$script" "$work/original" >"$work/expected"
   status=0
-  t "$d" "$@" >"$work/out" 2>"$work/err" || status=$?
-  [ "$status" = 1 ] || fail "a rejected edit didn't fail the command (exit $status)"
+  edit "$d" "$key" "$script" >"$work/out" 2>"$work/err" || status=$?
+  [ "$status" = 1 ] || fail "a rejected draft didn't fail the command (exit $status)"
   [ ! -s "$work/out" ] || fail "the failed command wrote to stdout"
-  grep -qF "APP/$key.md" "$work/err" || fail "the error doesn't name the task file"
+  grep -qF "$key" "$work/err" || fail "the error doesn't name the task"
   grep -qF "$field" "$work/err" || fail "the error doesn't give the reason"
-  set -- "$work/$d/.trail/tasks/.rejected/$key"*.md
-  { [ $# = 1 ] && [ -f "$1" ]; } || fail "no single saved copy of the rejected $key"
-  cmp -s "$1" "$work/edited" || fail "the saved copy isn't the rejected file"
-  grep -qF "$(basename "$1")" "$work/err" || fail "the error doesn't name the saved copy"
-  cmp -s "$file" "$work/original" || fail "the rejected file wasn't restored"
+  retained=$(cat "$work/retained-path")
+  cmp -s "$retained" "$work/expected" || fail "the retained draft isn't the rejected document"
+  grep -qF "Find the draft at $retained." "$work/err" || fail "the error doesn't name the draft"
+  t "$d" md show "$key" >"$work/current"
+  cmp -s "$work/current" "$work/original" || fail "the rejected draft changed the task"
 }
 
-# An edit Trail can't import is saved aside, the file is restored, and the
-# command fails. Edits in other files still import, and a rerun succeeds.
 git init -q "$work/r"
 setup r
 bad=$(new_task r "Rejected")
-good=$(new_task r "Accepted")
-edit "$(task_file r "$good")" 's/^title: Accepted$/title: Accepted by hand/'
-reject r "$bad" 's/^priority: MEDIUM$/priority: URGENT/' priority task list
-t r task list >/dev/null || fail "the rerun after a rejected edit failed"
-shown r "$good" | jq -e '.title == "Accepted by hand"' >/dev/null || fail "the valid edit in another file was lost"
-shown r "$bad" | jq -e '.priority == "MEDIUM"' >/dev/null || fail "the rejected edit was imported"
+reject r "$bad" 's/^priority: MEDIUM$/priority: URGENT/' priority
+shown r "$bad" | jq -e '.priority == "MEDIUM"' >/dev/null || fail "the rejected draft was applied"
 
 # A whole-value null is refused. Deleting a field's line unsets the field.
 closed=$(new_task r "Closed")
 t r task complete "$closed" --resolution DONE >/dev/null
 shown r "$closed" | jq -e '.resolution == "DONE"' >/dev/null || fail "the task has no resolution"
-reject r "$closed" 's/^status: COMPLETE$/status: NOT STARTED/;s/^resolution: DONE$/resolution: null/' resolution task show "$closed"
+reject r "$closed" 's/^status: COMPLETE$/status: NOT STARTED/;s/^resolution: DONE$/resolution: null/' resolution
 # Read as the string "~", this would import.
 tilde=$(new_task r "Tilde")
-reject r "$tilde" 's/^title: Tilde$/title: ~/' title task show "$tilde"
-edit "$(task_file r "$closed")" 's/^status: COMPLETE$/status: NOT STARTED/;/^resolution: DONE$/d'
+reject r "$tilde" 's/^title: Tilde$/title: ~/' title
+edit r "$closed" 's/^status: COMPLETE$/status: NOT STARTED/;/^resolution: DONE$/d'
 shown r "$closed" | jq -e '.status == "NOT STARTED" and (has("resolution") | not)' >/dev/null || fail "the deleted line didn't unset the resolution"
 t r -f json task history "$closed" | jq -e 'any(.[]; .op == "unset_field" and .source == "manual_edit")' >/dev/null ||
   fail "history lacks the hand edit that unset the resolution"
@@ -108,7 +104,7 @@ setup u
 elsewhere=$(new_task u "Elsewhere")
 [ "$(shown u "$elsewhere" | jq -r .assignee.id)" = "$(shown r "$owned" | jq -r .assignee.id)" ] ||
   fail "UNASSIGNED differs between repositories"
-grep -qx 'assignee: UNASSIGNED' "$(task_file r "$owned")" || fail "the task file doesn't say UNASSIGNED"
+t r md show "$owned" | grep -qx 'assignee: UNASSIGNED' || fail "the Markdown doesn't say UNASSIGNED"
 t r task pickup "$owned" >/dev/null
 assignee_is "Test User" "after pickup"
 t r task update "$owned" --unassign >/dev/null
@@ -117,38 +113,6 @@ t r task update "$owned" --assignee "Test User" >/dev/null
 assignee_is "Test User" "after --assignee with a name"
 t r task update "$owned" --assignee UNASSIGNED >/dev/null
 assignee_is UNASSIGNED "after --assignee UNASSIGNED"
-
-# Trail's record of the task files can't make it touch a file outside
-# .trail/tasks/. The record is changed to name an outside file that holds a task
-# file's bytes, as if Trail had written it there.
-git init -q "$work/p"
-setup p
-fox=$(new_task p "Quick fox")
-file=$(task_file p "$fox")
-for outside in ../../../victim.md "$work/victim.md"; do
-  cp "$file" "$work/victim.md"
-  cp "$file" "$work/original"
-  edit "$(echo "$work"/p/.git/trail/files/*)" "s|APP/$fox.md|$outside|"
-  t p task create -p APP -t "Another" >/dev/null || fail "a record that names $outside stopped a write"
-  cmp -s "$work/victim.md" "$work/original" || fail "Trail touched $outside"
-done
-
-# An edit that keeps the file's size and modification time is never lost. Only
-# the bytes show it, so the write that would replace the file saves it aside and
-# fails, with its own change saved. The wait and the write let Trail record the
-# time as safe to compare.
-sleep 4
-new_task p "Later" >/dev/null
-touch -r "$file" "$work/time"
-edit "$file" 's/^title: Quick fox$/title: Quack fox/'
-touch -r "$work/time" "$file"
-status=0
-t p task update "$fox" --priority LOW >/dev/null 2>"$work/err" || status=$?
-[ "$status" = 1 ] || fail "replacing an edit with the same size and time didn't fail (exit $status)"
-set -- "$work/p/.trail/tasks/.rejected/$fox"*.md
-grep -qx 'title: Quack fox' "$1" || fail "an edit with the same size and time was lost"
-grep -qx 'Hint: Your change was saved.' "$work/err" || fail "the error doesn't say that the change was saved"
-shown p "$fox" | jq -e '.priority == "LOW" and .title == "Quick fox"' >/dev/null || fail "the update wasn't saved"
 
 # `task show` leaves out single values that are absent, and shows relations,
 # which are arrays even when empty.
@@ -159,9 +123,7 @@ shown r "$blocked" |
   fail "task show prints keys that have no value"
 shown r "$blocked" | jq -e '[.conflicts, .blocked_by, .depends_on, .related] == [[], [], [], []]' >/dev/null ||
   fail "task show lacks an empty collection"
-file=$(task_file r "$blocked")
-awk -v peer="$blocker" '/^---$/ && ++n == 2 { print "blocked_by:"; print "  - " peer } { print }' "$file" >"$work/awk"
-cat "$work/awk" >"$file"
+t r task update "$blocked" --blocked-by "$blocker" >/dev/null
 shown r "$blocked" | jq -e --arg peer "$blocker" '[.blocked_by, .depends_on, .related] == [[$peer], [], []]' >/dev/null || fail "task show -f json lacks the relation"
 t r task show "$blocked" | grep -qF "$blocker" || fail "task show lacks the relation"
 

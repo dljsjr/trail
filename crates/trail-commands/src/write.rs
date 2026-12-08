@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt::Display};
 
-use trail_entity::{Project, Read, Task};
+use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_log::{Log, ObservedConflict};
 use trail_op::{EntityType, OpKind, Record, Timestamp};
@@ -9,7 +9,7 @@ use trail_schema::{CheckedLog, Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
-use crate::{Error, IdentityConfig, Session, TaskFiles, commit_meta, hand_edits, now, rules};
+use crate::{Error, IdentityConfig, Session, commit_meta, now, rules};
 
 /// What a change to a task or a project builds on.
 pub(crate) struct Previous<'a> {
@@ -19,15 +19,6 @@ pub(crate) struct Previous<'a> {
 
 impl<'a> From<&'a Read<Task>> for Previous<'a> {
     fn from(read: &'a Read<Task>) -> Self {
-        Self {
-            log: &read.log,
-            conflicts: &read.entity.conflicts,
-        }
-    }
-}
-
-impl<'a> From<&'a Read<Project>> for Previous<'a> {
-    fn from(read: &'a Read<Project>) -> Self {
         Self {
             log: &read.log,
             conflicts: &read.entity.conflicts,
@@ -189,109 +180,42 @@ impl Author {
     }
 }
 
-pub(crate) struct LockedSession<'a, C, R> {
+pub(crate) struct LockedSession<'a, C> {
     pub store: &'a trail_store::Store,
     pub lock: Locked<'a>,
     pub observer: &'a mut dyn RefObserver,
     pub config: &'a C,
-    pub task_files: &'a mut R,
     pub schema: &'a Schema,
     pub state: State,
 }
 
-pub(super) fn write_files(task_files: &mut impl TaskFiles, view: &StoreView) -> Result<(), Error> {
-    let rejected = task_files
-        .write(view, Vec::new())
-        .map_err(Error::WriteTaskFiles)?;
-    hand_edits::reject(rejected, true)
-}
-
-impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
-    pub fn finish(&mut self) -> Result<StoreView, Error> {
-        self.state = State::read(self.store, self.schema)?;
-        let view = self.state.view(self.schema)?;
-        write_files(self.task_files, &view)?;
-        Ok(view)
-    }
-
-    pub fn import(
-        &mut self,
-        mut edits: crate::hand_edits::Edits,
-    ) -> Result<BTreeMap<EntityId, crate::RuleRefusal>, Error> {
-        let mut refused = BTreeMap::new();
-        if edits.is_empty() {
-            return Ok(refused);
-        }
-        let ts = now()?;
-        while !edits.is_empty() {
-            let mut txn = self.lock.txn()?;
-            let author = Author::load(self.config, self.schema, &self.state, txn.staging(), ts)?;
-            let origin = NewOrigin::ManualEdit(author.id);
-            for (&id, assignments) in &edits.projects {
-                let read = self.state.project(id).ok_or(Error::Unlisted(id))?;
-                Change::Edit(read.into(), assignments.clone()).stage(
-                    txn.staging(),
-                    self.schema,
-                    EntityType::Project,
-                    origin.clone(),
-                    ts,
-                )?;
-            }
-            let mut staged = BTreeMap::new();
-            for (&id, assignments) in &edits.tasks {
-                let read = self.state.task(id).ok_or(Error::Unlisted(id))?;
-                let log = Change::Edit(read.into(), assignments.clone()).stage(
-                    txn.staging(),
-                    self.schema,
-                    EntityType::Task,
-                    origin.clone(),
-                    ts,
-                )?;
-                staged.insert(id, Task::from_log(self.schema, &log)?);
-            }
-            let rejected = rules::introduced(self.schema, &self.state, &staged)?;
-            if rejected.is_empty() {
-                author.commit(txn, self.config, self.observer, ts, "Import hand edits")?;
-                self.state = State::read(self.store, self.schema)?;
-                break;
-            }
-            // Dropping one file can undo a change that kept another file valid.
-            for (id, reason) in rejected {
-                edits.tasks.remove(&id).ok_or(Error::Unlisted(id))?;
-                refused.insert(id, reason);
-            }
-        }
-        Ok(refused)
-    }
-}
-
-impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
-    pub(crate) fn lock(&mut self) -> Result<LockedSession<'_, C, R>, Error> {
+impl<C: IdentityConfig> Session<C> {
+    pub(crate) fn lock(&mut self) -> Result<LockedSession<'_, C>, Error> {
         self.lock_with(|_, _| Ok(())).map(|(session, ())| session)
     }
 
-    /// Takes the lock, runs `check`, and imports hand edits.
+    /// Takes the lock and runs `check` before reading the current state.
     pub(crate) fn lock_with<T>(
         &mut self,
         check: impl FnOnce(&trail_store::Store, &Locked<'_>) -> Result<T, Error>,
-    ) -> Result<(LockedSession<'_, C, R>, T), Error> {
+    ) -> Result<(LockedSession<'_, C>, T), Error> {
         let diagnostics = &self.diagnostics;
         let lock = self
             .store
             .lock(|message: &dyn Display| diagnostics.progress(message))?;
         let checked = check(&self.store, &lock)?;
         let state = State::read(&self.store, &self.schema)?;
-        let mut session = LockedSession {
-            store: &self.store,
-            lock,
-            observer: self.observer.as_mut(),
-            config: &self.clone_config,
-            task_files: &mut self.task_files,
-            schema: &self.schema,
-            state,
-        };
-        session.import_hand_edits()?;
-        Ok((session, checked))
+        Ok((
+            LockedSession {
+                store: &self.store,
+                lock,
+                observer: self.observer.as_mut(),
+                config: &self.clone_config,
+                schema: &self.schema,
+                state,
+            },
+            checked,
+        ))
     }
 
     pub(crate) fn write(
@@ -302,7 +226,7 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
             &mut AuthorId<'_>,
         ) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, StoreView), Error> {
-        let mut session = self.lock()?;
+        let session = self.lock()?;
         let ts = now()?;
         let mut txn = session.lock.txn()?;
         let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
@@ -344,7 +268,8 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         }
 
         author.commit(txn, session.config, session.observer, ts, command.message)?;
-        Ok((id, session.finish()?))
+        let view = State::read(session.store, session.schema)?.view(session.schema)?;
+        Ok((id, view))
     }
 }
 

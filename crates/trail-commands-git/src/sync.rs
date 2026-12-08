@@ -1,6 +1,6 @@
 use std::{fmt::Display, rc::Rc, sync::Arc};
 
-use trail_commands::{Diagnostics, Session, SyncReport, TaskFiles};
+use trail_commands::{Diagnostics, Session, SyncReport};
 use trail_git_config::{GitConfig, SyncRemotes};
 use trail_integration::SyncSource;
 use trail_layout::RemoteName;
@@ -12,9 +12,8 @@ use crate::{Error, Git, GitClone, index_path, read_settings, recorder};
 
 /// Brings in the changes of `from`, or of every remote in `trail.fetch`
 /// without one, and with `publish` shares the result with `trail.push`.
-pub fn sync<R: TaskFiles>(
+pub fn sync(
     checked: Checked,
-    task_files: R,
     from: Option<RemoteName>,
     publish: bool,
     diagnostics: Rc<dyn Diagnostics>,
@@ -77,8 +76,7 @@ pub fn sync<R: TaskFiles>(
         config: Rc::clone(&config),
         durability: settings.durability,
     };
-    let mut session =
-        Session::open(store, clone, task_files, diagnostics, schema).observing(observer);
+    let mut session = Session::open(store, clone, diagnostics, schema).observing(observer);
     let integrated = session.integrate(&sources, destination.as_ref(), index, joined)?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {

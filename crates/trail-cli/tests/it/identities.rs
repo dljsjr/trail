@@ -4,7 +4,7 @@ use trail_op::{
 };
 use trail_testkit::append_records;
 
-use crate::Trail;
+use crate::{Trail, task_files::edit_to};
 
 /// A repository whose own identity shares its name with an alias of a second
 /// one, and a task that the first one reported.
@@ -42,8 +42,6 @@ fn shared_name() -> SharedName {
     .encode()
     .unwrap();
     append_records(|| trail.backend(), &[other]);
-    // A write brings the task files up to date.
-    trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
     SharedName {
         trail,
         key,
@@ -53,20 +51,8 @@ fn shared_name() -> SharedName {
 }
 
 impl SharedName {
-    fn path(&self) -> std::path::PathBuf {
-        self.trail
-            .dir
-            .join(format!(".trail/tasks/APP/{}.md", self.key))
-    }
-
-    fn file(&self) -> String {
-        std::fs::read_to_string(self.path()).unwrap()
-    }
-
-    fn edit(&self, from: &str, to: &str) {
-        let file = self.file();
-        assert!(file.contains(from), "{file}");
-        std::fs::write(self.path(), file.replace(from, to)).unwrap();
+    fn markdown(&self) -> String {
+        self.trail.ok(&["md", "show", &self.key])
     }
 
     /// The name that `task show` gives the reporter.
@@ -103,9 +89,11 @@ fn a_name_that_another_identity_has_as_an_alias_is_shown_and_written_with_an_id_
     let text = shared.trail.ok(&["task", "show", &shared.key]);
     assert!(text.contains(&format!("\nReporter:   {label}\n")), "{text}");
     assert!(
-        shared.file().contains(&format!("\nreporter: {label}\n")),
+        shared
+            .markdown()
+            .contains(&format!("\nreporter: {label}\n")),
         "{}",
-        shared.file()
+        shared.markdown()
     );
 }
 
@@ -114,8 +102,12 @@ fn a_written_label_reads_back_as_its_identity() {
     let shared = shared_name();
     let label = shared.label();
 
-    shared.edit("title: First\n", "title: Second\n");
-    shared.edit("assignee: UNASSIGNED\n", &format!("assignee: {label}\n"));
+    let edited = shared
+        .markdown()
+        .replace("title: First\n", "title: Second\n")
+        .replace("assignee: UNASSIGNED\n", &format!("assignee: {label}\n"));
+    let edit = edit_to(&shared.trail, &shared.key, &edited);
+    assert_eq!(edit.code, 0, "{}", edit.stderr);
     let shown = shared.trail.json(&["task", "show", &shared.key]);
 
     assert_eq!(shown["title"], "Second");
@@ -196,11 +188,11 @@ fn ambiguous_identity_edits_list_the_same_candidates_as_the_assignee_flag() {
         ("assignee", "UNASSIGNED"),
         ("reporter", reporter_label.as_str()),
     ] {
-        shared.edit(
+        let edited = shared.markdown().replace(
             &format!("{field}: {old_label}\n"),
             &format!("{field}: {}\n", shared.name),
         );
-        let run = shared.trail.run(&["task", "show", &shared.key]);
+        let run = edit_to(&shared.trail, &shared.key, &edited);
 
         assert_eq!(run.code, 1, "{}", run.stdout);
         assert!(

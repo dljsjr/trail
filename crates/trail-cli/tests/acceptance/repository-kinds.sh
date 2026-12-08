@@ -55,21 +55,7 @@ board() {
   t task list >/dev/null
   t task show "$b" >/dev/null
 
-  [ "$(cat "$d/.trail/tasks/.gitignore")" = "*" ] || fail "ignore file in $d"
-  page="$d/.trail/tasks/APP/$b.md"
-  grep -q 'IN PROGRESS' "$page" || fail "rendered page $page"
-
-  # A malformed task file is saved aside and restored, and the command fails.
-  # The next one succeeds.
-  cp "$page" "$work/page.bak"
-  printf '%s\n' 'hand edit' >"$page"
-  if t task update "$a" --priority HIGH 2>"$work/err"; then
-    fail "a malformed task file didn't fail the command"
-  fi
-  grep -q "$b" "$work/err" || fail "the error does not name the edited file"
-  cmp -s "$page" "$work/page.bak" || fail "the task file wasn't restored"
-  grep -q 'hand edit' "$d/.trail/tasks/.rejected/$b".*.md || fail "the hand edit wasn't saved"
-  t task update "$a" --priority HIGH
+  [ ! -e "$d/.trail" ] || fail "Ordinary commands left task files in $d"
 }
 
 # Plain Git.
@@ -106,5 +92,11 @@ jj git init --no-colocate "$work/noncoloc" >/dev/null 2>&1
 before=$(snapshot "$work/noncoloc" "$work/noncoloc/.jj/repo/store/git")
 board "$work/noncoloc"
 [ "$(snapshot "$work/noncoloc" "$work/noncoloc/.jj/repo/store/git")" = "$before" ] || fail "non-colocated jj changed"
+
+# A bare Git repository has no working tree.
+git init -q --bare "$work/bare.git"
+board "$work/bare.git"
+[ "$(git --git-dir="$work/bare.git" for-each-ref --format='%(refname)')" = refs/trail/data ] ||
+  fail "Bare Git changed outside Trail data"
 
 echo "repository-kinds acceptance: ok"

@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use trail_id::EntityId;
 use trail_identity_labels::Unresolved;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
@@ -9,7 +7,7 @@ use trail_task::{Changes, Draft, Edit, Parent};
 use trail_views::{Label, State, StoreView, TaskView};
 
 use crate::{
-    Error, IdentityConfig, ReadCheck, Session, TaskFiles, TaskRelations,
+    Error, IdentityConfig, Session, TaskRelations,
     project::resolve_project,
     search::Query,
     write::{AuthorId, Change, Command},
@@ -29,7 +27,7 @@ pub struct TaskFilter<'a> {
     pub search: Option<&'a Query>,
 }
 
-impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
+impl<C: IdentityConfig> Session<C> {
     pub fn task_create(
         &mut self,
         project: &ProjectKey,
@@ -142,45 +140,26 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         take_task(view, id)
     }
 
-    fn resolve_read_task(&self, task: &TaskRef) -> Result<(State, EntityId), Error> {
+    pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
         let state = State::read(&self.store, &self.schema)?;
         let id = resolve_task(&state, task)?;
-        Ok((state, id))
-    }
-
-    pub fn task_history(&mut self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
-        let (state, id) = self.resolve_read_task(task)?;
-        let state = self.read(Some(&BTreeSet::from([id])), Some(state))?;
         let task = state.task(id).ok_or(Error::Unlisted(id))?;
         Ok(trail_history::history(&state, task)?)
     }
 
-    pub fn task_show(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
-        let shown = trail_views::show(&self.store, &self.schema, task, |warning| {
-            self.diagnostics.warn(warning);
-        })?;
-        let id = shown.view.id;
-        let mut scope = BTreeSet::from([id]);
-        scope.extend(
-            shown
-                .view
-                .rule_conflicts
-                .iter()
-                .flat_map(|rule| rule.participants()),
-        );
-        if matches!(self.check_task_files(Some(&scope))?, ReadCheck::Unchanged) {
-            return Ok(shown.view);
-        }
-        let state = self.lock()?.state;
-        if state.tip() == shown.tip {
-            Ok(shown.view)
-        } else {
-            take_task(state.view(&self.schema)?, id)
-        }
+    pub fn task_show(&self, task: &TaskRef) -> Result<TaskView, Error> {
+        Ok(trail_views::show(
+            &self.store,
+            &self.schema,
+            task,
+            |warning| {
+                self.diagnostics.warn(warning);
+            },
+        )?)
     }
 
-    pub fn task_list(&mut self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
-        let state = self.read(None, None)?;
+    pub fn task_list(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
+        let state = State::read(&self.store, &self.schema)?;
         let parent = filter
             .parent
             .map(|reference| resolve_task(&state, reference))

@@ -40,12 +40,19 @@ board() {
   t "$1" -f json task list | jq -S 'sort_by(.id) | map({id, title, status, priority, body})'
 }
 
-# Replace the conflict block in a task file with one line.
-resolve_in_file() {
-  file=$1 line=$2
-  awk -v line="$line" '/^<<<<<<< /{skip=1; print line; next} /^>>>>>>> /{skip=0; next} !skip' "$file" >"$file.new"
-  mv "$file.new" "$file"
-}
+cat >"$work/resolve" <<'EOF'
+#!/usr/bin/env sh
+set -eu
+awk '/^<<<<<<< /{skip=1; print "priority: LOW"; next} /^>>>>>>> /{skip=0; next} !skip' "$1" >"$1.new"
+mv "$1.new" "$1"
+EOF
+cat >"$work/retitle" <<'EOF'
+#!/usr/bin/env sh
+set -eu
+sed 's/^title: First$/title: First, edited by hand/' "$1" >"$1.new"
+mv "$1.new" "$1"
+EOF
+chmod +x "$work/resolve" "$work/retitle"
 
 git init -q --bare "$work/remote.git"
 git clone -q "$work/remote.git" "$work/a" 2>/dev/null
@@ -81,11 +88,10 @@ t a sync --push
 for d in a b; do
   t "$d" -f json task show "$y" | jq -e '.conflicts | length == 1' >/dev/null || fail "no conflict in $d"
 done
-grep -q '^<<<<<<< ' "$work/b/.trail/tasks/APP/$y.md" || fail "no conflict markers in B's task file"
+t b md show "$y" | grep -q '^<<<<<<< ' || fail "no conflict markers in B's Markdown"
 
 # 4. Editing the markers away in B resolves the conflict on both clones.
-resolve_in_file "$work/b/.trail/tasks/APP/$y.md" "priority: LOW"
-t b task list >/dev/null
+t b md edit "$y" --editor "$work/resolve"
 t b sync --push
 t a sync --push
 for d in a b; do
@@ -94,8 +100,7 @@ for d in a b; do
 done
 
 # 5. A hand edit in A and a command in B on another field both survive.
-sed 's/^title: First$/title: First, edited by hand/' "$work/a/.trail/tasks/APP/$x.md" >"$work/page"
-mv "$work/page" "$work/a/.trail/tasks/APP/$x.md"
+t a md edit "$x" --editor "$work/retitle"
 t b task update "$x" --priority LOW
 t a sync --push
 t b sync --push

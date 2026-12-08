@@ -1,6 +1,5 @@
-use std::{collections::HashMap, fs, path::PathBuf, sync::mpsc, time::Duration};
+use std::{collections::HashMap, fs, io::Write, path::Path, sync::mpsc, time::Duration};
 
-use trail_file_manifest::{Intended, Manifest, ManifestFile};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_nonce::Nonce;
@@ -8,74 +7,52 @@ use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Rec
 use trail_schema::fields;
 use trail_testkit::append_records;
 
-use crate::{Run, Trail};
+use crate::{Run, Trail, md::editor};
 
 mod rule_notes;
 
-fn task_file(title: &str) -> (Trail, String, PathBuf) {
+fn new_task(title: &str) -> (Trail, String) {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
     let key = trail.json(&["task", "create", "-p", "APP", "-t", title])["key"]
         .as_str()
         .unwrap()
         .to_owned();
-    let path = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
-    (trail, key, path)
+    (trail, key)
 }
 
-fn manifest_file(trail: &Trail) -> ManifestFile {
-    ManifestFile::for_working_tree(&trail.dir.join(".git"), &trail.dir)
+pub(super) fn edit_to(trail: &Trail, key: &str, bytes: &str) -> Run {
+    let mut input = tempfile::NamedTempFile::new_in(trail.fixture.root()).unwrap();
+    input.write_all(bytes.as_bytes()).unwrap();
+    let mut command = editor(trail, key, r#"cat "$REPLACEMENT" >"$1""#);
+    command.env("REPLACEMENT", input.path());
+    Run::of(command)
 }
 
-#[test]
-fn an_edit_of_a_file_from_an_interrupted_write_is_rejected() {
-    let (trail, key, path) = task_file("Original");
-    let manifest = manifest_file(&trail);
-    let first = manifest.load().unwrap().unwrap();
-    trail.ok(&[
-        "task",
-        "update",
-        &key,
-        "--title",
-        "Written by the interrupted write",
-    ]);
-    let second = manifest.load().unwrap().unwrap();
-    let written = fs::read_to_string(&path).unwrap();
-    trail.ok(&["task", "update", &key, "--title", "Current"]);
-    let current = fs::read_to_string(&path).unwrap();
-    let relative = format!("APP/{key}.md");
-    let entry = &second.files[relative.as_str()];
-    manifest
-        .save(&Manifest {
-            intended: [(
-                relative.parse().unwrap(),
-                Intended {
-                    entity: entry.entity,
-                    hash: entry.hash,
-                },
-            )]
-            .into(),
-            ..first
+pub(super) fn saved_draft(run: &Run) -> &Path {
+    let path = run
+        .stderr
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("Hint: Find the draft at ")?
+                .strip_suffix('.')
         })
-        .unwrap();
-    let edited = format!("{written}\nA hand-edited body\n");
-    fs::write(&path, &edited).unwrap();
-
-    let run = trail.run(&["task", "show", &key]);
-
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
-    assert_eq!(fs::read_to_string(saved).unwrap(), edited);
-    assert_eq!(fs::read_to_string(path).unwrap(), current);
+        .unwrap_or_else(|| panic!("No retained draft path in {}", run.stderr));
+    Path::new(path)
 }
 
 #[test]
-fn the_first_import_without_a_local_identity_records_both_writes_in_the_index() {
-    let (trail, key, path) = task_file("Task");
+fn the_first_draft_edit_without_a_local_identity_records_both_operations_in_the_index() {
+    let (trail, key) = new_task("Task");
     let old_identity = trail.git(&["config", "trail.identity"]);
     trail.git(&["config", "--unset", "trail.identity"]);
-    let original = fs::read_to_string(&path).unwrap();
-    fs::write(&path, original.replace("title: Task", "title: Edited")).unwrap();
+    let original = trail.ok(&["md", "show", &key]);
+    let run = edit_to(
+        &trail,
+        &key,
+        &original.replace("title: Task", "title: Edited"),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
 
     let history = trail.json(&["task", "history", &key]);
 
@@ -99,18 +76,13 @@ fn the_first_import_without_a_local_identity_records_both_writes_in_the_index() 
 }
 
 #[test]
-fn a_read_after_import_does_not_wait_for_the_write_lock() {
-    let (trail, key, path) = task_file("First");
-    let text = fs::read_to_string(&path)
-        .unwrap()
-        .replace("title: First", "title: Edited");
-    fs::write(&path, text).unwrap();
-    assert_eq!(trail.json(&["task", "show", &key])["title"], "Edited");
+fn a_read_does_not_wait_for_the_write_lock() {
+    let (trail, key) = new_task("First");
     let run = run_while_write_locked(&trail, &["task", "show", &key]);
 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
-    assert!(run.stdout.contains("Edited"));
+    assert!(run.stdout.contains("First"));
 }
 
 fn run_while_write_locked(trail: &Trail, args: &[&str]) -> Run {
@@ -122,48 +94,14 @@ fn run_while_write_locked(trail: &Trail, args: &[&str]) -> Run {
         scope.spawn(move || sent.send(trail.run(args)).unwrap());
         let result = received.recv_timeout(Duration::from_secs(10));
         drop(guard);
-        result.expect("an unchanged file must not make a read wait for the write lock")
+        result.expect("a read must not wait for the write lock")
     })
 }
 
 #[test]
-fn show_of_a_clean_task_does_not_import_an_edit_to_another_task() {
-    let (trail, key, path) = task_file("First");
-    let next = trail.json(&["task", "create", "-p", "APP", "-t", "Second"]);
-    let other = next["key"].as_str().unwrap();
-    let text = fs::read_to_string(&path)
-        .unwrap()
-        .replace("title: First", "title: Edited");
-    fs::write(&path, text).unwrap();
-    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
-
-    let shown = trail.json(&["task", "show", other]);
-
-    assert_eq!(shown["title"], "Second");
-    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
-    assert_eq!(trail.json(&["task", "show", &key])["title"], "Edited");
-}
-
-#[test]
-fn a_project_show_imports_a_project_file_edit() {
-    let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "Application"]);
-    let path = trail.dir.join(".trail/tasks/APP/PROJECT.md");
-    let text = fs::read_to_string(&path)
-        .unwrap()
-        .replace("name: Application", "name: Program");
-    fs::write(&path, text).unwrap();
-
-    let shown = trail.json(&["project", "show", "APP"]);
-
-    assert_eq!(shown["name"], "Program");
-    assert!(fs::read_to_string(path).unwrap().contains("name: Program"));
-}
-
-#[test]
 fn a_hand_edit_cannot_unset_the_required_task_fields() {
-    let (trail, key, path) = task_file("First");
-    let original = fs::read_to_string(&path).unwrap();
+    let (trail, key) = new_task("First");
+    let original = trail.ok(&["md", "show", &key]);
     let tip = trail.git(&["rev-parse", "refs/trail/data"]);
     for field in ["title", "status", "priority", "reporter", "assignee"] {
         let prefix = format!("{field}: ");
@@ -172,9 +110,9 @@ fn a_hand_edit_cannot_unset_the_required_task_fields() {
             .find(|line| line.starts_with(&prefix))
             .unwrap();
         let edited = original.replacen(&format!("{line}\n"), "", 1);
-        fs::write(&path, &edited).unwrap();
 
-        let refused = trail.run(&["task", "show", &key]);
+        let refused = edit_to(&trail, &key, &edited);
+
         assert_eq!(refused.code, 1, "{field}: {}", refused.stdout);
         assert!(
             refused.stderr.contains(&format!("field `{field}`")),
@@ -186,29 +124,21 @@ fn a_hand_edit_cannot_unset_the_required_task_fields() {
             "{}",
             refused.stderr
         );
-        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(trail.ok(&["md", "show", &key]), original);
         assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
     }
 }
 
 #[test]
 fn a_hand_edit_cannot_make_the_reserved_identity_the_reporter() {
-    let (trail, key, path) = task_file("First");
-    let original = fs::read_to_string(&path).unwrap();
+    let (trail, key) = new_task("First");
+    let original = trail.ok(&["md", "show", &key]);
     let edited = original.replace("reporter: Test User\n", "reporter: UNASSIGNED\n");
     assert_ne!(edited, original);
-    fs::write(&path, edited).unwrap();
 
-    let refused = trail.run(&["task", "show", &key]);
+    let refused = edit_to(&trail, &key, &edited);
 
     assert_eq!(refused.code, 1);
-    assert!(
-        refused
-            .stderr
-            .starts_with("Error: Couldn't import an edit to a task file:"),
-        "{}",
-        refused.stderr
-    );
     assert!(
         refused
             .stderr
@@ -216,14 +146,14 @@ fn a_hand_edit_cannot_make_the_reserved_identity_the_reporter() {
         "{}",
         refused.stderr
     );
-    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    assert_eq!(trail.ok(&["md", "show", &key]), original);
 }
 
 #[test]
 fn a_hand_edit_and_a_command_both_refuse_an_unknown_identity_id() {
-    let (trail, key, path) = task_file("First");
+    let (trail, key) = new_task("First");
     let missing = "0".repeat(52);
-    let original = fs::read_to_string(&path).unwrap();
+    let original = trail.ok(&["md", "show", &key]);
     let tip = trail.git(&["rev-parse", "refs/trail/data"]);
     let edited = original.replace(
         "assignee: UNASSIGNED\n",
@@ -232,47 +162,45 @@ fn a_hand_edit_and_a_command_both_refuse_an_unknown_identity_id() {
     assert_ne!(edited, original);
     let command = trail.run(&["task", "update", &key, "--assignee", &missing]);
     assert_eq!(command.code, 1, "{}", command.stderr);
-    fs::write(&path, &edited).unwrap();
 
-    let file = trail.run(&["task", "show", &key]);
+    let file = edit_to(&trail, &key, &edited);
 
     assert_eq!(file.code, 1, "{}", file.stdout);
     assert!(file.stderr.contains(&missing), "{}", file.stderr);
-    let [saved] = crate::rejection::saved_copies(&trail).try_into().unwrap();
-    assert_eq!(fs::read_to_string(saved).unwrap(), edited);
-    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    assert_eq!(fs::read_to_string(saved_draft(&file)).unwrap(), edited);
+    assert_eq!(trail.ok(&["md", "show", &key]), original);
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
 }
 
 #[test]
 fn a_hand_edit_refuses_an_unknown_relation_peer_id() {
-    let (trail, key, path) = task_file("First");
+    let (trail, key) = new_task("First");
     let missing = "a".repeat(51) + "0";
-    let original = fs::read_to_string(&path).unwrap();
+    let original = trail.ok(&["md", "show", &key]);
     let tip = trail.git(&["rev-parse", "refs/trail/data"]);
     let edited = original.replace(
         "title: First\n",
         &format!("title: First\nrelated: [{missing}]\n"),
     );
     assert_ne!(edited, original);
-    fs::write(&path, &edited).unwrap();
 
-    let refused = trail.run(&["task", "show", &key]);
+    let refused = edit_to(&trail, &key, &edited);
 
     assert_eq!(refused.code, 1, "{}", refused.stdout);
     assert!(refused.stderr.contains(&missing), "{}", refused.stderr);
-    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    assert_eq!(trail.ok(&["md", "show", &key]), original);
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
 }
 
 #[test]
 fn a_hand_edit_can_set_the_assignee_to_unassigned() {
-    let (trail, key, path) = task_file("First");
+    let (trail, key) = new_task("First");
     trail.ok(&["task", "pickup", &key]);
-    let original = fs::read_to_string(&path).unwrap();
+    let original = trail.ok(&["md", "show", &key]);
     let edited = original.replace("assignee: Test User\n", "assignee: UNASSIGNED\n");
     assert_ne!(edited, original);
-    fs::write(&path, edited).unwrap();
+    let run = edit_to(&trail, &key, &edited);
+    assert_eq!(run.code, 0, "{}", run.stderr);
 
     let shown = trail.json(&["task", "show", &key]);
     assert_eq!(
@@ -287,65 +215,12 @@ fn a_hand_edit_can_set_the_assignee_to_unassigned() {
 }
 
 #[test]
-fn a_project_requires_its_name_but_a_hand_edit_can_unset_an_optional_description() {
-    let trail = Trail::initialized();
-    trail.ok(&[
-        "project",
-        "create",
-        "APP",
-        "--name",
-        "App",
-        "--description",
-        "Description",
-    ]);
-    let path = trail.dir.join(".trail/tasks/APP/PROJECT.md");
-    let original = fs::read_to_string(&path).unwrap();
-    let invalid = original.replace("name: App\n", "");
-    fs::write(&path, &invalid).unwrap();
-
-    let refused = trail.run(&["project", "show", "APP"]);
-    assert_eq!(refused.code, 1, "{}", refused.stdout);
-    assert!(
-        refused.stderr.contains("This field can't be unset"),
-        "{}",
-        refused.stderr
-    );
-    assert_eq!(fs::read_to_string(&path).unwrap(), original);
-
-    let cleared = original.replace("description: Description\n", "");
-    fs::write(&path, cleared).unwrap();
-    let shown = trail.json(&["project", "show", "APP"]);
-    assert_eq!(shown["name"], "App");
-    assert_eq!(shown.get("description"), None);
-    assert!(!fs::read_to_string(path).unwrap().contains("description:"));
-}
-
-#[test]
-fn a_file_edit_is_committed_even_if_the_command_it_precedes_is_refused() {
-    let (trail, key, path) = task_file("First");
-    let text = fs::read_to_string(&path)
-        .unwrap()
-        .replace("title: First", "title: Kept");
-    fs::write(&path, text).unwrap();
-
-    let run = trail.run(&["project", "create", "APP", "--name", "Duplicate"]);
-
-    assert_eq!(run.code, 1);
-    assert!(run.stderr.contains("Project `APP` already exists"));
-    assert_eq!(run.stdout, "");
-    assert!(fs::read_to_string(&path).unwrap().contains("title: Kept"));
-    let history = trail.json(&["task", "history", &key]);
-    assert_eq!(history.as_array().unwrap().len(), 2);
-    assert_eq!(history[1]["source"], "manual_edit");
-}
-
-#[test]
-fn list_imports_a_file_before_filtering_the_task() {
-    let (trail, key, path) = task_file("First");
-    let text = fs::read_to_string(&path)
-        .unwrap()
-        .replace("status: NOT STARTED", "status: IN PROGRESS");
-    fs::write(&path, text).unwrap();
+fn list_filters_a_task_after_an_explicit_edit() {
+    let (trail, key) = new_task("First");
+    let original = trail.ok(&["md", "show", &key]);
+    let edited = original.replace("status: NOT STARTED", "status: IN PROGRESS");
+    let run = edit_to(&trail, &key, &edited);
+    assert_eq!(run.code, 0, "{}", run.stderr);
 
     let listed = trail.json(&["task", "list", "--status", "IN PROGRESS"]);
 
@@ -355,58 +230,8 @@ fn list_imports_a_file_before_filtering_the_task() {
 }
 
 #[test]
-fn a_locked_write_imports_an_edit_before_its_own_change() {
-    let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let created = trail.json(&["task", "create", "-p", "APP", "-t", "Original"]);
-    let key = created["key"].as_str().unwrap();
-    let path = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
-    let original = fs::read_to_string(&path).unwrap();
-    fs::write(
-        &path,
-        original.replace("title: Original", "title: Edited in the file"),
-    )
-    .unwrap();
-
-    let updated = trail.json(&["task", "update", key, "--priority", "HIGH"]);
-
-    assert_eq!(updated["title"], "Edited in the file");
-    assert_eq!(updated["priority"], "HIGH");
-    let history = trail.json(&["task", "history", key]);
-    let history = history.as_array().unwrap();
-    assert_eq!(history.len(), 3);
-    assert_eq!(history[1]["source"], "manual_edit");
-    assert_eq!(history[2]["source"], "command");
-    assert_eq!(history[1]["author"], history[2]["author"]);
-    assert!(fs::read_to_string(path).unwrap().contains("priority: HIGH"));
-}
-
-#[test]
-fn show_imports_a_changed_task_file_before_printing_it() {
-    let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let created = trail.json(&["task", "create", "-p", "APP", "-t", "Original"]);
-    let key = created["key"].as_str().unwrap();
-    let path = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
-    let original = fs::read_to_string(&path).unwrap();
-    fs::write(
-        &path,
-        original.replace("title: Original", "title: Edited on a read"),
-    )
-    .unwrap();
-
-    assert_eq!(
-        trail.json(&["task", "show", key])["title"],
-        "Edited on a read"
-    );
-    let history = trail.json(&["task", "history", key]);
-    assert_eq!(history.as_array().unwrap().len(), 2);
-    assert_eq!(history[1]["source"], "manual_edit");
-}
-
-#[test]
-fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
-    let (trail, key, path) = task_file("Migrated task");
+fn stored_legacy_keys_and_identity_aliases_resolve_in_a_draft() {
+    let (trail, key) = new_task("Migrated task");
     let task = trail.json(&["task", "show", &key]);
     let task_id = task["id"].as_str().unwrap().parse().unwrap();
     let reporter: EntityId = task["reporter"]["id"].as_str().unwrap().parse().unwrap();
@@ -454,26 +279,23 @@ fn stored_legacy_keys_and_identity_aliases_resolve_on_a_task_file_edit() {
     for legacy_key in ["APP-12", "APP-nxad"] {
         assert_eq!(trail.json(&["task", "show", legacy_key])["id"], task["id"]);
     }
-    trail.ok(&["task", "update", &key, "--priority", "HIGH"]);
-    let edited = fs::read_to_string(&path)
-        .unwrap()
-        .replace("assignee: UNASSIGNED\n", "assignee: Legacy author\n");
-    fs::write(&path, edited).unwrap();
+    let original = trail.ok(&["md", "show", &key]);
+    let edited = original.replace("assignee: UNASSIGNED\n", "assignee: Legacy author\n");
+    let run = edit_to(&trail, "APP-12", &edited);
+    assert_eq!(run.code, 0, "{}", run.stderr);
 
     let shown = trail.json(&["task", "show", "APP-12"]);
 
     assert_eq!(shown["assignee"], task["reporter"]);
-    let restored = fs::read_to_string(path).unwrap();
-    assert!(restored.contains("legacy_keys: [\"APP-12\",\"APP-nxad\"]\n"));
-    assert!(!restored.contains("assignee: Legacy author\n"));
+    let written = trail.ok(&["md", "show", &key]);
+    assert!(written.contains("legacy_keys: [\"APP-12\",\"APP-nxad\"]\n"));
+    assert!(!written.contains("assignee: Legacy author\n"));
 }
 
 #[test]
-fn creating_a_task_writes_its_file_in_the_discovered_working_tree() {
-    let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "App"]);
+fn creating_a_task_in_a_subdirectory_uses_the_discovered_repository() {
+    let (trail, _) = new_task("First");
     fs::create_dir(trail.dir.join("sub")).unwrap();
-
     let result = trail.run_in(
         trail.fixture.root(),
         &[
@@ -485,14 +307,11 @@ fn creating_a_task_writes_its_file_in_the_discovered_working_tree() {
     assert_eq!(result.stderr, "");
     let task: serde_json::Value = serde_json::from_str(&result.stdout).unwrap();
     let key = task["key"].as_str().unwrap();
-    let tasks = trail.dir.join(".trail/tasks");
-    let contents = fs::read_to_string(tasks.join("APP").join(format!("{key}.md"))).unwrap();
-    assert!(contents.contains("\ntitle: Rendered\n"), "{contents}");
-    assert_eq!(fs::read_to_string(tasks.join(".gitignore")).unwrap(), "*\n");
+    assert_eq!(trail.json(&["task", "show", key])["title"], "Rendered");
+    assert!(!trail.dir.join(".trail").exists());
 }
 
-/// Two creations like `created` whose IDs start with the same four symbols,
-/// which is all that a display key shows of an ID that no other starts like.
+/// Two creations like `created` whose IDs start with the same four symbols.
 fn colliding(created: &Record) -> [Record; 2] {
     let text = std::str::from_utf8(created.as_bytes()).unwrap();
     let operation: serde_json::Value = serde_json::from_str(text).unwrap();
@@ -509,8 +328,8 @@ fn colliding(created: &Record) -> [Record; 2] {
 }
 
 #[test]
-fn a_task_file_that_cites_a_task_whose_key_grew_is_written_again() {
-    let (trail, key, _) = task_file("Template");
+fn markdown_uses_the_current_key_of_a_relation_peer() {
+    let (trail, key) = new_task("Template");
     let template = trail.json(&["task", "show", &key]);
     let template = template["id"].as_str().unwrap().parse().unwrap();
     let store = trail_store::Store::open(trail.backend()).unwrap();
@@ -528,22 +347,20 @@ fn a_task_file_that_cites_a_task_whose_key_grew_is_written_again() {
         .as_str()
         .unwrap()
         .to_owned();
-    let citing = trail.json(&["task", "create", "-p", "APP", "-t", "Citing"]);
-    let citing = citing["key"].as_str().unwrap();
-    let citing_path = trail.dir.join(format!(".trail/tasks/APP/{citing}.md"));
-    let edited = fs::read_to_string(&citing_path).unwrap().replace(
-        "title: Citing\n",
-        &format!("title: Citing\ndepends_on: [{short}]\n"),
-    );
-    fs::write(&citing_path, edited).unwrap();
-    trail.ok(&["task", "show", citing]);
-    assert!(
-        fs::read_to_string(&citing_path).unwrap().contains(&short),
-        "the citation was imported"
-    );
+    let citing = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Citing",
+        "--depends-on",
+        &short,
+    ]);
+    let citing = citing["id"].as_str().unwrap();
+    assert!(trail.ok(&["md", "show", citing]).contains(&short));
 
     append_records(|| trail.backend(), &[twin]);
-    trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
 
     let long = trail.json(&["task", "show", &peer])["key"]
         .as_str()
@@ -553,54 +370,60 @@ fn a_task_file_that_cites_a_task_whose_key_grew_is_written_again() {
         long.starts_with(&short) && long.len() > short.len(),
         "{long}"
     );
-    let written = fs::read_to_string(&citing_path).unwrap();
-    assert!(written.contains(&format!("{long}\n")), "{written}");
-    let directory = citing_path.parent().unwrap();
-    assert!(directory.join(format!("{long}.md")).exists());
-    assert!(!directory.join(format!("{short}.md")).exists());
+    let written = trail.ok(&["md", "show", citing]);
+    assert!(written.contains(&format!("  - {long}\n")), "{written}");
+    assert!(!written.contains(&format!("  - {short}\n")), "{written}");
 }
 
 #[test]
-fn a_rejected_edit_of_a_file_whose_key_grew_says_where_the_task_file_is_now() {
-    let (trail, key, _) = task_file("Template");
-    let template = trail.json(&["task", "show", &key]);
-    let template = template["id"].as_str().unwrap().parse().unwrap();
-    let store = trail_store::Store::open(trail.backend()).unwrap();
-    let tasks = store.snapshot().unwrap();
-    let [first, twin] = colliding(
-        &tasks
-            .log(EntityType::Task, template)
-            .unwrap()
-            .unwrap()
-            .records[0],
-    );
-    append_records(|| trail.backend(), std::slice::from_ref(&first));
-    trail.ok(&["project", "create", "OPS", "--name", "Operations"]);
-    let first = first.entity().to_string();
-    let short = trail.json(&["task", "show", &first])["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let directory = trail.dir.join(".trail/tasks/APP");
-    let old = directory.join(format!("{short}.md"));
-    append_records(|| trail.backend(), &[twin]);
-    fs::write(&old, "not a task file\n").unwrap();
+fn every_markdown_task_field_is_shown() {
+    let (trail, key) = new_task("First");
+    trail.ok(&["task", "complete", &key, "--resolution", "WONTFIX"]);
+    let original = trail.ok(&["md", "show", &key]);
+    let edited = original.replacen("title: First\n", "title: First\nlegacy_keys: [APP-12]\n", 1);
+    let run = edit_to(&trail, &key, &edited);
+    assert_eq!(run.code, 0, "{}", run.stderr);
 
-    let run = trail.run(&["task", "list"]);
+    let text = trail.ok(&["md", "show", &key]);
 
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    let long = trail.json(&["task", "show", &first])["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let new = directory.join(format!("{long}.md"));
-    assert!(new.exists() && !old.exists());
+    for (field, _) in fields::forms(EntityType::Task) {
+        assert!(
+            text.lines()
+                .any(|line| line.starts_with(&format!("{field}: "))),
+            "`{field}` is missing from:\n{text}"
+        );
+    }
+}
+
+#[test]
+fn markdown_lists_relation_peers_in_label_order() {
+    let (trail, key) = new_task("First");
+    trail.ok(&["project", "create", "ZED", "--name", "Zed"]);
+    let (first, last) = loop {
+        let first = trail.json(&["task", "create", "-p", "APP", "-t", "App peer"]);
+        let last = trail.json(&["task", "create", "-p", "ZED", "-t", "Zed peer"]);
+        if last["id"].as_str() < first["id"].as_str() {
+            break (first, last);
+        }
+    };
+    let first = first["key"].as_str().unwrap();
+    let last = last["key"].as_str().unwrap();
+    trail.ok(&[
+        "task",
+        "update",
+        &key,
+        "--blocked-by",
+        &format!("{last},{first}"),
+        "--related",
+        first,
+    ]);
+
+    let text = trail.ok(&["md", "show", &key]);
+
     assert!(
-        run.stderr.contains(&format!(
-            "Hint: The stored values are now in the task file {}. Your edited file is saved in ",
-            new.canonicalize().unwrap().display()
+        text.ends_with(&format!(
+            "blocked_by:\n  - {first}\n  - {last}\nrelated:\n  - {first}\n---\n"
         )),
-        "{}",
-        run.stderr
+        "{text}"
     );
 }

@@ -2,9 +2,7 @@ use std::{path::Path, rc::Rc, sync::Arc};
 
 use trail_commands::{Diagnostics, ImportMode};
 use trail_commands_git::GitSession;
-use trail_files::TaskDirectory;
 use trail_output::Format;
-use trail_repository::Checked;
 use trail_schema::Schema;
 
 use trail_commands::{Assignee, TaskFilter};
@@ -34,15 +32,14 @@ pub fn run(
     } = cli;
     match command {
         Command::Init => {
-            let (checked, task_files) = prepare(&directory)?;
+            let checked = trail_repository::open(&directory)?;
             let repository = checked.common_dir().to_owned();
-            trail_commands_git::init(checked, task_files, diagnostics, schema)?;
+            trail_commands_git::init(checked, diagnostics, schema)?;
             Ok(Output::Line(format.initialized(&repository)?))
         }
         Command::Sync { remote, push } => {
-            let (checked, task_files) = prepare(&directory)?;
-            let report =
-                trail_commands_git::sync(checked, task_files, remote, push, diagnostics, schema)?;
+            let checked = trail_repository::open(&directory)?;
+            let report = trail_commands_git::sync(checked, remote, push, diagnostics, schema)?;
             Ok(Output::Line(format.synced(&report)?))
         }
         Command::ImportLegacy {
@@ -77,7 +74,7 @@ pub fn run(
 }
 
 fn project(
-    session: &mut GitSession<TaskDirectory>,
+    session: &mut GitSession,
     format: Format,
     command: ProjectCommand,
 ) -> Result<String, Error> {
@@ -96,11 +93,7 @@ fn project(
     }?)
 }
 
-fn task(
-    session: &mut GitSession<TaskDirectory>,
-    format: Format,
-    command: TaskCommand,
-) -> Result<String, Error> {
+fn task(session: &mut GitSession, format: Format, command: TaskCommand) -> Result<String, Error> {
     Ok(match command {
         TaskCommand::Create {
             project,
@@ -169,22 +162,11 @@ fn task(
     }?)
 }
 
-fn prepare(directory: &Path) -> Result<(Checked, TaskDirectory), Error> {
-    let checked = trail_repository::open(directory)?;
-    let task_files = TaskDirectory::for_working_tree(&checked);
-    Ok((checked, task_files))
-}
-
 fn open(
     directory: &Path,
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
-) -> Result<GitSession<TaskDirectory>, Error> {
-    let (checked, task_files) = prepare(directory)?;
-    Ok(trail_commands_git::open(
-        checked,
-        task_files,
-        diagnostics,
-        schema,
-    )?)
+) -> Result<GitSession, Error> {
+    let checked = trail_repository::open(directory)?;
+    Ok(trail_commands_git::open(checked, diagnostics, schema)?)
 }

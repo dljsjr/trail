@@ -208,14 +208,12 @@ fn task_show_prints_the_relations_that_a_hand_edit_added() {
     let task = create(&trail, &["-p", "APP", "-t", "Blocked"]);
     let first = create(&trail, &["-p", "APP", "-t", "First"]);
     let second = create(&trail, &["-p", "OPS", "-t", "Second"]);
-    let file = trail.dir.join(format!(".trail/tasks/APP/{task}.md"));
-    let text = std::fs::read_to_string(&file).unwrap();
+    let text = trail.ok(&["md", "show", &task]);
     let page = text.strip_suffix("---\n").unwrap();
-    std::fs::write(
-        &file,
-        format!("{page}blocked_by:\n  - {second}\n  - {first}\nrelated:\n  - {first}\n---\n"),
-    )
-    .unwrap();
+    let edited =
+        format!("{page}blocked_by:\n  - {second}\n  - {first}\nrelated:\n  - {first}\n---\n");
+    let run = crate::task_files::edit_to(&trail, &task, &edited);
+    assert_eq!(run.code, 0, "{}", run.stderr);
 
     let shown = trail.json(&["task", "show", &task]);
     let text = trail.ok(&["task", "show", &task]);

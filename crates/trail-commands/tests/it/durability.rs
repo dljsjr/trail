@@ -1,7 +1,7 @@
-use std::{cell::RefCell, collections::BTreeSet, io, rc::Rc};
+use std::{cell::RefCell, io, rc::Rc};
 
 use trail_backend_gix::CommitMeta;
-use trail_commands::{Error, IdentityConfig, Session, TaskFiles, TaskFilesError};
+use trail_commands::{Error, IdentityConfig, Session};
 use trail_id::EntityId;
 use trail_identity::Identity;
 use trail_jcs::Value;
@@ -9,9 +9,8 @@ use trail_op::{EntityType, OpKind};
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::Draft;
 use trail_testkit::GixFixture;
-use trail_views::StoreView;
 
-use crate::{BoxError, CloneConfig, Failure, project};
+use crate::{BoxError, CloneConfig, project};
 
 const META: CommitMeta<'static> = CommitMeta {
     name: "Fixture",
@@ -70,7 +69,6 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
     let mut session = Session::init(
         repo.open(),
         config,
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),
@@ -108,7 +106,6 @@ fn a_config_write_failure_leaves_the_project_and_its_author_committed() {
     let mut session = Session::init(
         repo.open(),
         config,
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),
@@ -129,7 +126,6 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
     let mut session = Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),
@@ -180,10 +176,9 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
 #[test]
 fn a_missing_entity_stops_the_read() {
     let repo = GixFixture::new();
-    let mut session = Session::init(
+    let session = Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),
@@ -252,54 +247,6 @@ fn a_missing_entity_stops_the_read() {
             .contains(&missing.to_string()),
         "{error}"
     );
-}
-
-struct UnreadableFiles;
-
-impl TaskFiles for UnreadableFiles {
-    fn check_unchanged(
-        &mut self,
-        _: Option<&BTreeSet<EntityId>>,
-    ) -> Result<trail_commands::ReadCheck, TaskFilesError> {
-        Err(Failure("Couldn't read APP/a.md".into()).into())
-    }
-    fn find_edits(
-        &self,
-        _: &trail_commands::FilesByPath,
-    ) -> Result<Option<trail_commands::HandEdits>, TaskFilesError> {
-        Err(Failure("Couldn't read APP/a.md".into()).into())
-    }
-    fn write(
-        &mut self,
-        _: &StoreView,
-        _: Vec<trail_commands::CheckedFile>,
-    ) -> Result<Vec<trail_commands::RejectedEdit>, TaskFilesError> {
-        panic!("cannot write over unreadable task files")
-    }
-}
-
-#[test]
-fn a_failed_file_scan_stops_a_command_before_any_refs_move() {
-    let repo = GixFixture::new();
-    let mut session = Session::init(
-        repo.open(),
-        CloneConfig::default(),
-        UnreadableFiles,
-        Rc::new(()),
-        crate::schema(),
-        Box::new(()),
-    )
-    .unwrap();
-
-    let error = session.project_create(project("APP")).unwrap_err();
-
-    assert!(matches!(error, Error::CheckTaskFiles(_)));
-    assert_eq!(logs(&repo, EntityType::Identity), 0);
-    assert_eq!(logs(&repo, EntityType::Project), 0);
-    assert!(matches!(
-        session.task_list(Default::default()),
-        Err(Error::CheckTaskFiles(_))
-    ));
 }
 
 fn logs(repo: &GixFixture, ty: EntityType) -> usize {

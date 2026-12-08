@@ -29,7 +29,6 @@ fn the_observer_hears_of_every_write_of_a_command() {
     let mut session = Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),

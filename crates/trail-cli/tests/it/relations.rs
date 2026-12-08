@@ -295,16 +295,38 @@ fn an_ambiguous_relation_ref_lists_the_candidates_without_writing() {
     let first = create(&trail, "First");
     let second = create(&trail, "Second");
     let task = create(&trail, "Target");
+    let store = trail_store::Store::open(trail.backend()).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn().unwrap();
     for peer in [&first, &second] {
-        let peer = show(&trail, peer);
-        let path = trail
-            .dir
-            .join(format!(".trail/tasks/APP/{}.md", key(&peer)));
-        let contents = std::fs::read_to_string(&path).unwrap();
-        let edited = contents.replacen("\n---\n", "\nlegacy_keys: [\"OLD-17\"]\n---\n", 1);
-        std::fs::write(path, edited).unwrap();
+        let alias = trail_jcs::Value::Array(vec![trail_jcs::Value::String("OLD-17".into())]);
+        txn.append(
+            trail_op::EntityType::Task,
+            Some(id(peer).parse().unwrap()),
+            vec![trail_store::NewOperation {
+                kind: trail_op::OpKind::SetField,
+                ts: trail_op::Timestamp::EPOCH,
+                payload: trail_payload::encode_set_field(trail_schema::fields::LEGACY_KEYS, alias)
+                    .unwrap(),
+                origin: trail_store::NewOrigin::Command(
+                    peer["reporter"]["id"].as_str().unwrap().parse().unwrap(),
+                ),
+                resolves: Default::default(),
+            }],
+        )
+        .unwrap();
     }
-    trail.ok(&["task", "list"]);
+    txn.commit(
+        &trail_backend_gix::CommitMeta {
+            name: "Test User",
+            email: "test@example.com",
+            seconds: 0,
+            message: "Plant two matching legacy keys",
+        },
+        &mut (),
+    )
+    .unwrap();
+    drop(lock);
     let before = tip(&trail);
 
     let refused = trail.run(&["task", "update", id(&task), "--depends-on", "OLD-17"]);

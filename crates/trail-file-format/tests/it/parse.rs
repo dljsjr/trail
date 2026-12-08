@@ -1,4 +1,4 @@
-use trail_file_format::{ParsedKind, ProjectReference};
+use trail_file_format::ProjectReference;
 use trail_jcs::Value;
 use trail_schema::Schema;
 
@@ -25,9 +25,7 @@ Show progress while large files import. See APP-q8w5 for the parser.
 fn a_task_file_reads_as_its_parts() {
     let file = parse(TASK_FILE).unwrap();
 
-    let ParsedKind::Task { placement, .. } = &file.kind else {
-        panic!("not a task file");
-    };
+    let placement = &file.placement;
     assert_eq!(
         placement.project,
         Some(ProjectReference::Key("APP".parse().unwrap()))

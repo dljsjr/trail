@@ -1,6 +1,6 @@
 [package]
 name = "trail-files"
-description = "Find hand edits and update task files in a working tree."
+description = "Export task Markdown to a new directory."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,29 +14,5 @@ layer = "domain"
 workspace = true
 
 [dependencies]
-trail-views = { path = "../trail-views" }
-trail-object-id = { path = "../trail-object-id" }
 thiserror.workspace = true
-trail-atomic-write = { path = "../trail-atomic-write" }
 trail-commands = { path = "../trail-commands" }
-trail-repository = { path = "../trail-repository" }
-trail-id = { path = "../trail-id" }
-trail-keys = { path = "../trail-keys" }
-trail-file-format = { path = "../trail-file-format" }
-trail-file-manifest = { path = "../trail-file-manifest" }
-trail-recovery = { path = "../trail-recovery" }
-
-[dev-dependencies]
-trail-jcs = { path = "../trail-jcs" }
-trail-payload = { path = "../trail-payload" }
-trail-schema = { path = "../trail-schema" }
-tempfile.workspace = true
-trail-backend-gix = { path = "../trail-backend-gix" }
-trail-fsync = { path = "../trail-fsync" }
-trail-op = { path = "../trail-op" }
-trail-store = { path = "../trail-store" }
-trail-commands-git = { path = "../trail-commands-git" }
-trail-project = { path = "../trail-project" }
-trail-repository = { path = "../trail-repository" }
-trail-task = { path = "../trail-task" }
-trail-testkit = { path = "../trail-testkit" }

@@ -119,14 +119,6 @@ refuse_open_subtask() {
   refuse_unchanged "completion of $parent" "$subtask" subtask task complete "$parent" --resolution DONE
 }
 
-seed_blocker() {
-  # A task-file edit lets the guard run by itself without the relation flag.
-  page="$repo/.trail/tasks/APP/$parent.md"
-  awk -v peer="$blocker" '/^---$/ && ++n == 2 { print "blocked_by:"; print "  - " peer } { print }' "$page" >"$work/edited"
-  mv "$work/edited" "$page"
-  show_blocker
-}
-
 t init >/dev/null
 t project create APP --name "App" >/dev/null
 parent_id=$(new_task -t "Prepare the release" --desc "After the release, reconcile the lantern inventory.")
@@ -146,7 +138,7 @@ case "${2:-all}" in
     clear_blocker
     ;;
   blocker-guard)
-    seed_blocker
+    set_blocker
     refuse_blocked_review
     ;;
   subtask-guard)

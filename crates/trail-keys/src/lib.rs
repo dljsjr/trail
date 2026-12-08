@@ -9,7 +9,6 @@ mod reference;
 
 pub use display::{DisplayKeys, ResolveError, TaskKeyEntry};
 
-pub use prefix::unique_prefixes;
 pub use project::{InvalidProjectKey, ProjectKey};
 pub use reference::{InvalidTaskRef, TaskRef};
 

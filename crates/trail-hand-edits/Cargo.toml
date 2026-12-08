@@ -21,7 +21,6 @@ trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-file-format = { path = "../trail-file-format" }
 trail-payload = { path = "../trail-payload" }
-trail-project = { path = "../trail-project" }
 trail-task = { path = "../trail-task" }
 trail-schema = { path = "../trail-schema" }
 trail-op = { path = "../trail-op" }

@@ -1,13 +1,11 @@
-use std::collections::BTreeSet;
-
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 
 use trail_views::{ProjectView, State, StoreView};
 
-use crate::{Error, IdentityConfig, Session, TaskFiles, write};
+use crate::{Error, IdentityConfig, Session, write};
 
-impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
+impl<C: IdentityConfig> Session<C> {
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
         let (id, view) = self.write(|state, _, _| {
             if state.projects().any(|read| read.entity.key == *draft.key()) {
@@ -22,16 +20,17 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         take_project(view, id)
     }
 
-    pub fn project_list(&mut self) -> Result<Vec<ProjectView>, Error> {
-        let mut projects = self.read(None, None)?.view(&self.schema)?.projects;
+    pub fn project_list(&self) -> Result<Vec<ProjectView>, Error> {
+        let mut projects = State::read(&self.store, &self.schema)?
+            .view(&self.schema)?
+            .projects;
         projects.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
         Ok(projects)
     }
 
-    pub fn project_show(&mut self, key: &ProjectKey) -> Result<ProjectView, Error> {
+    pub fn project_show(&self, key: &ProjectKey) -> Result<ProjectView, Error> {
         let state = State::read(&self.store, &self.schema)?;
         let id = resolve_project(&state, key)?;
-        let state = self.read(Some(&BTreeSet::from([id])), Some(state))?;
         take_project(state.view(&self.schema)?, id)
     }
 }

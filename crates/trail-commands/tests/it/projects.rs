@@ -4,11 +4,10 @@ use trail_testkit::GixFixture;
 
 use crate::{CloneConfig, project};
 
-fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
+fn session(repo: &GixFixture) -> Session<CloneConfig> {
     Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),

@@ -1,11 +1,10 @@
 use std::{error::Error as StdError, io, iter};
 
-use trail_commands::RejectedEdit;
 use trail_layout::DATA_REF;
 use trail_recovery::{Recover, Recovery};
 use trail_transport::{GitExit, PushStatus};
 
-use crate::advice::{Advice, advice, rejection_advice, warning_advice};
+use crate::advice::{Advice, advice, warning_advice};
 
 const BUG: &str = "This is a bug in Trail. Please report it.";
 
@@ -44,15 +43,8 @@ impl Recover for Error {
 
 impl Error {
     /// The message, then its causes in jj's form: one cause after `Caused by: `, several as a numbered list.
-    /// Then the advice, if there is some. Rejected task files get one such block each.
+    /// Then the advice, if there is some.
     pub fn report(&self) -> String {
-        if let Some((edits, change_saved)) = self.rejected() {
-            let mut report: String = edits.iter().map(rejected_edit).collect();
-            if change_saved {
-                report.push_str("Hint: Your change was saved.\n");
-            }
-            return report;
-        }
         let errors = chain(self);
         let git_causes = self.git_details(&errors[1..]);
         let causes = errors[1..]
@@ -60,26 +52,11 @@ impl Error {
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        let mut report = block(&self.to_string(), &causes, &[], advice(self));
+        let mut report = block(&self.to_string(), &causes, advice(self));
         if let Self::Markdown(crate::md::Error::Draft { path, .. }) = self {
             report.push_str(&format!("Hint: Find the draft at {}.\n", path.display()));
         }
         report
-    }
-
-    fn rejected(&self) -> Option<(&[RejectedEdit], bool)> {
-        match self {
-            Error::Session(session) | Error::Git(trail_commands_git::Error::Session(session)) => {
-                match session {
-                    trail_commands::Error::Rejected {
-                        edits,
-                        change_saved,
-                    } => Some((edits, *change_saved)),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
     }
 
     fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> Vec<String> {
@@ -105,35 +82,6 @@ fn chain<'a>(error: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'st
     iter::successors(Some(error), |&error| error.source()).collect()
 }
 
-fn rejected_edit(edit: &RejectedEdit) -> String {
-    let errors = chain(&edit.reason);
-    let causes: Vec<_> = errors.iter().map(ToString::to_string).collect();
-    let restored = match &edit.current {
-        Some(current) if *current == edit.path => {
-            "The task file shows the stored values again.".to_owned()
-        }
-        Some(current) => format!(
-            "The stored values are now in the task file {}.",
-            current.display()
-        ),
-        None => "Trail no longer writes this task file.".to_owned(),
-    };
-    let saved = Advice::Hint(format!(
-        "{restored} Your edited file is saved in {}.",
-        edit.saved.display()
-    ));
-    let headline = format!(
-        "Couldn't import an edit to a task file: {}",
-        edit.path.display()
-    );
-    // A hint about the reason comes before the one about the file.
-    let about_reason: Vec<_> = rejection_advice(&edit.reason)
-        .map(|hint| format!("Hint: {hint}"))
-        .into_iter()
-        .collect();
-    block(&headline, &causes, &about_reason, Some(saved))
-}
-
 /// The report of a warning, in the form of an error's.
 pub fn warning(warning: &(dyn StdError + 'static)) -> String {
     let errors = chain(warning);
@@ -142,28 +90,21 @@ pub fn warning(warning: &(dyn StdError + 'static)) -> String {
         "Warning",
         &warning.to_string(),
         &causes,
-        &[],
         warning_advice(warning),
     )
 }
 
 /// The report of a failure. A bug is an internal error, as in jj.
-fn block(headline: &str, causes: &[String], notes: &[String], advice: Option<Advice>) -> String {
+fn block(headline: &str, causes: &[String], advice: Option<Advice>) -> String {
     let label = if advice == Some(Advice::Bug) {
         "Internal error"
     } else {
         "Error"
     };
-    labeled(label, headline, causes, notes, advice)
+    labeled(label, headline, causes, advice)
 }
 
-fn labeled(
-    label: &str,
-    headline: &str,
-    causes: &[String],
-    notes: &[String],
-    advice: Option<Advice>,
-) -> String {
+fn labeled(label: &str, headline: &str, causes: &[String], advice: Option<Advice>) -> String {
     let mut report = format!("{label}: {headline}\n");
     match causes {
         [] => {}
@@ -174,10 +115,6 @@ fn labeled(
                 report.push_str(&format!("{}: {cause}\n", number + 1));
             }
         }
-    }
-    for note in notes {
-        report.push_str(note);
-        report.push('\n');
     }
     if let Some(advice) = advice {
         let hint = match advice {
@@ -213,53 +150,6 @@ mod tests {
             error.report(),
             "Internal error: A write needs at least one change\nHint: This is a bug in Trail. Please report it.\n"
         );
-    }
-
-    #[test]
-    fn an_edit_found_after_the_change_was_saved_says_that_it_was() {
-        let rejected = trail_commands::RejectedEdit {
-            path: "/tasks/APP/APP-9dv4.md".into(),
-            saved: "/tasks/.rejected/APP-9dv4.1.md".into(),
-            reason: trail_commands::FileRefusal::LateEdit,
-            current: Some("/tasks/APP/APP-9dv4.md".into()),
-        };
-        let error = Error::Session(trail_commands::Error::Rejected {
-            edits: vec![rejected],
-            change_saved: true,
-        });
-
-        assert_eq!(
-            error.report(),
-            "Error: Couldn't import an edit to a task file: /tasks/APP/APP-9dv4.md\nCaused by: The file changed while Trail was writing it\nHint: The task file shows the stored values again. Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md.\nHint: Your change was saved.\n"
-        );
-    }
-
-    fn late_edit(current: Option<&str>) -> String {
-        let rejected = trail_commands::RejectedEdit {
-            path: "/tasks/APP/APP-9dv4.md".into(),
-            saved: "/tasks/.rejected/APP-9dv4.1.md".into(),
-            reason: trail_commands::FileRefusal::LateEdit,
-            current: current.map(Into::into),
-        };
-        Error::Session(trail_commands::Error::Rejected {
-            edits: vec![rejected],
-            change_saved: false,
-        })
-        .report()
-    }
-
-    #[test]
-    fn a_rejected_edit_of_a_file_that_moved_names_where_the_stored_values_are() {
-        assert!(late_edit(Some("/tasks/APP/APP-9dv4k.md")).ends_with(
-            "\nHint: The stored values are now in the task file /tasks/APP/APP-9dv4k.md. Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md.\n"
-        ));
-    }
-
-    #[test]
-    fn a_rejected_edit_of_a_file_that_trail_no_longer_writes_says_so() {
-        assert!(late_edit(None).ends_with(
-            "\nHint: Trail no longer writes this task file. Your edited file is saved in /tasks/.rejected/APP-9dv4.1.md.\n"
-        ));
     }
 
     #[test]

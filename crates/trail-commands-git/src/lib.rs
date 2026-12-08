@@ -3,7 +3,7 @@ use std::{error::Error as StdError, path::PathBuf, rc::Rc, sync::Arc};
 mod sync;
 pub use sync::sync;
 
-use trail_commands::{Diagnostics, IdentityConfig, Session, TaskFiles};
+use trail_commands::{Diagnostics, IdentityConfig, Session};
 
 use trail_backend_gix::Git;
 use trail_fsync::Durability;
@@ -49,7 +49,7 @@ impl Recover for Error {
     }
 }
 
-pub type GitSession<R> = Session<GitClone, R>;
+pub type GitSession = Session<GitClone>;
 
 pub struct GitClone {
     checked: Checked,
@@ -76,36 +76,27 @@ impl IdentityConfig for GitClone {
     }
 }
 
-pub fn open<R: TaskFiles>(
+pub fn open(
     checked: Checked,
-    task_files: R,
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
-) -> Result<GitSession<R>, Error> {
+) -> Result<GitSession, Error> {
     let recorder = recorder(&checked, &diagnostics);
     let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
-    let session = Session::open(
-        Store::open(backend)?,
-        clone,
-        task_files,
-        diagnostics,
-        schema,
-    );
+    let session = Session::open(Store::open(backend)?, clone, diagnostics, schema);
     Ok(session.observing(recorder))
 }
 
-pub fn init<R: TaskFiles>(
+pub fn init(
     checked: Checked,
-    task_files: R,
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
-) -> Result<GitSession<R>, Error> {
+) -> Result<GitSession, Error> {
     let recorder = recorder(&checked, &diagnostics);
     let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
     Ok(Session::init(
         backend,
         clone,
-        task_files,
         diagnostics,
         schema,
         recorder,

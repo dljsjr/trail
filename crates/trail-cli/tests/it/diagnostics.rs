@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     Trail,
+    md::editor,
     sync::{bare_remote, new_task},
 };
 
@@ -79,22 +80,32 @@ fn a_lock_wait_notice_that_stderr_cannot_take_leaves_the_command_waiting() {
 }
 
 #[test]
-fn a_rejected_edit_that_stderr_cannot_take_is_still_saved_and_fails_the_command() {
+fn a_refused_draft_is_kept_when_stderr_is_closed() {
     let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let task = trail.json(&["task", "create", "-p", "APP", "-t", "First"]);
-    let key = task["key"].as_str().unwrap();
-    let path = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
-    let written = fs::read_to_string(&path).unwrap();
-    fs::write(&path, "not a task file\n").unwrap();
+    let key = new_task(&trail, "First");
+    let written = trail.ok(&["md", "show", &key]);
+    let observed = trail.fixture.root().join("draft-path");
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        printf 'not a task file\n' >"$1"
+        printf '%s\n' "$1" >"$OBSERVED_PATH"
+    "#,
+    );
+    command.env("OBSERVED_PATH", &observed);
 
-    let output = run_without_stderr(&trail, &trail.dir, &["task", "list"]);
+    let output = command
+        .stdout(Stdio::piped())
+        .stderr(closed_pipe())
+        .output()
+        .unwrap();
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"");
-    assert_eq!(fs::read_to_string(&path).unwrap(), written);
-    let saved = fs::read_dir(trail.dir.join(".trail/tasks/.rejected")).unwrap();
-    assert_eq!(saved.count(), 1);
+    assert_eq!(trail.ok(&["md", "show", &key]), written);
+    let saved = fs::read_to_string(observed).unwrap();
+    assert_eq!(fs::read(saved.trim_end()).unwrap(), b"not a task file\n");
 }
 
 #[test]
@@ -146,20 +157,4 @@ fn a_warning_numbers_its_causes_and_leaves_json_output_alone() {
     );
     assert!(run.stderr.starts_with(&start), "{}", run.stderr);
     assert!(run.stderr.contains("\n2: "), "{}", run.stderr);
-}
-
-#[test]
-fn a_command_that_fails_twice_to_save_its_history_index_warns_once() {
-    let (trail, task) = behind_with_an_unsavable_index();
-    let path = trail.dir.join(format!(".trail/tasks/APP/{task}.md"));
-    let edited = fs::read_to_string(&path)
-        .unwrap()
-        .replace("title: First", "title: Edited");
-    fs::write(&path, edited).unwrap();
-
-    let run = trail.run(&["sync"]);
-
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stderr.matches("Warning:").count(), 1, "{}", run.stderr);
-    assert_eq!(trail.json(&["task", "show", &task])["title"], "Edited");
 }

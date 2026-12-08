@@ -1,9 +1,7 @@
-use std::fs;
-
 use serde_json::{Value, json};
 use trail_testkit::Fixture;
 
-use crate::Trail;
+use crate::{Trail, task_files::edit_to};
 
 fn session() -> Trail {
     let trail = Trail::initialized();
@@ -157,18 +155,14 @@ fn text_search_in_a_bare_repository_includes_current_metadata() {
 }
 
 #[test]
-fn search_imports_a_hand_edit_before_matching() {
+fn search_matches_the_text_of_an_explicit_draft_edit() {
     let trail = session();
     let task = create(&trail, "Item", "Original magnesium text");
-    let path = trail
-        .dir
-        .join(format!(".trail/tasks/APP/{}.md", key(&task)));
-    let file = fs::read_to_string(&path).unwrap();
-    fs::write(
-        path,
-        file.replace("Original magnesium text", "Revised titanium text"),
-    )
-    .unwrap();
+    let key = key(&task);
+    let original = trail.ok(&["md", "show", key]);
+    let edited = original.replace("Original magnesium text", "Revised titanium text");
+    let run = edit_to(&trail, key, &edited);
+    assert_eq!(run.code, 0, "{}", run.stderr);
 
     let rows = trail.json(&["task", "list", "-q", "titanium"]);
 
@@ -195,10 +189,7 @@ fn case_insensitive_regex_search_matches_canonical_markdown_in_list_order() {
     create(&trail, "Other item", "Café: Restart or retry");
     let second = create(&trail, "Café: Retry", "");
     let first = current(&trail, &first);
-    let path = trail
-        .dir
-        .join(format!(".trail/tasks/APP/{}.md", key(&first)));
-    let text = fs::read_to_string(path).unwrap();
+    let text = trail.ok(&["md", "show", key(&first)]);
     assert!(text.lines().any(|line| line == r#"title: "Café: Restart""#));
 
     let rows = trail.json(&[

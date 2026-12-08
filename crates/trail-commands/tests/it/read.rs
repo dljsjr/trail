@@ -1,31 +1,19 @@
 use std::cell::RefCell;
-use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
-use std::time::Duration;
 use std::{error::Error, fmt::Display};
 
-use trail_commands::{
-    CheckedFile, Diagnostics, FilesByPath, HandEdits, ReadCheck, RejectedEdit, Session, TaskFiles,
-    TaskFilesError, TaskFilter,
-};
-use trail_id::EntityId;
+use trail_commands::{Diagnostics, Session};
 use trail_store::Store;
 use trail_testkit::GixFixture;
-use trail_views::StoreView;
 
-use crate::{CloneConfig, Failure, project};
+use crate::{CloneConfig, project};
 
-mod written_identity;
-
-fn board_for_show() -> (GixFixture, Session<CloneConfig, ()>) {
+fn board_for_show() -> (GixFixture, Session<CloneConfig>) {
     let repo = GixFixture::new();
     let mut session = Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),
@@ -35,7 +23,7 @@ fn board_for_show() -> (GixFixture, Session<CloneConfig, ()>) {
     (repo, session)
 }
 
-fn create_task(session: &mut Session<CloneConfig, ()>, title: &str) -> trail_views::TaskView {
+fn create_task(session: &mut Session<CloneConfig>, title: &str) -> trail_views::TaskView {
     session
         .task_create(
             &"APP".parse().unwrap(),
@@ -51,11 +39,10 @@ fn create_task(session: &mut Session<CloneConfig, ()>, title: &str) -> trail_vie
         .unwrap()
 }
 
-fn reopen(repo: &GixFixture) -> Session<CloneConfig, ()> {
+fn reopen(repo: &GixFixture) -> Session<CloneConfig> {
     Session::open(
         Store::open(repo.open()).unwrap(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
     )
@@ -161,7 +148,7 @@ fn show_does_not_take_a_hit_when_git_has_effective_replacements() {
 }
 
 #[test]
-fn warm_show_checks_the_named_task_and_current_rule_peer_only() {
+fn warm_show_keeps_the_current_rule_conflict() {
     let (repo, mut session) = board_for_show();
     let target = create_task(&mut session, "Selected");
     let peer = create_task(&mut session, "Open blocker");
@@ -209,39 +196,7 @@ fn warm_show_checks_the_named_task_and_current_rule_peer_only() {
     assert!(
         matches!(&initial.rule_conflicts[..], [trail_views::RuleConflict::OpenBlocker { blocker, .. }] if blocker.id == peer.id)
     );
-    let scopes = RecordScopes::default();
-    let mut session = Session::open(
-        store,
-        CloneConfig::default(),
-        &scopes,
-        Rc::new(()),
-        crate::schema(),
-    );
-
-    assert_eq!(session.task_show(&reference).unwrap(), initial);
-
-    assert_eq!(*scopes.0.borrow(), [BTreeSet::from([target.id, peer.id])]);
-}
-
-#[derive(Default)]
-struct RecordScopes(RefCell<Vec<BTreeSet<EntityId>>>);
-
-impl TaskFiles for &RecordScopes {
-    fn check_unchanged(
-        &mut self,
-        scope: Option<&BTreeSet<EntityId>>,
-    ) -> Result<ReadCheck, TaskFilesError> {
-        self.0.borrow_mut().push(scope.unwrap().clone());
-        Ok(ReadCheck::Unchanged)
-    }
-
-    fn write(
-        &mut self,
-        _: &StoreView,
-        _: Vec<CheckedFile>,
-    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
-        panic!("an unchanged read must not write task files");
-    }
+    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), initial);
 }
 
 #[test]
@@ -251,10 +206,9 @@ fn an_unwritable_cache_reports_one_warning_and_still_shows_the_task() {
     let cache = repo.path().join("trail/cache");
     std::fs::write(&cache, b"A file blocks the cache directory").unwrap();
     let warnings = Rc::new(RecordWarnings::default());
-    let mut session = Session::open(
+    let session = Session::open(
         Store::open(repo.open()).unwrap(),
         CloneConfig::default(),
-        (),
         warnings.clone(),
         crate::schema(),
     );
@@ -283,222 +237,4 @@ impl Diagnostics for RecordWarnings {
     fn warn(&self, warning: &(dyn Error + 'static)) {
         self.0.borrow_mut().push(warning.to_string());
     }
-}
-
-#[test]
-fn a_hand_edit_to_a_body_conflict_block_is_rejected() {
-    let repo = GixFixture::new();
-    let editing = Arc::new(AtomicBool::new(false));
-    let task_files = BodyBlock {
-        editing: editing.clone(),
-        tip: None,
-    };
-    let mut session = Session::init(
-        repo.open(),
-        CloneConfig::default(),
-        task_files,
-        Rc::new(()),
-        crate::schema(),
-        Box::new(()),
-    )
-    .unwrap();
-    session.project_create(project("APP")).unwrap();
-    let task = session
-        .task_create(
-            &"APP".parse().unwrap(),
-            None,
-            trail_task::Draft {
-                title: "Task".parse().unwrap(),
-                kind: None,
-                priority: None,
-                body: None,
-            },
-            Default::default(),
-        )
-        .unwrap();
-    editing.store(true, Ordering::SeqCst);
-
-    let error = session.task_show(&task.key.parse().unwrap()).unwrap_err();
-
-    let trail_commands::Error::Rejected { edits, .. } = error else {
-        panic!("expected a rejected edit, not {error}");
-    };
-    assert!(matches!(
-        edits[0].reason,
-        trail_commands::FileRefusal::Edit(trail_hand_edits::EditRefusal::ConflictBlock)
-    ));
-}
-
-struct BodyBlock {
-    editing: Arc<AtomicBool>,
-    tip: Option<trail_object_id::ObjectId>,
-}
-
-impl TaskFiles for BodyBlock {
-    fn check_unchanged(
-        &mut self,
-        _: Option<&BTreeSet<EntityId>>,
-    ) -> Result<ReadCheck, TaskFilesError> {
-        Ok(ReadCheck::Changed)
-    }
-
-    fn contents(&self, view: &StoreView) -> Result<FilesByPath, TaskFilesError> {
-        let mut contents = FilesByPath::new();
-        if let Some(task) = view.tasks.first() {
-            let file = trail_file_format::TaskFile {
-                project: "APP".into(),
-                kind: "TASK".into(),
-                parent: None,
-                fields: vec![(
-                    trail_schema::fields::TITLE,
-                    trail_jcs::Value::String("Task".into()),
-                )],
-                created_at: task.created_at,
-                updated_at: task.updated_at,
-                relations: vec![],
-                body: String::new(),
-                rule_notes: vec![],
-                conflicts: vec![trail_file_format::ConflictBlock::Body {
-                    base: "Base".into(),
-                    sides: vec!["One".into(), "Two".into()],
-                }],
-            };
-            contents.insert(
-                "APP/task.md".into(),
-                trail_commands::FileContents {
-                    entity: task.id,
-                    bytes: file
-                        .write()
-                        .map_err(|error| Failure(error.to_string()))?
-                        .into_bytes(),
-                    body_in_conflict: true,
-                },
-            );
-        }
-        Ok(contents)
-    }
-
-    fn find_edits(&self, tip: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
-        if !self.editing.load(Ordering::SeqCst) {
-            return Ok(None);
-        }
-        let (relative, contents) = tip.first_key_value().unwrap();
-        let bytes = std::str::from_utf8(&contents.bytes)
-            .map_err(|error| Failure(error.to_string()))?
-            .replace("\nOne\n", "\nEdited\n")
-            .into_bytes();
-        Ok(Some(HandEdits {
-            directory: "tasks".into(),
-            recorded_tip: None,
-            changed: vec![trail_commands::EditedFile {
-                relative: relative.clone(),
-                entity: contents.entity,
-                bytes,
-                base: self.tip,
-            }],
-        }))
-    }
-
-    fn write(
-        &mut self,
-        view: &StoreView,
-        checked: Vec<CheckedFile>,
-    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
-        self.tip = Some(view.tip);
-        Ok(checked
-            .into_iter()
-            .filter_map(|checked| {
-                Some(RejectedEdit {
-                    path: checked.file.relative.into(),
-                    saved: "saved".into(),
-                    reason: checked.refusal?,
-                    current: None,
-                })
-            })
-            .collect())
-    }
-}
-
-/// Reports a hand edit for as long as a write is in progress, as a reader that
-/// compares files with a record that the writer is about to replace does.
-struct DuringWrite {
-    writing: Arc<AtomicBool>,
-}
-
-impl TaskFiles for DuringWrite {
-    fn check_unchanged(
-        &mut self,
-        _: Option<&BTreeSet<EntityId>>,
-    ) -> Result<ReadCheck, TaskFilesError> {
-        Ok(ReadCheck::Changed)
-    }
-
-    fn find_edits(&self, _: &FilesByPath) -> Result<Option<HandEdits>, TaskFilesError> {
-        assert!(
-            !self.writing.load(Ordering::SeqCst),
-            "must recheck files under the lock"
-        );
-        Ok(None)
-    }
-
-    fn write(
-        &mut self,
-        _: &StoreView,
-        _: Vec<CheckedFile>,
-    ) -> Result<Vec<RejectedEdit>, TaskFilesError> {
-        Ok(Vec::new())
-    }
-}
-
-/// Says when a command reports that it waits.
-struct ReportsWait(mpsc::Sender<()>);
-
-impl Diagnostics for ReportsWait {
-    fn progress(&self, _: &dyn Display) {
-        self.0.send(()).unwrap();
-    }
-
-    fn warn(&self, _: &(dyn Error + 'static)) {}
-}
-
-#[test]
-fn a_read_that_sees_a_mismatch_waits_for_the_write_and_checks_again() {
-    let repo = Arc::new(GixFixture::new());
-    Session::init(
-        repo.open(),
-        CloneConfig::default(),
-        (),
-        Rc::new(()),
-        crate::schema(),
-        Box::new(()),
-    )
-    .unwrap();
-    let writing = Arc::new(AtomicBool::new(true));
-    let (waits, waiting) = mpsc::channel();
-    let write = repo.open().lock(|_| {}).unwrap();
-
-    let reader = std::thread::spawn({
-        let repo = repo.clone();
-        let writing = writing.clone();
-        move || {
-            let mut session = Session::open(
-                Store::open(repo.open()).unwrap(),
-                CloneConfig::default(),
-                DuringWrite { writing },
-                Rc::new(ReportsWait(waits)),
-                crate::schema(),
-            );
-            session
-                .task_list(TaskFilter::default())
-                .map(|tasks| tasks.len())
-        }
-    });
-    // The write ends only once the reader says that it waits for it.
-    waiting
-        .recv_timeout(Duration::from_secs(30))
-        .expect("the reader never waited for the writer's lock");
-    writing.store(false, Ordering::SeqCst);
-    drop(write);
-
-    assert_eq!(reader.join().unwrap().unwrap(), 0);
 }

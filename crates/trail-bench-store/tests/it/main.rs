@@ -73,23 +73,16 @@ fn builds_task_logs_with_the_sampled_field_and_body_operation_counts() {
 }
 
 #[test]
-fn writes_task_files_and_prints_a_task_id_for_the_timing_commands() {
+fn prints_a_task_id_for_the_timing_commands_without_writing_task_files() {
     let fixture = Fixture::new();
     let repo = fixture.root().join("repo");
     let probe = build(&fixture, &repo, "3", "1", "3,1,797\n");
 
-    let tasks = fs::read_dir(repo.join(".trail/tasks/BENCH")).unwrap();
-    assert_eq!(
-        tasks
-            .filter(|entry| entry.as_ref().unwrap().file_name() != "PROJECT.md")
-            .count(),
-        3
-    );
+    assert_eq!(task_logs(&repo).len(), 3);
+    assert!(!repo.join(".trail").exists());
     let checked = trail_repository::open(&repo).unwrap();
-    let task_files = trail_files::TaskDirectory::for_working_tree(&checked);
-    let mut session = trail_commands_git::open(
+    let session = trail_commands_git::open(
         checked,
-        task_files,
         std::rc::Rc::new(()),
         std::sync::Arc::new(trail_schema::Schema::format_1()),
     )

@@ -13,12 +13,6 @@ pub struct HistoryReader<'a> {
 }
 
 impl Store {
-    /// Whether the repository holds a Git object of this ID, with the limits
-    /// of [`trail_backend_gix::Git::has_object`].
-    pub fn has_commit(&self, commit: ObjectId) -> Result<bool, Error> {
-        Ok(self.backend.has_object(commit)?)
-    }
-
     /// Reuses decoded Git objects for the duration of one history walk.
     pub fn with_cached_history<T>(&self, read: impl FnOnce(HistoryReader<'_>) -> T) -> T {
         self.backend

@@ -1,6 +1,6 @@
 [package]
 name = "trail-commands"
-description = "Trail's commands, each in one fixed order of lock, hand-edit import, commit, and task files."
+description = "Read and change Trail data."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

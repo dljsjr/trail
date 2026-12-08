@@ -1,43 +1,8 @@
 use trail_jcs::Value;
 use trail_keys::ProjectKey;
 use trail_one_line::OneLine;
-use trail_payload::{Create, FieldName};
-use trail_schema::{Schema, UnknownValue, fields};
-
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum FieldValueError {
-    #[error("This field can't be unset")]
-    Required,
-    #[error("The value must be text")]
-    NotText,
-    #[error("The status isn't in Trail's vocabulary")]
-    Status(#[from] UnknownValue),
-    #[error("The value must be on one line")]
-    Line(#[from] trail_one_line::Multiline),
-}
-
-pub fn read_field(
-    field: &FieldName,
-    value: Option<&Value>,
-    schema: &Schema,
-) -> Result<Option<Value>, FieldValueError> {
-    let Some(value) = value else {
-        return if fields::is_required_on_create(trail_op::EntityType::Project, field) {
-            Err(FieldValueError::Required)
-        } else {
-            Ok(None)
-        };
-    };
-    let text = || value.as_str().ok_or(FieldValueError::NotText);
-    let normalized = if field == &fields::STATUS {
-        schema.parse_project_status(text()?)?.as_str().to_owned()
-    } else if [&fields::NAME, &fields::DESCRIPTION, &fields::WHEN_TO_READ].contains(&field) {
-        text()?.parse::<OneLine>()?.into()
-    } else {
-        return Ok(Some(value.clone()));
-    };
-    Ok(Some(Value::String(normalized)))
-}
+use trail_payload::Create;
+use trail_schema::fields;
 
 #[derive(Debug)]
 pub struct Draft {

@@ -267,16 +267,11 @@ fn a_field_side_cannot_show_another_field_or_more_than_one_value() {
 }
 
 #[test]
-fn a_conflict_block_cannot_name_a_field_outside_the_file_types_schema() {
+fn a_conflict_block_cannot_name_a_field_outside_the_task_schema() {
     let text = format!("---\n{}---\n", DIFF3_FIELD.replace("priority", "email"));
     assert!(matches!(
         parse(&text),
         Err(Error::UnknownKey(key)) if key == "email"
-    ));
-    let text = format!("---\n{DIFF3_FIELD}---\n");
-    assert!(matches!(
-        trail_file_format::parse_project(&text, false),
-        Err(Error::UnknownKey(key)) if key == "priority"
     ));
 }
 

@@ -43,11 +43,7 @@ check_show() {
   before=$(tip)
   t a -f json task show "$key" >"$work/first.json"
   shown_tip=$(tip)
-  if [ "${2:-}" = edited ]; then
-    [ "$shown_tip" != "$before" ] || fail "The first show didn't record the Markdown edit"
-  else
-    [ "$shown_tip" = "$before" ] || fail "A clean show moved refs/trail/data"
-  fi
+  [ "$shown_tip" = "$before" ] || fail "Show moved refs/trail/data"
   jq -e --arg key "$key" --arg title "$title" '.key == $key and .title == $title' "$work/first.json" >/dev/null ||
     fail "The first show didn't return $key with title '$title'"
   t a -f text task show "$key" >"$work/first.text"
@@ -107,11 +103,18 @@ t b sync --push >/dev/null
 t a sync >/dev/null
 check_show "Remote update"
 
-file="$work/a/.trail/tasks/APP/$key.md"
-sed 's/^title: Remote update$/title: Edited by hand/' "$file" >"$work/edited.md"
-! cmp -s "$file" "$work/edited.md" || fail "Couldn't change the title in $key's Markdown file"
-mv "$work/edited.md" "$file"
-check_show "Edited by hand" edited
+cat >"$work/editor" <<'EOF'
+#!/usr/bin/env sh
+set -eu
+sed 's/^title: Remote update$/title: Edited by hand/' "$1" >"$1.new"
+! cmp -s "$1" "$1.new"
+mv "$1.new" "$1"
+EOF
+chmod +x "$work/editor"
+before=$(tip)
+t a md edit "$key" --editor "$work/editor"
+[ "$(tip)" != "$before" ] || fail "Editing did not write a change"
+check_show "Edited by hand"
 history=$(t a -f json task history "$key")
 printf '%s\n' "$history" | jq -e 'any(.[]; .source == "manual_edit" and .op == "set_field" and .set.title == "Edited by hand")' >/dev/null ||
   fail "History didn't record the Markdown edit to $key"

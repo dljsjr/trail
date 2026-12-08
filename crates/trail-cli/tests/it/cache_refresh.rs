@@ -174,18 +174,6 @@ fn sync_without_incoming_changes_leaves_the_lookup_index_alone() {
     assert_eq!(result["pushed"], 1);
     assert_same_index(&index, &prior, &saved);
 
-    let file = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
-    let edited = fs::read_to_string(&file)
-        .unwrap()
-        .replace("title: Only local\n", "title: Local hand edit\n");
-    fs::write(&file, edited).unwrap();
-    let before_edit = trail.git(&["rev-parse", DATA]);
-    let result = trail.json(&["sync"]);
-
-    assert_eq!(result["integrated"], 0);
-    assert_ne!(trail.git(&["rev-parse", DATA]), before_edit);
-    assert_same_index(&index, &prior, &saved);
-
     fs::remove_dir_all(cache).unwrap();
     assert_eq!(trail.json(&["sync"])["integrated"], 0);
     assert!(!index.exists());
@@ -229,35 +217,29 @@ fn effective_git_replacements_keep_sync_from_warming_the_index() {
 }
 
 #[test]
-fn sync_does_not_warm_the_index_if_writing_task_files_fails() {
+fn sync_warms_the_index_even_with_an_old_task_path_in_the_way() {
     let (seed, _) = with_app();
     app_task(&seed, "Selected");
     let trail = unjoined_peer(&seed);
     trail.ok(&["sync"]);
     let index = trail.dir.join(".git/trail/cache/index");
-    let prior = fs::File::open(&index).unwrap();
     let saved = fs::read(&index).unwrap();
     let before = trail.git(&["rev-parse", DATA]);
     seed.ok(&["project", "create", "NEW", "--name", "New project"]);
     seed.ok(&["task", "create", "-p", "NEW", "-t", "New task"]);
     seed.ok(&["sync", "--push"]);
-    fs::write(trail.dir.join(".trail/tasks/NEW"), b"not a directory").unwrap();
+    let old = trail.dir.join(".trail/tasks/NEW");
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    fs::write(&old, b"not a directory").unwrap();
 
-    let result = trail.run(&["sync"]);
+    let report = trail.json(&["sync"]);
 
-    assert_eq!(result.code, 1, "{}", result.stderr);
-    assert!(result.stdout.is_empty());
-    assert!(
-        result
-            .stderr
-            .contains("Saved your change, but couldn't update the task files"),
-        "{}",
-        result.stderr
-    );
+    assert_eq!(report["integrated"], 1);
     let after = trail.git(&["rev-parse", DATA]);
     assert_ne!(after, before);
     assert_eq!(after, seed.git(&["rev-parse", DATA]));
-    assert_same_index(&index, &prior, &saved);
+    assert_ne!(fs::read(index).unwrap(), saved);
+    assert_eq!(fs::read(old).unwrap(), b"not a directory");
 }
 
 #[test]
@@ -595,7 +577,7 @@ fn an_invalid_delta_keeps_uncached_error_order_across_logs() {
 }
 
 #[test]
-fn a_refreshed_show_leaves_an_unrelated_markdown_edit_pending() {
+fn a_refreshed_show_ignores_old_markdown() {
     let (trail, _) = with_app();
     let selected = app_task(&trail, "Selected");
     let unrelated = app_task(&trail, "Unrelated");
@@ -605,31 +587,14 @@ fn a_refreshed_show_leaves_an_unrelated_markdown_edit_pending() {
     trail.ok(&["task", "update", key, "--title", "Changed"]);
     let tip = trail.git(&["rev-parse", DATA]);
     let file = trail.dir.join(format!(".trail/tasks/APP/{other}.md"));
-    let original = fs::read_to_string(&file).unwrap();
-    let edited = original.replace("title: Unrelated\n", "title: Unrelated with a hand edit\n");
-    assert_ne!(original, edited);
-    fs::write(&file, &edited).unwrap();
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let edited = b"Unrelated with an old unresolved edit";
+    fs::write(&file, edited).unwrap();
 
     assert_eq!(trail.json(&["task", "show", key])["title"], "Changed");
+    assert_eq!(trail.json(&["task", "show", other])["title"], "Unrelated");
     assert_eq!(trail.git(&["rev-parse", DATA]), tip);
-    assert_eq!(fs::read_to_string(&file).unwrap(), edited);
-
-    let shown = trail.json(&["task", "show", other]);
-    assert_eq!(shown["title"], "Unrelated with a hand edit");
-    let imported = trail.git(&["rev-parse", DATA]);
-    assert_ne!(imported, tip);
-    assert_eq!(trail.json(&["task", "show", other]), shown);
-    let history = trail.json(&["task", "history", other]);
-    assert_eq!(
-        history
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|op| op["source"] == "manual_edit")
-            .count(),
-        1
-    );
-    assert_eq!(trail.git(&["rev-parse", DATA]), imported);
+    assert_eq!(fs::read(file).unwrap(), edited);
 }
 
 fn with_app() -> (Trail, Value) {

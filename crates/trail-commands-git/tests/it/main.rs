@@ -24,7 +24,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
     if std::env::var_os(CHILD).is_some() {
         let path = Path::new(".");
         let schema = Arc::new(Schema::format_1());
-        let mut session = init(checked(path), (), Rc::new(()), Arc::clone(&schema)).unwrap();
+        let mut session = init(checked(path), Rc::new(()), Arc::clone(&schema)).unwrap();
         assert!(
             trail_git_config::identity(&checked(path))
                 .unwrap()
@@ -33,7 +33,7 @@ fn bootstraps_and_reuses_a_durable_clone_identity_in_git() {
 
         session.project_create(project("APP")).unwrap();
         let identity = trail_git_config::identity(&checked(path)).unwrap().unwrap();
-        let mut reopened = open(checked(path), (), Rc::new(()), schema).unwrap();
+        let mut reopened = open(checked(path), Rc::new(()), schema).unwrap();
         let task = reopened
             .task_create(
                 &"APP".parse().unwrap(),

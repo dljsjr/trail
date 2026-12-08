@@ -34,6 +34,8 @@ trail-repository = { path = "../trail-repository" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }
 trail-hand-edits = { path = "../trail-hand-edits" }
+trail-file-format = { path = "../trail-file-format" }
+trail-files = { path = "../trail-files" }
 trail-identity = { path = "../trail-identity" }
 trail-keys = { path = "../trail-keys" }
 trail-layout = { path = "../trail-layout" }
@@ -42,8 +44,6 @@ trail-lock = { path = "../trail-lock" }
 trail-object-id = { path = "../trail-object-id" }
 trail-output = { path = "../trail-output" }
 trail-project = { path = "../trail-project" }
-trail-files = { path = "../trail-files" }
-trail-file-format = { path = "../trail-file-format" }
 trail-store = { path = "../trail-store" }
 trail-task = { path = "../trail-task" }
 trail-one-line = { path = "../trail-one-line" }
@@ -53,7 +53,6 @@ trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
 trail-id = { path = "../trail-id" }
-trail-file-manifest = { path = "../trail-file-manifest" }
 trail-jcs = { path = "../trail-jcs" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }

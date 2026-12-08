@@ -14,10 +14,8 @@ layer = "domain"
 workspace = true
 
 [dependencies]
-thiserror.workspace = true
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-payload = { path = "../trail-payload" }
-trail-op = { path = "../trail-op" }
 trail-one-line = { path = "../trail-one-line" }
 trail-schema = { path = "../trail-schema" }

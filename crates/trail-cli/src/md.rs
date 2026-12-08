@@ -85,7 +85,7 @@ pub fn run(
     command: Command,
 ) -> Result<Output, crate::Error> {
     let checked = trail_repository::open(directory)?;
-    let mut session = trail_commands_git::open(checked, (), diagnostics, schema)?;
+    let mut session = trail_commands_git::open(checked, diagnostics, schema)?;
     match command {
         Command::Show { task } => Ok(Output::Raw(session.md_show(&task)?)),
         Command::Edit { task, editor } => edit(&mut session, directory, task, editor),
@@ -99,7 +99,7 @@ pub fn run(
 }
 
 fn edit(
-    session: &mut GitSession<()>,
+    session: &mut GitSession,
     directory: &Path,
     task: TaskRef,
     editor: Option<PathBuf>,

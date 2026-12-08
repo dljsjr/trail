@@ -1,15 +1,15 @@
-use trail_file_format::{ConflictBlock, ProjectFile, TaskFile};
+use trail_file_format::{ConflictBlock, TaskFile};
 use trail_jcs::Value;
 use trail_payload::FieldName;
 use trail_schema::fields;
 
-use crate::{ConflictView, FieldValue, Label, ProjectView, TaskView};
+use crate::{ConflictView, FieldValue, Label, TaskView};
 
 pub fn task_markdown(task: &TaskView) -> Result<String, trail_file_format::Error> {
     task_file(task).write()
 }
 
-pub fn task_file(task: &TaskView) -> TaskFile {
+fn task_file(task: &TaskView) -> TaskFile {
     let fields = [
         (fields::TITLE, Some(text(task.title.as_str()))),
         (fields::STATUS, Some(text(task.status.as_str()))),
@@ -59,35 +59,6 @@ fn present<const N: usize>(fields: [(FieldName, Option<Value>); N]) -> Vec<(Fiel
         .into_iter()
         .filter_map(|(name, value)| Some((name, value?)))
         .collect()
-}
-
-pub fn project_file(project: &ProjectView) -> ProjectFile {
-    let fields = [
-        (fields::KEY, Some(text(project.key.as_str()))),
-        (fields::NAME, Some(text(project.name.as_str()))),
-        (
-            fields::DESCRIPTION,
-            project.description.as_ref().map(|line| text(line.as_str())),
-        ),
-        (
-            fields::WHEN_TO_READ,
-            project
-                .when_to_read
-                .as_ref()
-                .map(|line| text(line.as_str())),
-        ),
-        (
-            fields::STATUS,
-            project.status.as_ref().map(|word| text(word.as_str())),
-        ),
-    ];
-    ProjectFile {
-        fields: present(fields),
-        created_at: project.created_at,
-        updated_at: project.updated_at,
-        body: project.body.clone(),
-        conflicts: project.conflicts.iter().map(conflict_block).collect(),
-    }
 }
 
 fn conflict_block(conflict: &ConflictView) -> ConflictBlock {

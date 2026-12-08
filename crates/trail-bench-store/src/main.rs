@@ -6,7 +6,6 @@ use std::{
 };
 
 use trail_backend_gix::{CommitMeta, Git};
-use trail_files::TaskDirectory;
 use trail_fsync::Durability;
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -96,7 +95,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
     let key = "BENCH".parse()?;
     let checked = trail_repository::open(path)?;
     let schema = Arc::new(Schema::format_1());
-    let mut session = trail_commands_git::init(checked, (), Rc::new(()), Arc::clone(&schema))?;
+    let mut session = trail_commands_git::init(checked, Rc::new(()), Arc::clone(&schema))?;
     let project = session.project_create(trail_project::Draft::new(
         key,
         "Benchmark board".parse()?,
@@ -134,8 +133,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
         )?;
     }
     let (id, body) = probe.expect("the first task reserved a body update");
-    let task_files = TaskDirectory::for_working_tree(&checked);
-    let mut session = trail_commands_git::open(checked, task_files, Rc::new(()), schema)?;
+    let mut session = trail_commands_git::open(checked, Rc::new(()), schema)?;
     session.task_update(
         &id.to_string().parse()?,
         Changes {

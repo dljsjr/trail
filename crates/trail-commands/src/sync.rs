@@ -6,7 +6,7 @@ use trail_layout::RemoteName;
 use trail_store::MergeAuthor;
 use trail_views::PinnedState;
 
-use crate::{Error, IdentityConfig, Session, TaskFiles, now, write::write_files};
+use crate::{Error, IdentityConfig, Session, now};
 
 #[derive(Debug)]
 pub struct SyncReport {
@@ -25,7 +25,7 @@ pub struct Integrated {
     pub push: Option<PushPermit>,
 }
 
-impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
+impl<C: IdentityConfig> Session<C> {
     /// Brings in each of `sources` in order, after comparing all of them and
     /// `destination` with this repository's data. `joined` marks an adoption
     /// that took place before this session opened.
@@ -62,13 +62,12 @@ impl<C: IdentityConfig, R: TaskFiles> Session<C, R> {
         )?;
         let store = session.store;
         drop(session.state);
-        let pinned = PinnedState::read(store.head()?, session.schema)?;
-        write_files(session.task_files, &pinned.state().view(session.schema)?)?;
         let push = match permit {
             Some((tracking, permit)) => (Some(store.tip()?) != tracking).then_some(permit),
             None => None,
         };
         if joined || changed_refs != 0 {
+            let pinned = PinnedState::read(store.head()?, session.schema)?;
             pinned.save_lookup_index(session.schema, |warning| {
                 diagnostics.warn(warning);
             });

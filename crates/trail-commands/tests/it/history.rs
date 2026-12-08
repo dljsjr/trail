@@ -24,11 +24,10 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Append test changes",
 };
 
-fn session(repo: &GixFixture) -> Session<CloneConfig, ()> {
+fn session(repo: &GixFixture) -> Session<CloneConfig> {
     let mut session = Session::init(
         repo.open(),
         CloneConfig::default(),
-        (),
         Rc::new(()),
         crate::schema(),
         Box::new(()),

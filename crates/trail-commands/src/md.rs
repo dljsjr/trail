@@ -27,14 +27,8 @@ pub enum FileRefusal {
     Format(#[from] trail_file_format::Error),
     #[error(transparent)]
     Edit(#[from] trail_hand_edits::EditRefusal),
-    #[error(transparent)]
-    Rule(#[from] crate::RuleRefusal),
-    #[error("Trail doesn't have a record of what this file showed before the edit")]
-    MissingBase,
-    #[error("The file's task or project no longer exists")]
+    #[error("The task no longer exists")]
     MissingTarget,
-    #[error("The file changed while Trail was writing it")]
-    LateEdit,
 }
 
 pub struct MdDraft {
@@ -64,7 +58,7 @@ impl ExportDocument {
     }
 }
 
-impl<C: IdentityConfig, R> Session<C, R> {
+impl<C> Session<C> {
     pub fn md_documents(&self) -> Result<Vec<ExportDocument>, Error> {
         let state = State::read(&self.store, &self.schema)?;
         state
@@ -90,7 +84,9 @@ impl<C: IdentityConfig, R> Session<C, R> {
         let document = render(&base, &self.schema, id)?;
         Ok(MdDraft { id, document, base })
     }
+}
 
+impl<C: IdentityConfig> Session<C> {
     pub fn md_apply(&mut self, draft: MdDraft, edited: &[u8]) -> Result<(), Error> {
         if draft.text().as_bytes() == edited {
             return Ok(());
@@ -184,20 +180,20 @@ pub(crate) fn task_markdown(view: &TaskView) -> Result<String, Error> {
     })
 }
 
-pub(crate) struct ComparisonNames<'a> {
+struct ComparisonNames<'a> {
     task_keys: Vec<TaskKeyEntry<'a>>,
     identities: Identities<'a>,
 }
 
 impl<'a> ComparisonNames<'a> {
-    pub(crate) fn new(state: &'a State) -> Result<Self, trail_views::Error> {
+    fn new(state: &'a State) -> Result<Self, trail_views::Error> {
         Ok(Self {
             task_keys: state.key_entries()?,
             identities: state.identity_names(),
         })
     }
 
-    pub(crate) fn written(&self, file: ParsedFile) -> Written<'_> {
+    fn written(&self, file: ParsedFile) -> Written<'_> {
         Written {
             file,
             tasks: DisplayKeys::new(&self.task_keys),
@@ -206,7 +202,7 @@ impl<'a> ComparisonNames<'a> {
     }
 }
 
-pub(crate) fn compare_assignments(
+fn compare_assignments(
     entity: EntityId,
     edited: &ParsedFile,
     base: &Written<'_>,
@@ -223,7 +219,7 @@ pub(crate) fn compare_assignments(
     }
 }
 
-pub(crate) fn with_implied_clear(
+fn with_implied_clear(
     schema: &Schema,
     status: &TaskStatus,
     resolution: Option<&TaskResolution>,

@@ -308,15 +308,6 @@ refuse_both "$dest" "$commit" absent "$work/destination-before" 'Missing source 
 refuse_both "$dest" "$invalid" "$path" "$work/destination-before" 'Malformed snapshot'
 refuse_both "$dest" "$dangling" "$path" "$work/destination-before" 'Missing move target'
 
-occupied=$work/occupied
-git init -q --initial-branch=main "$occupied"
-git -C "$occupied" commit -q --allow-empty -m 'Start the occupied destination'
-"$trail" -C "$occupied" init >/dev/null
-mkdir -p "$occupied/$path/APP"
-cp "$src/$project" "$occupied/$project"
-snapshot "$occupied" >"$work/occupied-before"
-refuse_both "$occupied" "$commit" "$path" "$work/occupied-before" 'Occupied task directory'
-
 refs() {
   git -C "$1" for-each-ref --format='%(refname) %(objectname)'
 }
@@ -340,14 +331,7 @@ unchanged "$src" "$work/source-before" 'Import source'
 
 check_board() {
   checkout=$1
-  [ -f "$checkout/$project" ] && [ -f "$checkout/$old_project" ] || fail 'Project files were not materialized'
-  set -- "$checkout/$path/APP"/APP-*.md
-  [ "$#" -eq 3 ] || fail 'Expected three materialized task files'
-  if [ ! -f "$1" ] || [ ! -f "$2" ] || [ ! -f "$3" ] ||
-    ! grep -Fq 'Prepare the release' "$@" || ! grep -Fq 'Write the checklist' "$@" ||
-    ! grep -Fq 'Retired experiment' "$@"; then
-    fail 'Tasks were not materialized before the first read'
-  fi
+  [ ! -e "$checkout/$path" ] || fail 'Found a task directory after import or join'
   "$trail" -C "$checkout" -f json project list >"$work/projects"
   "$trail" -C "$checkout" -f json task list >"$work/tasks"
   "$trail" -C "$checkout" -f json task show APP-1 >"$work/p"

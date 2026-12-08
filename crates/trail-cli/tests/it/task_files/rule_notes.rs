@@ -1,8 +1,12 @@
 use std::{fs, path::PathBuf};
 
-use crate::{Trail, sync::bare_remote};
+use crate::{
+    Trail,
+    conflicts::{edit_markdown, show_markdown},
+    sync::bare_remote,
+};
 
-use super::{run_while_write_locked, task_file};
+use super::run_while_write_locked;
 
 struct SplitParent {
     closed: Trail,
@@ -28,8 +32,10 @@ impl TaskName {
 
 impl SplitParent {
     fn new() -> Self {
-        let (closed, parent, _) = task_file("Parent");
-        let parent = TaskName::from_reply(&closed.json(&["task", "show", &parent]));
+        let closed = Trail::initialized();
+        closed.ok(&["project", "create", "APP", "--name", "App"]);
+        let parent =
+            TaskName::from_reply(&closed.json(&["task", "create", "-p", "APP", "-t", "Parent"]));
         let remote = bare_remote(&closed, "origin");
         closed.ok(&["sync", "--push"]);
         let open = Trail::default();
@@ -57,27 +63,24 @@ impl SplitParent {
         )
     }
 
-    fn files(&self, checkout: &Trail) -> [String; 2] {
-        [&self.parent.key, &self.child.key].map(|key| rendered_task(checkout, key))
-    }
-
-    fn edit_parent_open(&self) -> String {
-        let original = rendered_task(&self.open, &self.parent.key);
-        assert!(original.contains("status: COMPLETE\n"), "{original}");
-        let edited = original
-            .replace("resolution: DONE\n", "")
-            .replace("status: COMPLETE\n", "status: IN PROGRESS\n");
-        fs::write(path(&self.open, &self.parent.key), &edited).unwrap();
-        edited
+    fn markdown(&self, checkout: &Trail) -> [String; 2] {
+        [&self.parent.key, &self.child.key].map(|key| show_markdown(checkout, key))
     }
 }
 
-fn path(trail: &Trail, key: &str) -> PathBuf {
-    trail.dir.join(format!(".trail/tasks/APP/{key}.md"))
+fn repair_parent(original: &str) -> String {
+    assert!(original.contains("status: COMPLETE\n"), "{original}");
+    original
+        .replace("resolution: DONE\n", "")
+        .replace("status: COMPLETE\n", "status: IN PROGRESS\n")
 }
 
-fn rendered_task(trail: &Trail, key: &str) -> String {
-    fs::read_to_string(path(trail, key)).unwrap()
+fn write_old_task_file(trail: &Trail, key: &str, contents: &str) -> PathBuf {
+    let directory = trail.dir.join(".trail/tasks/APP");
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join(format!("{key}.md"));
+    fs::write(&path, contents).unwrap();
+    path
 }
 
 fn tip(trail: &Trail) -> String {
@@ -95,23 +98,23 @@ fn operation_ids(trail: &Trail, task: &TaskName) -> Vec<String> {
 }
 
 #[test]
-fn divergent_sync_writes_the_note_even_on_a_task_with_unchanged_history() {
+fn md_show_displays_the_rule_note_after_divergent_sync_without_history_changes() {
     let split = SplitParent::new();
     let child_history = operation_ids(&split.open, &split.child);
     let parent_history = operation_ids(&split.closed, &split.parent);
     let note = split.note();
-    assert!(!rendered_task(&split.open, &split.child.key).contains(&note));
+    assert!(!show_markdown(&split.open, &split.child.key).contains(&note));
 
     assert_eq!(split.open.json(&["sync", "--push"])["integrated"], 1);
 
     for key in [&split.parent.key, &split.child.key] {
-        let file = rendered_task(&split.open, key);
-        let frontmatter = file.split("---\n").nth(1).unwrap();
+        let markdown = show_markdown(&split.open, key);
+        let frontmatter = markdown.split("---\n").nth(1).unwrap();
         assert!(
             frontmatter
                 .lines()
                 .any(|line| line.starts_with('#') && line.contains(&note)),
-            "missing rule note on {key}:\n{file}"
+            "missing rule note on {key}:\n{markdown}"
         );
     }
     assert_eq!(operation_ids(&split.open, &split.child), child_history);
@@ -119,55 +122,66 @@ fn divergent_sync_writes_the_note_even_on_a_task_with_unchanged_history() {
 }
 
 #[test]
-fn showing_the_child_imports_a_repair_to_its_parent_and_refreshes_both_files() {
+fn editing_the_parent_clears_both_rule_notes_without_changing_the_child_history() {
     let split = SplitParent::new();
     split.open.ok(&["sync", "--push"]);
     let child_history = operation_ids(&split.open, &split.child);
-    split.edit_parent_open();
+    let note = split.note();
+    assert!(
+        split
+            .markdown(&split.open)
+            .iter()
+            .all(|doc| doc.contains(&note))
+    );
+
+    edit_markdown(&split.open, &split.parent.key, repair_parent);
 
     let child = split.open.json(&["task", "show", &split.child.id]);
-
     assert_eq!(child["rule_conflicts"], serde_json::json!([]));
-    for key in [&split.parent.key, &split.child.key] {
-        assert!(!rendered_task(&split.open, key).contains(&split.note()));
-    }
+    assert!(
+        split
+            .markdown(&split.open)
+            .iter()
+            .all(|doc| !doc.contains(&note))
+    );
     assert_eq!(operation_ids(&split.open, &split.child), child_history);
 }
 
 #[test]
-fn showing_a_conflicted_task_ignores_a_pending_edit_on_an_ordinary_relation_peer() {
+fn showing_a_conflicted_task_leaves_an_old_file_for_an_ordinary_relation_peer_alone() {
     let split = SplitParent::new();
     let trail = &split.open;
     trail.ok(&["sync", "--push"]);
     let peer = TaskName::from_reply(&trail.json(&["task", "create", "-p", "APP", "-t", "Peer"]));
     trail.ok(&["task", "update", &split.parent.id, "--related", &peer.id]);
     let before = tip(trail);
-    let original = rendered_task(trail, &peer.key);
+    let original = show_markdown(trail, &peer.key);
     assert!(original.contains("title: Peer\n"), "{original}");
     let edited = original.replace("title: Peer\n", "title: Pending\n");
-    fs::write(path(trail, &peer.key), &edited).unwrap();
+    let path = write_old_task_file(trail, &peer.key, &edited);
 
     let run = run_while_write_locked(trail, &["task", "show", &split.parent.id]);
 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("Rule conflicts:"), "{}", run.stdout);
     assert_eq!(tip(trail), before);
-    assert_eq!(rendered_task(trail, &peer.key), edited);
+    assert_eq!(fs::read_to_string(path).unwrap(), edited);
 }
 
 #[test]
-fn history_does_not_check_an_edited_workflow_conflict_peer() {
+fn history_leaves_an_old_file_for_a_workflow_conflict_peer_alone() {
     let split = SplitParent::new();
     let trail = &split.open;
     trail.ok(&["sync", "--push"]);
     let before = tip(trail);
-    let edited = split.edit_parent_open();
+    let edited = repair_parent(&show_markdown(trail, &split.parent.key));
+    let path = write_old_task_file(trail, &split.parent.key, &edited);
 
     let run = run_while_write_locked(trail, &["task", "history", &split.child.id]);
 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(tip(trail), before);
-    assert_eq!(rendered_task(trail, &split.parent.key), edited);
+    assert_eq!(fs::read_to_string(path).unwrap(), edited);
 }
 
 #[test]
@@ -176,8 +190,8 @@ fn removing_or_editing_a_generated_note_does_not_record_or_repair_anything() {
     let trail = &split.open;
     trail.ok(&["sync", "--push"]);
     let before = tip(trail);
-    let files = split.files(trail);
-    let child = &files[1];
+    let markdown = split.markdown(trail);
+    let child = &markdown[1];
     let note = split.note();
     let line = child
         .lines()
@@ -187,21 +201,24 @@ fn removing_or_editing_a_generated_note_does_not_record_or_repair_anything() {
     for replacement in ["", "# Edited rule note\n"] {
         let edited = child.replacen(&format!("{line}\n"), replacement, 1);
         assert_ne!(&edited, child);
-        fs::write(path(trail, &split.child.key), edited).unwrap();
+        edit_markdown(trail, &split.child.key, |draft| {
+            assert_eq!(draft, child);
+            edited
+        });
 
         let shown = trail.json(&["task", "show", &split.parent.id]);
 
         assert_eq!(shown["rule_conflicts"].as_array().unwrap().len(), 1);
         assert_eq!(tip(trail), before);
-        assert_eq!(split.files(trail), files);
+        assert_eq!(split.markdown(trail), markdown);
     }
 }
 
 #[test]
-fn adoption_and_fast_forward_write_the_same_annotated_bytes() {
+fn adoption_and_fast_forward_show_the_same_annotated_markdown() {
     let split = SplitParent::new();
     split.open.ok(&["sync", "--push"]);
-    let expected = split.files(&split.open);
+    let expected = split.markdown(&split.open);
     let note = split.note();
     assert!(expected.iter().all(|file| file.contains(&note)));
     let fresh = Trail::default();
@@ -212,7 +229,7 @@ fn adoption_and_fast_forward_write_the_same_annotated_bytes() {
 
     for checkout in [&fresh, &split.closed] {
         assert_eq!(tip(checkout), tip(&split.open));
-        assert_eq!(split.files(checkout), expected);
+        assert_eq!(split.markdown(checkout), expected);
     }
 }
 
@@ -225,18 +242,18 @@ fn fast_forwarding_a_repair_clears_the_note_on_a_task_with_unchanged_history() {
     let note = split.note();
     assert!(
         split
-            .files(&split.closed)
+            .markdown(&split.closed)
             .iter()
-            .all(|file| file.contains(&note))
+            .all(|doc| doc.contains(&note))
     );
     split.open.ok(&["task", "reopen", &split.parent.id]);
     split.open.ok(&["sync", "--push"]);
 
     assert_eq!(split.closed.json(&["sync"])["integrated"], 1);
 
-    let files = split.files(&split.closed);
-    assert!(files.iter().all(|file| !file.contains(&note)));
-    assert_eq!(files, split.files(&split.open));
+    let markdown = split.markdown(&split.closed);
+    assert!(markdown.iter().all(|doc| !doc.contains(&note)));
+    assert_eq!(markdown, split.markdown(&split.open));
     assert_eq!(operation_ids(&split.closed, &split.child), child_history);
 }
 

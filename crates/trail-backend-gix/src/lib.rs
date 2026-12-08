@@ -83,12 +83,6 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    #[error("Couldn't look up Git object {id}")]
-    FindObject {
-        id: ObjectId,
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
     #[error("Couldn't read Git {kind} {id}")]
     ReadObject {
         kind: Kind,
@@ -133,7 +127,6 @@ impl Recover for Error {
             | Self::SymbolicRef(_)
             | Self::MoveRef(_)
             | Self::ObjectStore { .. }
-            | Self::FindObject { .. }
             | Self::ReadObject { .. }
             | Self::ReadBack { .. }
             | Self::WriteObject { .. }
@@ -305,23 +298,6 @@ impl Git {
 
     pub fn tip(&self) -> Result<Option<ObjectId>, Error> {
         refs::tip(&self.repo, DATA_REF)
-    }
-
-    /// Whether the repository holds a Git object of this ID. An error means
-    /// that gix couldn't tell. Not every such failure is one: gix answers
-    /// "no" where a pack index is damaged or unreadable, or where a directory
-    /// of loose objects can't be searched.
-    pub fn has_object(&self, id: ObjectId) -> Result<bool, Error> {
-        // `has_object` of gix answers from a file's presence, and says "no"
-        // when it fails to search.
-        let header = self
-            .repo
-            .try_find_header(raw(id))
-            .map_err(|source| Error::FindObject {
-                id,
-                source: Box::new(source),
-            })?;
-        Ok(header.is_some())
     }
 
     pub fn commit(&self, id: ObjectId) -> Result<Commit, Error> {

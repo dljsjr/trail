@@ -2,7 +2,6 @@ use trail_schema::Schema;
 
 use crate::{
     BlockPart, Error, ParsedBlock, ParsedFile, block, frontmatter,
-    frontmatter::FileType,
     lines::{Line, Lines},
     yaml,
 };
@@ -14,22 +13,13 @@ pub fn parse_task(
     schema: &Schema,
     body_in_conflict: bool,
 ) -> Result<ParsedFile, Error> {
-    parse(text, FileType::Task(schema), body_in_conflict)
-}
-
-/// Reads a project file. Read body conflict markers only if the body was in conflict when written.
-pub fn parse_project(text: &str, body_in_conflict: bool) -> Result<ParsedFile, Error> {
-    parse(text, FileType::Project, body_in_conflict)
-}
-
-fn parse(text: &str, file_type: FileType<'_>, body_in_conflict: bool) -> Result<ParsedFile, Error> {
     let mut lines = Lines::new(text);
     lines
         .next()
         .filter(|line| line.text == "---")
         .ok_or(Error::NoOpeningRule)?;
     let (entries, blocks) = split_frontmatter(&mut lines)?;
-    let mut file = frontmatter::read(file_type, entries, blocks)?;
+    let mut file = frontmatter::read(schema, entries, blocks)?;
     file.body = parse_body(lines, body_in_conflict, &mut file.blocks)?;
     Ok(file)
 }

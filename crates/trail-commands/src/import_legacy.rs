@@ -1,9 +1,6 @@
 mod aliases;
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -14,18 +11,13 @@ use trail_op::{EntityType, ImportProvenance, Timestamp};
 use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
 use trail_schema::{Schema, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
-use trail_views::{State, StoreView};
+use trail_views::State;
 
 use crate::{
-    Error, IdentityConfig, Session, TaskFilesError, now,
+    Error, IdentityConfig, Session, now,
     write::{Author, Change, Previous},
 };
 use aliases::Aliases;
-
-pub trait ImportTaskFiles {
-    fn import_obstacle(&self) -> Result<Option<PathBuf>, TaskFilesError>;
-    fn write_import(&self, view: &StoreView) -> Result<(), TaskFilesError>;
-}
 
 #[derive(Clone, Copy)]
 pub enum ImportMode {
@@ -37,8 +29,6 @@ pub enum ImportMode {
 pub enum ImportError {
     #[error("This destination already has Trail data")]
     Nonempty,
-    #[error("Can't import because this destination path is occupied: {0}")]
-    Occupied(PathBuf),
     #[error("No legacy projects were found in the selected task directory: {0}")]
     Empty(SourcePath),
     #[error("Legacy move `{origin}` ends at missing task `{target}`: {path}")]
@@ -63,8 +53,6 @@ pub enum ImportError {
         relation: RelationType,
         peer: String,
     },
-    #[error("Saved the import, but couldn't write its task files")]
-    FilesAfterPublish(#[source] TaskFilesError),
 }
 
 #[derive(Debug)]
@@ -87,7 +75,7 @@ pub struct ImportRelations {
     pub related: usize,
 }
 
-impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
+impl<C: IdentityConfig> Session<C> {
     pub fn import_legacy(
         &mut self,
         source: &Snapshot,
@@ -99,7 +87,7 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         let aliases = Aliases::resolve(source)?;
         let mut staging = self.store.staging()?;
         let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
-        self.check_destination(&state)?;
+        check_destination(&state)?;
         let time = now()?;
         match mode {
             ImportMode::Preview => {
@@ -112,38 +100,19 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
                     .lock(|message| self.diagnostics.progress(message))?;
                 let mut txn = lock.txn()?;
                 let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
-                self.check_destination(&state)?;
+                check_destination(&state)?;
                 let author =
                     self.plan_legacy_import(source, &aliases, &state, txn.staging(), time)?;
-                let receipt = author.commit(
+                author.commit(
                     txn,
                     &self.clone_config,
                     self.observer.as_mut(),
                     time,
                     "Import legacy tasks",
                 )?;
-                let view =
-                    State::read_at(&self.store, &self.schema, receipt.new)?.view(&self.schema)?;
-                self.task_files
-                    .write_import(&view)
-                    .map_err(ImportError::FilesAfterPublish)?;
             }
         }
         Ok(import_report(source))
-    }
-
-    fn check_destination(&self, state: &State) -> Result<(), Error> {
-        if !state.is_empty() {
-            return Err(ImportError::Nonempty.into());
-        }
-        if let Some(path) = self
-            .task_files
-            .import_obstacle()
-            .map_err(Error::CheckTaskFiles)?
-        {
-            return Err(ImportError::Occupied(path).into());
-        }
-        Ok(())
     }
 
     fn plan_legacy_import(
@@ -175,6 +144,13 @@ impl<C: IdentityConfig, R: ImportTaskFiles> Session<C, R> {
         )?;
         Ok(author)
     }
+}
+
+fn check_destination(state: &State) -> Result<(), Error> {
+    if !state.is_empty() {
+        return Err(ImportError::Nonempty.into());
+    }
+    Ok(())
 }
 
 fn import_report(source: &Snapshot) -> ImportReport {

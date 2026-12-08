@@ -225,6 +225,28 @@ fn all_three_source_flags_are_required() {
 }
 
 #[test]
+fn an_occupied_old_task_directory_does_not_affect_legacy_import() {
+    let trail = Trail::initialized();
+    let (repo, commit) = source(&trail);
+    let old_file = trail.dir.join(SOURCE_PATH).join("APP/APP-1.md");
+    fs::create_dir_all(old_file.parent().unwrap()).unwrap();
+    fs::write(&old_file, b"Old uncommitted bytes").unwrap();
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let publish = import_args(&repo, &commit);
+    let preview: Vec<_> = publish.into_iter().chain(["--dry-run"]).collect();
+
+    assert_eq!(trail.json(&preview)["dry_run"], true);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+    assert_eq!(fs::read(&old_file).unwrap(), b"Old uncommitted bytes");
+    assert_eq!(trail.json(&publish)["dry_run"], false);
+    assert_eq!(
+        trail.json(&["task", "show", "APP-1"])["title"],
+        "Verify the release"
+    );
+    assert_eq!(fs::read(old_file).unwrap(), b"Old uncommitted bytes");
+}
+
+#[test]
 fn publish_appends_one_commit_and_preserves_current_task_data() {
     let trail = Trail::initialized();
     let (repo, commit) = source(&trail);
@@ -271,16 +293,7 @@ fn publish_appends_one_commit_and_preserves_current_task_data() {
         history[0]["provenance"],
         json!({"commit": commit, "path": ".trail/tasks/APP/APP-1.md"})
     );
-    let file = trail
-        .dir
-        .join(SOURCE_PATH)
-        .join("APP")
-        .join(format!("{}.md", task["key"].as_str().unwrap()));
-    assert!(
-        fs::read_to_string(file)
-            .unwrap()
-            .contains("Confirm the shipped files.")
-    );
+    assert!(!trail.dir.join(SOURCE_PATH).exists());
 }
 
 #[test]
@@ -410,7 +423,9 @@ fn both_modes_refuse_a_repeat_without_touching_later_rust_work() {
         .join(SOURCE_PATH)
         .join("APP")
         .join(format!("{}.md", old["key"].as_str().unwrap()));
-    let bytes = fs::read(&target_file).unwrap();
+    let bytes = b"An old worktree file";
+    fs::create_dir_all(target_file.parent().unwrap()).unwrap();
+    fs::write(&target_file, bytes).unwrap();
     let config = fs::read(trail.dir.join(".git/config")).unwrap();
     let writer_state = trail.dir.join(".git/trail");
     fs::remove_dir_all(&writer_state).unwrap();
