@@ -44,6 +44,31 @@ fn commit_source(trail: &Trail, repo: &Path) -> String {
     String::from_utf8(commit.stdout).unwrap().trim().to_owned()
 }
 
+#[test]
+fn show_and_edit_accept_an_imported_task_alias() {
+    let trail = Trail::initialized();
+    let (repo, commit) = source(&trail);
+    trail.ok(&import_args(&repo, &commit));
+    let task = trail.json(&["task", "show", "APP-1"]);
+    let id = task["id"].as_str().unwrap();
+    let base = trail.ok(&["md", "show", id]);
+    assert_eq!(trail.ok(&["md", "show", "APP-1"]), base);
+
+    let run = Run::of(crate::md::editor(
+        &trail,
+        "APP-1",
+        r#"printf 'Revised in Trail.\n' >> "$1""#,
+    ));
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert!(
+        trail
+            .ok(&["md", "show", id])
+            .ends_with("Revised in Trail.\n")
+    );
+}
+
 fn with_fields(task: &str, fields: &str) -> String {
     task.replacen("\n---\n", &format!("\n{fields}\n---\n"), 1)
 }

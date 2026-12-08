@@ -60,13 +60,11 @@ impl Error {
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        let notes = match self {
-            Self::Markdown(crate::md::Error::Draft { path, .. }) => {
-                vec![format!("Hint: Find the draft at {}.", path.display())]
-            }
-            _ => Vec::new(),
-        };
-        block(&self.to_string(), &causes, &notes, advice(self))
+        let mut report = block(&self.to_string(), &causes, &[], advice(self));
+        if let Self::Markdown(crate::md::Error::Draft { path, .. }) = self {
+            report.push_str(&format!("Hint: Find the draft at {}.\n", path.display()));
+        }
+        report
     }
 
     fn rejected(&self) -> Option<(&[RejectedEdit], bool)> {

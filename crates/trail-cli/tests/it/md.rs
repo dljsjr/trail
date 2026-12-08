@@ -4,9 +4,22 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::Command,
+    sync::mpsc,
+    time::Duration,
 };
 
 use crate::{Run, Trail};
+
+fn task_board() -> (Trail, String) {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = trail.json(&["task", "create", "-p", "APP", "-t", "First"]);
+    (trail, task["key"].as_str().unwrap().to_owned())
+}
+
+fn data_tip(trail: &Trail) -> String {
+    trail.git(&["rev-parse", "refs/trail/data"])
+}
 
 #[test]
 fn show_prints_exact_markdown_for_a_task_id_without_a_working_tree() {
@@ -31,17 +44,19 @@ fn show_prints_exact_markdown_for_a_task_id_without_a_working_tree() {
 }
 
 #[test]
-fn show_rejects_json_as_an_argument_error() {
+fn markdown_commands_reject_json_as_an_argument_error() {
     let trail = Trail::default();
-    let run = trail.run(&["md", "show", "APP-1", "--format", "json"]);
+    for command in ["show", "edit"] {
+        let run = trail.run(&["md", command, "APP-1", "--format", "json"]);
 
-    assert_eq!(run.code, 2, "{}", run.stderr);
-    assert!(run.stdout.is_empty());
-    assert!(
-        run.stderr.contains("must be 'text' for Markdown commands"),
-        "{}",
-        run.stderr
-    );
+        assert_eq!(run.code, 2, "{}", run.stderr);
+        assert!(run.stdout.is_empty());
+        assert!(
+            run.stderr.contains("must be 'text' for Markdown commands"),
+            "{}",
+            run.stderr
+        );
+    }
 }
 
 fn make_executable(trail: &Trail, script: &str) -> PathBuf {
@@ -62,7 +77,7 @@ pub(crate) fn editor(trail: &Trail, task: &str, script: &str) -> Command {
 }
 
 fn edit_command(trail: &Trail, task: &str) -> Command {
-    let temporary = trail.fixture.root().join("draft area");
+    let temporary = temporary_path(trail);
     fs::create_dir_all(&temporary).unwrap();
     let mut command = trail
         .fixture
@@ -78,12 +93,31 @@ fn edit_command(trail: &Trail, task: &str) -> Command {
     command
 }
 
+fn temporary_path(trail: &Trail) -> PathBuf {
+    trail.fixture.root().join("draft area")
+}
+
+const NESTED_WRITE: &str = r#"
+    write_task() {
+        "$TRAIL_BIN" task "$@" >/dev/null &
+        writer=$!
+        tries=0
+        while kill -0 "$writer" 2>/dev/null; do
+            if [ "$tries" -eq 200 ]; then
+                kill "$writer" 2>/dev/null || :
+                break
+            fi
+            tries=$((tries + 1))
+            sleep 0.05
+        done
+        wait "$writer"
+    }
+"#;
+
 #[test]
 fn editing_the_body_keeps_a_priority_written_while_the_editor_is_open() {
-    let trail = Trail::initialized();
-    trail.ok(&["project", "create", "APP", "--name", "App"]);
-    let task = trail.json(&["task", "create", "-p", "APP", "-t", "First"]);
-    let key = task["key"].as_str().unwrap();
+    let (trail, key) = task_board();
+    let key = key.as_str();
     let shown = trail.ok(&["md", "show", key]);
     let initial = trail.fixture.root().join("shown.md");
     fs::write(&initial, shown.as_bytes()).unwrap();
@@ -91,16 +125,13 @@ fn editing_the_body_keeps_a_priority_written_while_the_editor_is_open() {
     let mut command = editor(
         &trail,
         key,
-        r#"
+        &format!(
+            r#"{NESTED_WRITE}
         cmp "$INITIAL" "$1"
-        "$TRAIL_BIN" task update "$TRAIL_TEST_TASK" --priority HIGH >/dev/null &
-        writer=$!
-        (sleep 10; kill "$writer" 2>/dev/null || :) >/dev/null 2>&1 &
-        watchdog=$!
-        wait "$writer"
-        kill "$watchdog" 2>/dev/null || :
+        write_task update "$TRAIL_TEST_TASK" --priority HIGH
         printf '\nAn edited body.\n' >> "$1"
-        "#,
+        "#
+        ),
     );
     command.env("INITIAL", initial);
     let run = Run::of(command);
@@ -141,4 +172,319 @@ fn visual_supplies_a_quoted_executable_and_arguments_in_a_bare_repository() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.is_empty());
     assert_eq!(trail.json(&["task", "show", key])["title"], "Edited");
+}
+
+#[test]
+fn a_failed_editor_leaves_a_private_draft_and_no_stdout_or_commit() {
+    let (trail, key) = task_board();
+    let tip = data_tip(&trail);
+    let record = trail.fixture.root().join("path");
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        printf '%s' "$1" > "$RECORD"
+        printf 'Edited but failed\n' > "$1"
+        printf 'Output from editor\n'
+        exit 17
+        "#,
+    );
+    command.env("RECORD", &record);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1);
+    assert!(run.stdout.is_empty());
+    assert!(
+        run.stderr.contains("Output from editor\n"),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stderr.contains("exit status: 17"), "{}", run.stderr);
+    let saved = PathBuf::from(fs::read_to_string(record).unwrap());
+    assert!(
+        run.stderr.contains(saved.to_str().unwrap()),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read_to_string(&saved).unwrap(), "Edited but failed\n");
+    assert_eq!(saved.metadata().unwrap().permissions().mode() & 0o077, 0);
+    assert_eq!(
+        saved
+            .parent()
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o077,
+        0
+    );
+    assert_eq!(data_tip(&trail), tip);
+}
+
+#[test]
+fn an_unstartable_editor_leaves_the_original_draft() {
+    let (trail, key) = task_board();
+    let tip = data_tip(&trail);
+    let original = trail.ok(&["md", "show", &key]);
+    let mut command = edit_command(&trail, &key);
+    command
+        .arg("--editor")
+        .arg(trail.fixture.root().join("missing editor"));
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1);
+    assert!(run.stdout.is_empty());
+    assert!(
+        run.stderr.contains("Couldn't start the editor"),
+        "{}",
+        run.stderr
+    );
+    let [directory] = fs::read_dir(temporary_path(&trail))
+        .unwrap()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let saved = directory.unwrap().path().join("task.md");
+    assert!(
+        run.stderr.contains(saved.to_str().unwrap()),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read_to_string(saved).unwrap(), original);
+    assert_eq!(data_tip(&trail), tip);
+}
+
+#[test]
+fn a_refused_field_keeps_the_edited_bytes_without_a_commit() {
+    let (trail, key) = task_board();
+    let tip = data_tip(&trail);
+    let record = trail.fixture.root().join("path");
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        printf '%s' "$1" > "$RECORD"
+        sed 's/^priority: MEDIUM$/priority: ~/' "$1" > "$1.new"
+        mv "$1.new" "$1"
+        "#,
+    );
+    command.env("RECORD", &record);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1);
+    assert!(run.stdout.is_empty());
+    assert!(run.stderr.contains("has no value"), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("If you meant that text, quote it"),
+        "{}",
+        run.stderr
+    );
+    let path = fs::read_to_string(record).unwrap();
+    assert!(run.stderr.contains(&path), "{}", run.stderr);
+    let original = trail.ok(&["md", "show", &key]);
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        original.replace("priority: MEDIUM", "priority: ~")
+    );
+    assert_eq!(data_tip(&trail), tip);
+}
+
+#[test]
+fn completion_is_checked_against_a_blocker_reopened_after_the_editor_opens() {
+    let (trail, key) = task_board();
+    let blocker = trail.json(&["task", "create", "-p", "APP", "-t", "Blocker"]);
+    let blocker = blocker["key"].as_str().unwrap();
+    trail.ok(&["task", "complete", blocker, "--resolution", "DONE"]);
+    trail.ok(&["task", "update", &key, "--blocked-by", blocker]);
+    let record = trail.fixture.root().join("path");
+    let mut command = editor(
+        &trail,
+        &key,
+        &format!(
+            r#"{NESTED_WRITE}
+        printf '%s' "$1" > "$RECORD"
+        write_task reopen "$BLOCKER"
+        awk '/^status: NOT STARTED$/ {{ print "status: COMPLETE"; print "resolution: DONE"; next }} {{ print }}' "$1" > "$1.new"
+        mv "$1.new" "$1"
+        "#
+        ),
+    );
+    command.env("BLOCKER", blocker).env("RECORD", &record);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains(&format!("has an open blocker, `{blocker}`")),
+        "{}",
+        run.stderr
+    );
+    let path = fs::read_to_string(record).unwrap();
+    assert!(run.stderr.contains(&path), "{}", run.stderr);
+    assert!(
+        fs::read_to_string(path)
+            .unwrap()
+            .contains("status: COMPLETE\n")
+    );
+    assert!(run.stdout.is_empty());
+    let task = trail.json(&["task", "show", &key]);
+    assert_eq!(task["status"], "NOT STARTED");
+    assert_eq!(task["blocked_by"][0], blocker);
+    assert_eq!(
+        trail
+            .json(&["task", "history", &key])
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn an_unchanged_draft_neither_waits_for_the_lock_nor_commits() {
+    let (trail, key) = task_board();
+    let tip = data_tip(&trail);
+    let guard = trail_lock::Lock::default()
+        .acquire(&trail.dir.join(".git/trail/lock"), |_| {})
+        .unwrap();
+    let mut command = editor(&trail, &key, r#"test -f "$1""#);
+    command.env("VISUAL", "false").env("EDITOR", "false");
+
+    let run = std::thread::scope(|scope| {
+        let (send, receive) = mpsc::channel();
+        scope.spawn(move || send.send(Run::of(command)).unwrap());
+        let result = receive.recv_timeout(Duration::from_secs(10));
+        drop(guard);
+        result.expect("an unchanged draft must not wait for the writer")
+    });
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert_eq!(data_tip(&trail), tip);
+    assert_eq!(fs::read_dir(temporary_path(&trail)).unwrap().count(), 0);
+}
+
+#[test]
+fn equivalent_markdown_does_not_commit_and_the_draft_is_deleted() {
+    let (trail, key) = task_board();
+    let tip = data_tip(&trail);
+    let program = make_executable(
+        &trail,
+        r#"
+        sed 's/^title: First$/title: "First"/' "$1" > "$1.new"
+        mv "$1.new" "$1"
+        "#,
+    );
+    let mut command = edit_command(&trail, &key);
+    command
+        .env("VISUAL", "")
+        .env("EDITOR", format!("'{}'", program.display()));
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert_eq!(data_tip(&trail), tip);
+    assert_eq!(fs::read_dir(temporary_path(&trail)).unwrap().count(), 0);
+}
+
+#[test]
+fn no_editor_setting_reports_how_to_choose_one() {
+    let (trail, key) = task_board();
+    let command = edit_command(&trail, &key);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1);
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        run.stderr,
+        "Error: No editor is set\nHint: Pass `--editor` or set `VISUAL` or `EDITOR`.\n"
+    );
+    assert_eq!(fs::read_dir(temporary_path(&trail)).unwrap().count(), 0);
+}
+
+#[test]
+fn an_invalid_visual_command_is_reported_instead_of_falling_back() {
+    let (trail, key) = task_board();
+    let mut command = edit_command(&trail, &key);
+    command.env("VISUAL", "'unfinished").env("EDITOR", "true");
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1);
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        run.stderr,
+        "Error: Couldn't read the editor command in `VISUAL`\n"
+    );
+    assert_eq!(fs::read_dir(temporary_path(&trail)).unwrap().count(), 0);
+}
+
+#[test]
+fn a_relative_editor_path_is_resolved_under_the_directory_option() {
+    let (trail, key) = task_board();
+    let tools = trail.dir.join("tools");
+    fs::create_dir(&tools).unwrap();
+    let program = make_executable(&trail, r#"printf '\nNote from local editor.\n' >> "$1""#);
+    fs::rename(program, tools.join("editor script")).unwrap();
+    let mut command = edit_command(&trail, &key);
+    command.current_dir(trail.fixture.root()).args([
+        "-C",
+        "repo",
+        "--editor",
+        "tools/editor script",
+    ]);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        trail.json(&["task", "show", &key])["body"],
+        "Note from local editor."
+    );
+}
+
+fn stale_mirror(trail: &Trail, key: &str) -> (PathBuf, String) {
+    let path = trail.dir.join(format!(".trail/tasks/APP/{key}.md"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let stale = trail
+        .ok(&["md", "show", key])
+        .replace("title: First", "title: Old mirror");
+    fs::write(&path, &stale).unwrap();
+    (path, stale)
+}
+
+#[test]
+fn show_ignores_a_changed_mirror_file_and_writes_no_extra_newline() {
+    let (trail, key) = task_board();
+    let tip = data_tip(&trail);
+    let (path, stale) = stale_mirror(&trail, &key);
+
+    let shown = trail.ok(&["md", "show", &key]);
+
+    assert_eq!(shown, stale.replace("title: Old mirror", "title: First"));
+    assert!(shown.ends_with("---\n"));
+    assert_eq!(fs::read_to_string(path).unwrap(), stale);
+    assert_eq!(data_tip(&trail), tip);
+}
+
+#[test]
+fn edit_writes_only_the_draft_changes_not_the_old_mirror() {
+    let (trail, key) = task_board();
+    let (path, stale) = stale_mirror(&trail, &key);
+
+    let run = Run::of(editor(&trail, &key, r#"printf '\nDraft body.\n' >> "$1""#));
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    let shown = trail.ok(&["md", "show", &key]);
+    assert!(shown.contains("title: First\n") && shown.ends_with("Draft body.\n"));
+    assert_eq!(fs::read_to_string(path).unwrap(), stale);
 }

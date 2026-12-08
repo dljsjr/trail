@@ -66,7 +66,7 @@ Shared settings and dependency versions live in the root `Cargo.toml` (`[workspa
 
 - Work test-first: write a failing test, make it pass, then refactor.
 - Shipped code does not panic. The workspace denies clippy's `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo`, and `unimplemented`, and every crate's manifest takes them with `[lints] workspace = true`, which `trail-workspace-checks` enforces. Tests may unwrap. Map indexing (`map[&key]`) has no lint, so avoid it by hand: use `get` with an error, or a type that guarantees the key. Slice indexing is fine when the bound is checked in the same function or guaranteed by construction (`windows(2)`, `chunks_exact`, a fixed-size array), not when the index comes from another structure's data. If a panic can't happen, change the code so the call isn't needed: a type that can't hold the bad state, a pattern that matches it, or an error.
-- Only `trail-transport` starts processes (`git fetch` and `git push`). clippy's `disallowed-methods` enforces it.
+- Only two crates start processes. `trail-transport` runs `git fetch` and `git push`. `trail-editor` runs the editor for `trail md edit`. Clippy's `disallowed-methods` enforces this boundary.
 - Absence is never a value. A field without a value is `None` in code, a missing key in JSON output, and a missing line in a task file, never `null` or a magic word.
 - Parse input once at the boundary into types that can only hold valid values, and decode stored data strictly: an unknown member or value is damage, not something to skip.
 - Messages that Trail prints follow one house style, modeled on jj's: `Error: …`, then `Caused by:` lines, then an optional `Hint: …`, each a plain sentence.

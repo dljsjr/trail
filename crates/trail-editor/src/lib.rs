@@ -1,10 +1,9 @@
 use std::{
-    borrow::Cow,
     env,
     ffi::OsString,
     io,
     os::unix::ffi::{OsStrExt, OsStringExt},
-    path::{self, Path, PathBuf},
+    path::{Path, PathBuf},
     process::{Command, ExitStatus},
 };
 
@@ -20,7 +19,7 @@ pub enum SelectError {
 pub enum Error {
     #[error("Couldn't start the editor")]
     Start(#[source] io::Error),
-    #[error("The editor returned {0}")]
+    #[error("The editor failed ({0})")]
     Exited(ExitStatus),
 }
 
@@ -61,21 +60,7 @@ impl Editor {
     }
 
     pub fn run(&self, directory: &Path, draft: &Path) -> Result<(), Error> {
-        let program = if self.program.is_relative()
-            && self
-                .program
-                .parent()
-                .is_some_and(|p| !p.as_os_str().is_empty())
-        {
-            Cow::Owned(
-                path::absolute(directory)
-                    .map_err(Error::Start)?
-                    .join(&self.program),
-            )
-        } else {
-            Cow::Borrowed(self.program.as_path())
-        };
-        let status = Command::new(program.as_ref())
+        let status = Command::new(&self.program)
             .current_dir(directory)
             .args(&self.args)
             .arg(draft)

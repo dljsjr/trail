@@ -1,7 +1,7 @@
-# Only trail-transport starts processes. It and the crates that never ship
-# (test fixtures and benchmarks) have their own clippy.toml without this ban.
+# Only trail-transport and trail-editor start processes in shipped code.
+# They and the test fixture and benchmark crates have their own clippy.toml.
 disallowed-methods = [
-    { path = "std::process::Command::new", reason = "only trail-transport starts processes, and only to run git fetch and git push" },
+    { path = "std::process::Command::new", reason = "only trail-transport and trail-editor start processes in shipped code" },
 ]
 allow-expect-in-tests = true
 allow-panic-in-tests = true
