@@ -4,7 +4,7 @@
 mod blocks;
 
 use trail_file_format::{ParsedFile, parse_project, parse_task};
-use trail_hand_edits::{EditRefusal, Written};
+use trail_hand_edits::{CompareError, EditRefusal, Written};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_jcs::Value;
@@ -38,7 +38,10 @@ fn compare_knowing(
     tip: &ParsedFile,
 ) -> Result<Vec<Assignment>, EditRefusal> {
     let [base, tip] = [base, tip].map(|file| written(file, &[], identities));
-    trail_hand_edits::compare(edited, &base, &tip, &Schema::format_1())
+    match trail_hand_edits::compare(edited, &base, &tip, &Schema::format_1()) {
+        Err(CompareError::Refused(refusal)) => Err(refusal),
+        result => Ok(result.unwrap()),
+    }
 }
 
 fn compare(
@@ -580,8 +583,9 @@ fn a_word_written_in_another_case_than_the_base_shows_it_is_no_edit() {
 }
 
 #[test]
-fn a_label_that_a_written_file_s_own_state_cannot_read_stops_the_import() {
-    let base = task("title: First\nassignee: Nobody known", "");
+fn an_unreadable_identity_label_in_the_written_base_or_tip_is_not_an_edit_refusal() {
+    let bad_label = task("title: First\nassignee: Nobody known", "");
+    let clear_label = task("title: First\nassignee: Sam", "");
     let identity = id("abcd");
     let edited = task(&format!("title: First\nassignee: \"{identity}\""), "");
     let known = known(vec![IdentityNames {
@@ -589,9 +593,11 @@ fn a_label_that_a_written_file_s_own_state_cannot_read_stops_the_import() {
         name: Some("Sam"),
         aliases: vec![],
     }]);
+    let [bad_label, clear_label] =
+        [&bad_label, &clear_label].map(|file| written(file, &[], &known));
 
-    assert_eq!(
-        compare_knowing(&known, &edited, &base, &base).unwrap_err(),
-        EditRefusal::UnknownIdentity("Nobody known".into())
-    );
+    for (base, tip) in [(&bad_label, &clear_label), (&clear_label, &bad_label)] {
+        let error = trail_hand_edits::compare(&edited, base, tip, &Schema::format_1()).unwrap_err();
+        assert!(matches!(error, CompareError::WrittenIdentity(_)), "{error}");
+    }
 }

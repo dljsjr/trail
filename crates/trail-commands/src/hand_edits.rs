@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_file_format::ParsedFile;
-use trail_hand_edits::Written;
+use trail_hand_edits::{CompareError, Written};
 use trail_id::EntityId;
 use trail_identity_labels::Identities;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
@@ -120,7 +120,7 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     .map(|(state, contents)| Snapshot::new(state, contents))
                     .transpose()?;
                 let base = earlier.as_ref().unwrap_or(&tip);
-                compare_file(&file.bytes, file.entity, base, &tip, self.schema)
+                compare_file(&file.bytes, file.entity, base, &tip, self.schema)?
             } else {
                 Err(FileRefusal::MissingBase)
             };
@@ -249,25 +249,38 @@ fn compare_file(
     base: &Snapshot<'_>,
     tip: &Snapshot<'_>,
     schema: &Schema,
-) -> Result<FileEdit, FileRefusal> {
-    let file_type = if tip.state.task(entity).is_some() {
-        FileType::Task
-    } else if tip.state.project(entity).is_some() {
-        FileType::Project
-    } else {
-        return Err(FileRefusal::MissingTarget);
+) -> Result<Result<FileEdit, FileRefusal>, Error> {
+    let files = || -> Result<_, FileRefusal> {
+        let file_type = if tip.state.task(entity).is_some() {
+            FileType::Task
+        } else if tip.state.project(entity).is_some() {
+            FileType::Project
+        } else {
+            return Err(FileRefusal::MissingTarget);
+        };
+        let base_contents = base.contents_of(entity).ok_or(FileRefusal::MissingBase)?;
+        let tip_contents = tip.contents_of(entity).ok_or(FileRefusal::MissingTarget)?;
+        // The edited file started as the base, so it has a body block where that had one.
+        let edited = file_type.parse(bytes, schema, base_contents.body_in_conflict)?;
+        let base = base.written(base_contents, file_type, schema)?;
+        let tip = tip.written(tip_contents, file_type, schema)?;
+        Ok((file_type, edited, base, tip))
     };
-    let base_contents = base.contents_of(entity).ok_or(FileRefusal::MissingBase)?;
-    let tip_contents = tip.contents_of(entity).ok_or(FileRefusal::MissingTarget)?;
-    // The edited file started as the base, so it has a body block where that had one.
-    let edited = file_type.parse(bytes, schema, base_contents.body_in_conflict)?;
-    let base = base.written(base_contents, file_type, schema)?;
-    let tip = tip.written(tip_contents, file_type, schema)?;
-    let assignments = trail_hand_edits::compare(&edited, &base, &tip, schema)?;
-    Ok(FileEdit {
-        file_type,
-        assignments,
-    })
+    let (file_type, edited, base, tip) = match files() {
+        Ok(files) => files,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    match trail_hand_edits::compare(&edited, &base, &tip, schema) {
+        Ok(assignments) => Ok(Ok(FileEdit {
+            file_type,
+            assignments,
+        })),
+        Err(CompareError::Refused(reason)) => Ok(Err(reason.into())),
+        Err(CompareError::WrittenIdentity(source)) => Err(Error::WrittenIdentity {
+            task: entity,
+            source,
+        }),
+    }
 }
 
 #[cfg(test)]

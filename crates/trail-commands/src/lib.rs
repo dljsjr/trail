@@ -110,6 +110,12 @@ pub enum Error {
     Import(#[from] ImportError),
     #[error(transparent)]
     CheckTaskFiles(TaskFilesError),
+    #[error("Couldn't read an identity label that Trail wrote for task {task}")]
+    WrittenIdentity {
+        task: EntityId,
+        #[source]
+        source: trail_hand_edits::WrittenIdentity,
+    },
 
     #[error("Couldn't import edits to task files")]
     Rejected {
@@ -147,9 +153,10 @@ impl From<trail_integration::Error<Error>> for Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::StagedLog { .. } | Self::Unlisted(_) | Self::SearchText { .. } => {
-                Some(Recovery::Bug)
-            }
+            Self::StagedLog { .. }
+            | Self::Unlisted(_)
+            | Self::SearchText { .. }
+            | Self::WrittenIdentity { .. } => Some(Recovery::Bug),
             Self::Entity(error) => error.recovery(),
             Self::Views(error) => error.recovery(),
             Self::Task(error) => error.recovery(),

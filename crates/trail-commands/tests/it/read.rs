@@ -18,6 +18,8 @@ use trail_views::StoreView;
 
 use crate::{CloneConfig, Failure, project};
 
+mod written_identity;
+
 fn board_for_show() -> (GixFixture, Session<CloneConfig, ()>) {
     let repo = GixFixture::new();
     let mut session = Session::init(

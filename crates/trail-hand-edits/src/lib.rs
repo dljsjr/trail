@@ -52,6 +52,21 @@ pub enum EditRefusal {
     Body(trail_task::Error),
 }
 
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CompareError {
+    #[error(transparent)]
+    Refused(#[from] EditRefusal),
+    #[error(transparent)]
+    WrittenIdentity(#[from] WrittenIdentity),
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("Field `{field}` has an identity label that doesn't resolve: `{}`", .label.escape_debug())]
+pub struct WrittenIdentity {
+    field: FieldName,
+    label: String,
+}
+
 /// A file as Trail writes it from one state of the store, and how that state
 /// names tasks and identities.
 pub struct Written<'a> {
@@ -68,7 +83,7 @@ pub fn compare(
     base: &Written<'_>,
     tip: &Written<'_>,
     schema: &Schema,
-) -> Result<Vec<Assignment>, EditRefusal> {
+) -> Result<Vec<Assignment>, CompareError> {
     let written = [base, tip];
     let replaced = replaced_blocks(edited, &base.file)?;
     refuse_fixed_changes(edited, written)?;
@@ -165,7 +180,7 @@ fn field_edit(
     edited: &ParsedFile,
     written: [&Written<'_>; 2],
     schema: &Schema,
-) -> Result<Option<Assignment>, EditRefusal> {
+) -> Result<Option<Assignment>, CompareError> {
     let part = BlockPart::Field(field.clone());
     let shown = || written.map(|written| at(&written.file, &part, written.file.fields.get(&field)));
     let value = edited.fields.get(&field);
@@ -198,12 +213,25 @@ fn field_edit(
         let [base, _] = written;
         let id = identity_id(label(&field, value.as_ref())?, base.identities)?;
         if field == fields::REPORTER && id.is_some_and(|id| !fields::can_report_task(id)) {
-            return Err(EditRefusal::UnassignedReporter);
+            return Err(EditRefusal::UnassignedReporter.into());
         }
-        // Trail wrote these labels, so one that can't be read stops the import.
         let shown = |written: &Written<'_>| {
-            let label = written.file.fields.get(&field).and_then(Value::as_str);
-            identity_id(label, written.identities).map(|id| at(&written.file, &part, id))
+            written
+                .file
+                .fields
+                .get(&field)
+                .and_then(Value::as_str)
+                .map(|label| {
+                    written
+                        .identities
+                        .resolve(label)
+                        .map_err(|_| WrittenIdentity {
+                            field: field.clone(),
+                            label: label.to_owned(),
+                        })
+                })
+                .transpose()
+                .map(|id| at(&written.file, &part, id))
         };
         let [base, tip] = written.map(shown);
         if !is_edit(&id, [base?, tip?]) {

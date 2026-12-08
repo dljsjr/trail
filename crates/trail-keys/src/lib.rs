@@ -1,4 +1,4 @@
-//! Project keys and task references.
+//! Project keys, task references, and display labels.
 
 use trail_id::EntityId;
 
