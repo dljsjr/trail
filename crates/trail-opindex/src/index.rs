@@ -9,13 +9,13 @@ use trail_store::{HistoryReader, Store};
 use crate::{
     Error, SaveError,
     file::{Entry, File},
-    graph::Graph,
+    graph::{Graph, Position, Reachable},
 };
 
 /// The index of a clone, loaded.
 pub struct OpIndex {
     graph: Graph,
-    tip: Option<(ObjectId, usize)>,
+    tip: Option<(ObjectId, Position)>,
     unsaved: Vec<Entry>,
     file: File,
 }
@@ -24,7 +24,7 @@ pub struct OpIndex {
 pub struct History<'a> {
     graph: &'a Graph,
     /// Only the commits that the two tips reach count.
-    within: Vec<bool>,
+    within: Reachable,
 }
 
 impl OpIndex {
@@ -103,7 +103,7 @@ impl OpIndex {
         })
     }
 
-    fn follows(&mut self, commit: ObjectId, position: usize) -> bool {
+    fn follows(&mut self, commit: ObjectId, position: Position) -> bool {
         let before = self.tip.replace((commit, position));
         before.is_none_or(|(_, before)| {
             before == position || self.graph.is_proper_ancestor(before, position)
@@ -137,14 +137,18 @@ impl OpIndex {
 
     /// Adds `tip` and every commit before it that the index lacks, and returns
     /// where `tip` is.
-    fn walk(&mut self, store: &Store, tip: ObjectId) -> Result<usize, Error> {
+    fn walk(&mut self, store: &Store, tip: ObjectId) -> Result<Position, Error> {
         if let Some(position) = self.graph.position(tip) {
             return Ok(position);
         }
         store.with_cached_history(|history| self.walk_missing(&history, tip))
     }
 
-    fn walk_missing(&mut self, history: &HistoryReader<'_>, tip: ObjectId) -> Result<usize, Error> {
+    fn walk_missing(
+        &mut self,
+        history: &HistoryReader<'_>,
+        tip: ObjectId,
+    ) -> Result<Position, Error> {
         // Each commit here waits for the one after it.
         let mut waiting = Vec::new();
         let mut next = (tip, history.parents(tip)?);
@@ -172,8 +176,8 @@ impl OpIndex {
         history: &HistoryReader<'_>,
         commit: ObjectId,
         parents: Vec<ObjectId>,
-        positions: Vec<usize>,
-    ) -> Result<usize, Error> {
+        positions: Vec<Position>,
+    ) -> Result<Position, Error> {
         let introduced = introduced(history, commit, &parents)?;
         let position = self.graph.add(commit, positions);
         self.unsaved.push(Entry::Commit {
@@ -222,13 +226,13 @@ fn introduced(
 }
 
 impl History<'_> {
-    fn introducers(&self, record: &Record) -> Result<Vec<usize>, NotIntroduced> {
-        let introducers: Vec<usize> = self
+    fn introducers(&self, record: &Record) -> Result<Vec<Position>, NotIntroduced> {
+        let introducers: Vec<_> = self
             .graph
             .introducers(record.id())
             .iter()
             .copied()
-            .filter(|&commit| self.within[commit])
+            .filter(|&commit| self.within.contains(commit))
             .collect();
         if introducers.is_empty() {
             return Err(NotIntroduced(record.id()));
