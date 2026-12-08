@@ -70,6 +70,9 @@ pub enum Command {
     /// Create, show, list, and change tasks
     #[command(name = TASK, subcommand)]
     Task(TaskCommand),
+    /// Read or change tasks as Markdown
+    #[command(subcommand)]
+    Md(crate::md::Command),
 }
 
 const TASK: &str = "task";
@@ -309,8 +312,17 @@ impl Cli {
     pub fn parse(schema: &Arc<Schema>) -> Self {
         let mut command = Self::command(schema);
         let mut matches = command.get_matches_mut();
-        Self::from_arg_matches_mut(&mut matches)
-            .unwrap_or_else(|error| error.format(&mut command).exit())
+        let cli = Self::from_arg_matches_mut(&mut matches)
+            .unwrap_or_else(|error| error.format(&mut command).exit());
+        if cli.format == Format::Json && matches!(cli.command, Command::Md(_)) {
+            command
+                .error(
+                    ErrorKind::ArgumentConflict,
+                    "Markdown commands don't support `--format json`",
+                )
+                .exit();
+        }
+        cli
     }
 
     fn command(schema: &Arc<Schema>) -> clap::Command {

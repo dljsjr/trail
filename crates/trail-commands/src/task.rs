@@ -231,7 +231,7 @@ pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityI
     Ok(DisplayKeys::new(&state.key_entries()?).resolve_task(reference)?)
 }
 
-fn take_task(view: StoreView, id: EntityId) -> Result<TaskView, Error> {
+pub(crate) fn take_task(view: StoreView, id: EntityId) -> Result<TaskView, Error> {
     view.tasks
         .into_iter()
         .find(|task| task.id == id)

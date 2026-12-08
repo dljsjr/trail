@@ -14,6 +14,7 @@ mod advice;
 mod args;
 mod console;
 mod error;
+mod md;
 mod run;
 mod skill;
 
@@ -25,9 +26,12 @@ fn main() -> ExitCode {
     let schema = Arc::new(Schema::format_1());
     let cli = Cli::parse(&schema);
     let console = Rc::new(Console::default());
-    match run::run(cli, console.clone(), schema)
-        .and_then(|output| writeln!(io::stdout(), "{output}").map_err(Error::Output))
-    {
+    match run::run(cli, console.clone(), schema).and_then(|output| match output {
+        run::Output::Line(text) => writeln!(io::stdout(), "{text}").map_err(Error::Output),
+        run::Output::Raw(text) => io::stdout()
+            .write_all(text.as_bytes())
+            .map_err(Error::Output),
+    }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&console, &error),
     }

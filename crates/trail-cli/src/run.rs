@@ -15,12 +15,17 @@ use crate::{
     error::Error,
 };
 
+pub enum Output {
+    Line(String),
+    Raw(String),
+}
+
 /// Runs one command and returns the text that goes to stdout.
 pub fn run(
     cli: Cli,
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
-) -> Result<String, Error> {
+) -> Result<Output, Error> {
     let Cli {
         directory,
         format,
@@ -61,7 +66,9 @@ pub fn run(
         Command::Task(command) => {
             task(&mut open(&directory, diagnostics, schema)?, format, command)
         }
+        Command::Md(command) => return crate::md::run(&directory, diagnostics, schema, command),
     }
+    .map(Output::Line)
 }
 
 fn project(

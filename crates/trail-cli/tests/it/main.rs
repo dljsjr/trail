@@ -11,6 +11,7 @@ mod history;
 mod identities;
 mod import_legacy;
 mod init;
+mod md;
 mod opindex;
 mod projects;
 mod references;

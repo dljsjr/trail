@@ -21,6 +21,7 @@ use trail_views::{Label, State, StoreView};
 mod diagnostics;
 mod hand_edits;
 mod import_legacy;
+mod md;
 mod project;
 mod relations;
 mod rules;
@@ -100,6 +101,12 @@ pub enum Error {
         #[source]
         source: trail_file_format::Error,
     },
+    #[error("Couldn't write Markdown for task {task}")]
+    WriteMarkdown {
+        task: EntityId,
+        #[source]
+        source: trail_file_format::Error,
+    },
     #[error(transparent)]
     Resolve(#[from] trail_keys::ResolveError),
     #[error(transparent)]
@@ -156,6 +163,7 @@ impl Recover for Error {
             Self::StagedLog { .. }
             | Self::Unlisted(_)
             | Self::SearchText { .. }
+            | Self::WriteMarkdown { .. }
             | Self::WrittenIdentity { .. } => Some(Recovery::Bug),
             Self::Entity(error) => error.recovery(),
             Self::Views(error) => error.recovery(),
