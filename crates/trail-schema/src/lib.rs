@@ -6,7 +6,7 @@ mod history;
 use trail_id::EntityId;
 use trail_payload::{RelationType, relation_type};
 
-pub use history::{FieldError, LogError};
+pub use history::{CheckedLog, FieldError, LogError};
 
 /// The reserved identity that an assignee names when nobody owns a task. No
 /// history holds it.

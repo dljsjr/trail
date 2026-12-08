@@ -39,10 +39,10 @@ pub fn advice(error: &Error) -> Option<Advice> {
 pub fn rejection_advice(reason: &FileRefusal) -> Option<String> {
     match reason {
         FileRefusal::Rule(error) => Some(error.repair()),
-        FileRefusal::Page(trail_file_format::Error::NoValue { list: true, .. }) => {
+        FileRefusal::Format(trail_file_format::Error::NoValue { list: true, .. }) => {
             Some("To remove these relations, delete the line or write `[]`.".to_owned())
         }
-        FileRefusal::Page(trail_file_format::Error::NoValue { list: false, .. }) => Some(
+        FileRefusal::Format(trail_file_format::Error::NoValue { list: false, .. }) => Some(
             "If you meant that text, quote it, such as `\"~\"`. To remove a field that can be left out, delete its line."
                 .to_owned(),
         ),

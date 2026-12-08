@@ -5,7 +5,7 @@ use trail_id::{EntityId, OpId};
 use trail_log::{Log, ObservedConflict};
 use trail_op::{EntityType, OpKind, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::{Schema, UNASSIGNED};
+use trail_schema::{CheckedLog, Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
@@ -89,11 +89,9 @@ impl Change<'_> {
             .collect();
         let staged = staging.append(ty, previous.map(Log::entity), ops)?;
         let log = validate(schema, ty, previous, staged)?;
-        let entity = log.entity();
-        schema
-            .check_references(&log, |kind, id| staging.contains(kind, id))
-            .map_err(|source| Error::StagedLog { entity, source })?;
-        Ok(log)
+        let entity = log.log().entity();
+        log.check_references(|kind, id| staging.contains(kind, id))
+            .map_err(|source| Error::StagedLog { entity, source })
     }
 }
 
@@ -113,7 +111,7 @@ fn validate(
     ty: EntityType,
     previous: Option<&Log>,
     staged: &[Record],
-) -> Result<Log, Error> {
+) -> Result<CheckedLog, Error> {
     let entity = staged
         .first()
         .ok_or(trail_store::Error::EmptyAppend)?

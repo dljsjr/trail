@@ -49,7 +49,7 @@ fn a_new_task_is_read_with_each_value_as_its_type() {
             updated_at: 1000_u64.try_into().unwrap(),
         }
     );
-    assert_eq!(read.log.entity(), entity);
+    assert_eq!(read.log.log().entity(), entity);
 }
 
 #[test]

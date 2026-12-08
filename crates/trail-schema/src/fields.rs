@@ -61,15 +61,28 @@ pub enum Form {
     ProjectStatus,
 }
 
+pub(crate) enum CheckedValue {
+    Plain,
+    IdentityReference(EntityId),
+}
+
 impl Form {
-    pub(crate) fn accepts(self, schema: &Schema, value: &Value) -> bool {
+    pub(crate) fn check(self, schema: &Schema, value: &Value) -> Option<CheckedValue> {
         let text = value.as_str();
-        match self {
+        let valid = match self {
             Self::Title => text.is_some_and(|text| text.parse::<Title>().is_ok()),
             Self::Line => text.is_some_and(|text| text.parse::<OneLine>().is_ok()),
             Self::ProjectKey => text.is_some_and(|text| text.parse::<ProjectKey>().is_ok()),
-            Self::IdentityId => text.is_some_and(|text| text.parse::<EntityId>().is_ok()),
-            Self::ReporterId => text.is_some_and(|text| text.parse().is_ok_and(can_report_task)),
+            Self::IdentityId | Self::ReporterId => {
+                let id = text?.parse().ok()?;
+                return if id != UNASSIGNED {
+                    Some(CheckedValue::IdentityReference(id))
+                } else if self == Self::IdentityId {
+                    Some(CheckedValue::Plain)
+                } else {
+                    None
+                };
+            }
             Self::StringSet => stored_strings(value).is_some(),
             Self::TaskStatus => text
                 .and_then(|word| schema.stored_task_status(word))
@@ -83,7 +96,8 @@ impl Form {
             Self::ProjectStatus => text
                 .and_then(|word| schema.stored_project_status(word))
                 .is_some(),
-        }
+        };
+        valid.then_some(CheckedValue::Plain)
     }
 }
 

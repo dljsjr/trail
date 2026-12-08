@@ -20,7 +20,7 @@ pub enum FileRefusal {
     #[error("The file isn't UTF-8 text")]
     Encoding(#[from] std::str::Utf8Error),
     #[error(transparent)]
-    Page(#[from] trail_file_format::Error),
+    Format(#[from] trail_file_format::Error),
     #[error(transparent)]
     Edit(#[from] trail_hand_edits::EditRefusal),
     #[error(transparent)]

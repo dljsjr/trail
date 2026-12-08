@@ -47,38 +47,25 @@ pub enum FieldError {
     UnknownRelation(RelationType),
 }
 
-impl Schema {
-    pub fn read_log(
-        &self,
-        entity_type: EntityType,
-        entity: EntityId,
-        records: impl IntoIterator<Item = Record>,
-    ) -> Result<Log, LogError> {
-        if entity == UNASSIGNED {
-            return Err(LogError::ReservedEntity);
-        }
-        let log = Log::at(entity_type, entity, records)?;
-        for entry in log.entries() {
-            if entry.record().operation().origin().author() == Some(UNASSIGNED) {
-                return Err(LogError::ReservedAuthor {
-                    operation: entry.record().id(),
-                });
-            }
-            self.check_payload(entity_type, entry.payload())
-                .map_err(|source| LogError::InvalidOperation {
-                    operation: entry.record().id(),
-                    source,
-                })?;
-        }
-        Ok(log)
+/// A history with valid field values. The named entities still need to exist
+/// in the tree from which the history was read.
+#[derive(Debug)]
+pub struct CheckedLog {
+    log: Log,
+    identity_fields: Vec<(OpId, EntityId)>,
+}
+
+impl CheckedLog {
+    pub fn log(&self) -> &Log {
+        &self.log
     }
 
     pub fn check_references(
-        &self,
-        log: &Log,
+        self,
         contains: impl Fn(EntityType, EntityId) -> bool,
-    ) -> Result<(), LogError> {
-        for entry in log.entries() {
+    ) -> Result<Log, LogError> {
+        let mut identity_fields = self.identity_fields.into_iter().peekable();
+        for entry in self.log.entries() {
             let operation = entry.record().id();
             let check = |kind, target| {
                 contains(kind, target)
@@ -92,25 +79,6 @@ impl Schema {
             if let Some(author) = entry.record().operation().origin().author() {
                 check(EntityType::Identity, author)?;
             }
-            let check_field = |field: &FieldName, value: &Value| {
-                if !fields::is_identity_reference(log.entity_type(), field) {
-                    return Ok(());
-                }
-                let id: EntityId = value
-                    .as_str()
-                    .and_then(|text| text.parse().ok())
-                    .ok_or_else(|| LogError::InvalidOperation {
-                        operation,
-                        source: FieldError::WrongForm {
-                            field: field.clone(),
-                            expected: fields::Form::IdentityId,
-                        },
-                    })?;
-                if *field == fields::ASSIGNEE && id == UNASSIGNED {
-                    return Ok(());
-                }
-                check(EntityType::Identity, id)
-            };
             match entry.payload() {
                 Payload::Create(create) => {
                     if let Some(placement) = &create.placement {
@@ -119,24 +87,65 @@ impl Schema {
                             check(EntityType::Task, parent)?;
                         }
                     }
-                    for (field, value) in &create.fields {
-                        check_field(field, value)?;
-                    }
                 }
-                Payload::SetField { field, value } => check_field(field, value)?,
                 Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
                     check(EntityType::Task, relation.peer)?;
                 }
-                Payload::UnsetField { .. }
+                Payload::SetField { .. }
+                | Payload::UnsetField { .. }
                 | Payload::SetBody(_)
                 | Payload::Conflict(_)
                 | Payload::Resolve(_) => {}
             }
+            // The references are in history order, after the operation's author and placement.
+            while let Some((_, id)) = identity_fields.next_if(|(op, _)| *op == operation) {
+                check(EntityType::Identity, id)?;
+            }
         }
-        Ok(())
+        Ok(self.log)
+    }
+}
+
+impl Schema {
+    pub fn read_log(
+        &self,
+        entity_type: EntityType,
+        entity: EntityId,
+        records: impl IntoIterator<Item = Record>,
+    ) -> Result<CheckedLog, LogError> {
+        if entity == UNASSIGNED {
+            return Err(LogError::ReservedEntity);
+        }
+        let log = Log::at(entity_type, entity, records)?;
+        let mut identity_fields = Vec::new();
+        for entry in log.entries() {
+            let operation = entry.record().id();
+            if entry.record().operation().origin().author() == Some(UNASSIGNED) {
+                return Err(LogError::ReservedAuthor { operation });
+            }
+            let check_field = |field: &FieldName, value: &Value| {
+                if let fields::CheckedValue::IdentityReference(id) =
+                    self.check_field_value(entity_type, field, value)?
+                {
+                    identity_fields.push((operation, id));
+                }
+                Ok(())
+            };
+            self.check_payload(entity_type, entry.payload(), check_field)
+                .map_err(|source| LogError::InvalidOperation { operation, source })?;
+        }
+        Ok(CheckedLog {
+            log,
+            identity_fields,
+        })
     }
 
-    fn check_payload(&self, entity_type: EntityType, payload: &Payload) -> Result<(), FieldError> {
+    fn check_payload(
+        &self,
+        entity_type: EntityType,
+        payload: &Payload,
+        mut check_field: impl FnMut(&FieldName, &Value) -> Result<(), FieldError>,
+    ) -> Result<(), FieldError> {
         match payload {
             Payload::Create(create) => {
                 if let Some(placement) = &create.placement
@@ -145,7 +154,7 @@ impl Schema {
                     return Err(FieldError::UnknownKind(placement.kind.clone()));
                 }
                 for (field, value) in &create.fields {
-                    self.check_field_value(entity_type, field, value)?;
+                    check_field(field, value)?;
                 }
                 if let Some(field) = fields::for_type(entity_type)
                     .iter()
@@ -155,7 +164,7 @@ impl Schema {
                 }
                 Ok(())
             }
-            Payload::SetField { field, value } => self.check_field_value(entity_type, field, value),
+            Payload::SetField { field, value } => check_field(field, value),
             Payload::UnsetField { field } => check_unset(entity_type, field),
             Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
                 self.check_relation(&relation.relation)
@@ -191,16 +200,15 @@ impl Schema {
         entity_type: EntityType,
         field: &FieldName,
         value: &Value,
-    ) -> Result<(), FieldError> {
+    ) -> Result<fields::CheckedValue, FieldError> {
         let entry = known_field(entity_type, field)?;
-        if entry.form.accepts(self, value) {
-            Ok(())
-        } else {
-            Err(FieldError::WrongForm {
+        entry
+            .form
+            .check(self, value)
+            .ok_or_else(|| FieldError::WrongForm {
                 field: field.clone(),
                 expected: entry.form,
             })
-        }
     }
 }
 

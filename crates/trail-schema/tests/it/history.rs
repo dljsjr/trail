@@ -194,6 +194,59 @@ fn a_stored_reporter_cannot_be_unassigned() {
 }
 
 #[test]
+fn reference_checks_keep_an_assignee_that_a_later_edit_replaced() {
+    let schema = Schema::format_1();
+    let task = task();
+    let entity = task.entity();
+    let missing = id(2);
+    let assignee = |id: EntityId| {
+        encode_set_field("assignee".parse().unwrap(), Value::String(id.to_string())).unwrap()
+    };
+    let old = change(&task, OpKind::SetField, assignee(missing));
+    let current = operation(
+        EntityType::Task,
+        Subject::Change(entity),
+        OpKind::SetField,
+        3,
+        assignee(UNASSIGNED),
+    );
+    let operation = old.id();
+    let log = schema
+        .read_log(EntityType::Task, entity, [task, old, current])
+        .unwrap();
+    let contains = |kind, target| {
+        matches!(kind, EntityType::Identity) && target == id(0)
+            || matches!(kind, EntityType::Project) && target == id(1)
+    };
+
+    assert!(matches!(
+        log.check_references(contains),
+        Err(LogError::MissingReference { operation: source, kind: EntityType::Identity, target })
+            if source == operation && target == missing
+    ));
+}
+
+#[test]
+fn missing_placement_is_reported_before_missing_field_identities_of_the_same_change() {
+    let schema = Schema::format_1();
+    let assignee = id(2);
+    let reporter = id(3);
+    let task = task_create(&format!(
+        r#"{{"assignee":"{assignee}","reporter":"{reporter}","title":"A task","priority":"HIGH","status":"NOT STARTED"}}"#
+    ));
+    let operation = task.id();
+    let log = schema
+        .read_log(EntityType::Task, task.entity(), [task])
+        .unwrap();
+
+    assert!(matches!(
+        log.check_references(|kind, target| kind == EntityType::Identity && target == id(0)),
+        Err(LogError::MissingReference { operation: source, kind: EntityType::Project, target })
+            if source == operation && target == id(1)
+    ));
+}
+
+#[test]
 fn a_stored_task_create_needs_an_assignee() {
     let reporter = id(0);
     let task = task_create(&format!(

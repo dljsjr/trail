@@ -69,8 +69,7 @@ impl<F: Fn(&SaveError) + Clone + 'static> MergeObserver for Detector<'_, F> {
         let log = self
             .schema
             .read_log(ty, log.entity, log.records.iter().cloned())?;
-        self.schema
-            .check_references(&log, |kind, id| candidate.contains(kind, id))?;
+        log.check_references(|kind, id| candidate.contains(kind, id))?;
         Ok(())
     }
 
@@ -80,7 +79,9 @@ impl<F: Fn(&SaveError) + Clone + 'static> MergeObserver for Detector<'_, F> {
                 .read_log(log.entity_type, log.entity, log.records.iter().cloned())?;
         let causality = self.index(store)?.causality(store, log.tips)?;
         Ok(trail_conflict_detect::detect(
-            &merged, log.added, &causality,
+            merged.log(),
+            log.added,
+            &causality,
         )?)
     }
 }

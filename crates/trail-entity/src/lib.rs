@@ -11,7 +11,7 @@ use trail_jcs::Value;
 use trail_log::Log;
 use trail_op::{EntityType, Record};
 use trail_payload::FieldName;
-use trail_schema::Schema;
+use trail_schema::{CheckedLog, Schema};
 
 use values::Values;
 
@@ -22,8 +22,8 @@ pub use task::{Placement, Task};
 
 /// An entity's log and what it currently holds.
 #[derive(Debug)]
-pub struct Read<T> {
-    pub log: Log,
+pub struct Read<T, L = Log> {
+    pub log: L,
     pub entity: T,
 }
 
@@ -31,7 +31,7 @@ pub fn task(
     schema: &Schema,
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
-) -> Result<Read<Task>, Error> {
+) -> Result<Read<Task, CheckedLog>, Error> {
     read(schema, EntityType::Task, entity, records, |log| {
         Task::from_log(schema, log)
     })
@@ -41,7 +41,7 @@ pub fn project(
     schema: &Schema,
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
-) -> Result<Read<Project>, Error> {
+) -> Result<Read<Project, CheckedLog>, Error> {
     read(schema, EntityType::Project, entity, records, |log| {
         project::build(schema, Values::from_log(log))
     })
@@ -51,7 +51,7 @@ pub fn identity(
     schema: &Schema,
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
-) -> Result<Read<Identity>, Error> {
+) -> Result<Read<Identity, CheckedLog>, Error> {
     read(schema, EntityType::Identity, entity, records, |log| {
         identity::build(Values::from_log(log))
     })
@@ -63,11 +63,11 @@ fn read<T>(
     entity: EntityId,
     records: impl IntoIterator<Item = Record>,
     build: impl FnOnce(&Log) -> Result<T, Error>,
-) -> Result<Read<T>, Error> {
+) -> Result<Read<T, CheckedLog>, Error> {
     let log = schema
         .read_log(ty, entity, records)
         .map_err(|source| Error::Log { entity, source })?;
-    let entity = build(&log)?;
+    let entity = build(log.log())?;
     Ok(Read { log, entity })
 }
 

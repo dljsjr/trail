@@ -6,7 +6,7 @@ use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
-use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
+use trail_schema::{CheckedLog, Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store, StoredLog};
 
 use crate::{
@@ -237,7 +237,7 @@ fn load<T>(
     schema: &Schema,
     snapshot: &Snapshot<'_>,
     ty: EntityType,
-    read: impl Fn(&Schema, EntityId, Vec<Record>) -> Result<Read<T>, trail_entity::Error>,
+    read: impl Fn(&Schema, EntityId, Vec<Record>) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
 ) -> Result<BTreeMap<EntityId, Read<T>>, Error> {
     snapshot
         .logs(ty)?
@@ -255,13 +255,17 @@ fn load<T>(
 pub(crate) fn read_stored<T>(
     schema: &Schema,
     stored: StoredLog,
-    read: impl FnOnce(&Schema, EntityId, Vec<Record>) -> Result<Read<T>, trail_entity::Error>,
+    read: impl FnOnce(
+        &Schema,
+        EntityId,
+        Vec<Record>,
+    ) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
     contains: impl Fn(EntityType, EntityId) -> bool,
 ) -> Result<Read<T>, Error> {
-    let entity = stored.entity;
-    let read = read(schema, entity, stored.records)?;
-    schema
-        .check_references(&read.log, contains)
-        .map_err(|source| trail_entity::Error::Log { entity, source })?;
-    Ok(read)
+    let id = stored.entity;
+    let Read { log, entity } = read(schema, id, stored.records)?;
+    let log = log
+        .check_references(contains)
+        .map_err(|source| trail_entity::Error::Log { entity: id, source })?;
+    Ok(Read { log, entity })
 }

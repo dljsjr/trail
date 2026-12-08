@@ -200,7 +200,7 @@ fn histories_that_diverged_are_merged_with_the_conflict_that_they_make() {
     let log = Schema::format_1()
         .read_log(TASKS, histories.task, records)
         .unwrap();
-    let open = project(&log).open_conflicts;
+    let open = project(log.log()).open_conflicts;
     let [conflict] = open.as_slice() else {
         panic!("{open:?}");
     };
