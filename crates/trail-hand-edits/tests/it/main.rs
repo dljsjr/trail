@@ -412,7 +412,13 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
     let compare = |file| compare_knowing(&identities, &with_assignee(file), &base, &base);
 
     for (input, expected) in [
-        ("Alice", EditRefusal::AmbiguousIdentity("Alice".into())),
+        (
+            "Alice",
+            EditRefusal::AmbiguousIdentity {
+                name: "Alice".into(),
+                candidates: vec!["Alice (abcd)".into(), "Alice (abce)".into()],
+            },
+        ),
         ("Missing", EditRefusal::UnknownIdentity("Missing".into())),
         ("42", EditRefusal::IdentityValue(assignee.clone())),
     ] {

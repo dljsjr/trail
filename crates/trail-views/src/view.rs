@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_keys::ProjectKey;
+use trail_keys::{ProjectKey, label_or_id};
 use trail_object_id::ObjectId;
 use trail_one_line::{OneLine, Title};
 use trail_op::Timestamp;
@@ -27,7 +27,7 @@ impl Label {
     }
 
     pub fn full(&self) -> String {
-        self.name.clone().unwrap_or_else(|| self.id.to_string())
+        label_or_id(self.id, self.name.clone())
     }
 }
 

@@ -1938,6 +1938,7 @@ dependencies = [
  "trail-fsync",
  "trail-gc-guard",
  "trail-git-config",
+ "trail-hand-edits",
  "trail-id",
  "trail-identity",
  "trail-jcs",

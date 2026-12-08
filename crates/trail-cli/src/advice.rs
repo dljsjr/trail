@@ -7,6 +7,7 @@ use std::error::Error as StdError;
 
 use trail_commands::{FileRefusal, ImportError};
 use trail_git_config::PruneExpireWarning;
+use trail_hand_edits::EditRefusal;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
 use trail_recovery::{Recover, Recovery};
@@ -39,6 +40,9 @@ pub fn advice(error: &Error) -> Option<Advice> {
 pub fn rejection_advice(reason: &FileRefusal) -> Option<String> {
     match reason {
         FileRefusal::Rule(error) => Some(error.repair()),
+        FileRefusal::Edit(EditRefusal::AmbiguousIdentity { candidates, .. }) => {
+            Some(identity_candidate_hint(candidates))
+        }
         FileRefusal::Format(trail_file_format::Error::NoValue { list: true, .. }) => {
             Some("To remove these relations, delete the line or write `[]`.".to_owned())
         }
@@ -148,13 +152,9 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
                 "Use more characters of the ID. These tasks match:{lines}"
             ))
         }
-        trail_commands::Error::AmbiguousIdentity { candidates, .. } => {
-            let lines: String = candidates
-                .iter()
-                .map(|label| format!("\n  {}", label.full()))
-                .collect();
-            hint(format!("Use one of these identity labels:{lines}"))
-        }
+        trail_commands::Error::AmbiguousIdentity { candidates, .. } => hint(
+            identity_candidate_hint(candidates.iter().map(|label| label.full())),
+        ),
         trail_commands::Error::IdentityConfig(error) => identity_config(error.as_ref()),
         trail_commands::Error::MissingIdentity(_) | trail_commands::Error::ReservedAuthor => hint(
             "Run `git config --unset trail.identity`, and Trail will create a new identity on your next change.",
@@ -166,6 +166,14 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         trail_commands::Error::Rule(error) => hint(error.repair()),
         _ => None,
     }
+}
+
+fn identity_candidate_hint(labels: impl IntoIterator<Item: AsRef<str>>) -> String {
+    let lines: String = labels
+        .into_iter()
+        .map(|label| format!("\n  {}", label.as_ref()))
+        .collect();
+    format!("Use one of these identity labels:{lines}")
 }
 
 fn store(error: &trail_store::Error) -> Option<Advice> {

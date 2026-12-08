@@ -174,22 +174,43 @@ fn a_real_user_named_unassigned_is_distinct_and_the_bare_name_is_ambiguous() {
 }
 
 #[test]
-fn a_name_that_two_identities_answer_to_is_refused_in_a_task_file() {
+fn ambiguous_identity_edits_list_the_same_candidates_as_the_assignee_flag() {
     let shared = shared_name();
-
-    shared.edit(
-        "assignee: UNASSIGNED\n",
-        &format!("assignee: {}\n", shared.name),
-    );
-    let run = shared.trail.run(&["task", "show", &shared.key]);
-
-    assert_eq!(run.code, 1, "{}", run.stdout);
+    let reporter_label = shared.label();
+    let flag = shared
+        .trail
+        .run(&["task", "update", &shared.key, "--assignee", &shared.name]);
+    let (_, candidates) = flag
+        .stderr
+        .split_once("Hint: Use one of these identity labels:\n")
+        .unwrap();
     assert!(
-        run.stderr.contains(&format!(
-            "Caused by: More than one identity matches `{}`",
-            shared.name
-        )),
-        "{}",
-        run.stderr
+        candidates
+            .lines()
+            .any(|line| line == format!("  {reporter_label}"))
     );
+    assert!(candidates.lines().any(|line| line == "  Importer"));
+    let hint = format!("Hint: Use one of these identity labels:\n{candidates}");
+
+    for (field, old_label) in [
+        ("assignee", "UNASSIGNED"),
+        ("reporter", reporter_label.as_str()),
+    ] {
+        shared.edit(
+            &format!("{field}: {old_label}\n"),
+            &format!("{field}: {}\n", shared.name),
+        );
+        let run = shared.trail.run(&["task", "show", &shared.key]);
+
+        assert_eq!(run.code, 1, "{}", run.stdout);
+        assert!(
+            run.stderr.contains(&format!(
+                "Caused by: More than one identity matches `{}`\n",
+                shared.name
+            )),
+            "{}",
+            run.stderr
+        );
+        assert!(run.stderr.contains(&hint), "{field}: {}", run.stderr);
+    }
 }

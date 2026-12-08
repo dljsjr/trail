@@ -4,7 +4,7 @@ use trail_file_format::{BlockPart, ParsedFile, ParsedKind, Placement, TaskRefere
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, Unresolved};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, ResolveError, TaskRef};
+use trail_keys::{DisplayKeys, ResolveError, TaskRef, label_or_id};
 use trail_op::EntityType;
 use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, fields};
@@ -29,8 +29,11 @@ pub enum EditRefusal {
     UnknownIdentity(String),
     #[error("No identity has the ID {0}")]
     UnknownIdentityId(EntityId),
-    #[error("More than one identity matches `{0}`")]
-    AmbiguousIdentity(String),
+    #[error("More than one identity matches `{}`", .name.escape_debug())]
+    AmbiguousIdentity {
+        name: String,
+        candidates: Vec<String>,
+    },
     #[error("Couldn't use the value of field `{field}`")]
     TaskField {
         field: FieldName,
@@ -356,6 +359,12 @@ fn identity_id(
         .map_err(|unresolved| match unresolved {
             Unresolved::Unknown => EditRefusal::UnknownIdentity(label.to_owned()),
             Unresolved::UnknownId(id) => EditRefusal::UnknownIdentityId(id),
-            Unresolved::Ambiguous(_) => EditRefusal::AmbiguousIdentity(label.to_owned()),
+            Unresolved::Ambiguous(ids) => EditRefusal::AmbiguousIdentity {
+                name: label.to_owned(),
+                candidates: ids
+                    .into_iter()
+                    .map(|id| label_or_id(id, identities.label(id)))
+                    .collect(),
+            },
         })
 }
