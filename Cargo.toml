@@ -38,6 +38,7 @@ ryu-js = "1.0.4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize"] }
 serde_json = "1.0.157"
+shlex = "2.0.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 toml = "1.1.2"

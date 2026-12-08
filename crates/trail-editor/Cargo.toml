@@ -1,0 +1,18 @@
+[package]
+name = "trail-editor"
+description = "Runs the user's editor for an interactive Markdown edit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.trail]
+layer = "cli"
+
+[lints]
+workspace = true
+
+[dependencies]
+shlex.workspace = true
+thiserror.workspace = true

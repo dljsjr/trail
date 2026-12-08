@@ -18,6 +18,7 @@ use crate::{
 pub enum Output {
     Line(String),
     Raw(String),
+    Silent,
 }
 
 /// Runs one command and returns the text that goes to stdout.
@@ -36,13 +37,13 @@ pub fn run(
             let (checked, task_files) = prepare(&directory)?;
             let repository = checked.common_dir().to_owned();
             trail_commands_git::init(checked, task_files, diagnostics, schema)?;
-            Ok(format.initialized(&repository)?)
+            Ok(Output::Line(format.initialized(&repository)?))
         }
         Command::Sync { remote, push } => {
             let (checked, task_files) = prepare(&directory)?;
             let report =
                 trail_commands_git::sync(checked, task_files, remote, push, diagnostics, schema)?;
-            Ok(format.synced(&report)?)
+            Ok(Output::Line(format.synced(&report)?))
         }
         Command::ImportLegacy {
             dry_run,
@@ -57,18 +58,22 @@ pub fn run(
             } else {
                 ImportMode::Publish
             };
-            Ok(format.imported(&session.import_legacy(&snapshot, mode)?, mode)?)
+            Ok(Output::Line(format.imported(
+                &session.import_legacy(&snapshot, mode)?,
+                mode,
+            )?))
         }
-        Command::Skill { command } => Ok(crate::skill::run(&directory, format, command)?),
+        Command::Skill { command } => Ok(Output::Line(crate::skill::run(
+            &directory, format, command,
+        )?)),
         Command::Project(command) => {
-            project(&mut open(&directory, diagnostics, schema)?, format, command)
+            project(&mut open(&directory, diagnostics, schema)?, format, command).map(Output::Line)
         }
         Command::Task(command) => {
-            task(&mut open(&directory, diagnostics, schema)?, format, command)
+            task(&mut open(&directory, diagnostics, schema)?, format, command).map(Output::Line)
         }
-        Command::Md(command) => return crate::md::run(&directory, diagnostics, schema, command),
+        Command::Md(command) => crate::md::run(&directory, diagnostics, schema, command),
     }
-    .map(Output::Line)
 }
 
 fn project(

@@ -31,6 +31,7 @@ fn main() -> ExitCode {
         run::Output::Raw(text) => io::stdout()
             .write_all(text.as_bytes())
             .map_err(Error::Output),
+        run::Output::Silent => Ok(()),
     }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&console, &error),

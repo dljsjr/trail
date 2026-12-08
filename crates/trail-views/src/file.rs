@@ -5,6 +5,10 @@ use trail_schema::fields;
 
 use crate::{ConflictView, FieldValue, Label, ProjectView, TaskView};
 
+pub fn task_markdown(task: &TaskView) -> Result<String, trail_file_format::Error> {
+    task_file(task).write()
+}
+
 pub fn task_file(task: &TaskView) -> TaskFile {
     let fields = [
         (fields::TITLE, Some(text(task.title.as_str()))),

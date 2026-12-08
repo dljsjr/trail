@@ -1,37 +1,18 @@
 use std::collections::BTreeMap;
 
 use trail_file_format::ParsedFile;
-use trail_hand_edits::{CompareError, Written};
+use trail_hand_edits::Written;
 use trail_id::EntityId;
-use trail_identity_labels::Identities;
-use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_payload::Assignment;
-use trail_recovery::Recover;
-use trail_schema::{Schema, TaskResolution, TaskStatus};
+use trail_schema::Schema;
 use trail_views::State;
 
 use crate::{
-    CheckedFile, Error, FileContents, FilesByPath, HandEdits, IdentityConfig, RejectedEdit,
-    TaskFiles, write::LockedSession,
+    CheckedFile, Error, FileContents, FileRefusal, FilesByPath, HandEdits, IdentityConfig,
+    RejectedEdit, TaskFiles,
+    md::{ComparisonNames, compare_assignments, with_implied_clear},
+    write::LockedSession,
 };
-
-#[derive(Debug, thiserror::Error)]
-pub enum FileRefusal {
-    #[error("The file isn't UTF-8 text")]
-    Encoding(#[from] std::str::Utf8Error),
-    #[error(transparent)]
-    Format(#[from] trail_file_format::Error),
-    #[error(transparent)]
-    Edit(#[from] trail_hand_edits::EditRefusal),
-    #[error(transparent)]
-    Rule(#[from] crate::RuleRefusal),
-    #[error("Trail doesn't have a record of what this file showed before the edit")]
-    MissingBase,
-    #[error("The file's task or project no longer exists")]
-    MissingTarget,
-    #[error("The file changed while Trail was writing it")]
-    LateEdit,
-}
 
 type EditsByEntity = BTreeMap<EntityId, Vec<Assignment>>;
 
@@ -129,8 +110,12 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
                     self.schema,
                     &read.entity.status,
                     read.entity.resolution.as_ref(),
-                    edit,
-                )?,
+                    edit.assignments,
+                )?
+                .map(|assignments| FileEdit {
+                    file_type: edit.file_type,
+                    assignments,
+                }),
                 (result, _) => result,
             };
             plans.push((file, result));
@@ -172,27 +157,6 @@ impl<C: IdentityConfig, R: TaskFiles> LockedSession<'_, C, R> {
     }
 }
 
-/// `edit` of a task with the clear of its resolution that its new values imply,
-/// or why the edit is refused.
-fn with_implied_clear(
-    schema: &Schema,
-    status: &TaskStatus,
-    resolution: Option<&TaskResolution>,
-    mut edit: FileEdit,
-) -> Result<Result<FileEdit, FileRefusal>, Error> {
-    match trail_task::plan_resolution_change(schema, status, resolution, &edit.assignments) {
-        Ok(clear) => {
-            if let Some(clear) = clear {
-                edit.assignments.insert(0, clear);
-            }
-            Ok(Ok(edit))
-        }
-        // An error that has a way past it, such as a bug, isn't the edit's fault.
-        Err(error) if error.recovery().is_some() => Err(error.into()),
-        Err(error) => Ok(Err(trail_hand_edits::EditRefusal::from(error).into())),
-    }
-}
-
 /// Fails if a write saved a file aside.
 pub(crate) fn reject(edits: Vec<RejectedEdit>, change_saved: bool) -> Result<(), Error> {
     if edits.is_empty() {
@@ -210,8 +174,7 @@ pub(crate) fn reject(edits: Vec<RejectedEdit>, change_saved: bool) -> Result<(),
 struct Snapshot<'a> {
     state: &'a State,
     contents: &'a FilesByPath,
-    task_keys: Vec<TaskKeyEntry<'a>>,
-    identities: Identities<'a>,
+    names: ComparisonNames<'a>,
 }
 
 impl<'a> Snapshot<'a> {
@@ -219,8 +182,7 @@ impl<'a> Snapshot<'a> {
         Ok(Self {
             state,
             contents,
-            task_keys: state.key_entries()?,
-            identities: state.identity_names(),
+            names: ComparisonNames::new(state)?,
         })
     }
 
@@ -235,11 +197,9 @@ impl<'a> Snapshot<'a> {
         file_type: FileType,
         schema: &Schema,
     ) -> Result<Written<'_>, FileRefusal> {
-        Ok(Written {
-            file: file_type.parse(&file.bytes, schema, file.body_in_conflict)?,
-            tasks: DisplayKeys::new(&self.task_keys),
-            identities: &self.identities,
-        })
+        Ok(self
+            .names
+            .written(file_type.parse(&file.bytes, schema, file.body_in_conflict)?))
     }
 }
 
@@ -270,43 +230,10 @@ fn compare_file(
         Ok(files) => files,
         Err(reason) => return Ok(Err(reason)),
     };
-    match trail_hand_edits::compare(&edited, &base, &tip, schema) {
-        Ok(assignments) => Ok(Ok(FileEdit {
+    Ok(
+        compare_assignments(entity, &edited, &base, &tip, schema)?.map(|assignments| FileEdit {
             file_type,
             assignments,
-        })),
-        Err(CompareError::Refused(reason)) => Ok(Err(reason.into())),
-        Err(CompareError::WrittenIdentity(source)) => Err(Error::WrittenIdentity {
-            task: entity,
-            source,
         }),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use trail_jcs::Value;
-    use trail_recovery::{Recover, Recovery};
-    use trail_schema::fields;
-
-    use super::*;
-
-    #[test]
-    fn a_new_value_that_trail_cant_read_fails_as_a_bug_and_refuses_no_edit() {
-        let schema = Schema::format_1();
-        let edit = FileEdit {
-            file_type: FileType::Task,
-            assignments: vec![Assignment::Field {
-                field: fields::STATUS,
-                value: Value::String("done".into()),
-            }],
-        };
-
-        let result = with_implied_clear(&schema, schema.initial_status(), None, edit);
-
-        let Err(error) = result else {
-            panic!("expected the command to fail");
-        };
-        assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
-    }
+    )
 }

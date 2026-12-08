@@ -73,6 +73,14 @@ fn suggestion(error: &Error) -> Option<Advice> {
         Error::Format(_) | Error::Output(_) | Error::LegacySource(_) | Error::Skill(_) => None,
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),
+        Error::Markdown(crate::md::Error::Draft {
+            source: crate::md::DraftFailure::Apply(error),
+            ..
+        }) => session(error),
+        Error::Markdown(crate::md::Error::SelectEditor(
+            trail_editor::SelectError::NotConfigured,
+        )) => hint("Pass `--editor` or set `VISUAL` or `EDITOR`."),
+        Error::Markdown(_) => None,
     }
 }
 
@@ -164,6 +172,7 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         }
         trail_commands::Error::Task(error) => task(error),
         trail_commands::Error::Rule(error) => hint(error.repair()),
+        trail_commands::Error::DraftRefused(reason) => rejection_advice(reason).map(Advice::Hint),
         _ => None,
     }
 }

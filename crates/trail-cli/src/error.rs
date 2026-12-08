@@ -24,6 +24,8 @@ pub enum Error {
     #[error(transparent)]
     LegacySource(#[from] trail_legacy::Error),
     #[error(transparent)]
+    Markdown(#[from] crate::md::Error),
+    #[error(transparent)]
     Skill(#[from] crate::skill::Error),
 }
 
@@ -32,6 +34,7 @@ impl Recover for Error {
         match self {
             Self::Git(error) => error.recovery(),
             Self::Session(error) => error.recovery(),
+            Self::Markdown(error) => error.recovery(),
             Self::Format(_) => Some(Recovery::Bug),
             Self::LegacySource(trail_legacy::Error::Git(error)) => error.recovery(),
             Self::Repository(_) | Self::Output(_) | Self::LegacySource(_) | Self::Skill(_) => None,
@@ -57,7 +60,13 @@ impl Error {
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        block(&self.to_string(), &causes, &[], advice(self))
+        let notes = match self {
+            Self::Markdown(crate::md::Error::Draft { path, .. }) => {
+                vec![format!("Hint: Find the draft at {}.", path.display())]
+            }
+            _ => Vec::new(),
+        };
+        block(&self.to_string(), &causes, &notes, advice(self))
     }
 
     fn rejected(&self) -> Option<(&[RejectedEdit], bool)> {

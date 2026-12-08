@@ -1,10 +1,21 @@
-use std::{path::Path, rc::Rc, sync::Arc};
+use std::{
+    env,
+    fs::{self, OpenOptions, Permissions},
+    io::{self, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{self, Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
+use tempfile::TempDir;
 use trail_commands::Diagnostics;
+use trail_commands_git::GitSession;
 use trail_keys::TaskRef;
+use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
 
-use crate::{error::Error, run::Output};
+use crate::run::Output;
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
@@ -13,6 +24,51 @@ pub enum Command {
         /// The task key (APP-9dv4) or ID
         task: TaskRef,
     },
+    /// Open one task in an editor and apply its changes
+    Edit {
+        /// The task key (APP-9dv4) or ID
+        task: TaskRef,
+        /// The editor executable [default: VISUAL or EDITOR]
+        #[arg(long, value_name = "PATH")]
+        editor: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Couldn't create the Markdown draft")]
+    Create(#[source] io::Error),
+    #[error(transparent)]
+    SelectEditor(#[from] trail_editor::SelectError),
+    #[error("Couldn't finish editing task `{task}`")]
+    Draft {
+        task: TaskRef,
+        path: PathBuf,
+        #[source]
+        source: DraftFailure,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DraftFailure {
+    #[error(transparent)]
+    Editor(#[from] trail_editor::Error),
+    #[error("Couldn't read the Markdown draft")]
+    Read(#[source] io::Error),
+    #[error(transparent)]
+    Apply(Box<trail_commands::Error>),
+}
+
+impl Recover for Error {
+    fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Draft {
+                source: DraftFailure::Apply(error),
+                ..
+            } => error.recovery(),
+            _ => None,
+        }
+    }
 }
 
 pub fn run(
@@ -20,10 +76,48 @@ pub fn run(
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
     command: Command,
-) -> Result<Output, Error> {
+) -> Result<Output, crate::Error> {
     let checked = trail_repository::open(directory)?;
-    let session = trail_commands_git::open(checked, (), diagnostics, schema)?;
+    let mut session = trail_commands_git::open(checked, (), diagnostics, schema)?;
     match command {
         Command::Show { task } => Ok(Output::Raw(session.md_show(&task)?)),
+        Command::Edit { task, editor } => edit(&mut session, directory, task, editor),
     }
+}
+
+fn edit(
+    session: &mut GitSession<()>,
+    directory: &Path,
+    task: TaskRef,
+    editor: Option<PathBuf>,
+) -> Result<Output, crate::Error> {
+    let draft = session.md_draft(&task)?;
+    let editor = trail_editor::Editor::select(editor).map_err(Error::SelectEditor)?;
+    let (mut temporary, path) = create_draft(draft.text()).map_err(Error::Create)?;
+    temporary.disable_cleanup(true);
+    let result = (|| -> Result<(), DraftFailure> {
+        editor.run(directory, &path)?;
+        let edited = fs::read(&path).map_err(DraftFailure::Read)?;
+        session
+            .md_apply(draft, &edited)
+            .map_err(|error| DraftFailure::Apply(Box::new(error)))
+    })();
+    result.map_err(|source| Error::Draft { task, path, source })?;
+    temporary.disable_cleanup(false);
+    Ok(Output::Silent)
+}
+
+fn create_draft(text: &str) -> io::Result<(TempDir, PathBuf)> {
+    let temporary = tempfile::Builder::new()
+        .prefix("trail-edit-")
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in(path::absolute(env::temp_dir())?)?;
+    let path = temporary.path().join("task.md");
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?
+        .write_all(text.as_bytes())?;
+    Ok((temporary, path))
 }

@@ -31,8 +31,8 @@ mod task;
 mod write;
 
 pub use diagnostics::Diagnostics;
-pub use hand_edits::FileRefusal;
 pub use import_legacy::{ImportError, ImportMode, ImportReport, ImportTaskFiles};
+pub use md::{FileRefusal, MdDraft};
 pub use relations::TaskRelations;
 pub use rules::RuleRefusal;
 pub use search::Query;
@@ -95,18 +95,20 @@ pub enum Error {
         relation: trail_payload::RelationType,
         key: String,
     },
-    #[error("Couldn't search task `{key}`")]
-    SearchText {
+    #[error("Couldn't write Markdown for task `{key}`")]
+    WriteMarkdown {
         key: String,
         #[source]
         source: trail_file_format::Error,
     },
-    #[error("Couldn't write Markdown for task {task}")]
-    WriteMarkdown {
+    #[error("Couldn't read Markdown that Trail wrote for task {task}")]
+    ReadMarkdown {
         task: EntityId,
         #[source]
         source: trail_file_format::Error,
     },
+    #[error(transparent)]
+    DraftRefused(#[from] FileRefusal),
     #[error(transparent)]
     Resolve(#[from] trail_keys::ResolveError),
     #[error(transparent)]
@@ -162,8 +164,8 @@ impl Recover for Error {
         match self {
             Self::StagedLog { .. }
             | Self::Unlisted(_)
-            | Self::SearchText { .. }
             | Self::WriteMarkdown { .. }
+            | Self::ReadMarkdown { .. }
             | Self::WrittenIdentity { .. } => Some(Recovery::Bug),
             Self::Entity(error) => error.recovery(),
             Self::Views(error) => error.recovery(),
@@ -188,6 +190,7 @@ impl Recover for Error {
             | Self::RepeatedRelationPeer { .. }
             | Self::Resolve(_)
             | Self::Rule(_)
+            | Self::DraftRefused(_)
             | Self::Import(_)
             | Self::Rejected { .. } => None,
         }

@@ -317,8 +317,8 @@ impl Cli {
         if cli.format == Format::Json && matches!(cli.command, Command::Md(_)) {
             command
                 .error(
-                    ErrorKind::ArgumentConflict,
-                    "Markdown commands don't support `--format json`",
+                    ErrorKind::ValueValidation,
+                    "invalid value 'json' for '--format <FORMAT>': must be 'text' for Markdown commands",
                 )
                 .exit();
         }

@@ -29,6 +29,7 @@ trail-atomic-write = { path = "../trail-atomic-write" }
 trail-backend-gix = { path = "../trail-backend-gix" }
 trail-commands = { path = "../trail-commands" }
 trail-commands-git = { path = "../trail-commands-git" }
+trail-editor = { path = "../trail-editor" }
 trail-repository = { path = "../trail-repository" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }

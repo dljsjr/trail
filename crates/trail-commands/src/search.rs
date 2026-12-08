@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use regex::{Regex, RegexBuilder};
-use trail_views::{TaskView, task_file};
+use trail_views::TaskView;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::{Error, task::sort_oldest_first};
+use crate::{Error, md::task_markdown, task::sort_oldest_first};
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
@@ -62,7 +62,7 @@ impl Query {
                 .query_count += 1;
         }
         for task in tasks {
-            let text = normalize(&task_text(&task)?);
+            let text = normalize(&task_markdown(&task)?);
             let mut term_frequency = BTreeMap::new();
             let mut length = 0;
             for word in words(&text) {
@@ -112,19 +112,12 @@ impl Query {
 fn match_regex(regex: &Regex, tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
     let mut matches = Vec::new();
     for task in tasks {
-        if regex.is_match(&task_text(&task)?) {
+        if regex.is_match(&task_markdown(&task)?) {
             matches.push(task);
         }
     }
     sort_oldest_first(&mut matches);
     Ok(matches)
-}
-
-fn task_text(task: &TaskView) -> Result<String, Error> {
-    task_file(task).write().map_err(|source| Error::SearchText {
-        key: task.key.clone(),
-        source,
-    })
 }
 
 fn normalize(text: &str) -> String {

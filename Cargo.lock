@@ -1932,6 +1932,7 @@ dependencies = [
  "trail-backend-gix",
  "trail-commands",
  "trail-commands-git",
+ "trail-editor",
  "trail-file-format",
  "trail-file-manifest",
  "trail-files",
@@ -2060,6 +2061,14 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-projection",
+]
+
+[[package]]
+name = "trail-editor"
+version = "0.0.0"
+dependencies = [
+ "shlex",
+ "thiserror",
 ]
 
 [[package]]
