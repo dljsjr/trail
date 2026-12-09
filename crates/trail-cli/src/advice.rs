@@ -115,20 +115,22 @@ fn push_rejected(
 ) -> Option<Advice> {
     use trail_transport::{PushStatus, Rejection};
 
-    let moved = matches!(
-        report.status,
+    match &report.status {
+        PushStatus::Refused {
+            kind: Rejection::RemoteMoved,
+            destination: Some(_),
+            ..
+        } => hint(
+            "Trail fetches only from the remote's fetch URL. Bring the repository at that push URL up to date outside Trail, then retry `trail sync --push`.",
+        ),
         PushStatus::Refused {
             kind: Rejection::RemoteMoved,
             destination: None,
             ..
-        }
-    );
-    if moved {
-        hint(format!(
+        } => hint(format!(
             "Git remote `{remote}` changed. Run `trail sync {remote} --push` to bring in its changes and share yours."
-        ))
-    } else {
-        None
+        )),
+        _ => None,
     }
 }
 

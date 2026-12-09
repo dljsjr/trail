@@ -60,8 +60,14 @@ pub fn push(config: &GitConfig, permit: PushPermit) -> Result<PushReport, Error>
             }
         }
     }
+    // Git exits 1 for ref refusals. A later connection can still fail fatally
+    // after an earlier URL reported a refusal.
     match status {
-        Some(status) if output.status.success() || matches!(status, PushStatus::Refused { .. }) => {
+        Some(status)
+            if output.status.success()
+                || (output.status.code() == Some(1)
+                    && matches!(status, PushStatus::Refused { .. })) =>
+        {
             Ok(PushReport {
                 status,
                 stderr: output.stderr,

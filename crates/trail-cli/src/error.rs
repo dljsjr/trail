@@ -68,10 +68,13 @@ impl Error {
                 ..
             } = &report.status
             {
-                causes.push(format!("Git ref `{DATA_REF}`: {reason}"));
                 if let Some(destination) = destination {
-                    causes.push(format!("Push destination: {}", destination.escape_debug()));
+                    causes.push(format!(
+                        "Couldn't push to this URL: {}",
+                        destination.escape_debug()
+                    ));
                 }
+                causes.push(format!("Git ref `{DATA_REF}`: {reason}"));
             }
             causes.extend(git_lines(&report.stderr).filter(|line| line.starts_with("remote:")));
         }

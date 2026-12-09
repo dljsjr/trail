@@ -845,18 +845,19 @@ fn a_push_to_two_urls_names_the_one_that_rejected_it() {
 
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert!(run.stdout.is_empty());
-    assert!(
-        run.stderr
-            .contains(&format!("Push destination: {}", mirror.display())),
-        "{}",
-        run.stderr
+    assert_eq!(
+        run.stderr,
+        format!(
+            concat!(
+                "Error: Git remote `origin` didn't accept the Trail changes\n",
+                "Caused by:\n",
+                "1: Couldn't push to this URL: {}\n",
+                "2: Git ref `refs/trail/data`: [rejected] (fetch first)\n",
+                "Hint: Trail fetches only from the remote's fetch URL. Bring the repository at that push URL up to date outside Trail, then retry `trail sync --push`.\n"
+            ),
+            mirror.display()
+        )
     );
-    assert!(
-        run.stderr.contains("[rejected] (fetch first)"),
-        "{}",
-        run.stderr
-    );
-    assert!(!run.stderr.contains("Run `trail sync"), "{}", run.stderr);
     assert_eq!(
         store_refs(&local, &upstream),
         store_refs(&local, &local.dir)

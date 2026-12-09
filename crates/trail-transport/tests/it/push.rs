@@ -156,6 +156,29 @@ fn an_unreachable_url_is_a_transport_error_even_after_another_url_updated() {
 }
 
 #[test]
+fn a_fatal_connection_error_is_not_hidden_by_an_earlier_refusal() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let upstream = f.bare_repo("remote");
+    install_hook(&upstream.join("hooks"), "pre-receive", "exit 1");
+    f.git(&local, &["update-ref", "refs/trail/data", "HEAD"]);
+    f.git(&local, &["remote", "add", "fork", "../remote"]);
+    for url in ["../remote", "../not-a-repo.git"] {
+        f.git(
+            &local,
+            &["remote", "set-url", "--add", "--push", "fork", url],
+        );
+    }
+
+    let error = push_to(&checked(&local), "fork").unwrap_err();
+
+    let Error::PushFailed { source, .. } = error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert!(String::from_utf8_lossy(&source.stderr).contains("not-a-repo.git"));
+}
+
+#[test]
 fn unsafe_tracking_configuration_stops_push_before_it_reaches_the_remote() {
     let f = Fixture::new();
     let local = f.git_repo("local");
