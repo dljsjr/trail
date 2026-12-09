@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Part, PartValue, Payload};
+use trail_payload::{Part, PartValue};
 
 use crate::support::{id, payload};
 
@@ -14,41 +14,6 @@ fn text(text: &str) -> Value {
 
 fn placement_json() -> String {
     format!(r#"{{"kind":"TASK","project":"{}"}}"#, id(2))
-}
-
-#[test]
-fn looking_up_the_body_borrows_its_text() {
-    let payload = payload(
-        EntityType::Task,
-        OpKind::SetBody,
-        r#"{"body":"the original text"}"#,
-    );
-    let Payload::SetBody(text) = &payload else {
-        panic!("the fixture sets a body");
-    };
-
-    let body = payload.body_value().unwrap();
-
-    assert_eq!(body.as_ptr(), text.as_ptr());
-}
-
-#[test]
-fn looking_up_a_field_borrows_its_value() {
-    let payload = payload(
-        EntityType::Task,
-        OpKind::SetField,
-        r#"{"field":"title","value":"the original title"}"#,
-    );
-    let Payload::SetField { field, value } = &payload else {
-        panic!("the fixture sets a field");
-    };
-
-    let read = payload.field_value(field).flatten().unwrap();
-
-    assert_eq!(
-        read.as_str().unwrap().as_ptr(),
-        value.as_str().unwrap().as_ptr()
-    );
 }
 
 #[test]

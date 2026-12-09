@@ -6,7 +6,7 @@ use trail_prolly::{Append, ChunkName, ChunkWrite, Entry, Error, Log, Tail, appen
 
 use super::record;
 
-fn append_one(tail: Option<&Tail>, record: &Record) -> Result<Append, Error> {
+fn append_one(tail: Option<Tail>, record: &Record) -> Result<Append, Error> {
     append(tail, std::slice::from_ref(record))
 }
 
@@ -37,7 +37,7 @@ fn appending_to_an_open_chunk_replaces_only_that_chunk() {
     let tail = Tail::read(vec![vec![name.clone()]], bytes.clone()).unwrap();
 
     assert_eq!(
-        append_one(Some(&tail), &second).unwrap(),
+        append_one(Some(tail), &second).unwrap(),
         Append {
             chunks: vec![ChunkWrite {
                 path: vec![name.clone()],
@@ -59,7 +59,7 @@ fn appending_after_a_closed_chunk_keeps_the_old_blob() {
     let tail = Tail::read(vec![vec![name.clone()]], bytes.clone()).unwrap();
 
     assert_eq!(
-        append_one(Some(&tail), &second).unwrap(),
+        append_one(Some(tail), &second).unwrap(),
         Append {
             chunks: vec![ChunkWrite {
                 path: vec![ChunkName::new(second.lamport(), second.id())],
@@ -74,15 +74,27 @@ fn appending_after_a_closed_chunk_keeps_the_old_blob() {
 fn an_append_cannot_insert_a_record_before_or_at_the_tip() {
     let first = record(2, 1, 0);
     let before = Log::build(vec![first.clone()]).unwrap();
-    let (spine, last) = right_spine(before.entries());
-    let tail = Tail::read(spine, last.to_owned()).unwrap();
-
     for out_of_order in [first, record(1, 1, 0)] {
+        let (spine, last) = right_spine(before.entries());
+        let tail = Tail::read(spine, last.to_owned()).unwrap();
         assert!(matches!(
-            append_one(Some(&tail), &out_of_order),
+            append_one(Some(tail), &out_of_order),
             Err(Error::OutOfOrder(_))
         ));
     }
+}
+
+#[test]
+fn tail_read_rejects_a_blob_that_should_have_been_two_chunks() {
+    let first = record(1, 1, 65_536);
+    let second = record(2, 2, 0);
+    let name = ChunkName::new(first.lamport(), first.id());
+    let bytes = [first.as_bytes(), b"\n", second.as_bytes(), b"\n"].concat();
+
+    assert!(matches!(
+        Tail::read(vec![vec![name]], bytes),
+        Err(Error::NonCanonical)
+    ));
 }
 
 #[test]
@@ -141,7 +153,7 @@ fn incremental_append_matches_rechunking_at_draw_sensitive_sizes() {
                     let (spine, last) = right_spine(&entries);
                     Tail::read(spine, last.to_owned()).unwrap()
                 });
-                let edit = append(tail.as_ref(), batch).unwrap();
+                let edit = append(tail, batch).unwrap();
                 apply(&mut entries, edit);
                 end += batch.len();
                 let expected = Log::build(records[..end].to_vec()).unwrap();
@@ -167,7 +179,7 @@ fn node_completion_uses_the_exact_number_of_children() {
         let tail = Tail::read(spine, last.to_owned()).unwrap();
         let next = record(count as u64 + 1, 1, 0);
 
-        let edit = append_one(Some(&tail), &next).unwrap();
+        let edit = append_one(Some(tail), &next).unwrap();
 
         assert_eq!(edit.graft_root_under.is_some(), closed);
         let mut actual = before.entries().to_vec();
@@ -209,7 +221,7 @@ fn a_batch_spanning_root_growth_matches_three_single_appends_and_rebuild() {
     let (spine, last) = right_spine(old.entries());
     let tail = Tail::read(spine, last.to_owned()).unwrap();
 
-    let edit = append(Some(&tail), &batch).unwrap();
+    let edit = append(Some(tail), &batch).unwrap();
 
     assert_eq!(edit.chunks.len(), 2);
     assert_eq!(
@@ -222,7 +234,7 @@ fn a_batch_spanning_root_growth_matches_three_single_appends_and_rebuild() {
     for record in &batch {
         let (spine, last) = right_spine(&sequential);
         let tail = Tail::read(spine, last.to_owned()).unwrap();
-        apply(&mut sequential, append_one(Some(&tail), record).unwrap());
+        apply(&mut sequential, append_one(Some(tail), record).unwrap());
     }
     assert!(batched == sequential);
     assert!(batched == expected.entries());
@@ -274,7 +286,7 @@ fn append_edits_write_one_blob_and_one_tree_per_level(tc: TestCase) {
         let (spine, last) = right_spine(old.entries());
         let tail = Tail::read(spine, last.to_owned()).unwrap();
 
-        let edit = append_one(Some(&tail), &next).unwrap();
+        let edit = append_one(Some(tail), &next).unwrap();
         assert_eq!(edit.chunks.len(), 1);
 
         let mut actual = old.entries().to_vec();

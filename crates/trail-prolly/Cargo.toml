@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 blake3.workspace = true
+nonempty.workspace = true
 thiserror.workspace = true
 trail-base32 = { path = "../trail-base32" }
 trail-id = { path = "../trail-id" }

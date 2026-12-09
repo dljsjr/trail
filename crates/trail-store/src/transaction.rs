@@ -286,8 +286,9 @@ impl Staging<'_> {
             return Err(Error::EmptyTransaction);
         }
         let mut edits = TreeEdits::new();
-        for (&(ty, entity), pending) in &self.pending {
-            let append = trail_prolly::append(pending.tail.as_ref(), &pending.records)?;
+        let mut appended = Vec::new();
+        for ((ty, entity), pending) in self.pending {
+            let append = trail_prolly::append(pending.tail, &pending.records)?;
             let entity_path = entity_path(ty, entity);
             let target = edits.descend(entity_path.each_ref().map(String::as_bytes))?;
             if let Some(graft) = append.graft_root_under {
@@ -302,12 +303,8 @@ impl Staging<'_> {
                     chunk.bytes,
                 )?;
             }
+            appended.extend(pending.records);
         }
-        let appended = self
-            .pending
-            .into_values()
-            .flat_map(|pending| pending.records)
-            .collect();
         Ok(Prepared { edits, appended })
     }
 }

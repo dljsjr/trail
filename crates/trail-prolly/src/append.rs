@@ -1,17 +1,16 @@
+use nonempty::NonEmpty;
 use trail_id::OpId;
 use trail_op::Record;
 
 use crate::chunk::ends_after;
-use crate::{ChunkName, Entry, Error, Log, check_distinct, fill_chunk, index, name_of};
-
-#[derive(Clone)]
+use crate::{ChunkName, Error, check_distinct, fill_chunk, index, name_of, read_checked_chunk};
 struct Level {
     last: ChunkName,
     count: usize,
 }
 
 pub struct Tail {
-    levels: Vec<Level>,
+    levels: NonEmpty<Level>,
     open_chunk: Option<Vec<u8>>,
     root_first: ChunkName,
     tip: (u64, OpId),
@@ -27,11 +26,7 @@ impl Tail {
     /// parent. The rest of the log must already be known to be canonical.
     pub fn read(spine: Vec<Vec<ChunkName>>, bytes: Vec<u8>) -> Result<Self, Error> {
         let (levels, root_first) = read_spine(spine)?;
-        let name = levels.last().ok_or(Error::InvalidSpine)?.last.clone();
-        let records = Log::read(&[Entry::Chunk {
-            name,
-            bytes: bytes.clone(),
-        }])?;
+        let records = read_checked_chunk(&levels.last().last, &bytes)?;
         let tip = records.last();
         let complete = ends_after(tip.id(), bytes.len());
         Ok(Self {
@@ -43,36 +38,37 @@ impl Tail {
     }
 }
 
-fn read_spine(spine: Vec<Vec<ChunkName>>) -> Result<(Vec<Level>, ChunkName), Error> {
+fn read_spine(spine: Vec<Vec<ChunkName>>) -> Result<(NonEmpty<Level>, ChunkName), Error> {
     let (root, below) = spine.split_first().ok_or(Error::InvalidSpine)?;
-    let root_first = root.first().cloned().ok_or(Error::InvalidSpine)?;
-    if (!below.is_empty() && root.len() < 2)
-        || spine
-            .windows(2)
-            .any(|pair| pair[0].last() != pair[1].first())
-    {
+    let (first, rest) = root.split_first().ok_or(Error::InvalidSpine)?;
+    if !below.is_empty() && rest.is_empty() {
         return Err(Error::InvalidSpine);
     }
 
     let depth = spine.len();
-    let levels =
-        spine
-            .into_iter()
-            .enumerate()
-            .map(|(i, children)| {
-                let height = (depth - i) as u32;
-                if children.windows(2).enumerate().any(|(j, pair)| {
-                    pair[0] >= pair[1] || index::ends_after(height, &pair[0], j + 1)
-                }) {
-                    return Err(Error::InvalidSpine);
-                }
-                Ok(Level {
-                    last: children.last().cloned().ok_or(Error::InvalidSpine)?,
-                    count: children.len(),
-                })
-            })
-            .collect::<Result<_, _>>()?;
-    Ok((levels, root_first))
+    let mut levels = NonEmpty::new(read_level(first, rest, depth as u32)?);
+    for (height, children) in (1..depth).rev().zip(below) {
+        let (first, rest) = children.split_first().ok_or(Error::InvalidSpine)?;
+        if &levels.last().last != first {
+            return Err(Error::InvalidSpine);
+        }
+        levels.push(read_level(first, rest, height as u32)?);
+    }
+    Ok((levels, first.clone()))
+}
+
+fn read_level(first: &ChunkName, rest: &[ChunkName], height: u32) -> Result<Level, Error> {
+    let mut last = first;
+    for (index, next) in rest.iter().enumerate() {
+        if last >= next || index::ends_after(height, last, index + 1) {
+            return Err(Error::InvalidSpine);
+        }
+        last = next;
+    }
+    Ok(Level {
+        last: last.clone(),
+        count: rest.len() + 1,
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -96,9 +92,9 @@ pub struct ChunkWrite {
 /// all after the existing tip. The caller checks whether the entity may be
 /// written. A single record changes one chunk and one tree at each level,
 /// with the original entity tree reused if the index grows.
-pub fn append(tail: Option<&Tail>, records: &[Record]) -> Result<Append, Error> {
+pub fn append(tail: Option<Tail>, records: &[Record]) -> Result<Append, Error> {
     let first = records.first().ok_or(Error::EmptyAppend)?;
-    let mut previous = tail.map(|tail| tail.tip);
+    let mut previous = tail.as_ref().map(|tail| tail.tip);
     for record in records {
         let current = record.log_order();
         if previous.is_some_and(|tip| current <= tip) {
@@ -107,12 +103,14 @@ pub fn append(tail: Option<&Tail>, records: &[Record]) -> Result<Append, Error> 
         previous = Some(current);
     }
 
-    let mut levels = tail.map_or_else(Vec::new, |tail| tail.levels.clone());
-    let root_first = tail.map_or_else(|| name_of(first), |tail| tail.root_first.clone());
+    let extending = tail.is_some();
+    let (mut levels, root_first, mut open_chunk) = match tail {
+        Some(tail) => (tail.levels.into(), tail.root_first, tail.open_chunk),
+        None => (Vec::new(), name_of(first), None),
+    };
     let mut graft_depth = 0;
     let mut remaining = records.iter().peekable();
     let mut chunks: Vec<ChunkWrite> = Vec::new();
-    let mut open_chunk = tail.and_then(|tail| tail.open_chunk.clone());
     while let Some(first) = remaining.peek() {
         let mut bytes = if let Some(bytes) = open_chunk.take() {
             bytes
@@ -138,8 +136,7 @@ pub fn append(tail: Option<&Tail>, records: &[Record]) -> Result<Append, Error> 
 
     Ok(Append {
         chunks,
-        graft_root_under: (tail.is_some() && graft_depth > 0)
-            .then(|| vec![root_first; graft_depth]),
+        graft_root_under: (extending && graft_depth > 0).then(|| vec![root_first; graft_depth]),
     })
 }
 
@@ -181,14 +178,14 @@ mod tests {
         let old_id: OpId = format!("{}{}", &id[..16], "0".repeat(36)).parse().unwrap();
         assert!(old_id < next.id());
         let tail = Tail {
-            levels: vec![Level {
+            levels: NonEmpty::new(Level {
                 last: name.clone(),
                 count: 1,
-            }],
+            }),
             open_chunk: None,
             root_first: name.clone(),
             tip: (2, old_id),
         };
-        assert!(matches!(append(Some(&tail), &[next]), Err(Error::NameCollision(n)) if n == name));
+        assert!(matches!(append(Some(tail), &[next]), Err(Error::NameCollision(n)) if n == name));
     }
 }

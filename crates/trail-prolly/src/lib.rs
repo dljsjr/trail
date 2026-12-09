@@ -106,10 +106,7 @@ impl Log {
                 Entry::Chunk { name, bytes } => records.extend(read_chunk(name, bytes)?),
             }
         }
-        let records = OrderedRecords::new(records).map_err(|error| match error {
-            RecordOrderError::Empty => Error::EmptyLog,
-            RecordOrderError::Duplicate(_) => Error::NonCanonical,
-        })?;
+        let records = order_for_read(records)?;
         if index::arrange(chunks(records.iter()))? != entries {
             return Err(Error::NonCanonical);
         }
@@ -123,6 +120,24 @@ impl Log {
     pub fn records(&self) -> &[Record] {
         &self.records
     }
+}
+
+pub(crate) fn read_checked_chunk(name: &ChunkName, bytes: &[u8]) -> Result<OrderedRecords, Error> {
+    let records = order_for_read(read_chunk(name, bytes)?)?;
+    let canonical = index::arrange(chunks(records.iter()))?;
+    if !matches!(canonical.as_slice(), [Entry::Chunk { name: arranged, bytes: contents }]
+        if arranged == name && contents.as_slice() == bytes)
+    {
+        return Err(Error::NonCanonical);
+    }
+    Ok(records)
+}
+
+fn order_for_read(records: Vec<Record>) -> Result<OrderedRecords, Error> {
+    OrderedRecords::new(records).map_err(|error| match error {
+        RecordOrderError::Empty => Error::EmptyLog,
+        RecordOrderError::Duplicate(_) => Error::NonCanonical,
+    })
 }
 
 fn chunks<'a>(records: impl Iterator<Item = &'a Record>) -> Vec<Entry> {
