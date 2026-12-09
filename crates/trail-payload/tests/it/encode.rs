@@ -124,6 +124,26 @@ fn a_concurrent_conflict_is_written_in_canonical_form_with_its_parents_as_a_set(
 }
 
 #[test]
+fn resolve_targets_use_wire_order_not_the_order_of_part_variants() {
+    let relation = format!("relation:related:{}", id(3));
+    let resolved = Resolve {
+        parents: Vec::new(),
+        targets: vec![
+            target(1, &relation),
+            target(1, "field:status"),
+            target(1, "body"),
+            target(1, &relation),
+        ],
+    };
+    let bytes = encode_resolve(&resolved).unwrap().to_bytes().unwrap();
+    let entity = id(1);
+    assert_eq!(
+        bytes,
+        format!(r#"{{"parents":[],"targets":[{{"entity":"{entity}","part":"body"}},{{"entity":"{entity}","part":"field:status"}},{{"entity":"{entity}","part":"{relation}"}}]}}"#).as_bytes()
+    );
+}
+
+#[test]
 fn a_resolve_writes_its_parents_and_targets_as_sets() {
     let [first, second] = ascending([3, 4]);
     let resolve = |parents: Vec<OpId>, targets: Vec<Target>| Resolve { parents, targets };

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::{EntityId, OpId};
-use trail_jcs::{Object, Value, canonicalize_object};
+use trail_jcs::{Object, Value};
 use trail_op::{CanonicalObject, ChangeKind};
 
 use crate::{
@@ -65,17 +65,14 @@ pub fn encode_concurrent_conflict(
     entity: EntityId,
     conflict: &Conflict,
 ) -> Result<CanonicalObject, trail_op::Error> {
-    let target = Target {
-        entity,
-        part: Part::from(&conflict.part),
-    };
+    let target = target_object(entity, Part::from(&conflict.part).to_string());
     encode_object(object([
         (
             "kind",
             Value::String(ConflictKind::Concurrent.as_str().into()),
         ),
         ("parents", id_set(&conflict.parents)),
-        ("targets", target_set(&[target])?),
+        ("targets", Value::Array(vec![target])),
         (
             "metadata",
             Value::Object(object([("base", Value::String(conflict.base.to_string()))])),
@@ -86,7 +83,7 @@ pub fn encode_concurrent_conflict(
 pub fn encode_resolve(resolve: &Resolve) -> Result<CanonicalObject, trail_op::Error> {
     encode_object(object([
         ("parents", id_set(&resolve.parents)),
-        ("targets", target_set(&resolve.targets)?),
+        ("targets", target_set(&resolve.targets)),
     ]))
 }
 
@@ -97,19 +94,25 @@ fn id_set(ids: &[OpId]) -> Value {
     Value::Array(ids.into_iter().map(Value::String).collect())
 }
 
-/// Targets as a set, sorted by their canonical bytes.
-fn target_set(targets: &[Target]) -> Result<Value, trail_jcs::Error> {
-    let targets: BTreeMap<Vec<u8>, Value> = targets
+/// The canonical objects sort by ID and then by the ASCII part spelling.
+fn target_set(targets: &[Target]) -> Value {
+    let targets: BTreeSet<_> = targets
         .iter()
-        .map(|target| {
-            let target = object([
-                ("entity", Value::String(target.entity.to_string())),
-                ("part", Value::String(target.part.to_string())),
-            ]);
-            Ok((canonicalize_object(&target)?, Value::Object(target)))
-        })
-        .collect::<Result<_, trail_jcs::Error>>()?;
-    Ok(Value::Array(targets.into_values().collect()))
+        .map(|target| (target.entity, target.part.to_string()))
+        .collect();
+    Value::Array(
+        targets
+            .into_iter()
+            .map(|(entity, part)| target_object(entity, part))
+            .collect(),
+    )
+}
+
+fn target_object(entity: EntityId, part: String) -> Value {
+    Value::Object(object([
+        ("entity", Value::String(entity.to_string())),
+        ("part", Value::String(part)),
+    ]))
 }
 
 pub fn encode_set_body(body: String) -> Result<CanonicalObject, trail_op::Error> {

@@ -221,16 +221,21 @@ fn conflict(wire: ConflictWire, own: Option<EntityId>) -> Result<Conflict, Error
             expected: "a non-empty set of IDs",
         });
     }
-    let targets = targets(named_targets)?;
-    let [target] = targets.as_slice() else {
-        return Err(Error::WrongForm {
-            member: "targets",
-            expected: "exactly one target",
-        });
+    let [OnlyObject(target)] = match named_targets.try_into() {
+        Ok(target) => target,
+        Err(wires) => {
+            // Keep the form error for an invalid set even when its count is wrong.
+            targets(wires)?;
+            return Err(Error::WrongForm {
+                member: "targets",
+                expected: "exactly one target",
+            });
+        }
     };
+    let target = decode_target(target)?;
     check_own_entity(target.entity, own)?;
-    let part = match &target.part {
-        Part::Field(name) => ConflictPart::Field(name.clone()),
+    let part = match target.part {
+        Part::Field(name) => ConflictPart::Field(name),
         Part::Body => ConflictPart::Body,
         Part::Relation(_) => {
             return Err(Error::WrongForm {
@@ -268,27 +273,32 @@ fn check_own_entity(target: EntityId, own: Option<EntityId>) -> Result<(), Error
 }
 
 fn targets(wires: Vec<OnlyObject<TargetWire>>) -> Result<Vec<Target>, Error> {
-    let wrong = || Error::WrongForm {
-        member: "targets",
-        expected: "a non-empty set of targets",
-    };
     // Canonical target objects sort first by the ID, then by the ASCII part name.
     if wires.is_empty()
         || !wires
             .windows(2)
             .all(|pair| (&pair[0].0.entity, &pair[0].0.part) < (&pair[1].0.entity, &pair[1].0.part))
     {
-        return Err(wrong());
+        return Err(wrong_target_set());
     }
     wires
         .into_iter()
-        .map(|OnlyObject(wire)| {
-            Ok(Target {
-                entity: wire.entity.parse().map_err(|_| wrong())?,
-                part: wire.part.parse().map_err(|_| wrong())?,
-            })
-        })
+        .map(|OnlyObject(wire)| decode_target(wire))
         .collect()
+}
+
+fn decode_target(wire: TargetWire) -> Result<Target, Error> {
+    Ok(Target {
+        entity: wire.entity.parse().map_err(|_| wrong_target_set())?,
+        part: wire.part.parse().map_err(|_| wrong_target_set())?,
+    })
+}
+
+fn wrong_target_set() -> Error {
+    Error::WrongForm {
+        member: "targets",
+        expected: "a non-empty set of targets",
+    }
 }
 
 fn ids(strings: Vec<String>, expected: &'static str) -> Result<Vec<OpId>, Error> {
