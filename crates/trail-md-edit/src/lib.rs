@@ -1,3 +1,5 @@
+//! Find the changes in a task Markdown draft or report why Trail refuses it.
+
 use std::collections::BTreeSet;
 
 use trail_id::EntityId;

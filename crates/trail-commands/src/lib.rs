@@ -107,7 +107,7 @@ pub enum Error {
     WrittenIdentity {
         task: EntityId,
         #[source]
-        source: trail_hand_edits::WrittenIdentity,
+        source: trail_md_edit::WrittenIdentity,
     },
     #[error(transparent)]
     DraftRefused(#[from] FileRefusal),

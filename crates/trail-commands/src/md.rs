@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use trail_entity::Task;
-use trail_hand_edits::{CompareError, Written};
 use trail_id::EntityId;
 use trail_identity_labels::Identities;
 use trail_keys::{DisplayKeys, TaskKeyEntry, TaskRef};
+use trail_md_edit::{CompareError, Written};
 use trail_op::EntityType;
 use trail_payload::Assignment;
 use trail_recovery::Recover;
@@ -26,7 +26,7 @@ pub enum FileRefusal {
     #[error(transparent)]
     Format(#[from] trail_task_md::Error),
     #[error(transparent)]
-    Edit(#[from] trail_hand_edits::EditRefusal),
+    Edit(#[from] trail_md_edit::EditRefusal),
     #[error("The task no longer exists")]
     MissingTarget,
 }
@@ -210,7 +210,7 @@ fn compare_assignments(
     tip: &Written<'_>,
     schema: &Schema,
 ) -> Result<Result<Vec<Assignment>, FileRefusal>, Error> {
-    match trail_hand_edits::compare(edited, base, tip, schema) {
+    match trail_md_edit::compare(edited, base, tip, schema) {
         Ok(assignments) => Ok(Ok(assignments)),
         Err(CompareError::Refused(reason)) => Ok(Err(reason.into())),
         Err(CompareError::WrittenIdentity(source)) => Err(Error::WrittenIdentity {
@@ -234,7 +234,7 @@ fn with_implied_clear(
             Ok(Ok(assignments))
         }
         Err(error) if error.recovery().is_some() => Err(error.into()),
-        Err(error) => Ok(Err(trail_hand_edits::EditRefusal::from(error).into())),
+        Err(error) => Ok(Err(trail_md_edit::EditRefusal::from(error).into())),
     }
 }
 

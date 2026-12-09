@@ -3,11 +3,11 @@
 
 mod blocks;
 
-use trail_hand_edits::{CompareError, EditRefusal, Written};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
+use trail_md_edit::{CompareError, EditRefusal, Written};
 use trail_payload::{Assignment, Relation};
 use trail_schema::Schema;
 use trail_task_md::{ParsedFile, parse_task};
@@ -38,7 +38,7 @@ fn compare_knowing(
     tip: &ParsedFile,
 ) -> Result<Vec<Assignment>, EditRefusal> {
     let [base, tip] = [base, tip].map(|file| written(file, &[], identities));
-    match trail_hand_edits::compare(edited, &base, &tip, &Schema::format_1()) {
+    match trail_md_edit::compare(edited, &base, &tip, &Schema::format_1()) {
         Err(CompareError::Refused(refusal)) => Err(refusal),
         result => Ok(result.unwrap()),
     }
@@ -257,7 +257,7 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         present,
     });
     assert_eq!(
-        trail_hand_edits::compare(
+        trail_md_edit::compare(
             &file,
             &written(&base, &base_entries),
             &written(&tip, &tip_entries),
@@ -335,7 +335,7 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
     let file = task("title: First\nreporter: Ali\nassignee: Carol (ca)", "");
 
     assert_eq!(
-        trail_hand_edits::compare(
+        trail_md_edit::compare(
             &file,
             &written(&base, &[], &then),
             &written(&tip, &[], &now),
@@ -492,7 +492,7 @@ fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
         (&without, &with_known, &without_known),
     ] {
         assert!(
-            trail_hand_edits::compare(edited, base, tip, &Schema::format_1())
+            trail_md_edit::compare(edited, base, tip, &Schema::format_1())
                 .unwrap()
                 .is_empty()
         );
@@ -531,7 +531,7 @@ fn an_unreadable_identity_label_in_the_written_base_or_tip_is_not_an_edit_refusa
         [&bad_label, &clear_label].map(|file| written(file, &[], &known));
 
     for (base, tip) in [(&bad_label, &clear_label), (&clear_label, &bad_label)] {
-        let error = trail_hand_edits::compare(&edited, base, tip, &Schema::format_1()).unwrap_err();
+        let error = trail_md_edit::compare(&edited, base, tip, &Schema::format_1()).unwrap_err();
         assert!(matches!(error, CompareError::WrittenIdentity(_)), "{error}");
     }
 }

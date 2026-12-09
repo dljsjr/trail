@@ -1911,7 +1911,6 @@ dependencies = [
  "trail-fsync",
  "trail-gc-guard",
  "trail-git-config",
- "trail-hand-edits",
  "trail-id",
  "trail-identity",
  "trail-jcs",
@@ -1919,6 +1918,7 @@ dependencies = [
  "trail-layout",
  "trail-legacy",
  "trail-lock",
+ "trail-md-edit",
  "trail-nonce",
  "trail-object-id",
  "trail-one-line",
@@ -1945,7 +1945,6 @@ dependencies = [
  "trail-backend-gix",
  "trail-config",
  "trail-entity",
- "trail-hand-edits",
  "trail-history",
  "trail-id",
  "trail-identity",
@@ -1956,6 +1955,7 @@ dependencies = [
  "trail-layout",
  "trail-legacy",
  "trail-log",
+ "trail-md-edit",
  "trail-object-id",
  "trail-op",
  "trail-opindex",
@@ -2110,23 +2110,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-hand-edits"
-version = "0.0.0"
-dependencies = [
- "thiserror",
- "trail-id",
- "trail-identity-labels",
- "trail-jcs",
- "trail-keys",
- "trail-one-line",
- "trail-op",
- "trail-payload",
- "trail-schema",
- "trail-task",
- "trail-task-md",
-]
-
-[[package]]
 name = "trail-history"
 version = "0.0.0"
 dependencies = [
@@ -2273,6 +2256,23 @@ dependencies = [
  "trail-nonce",
  "trail-op",
  "trail-payload",
+]
+
+[[package]]
+name = "trail-md-edit"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "trail-id",
+ "trail-identity-labels",
+ "trail-jcs",
+ "trail-keys",
+ "trail-one-line",
+ "trail-op",
+ "trail-payload",
+ "trail-schema",
+ "trail-task",
+ "trail-task-md",
 ]
 
 [[package]]

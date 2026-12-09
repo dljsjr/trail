@@ -1,6 +1,6 @@
 [package]
-name = "trail-hand-edits"
-description = "Find which values a hand edit changes in a task or project file."
+name = "trail-md-edit"
+description = "Find the changes in a task Markdown draft."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

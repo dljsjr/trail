@@ -7,9 +7,9 @@ use std::error::Error as StdError;
 
 use trail_commands::{FileRefusal, ImportError};
 use trail_git_config::PruneExpireWarning;
-use trail_hand_edits::EditRefusal;
 use trail_identity::UserSetting;
 use trail_keys::ResolveError;
+use trail_md_edit::EditRefusal;
 use trail_recovery::{Recover, Recovery};
 
 use crate::Error;

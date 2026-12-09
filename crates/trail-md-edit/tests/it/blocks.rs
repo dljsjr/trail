@@ -1,6 +1,6 @@
-use trail_hand_edits::EditRefusal;
 use trail_identity_labels::IdentityNames;
 use trail_jcs::Value;
+use trail_md_edit::EditRefusal;
 use trail_payload::Assignment;
 
 use crate::{compare, compare_knowing, id, known, task};

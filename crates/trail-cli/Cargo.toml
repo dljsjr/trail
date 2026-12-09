@@ -33,7 +33,7 @@ trail-editor = { path = "../trail-editor" }
 trail-repository = { path = "../trail-repository" }
 trail-gc-guard = { path = "../trail-gc-guard" }
 trail-git-config = { path = "../trail-git-config" }
-trail-hand-edits = { path = "../trail-hand-edits" }
+trail-md-edit = { path = "../trail-md-edit" }
 trail-task-md = { path = "../trail-task-md" }
 trail-files = { path = "../trail-files" }
 trail-identity = { path = "../trail-identity" }
