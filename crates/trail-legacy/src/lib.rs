@@ -105,7 +105,7 @@ pub fn read(source: &Path, commit: ObjectId, path: &Path) -> Result<Snapshot, Er
     let snapshot = git.commit_snapshot(commit)?;
     let tree = task_tree(&git, snapshot.tree, &root)?;
     let catalog = layout::scan(&git, tree, &root)?;
-    let commit_time = jiff::Timestamp::from_second(snapshot.committer_seconds?)
+    let commit_time = jiff::Timestamp::from_second(snapshot.committer_seconds)
         .map_err(|source| Error::CommitTime { commit, source })?;
     Ok(Snapshot {
         commit,

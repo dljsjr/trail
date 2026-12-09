@@ -57,7 +57,7 @@ fn an_artifact_outside_the_known_legacy_layout_is_not_ignored() {
 }
 
 #[test]
-fn commit_time_errors_do_not_hide_an_unusable_catalog() {
+fn an_out_of_range_git_time_does_not_hide_an_unusable_catalog() {
     let fixture = Fixture::new();
     let repository = fixture.git_repo("legacy");
     fs::create_dir(repository.join("APP")).unwrap();
@@ -77,9 +77,9 @@ fn commit_time_errors_do_not_hide_an_unusable_catalog() {
 
     fs::write(repository.join("APP/wrong.md"), "Wrong layout").unwrap();
     commit(&fixture, &repository, "unusable catalog");
-    let invalid = commit_with_time(&fixture, &repository, "unreadable");
+    let out_of_range = commit_with_time(&fixture, &repository, "253402300800");
     assert!(matches!(
-        read(&repository, invalid, Path::new(".")),
+        read(&repository, out_of_range, Path::new(".")),
         Err(Error::Layout(path)) if path.as_str() == "APP/wrong.md"
     ));
 }

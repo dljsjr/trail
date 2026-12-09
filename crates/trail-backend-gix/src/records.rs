@@ -1,7 +1,5 @@
 use trail_object_id::ObjectId;
 
-use crate::Error;
-
 pub const BLOB_MODE: u16 = 0o100644;
 pub const TREE_MODE: u16 = 0o040000;
 
@@ -22,7 +20,7 @@ pub struct Commit {
 #[derive(Debug)]
 pub struct CommitSnapshot {
     pub tree: ObjectId,
-    pub committer_seconds: Result<i64, Error>,
+    pub committer_seconds: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

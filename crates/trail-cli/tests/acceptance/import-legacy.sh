@@ -147,7 +147,7 @@ status: COMPLETE
 resolution: WONTFIX
 kind: TASK
 priority: MEDIUM
-assignee: UNASSIGNED
+assignee: "Terry Reporter"
 reporter: "Terry Reporter"
 created_at: 2026-12-05T02:44:08.433Z
 updated_at: 2026-12-05T02:44:08.489Z
@@ -371,6 +371,8 @@ check_board() {
     .reporter.name == "Terry Reporter" and .assignee.id != .reporter.id' "$work/p" >/dev/null ||
     fail 'Old parent key did not resolve to the expected fields and people'
   reporter=$(jq -er '.reporter.id' "$work/p")
+  jq -e --arg reporter "$reporter" '.assignee.id == $reporter' "$work/a" >/dev/null ||
+    fail 'The archived assignee and live reporter did not reuse an identity'
   jq -e --arg parent "$pkey" --arg archive "$akey" --arg reporter "$reporter" '.title == "Write the checklist" and
     .status == "NOT STARTED" and .kind == "SUBTASK" and .parent == $parent and
     (.related | sort == ([$parent,$archive] | sort)) and .assignee.name == "UNASSIGNED" and

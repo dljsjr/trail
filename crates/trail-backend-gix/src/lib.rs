@@ -302,7 +302,7 @@ impl Git {
         self.objects().commit(id)
     }
 
-    /// Keep the time error separate so the caller can inspect the tree first.
+    /// Read a source commit's tree and committer time together.
     pub fn commit_snapshot(&self, id: ObjectId) -> Result<CommitSnapshot, Error> {
         let commit = self
             .repo
@@ -316,7 +316,7 @@ impl Git {
         })?;
         let committer_seconds =
             (|| -> Result<i64, gix::Error> { Ok(tokens.committer()?.trim().time()?.seconds) })()
-                .map_err(|source| read_error(Kind::Commit, id, source));
+                .map_err(|source| read_error(Kind::Commit, id, source))?;
         Ok(CommitSnapshot {
             tree: header.tree,
             committer_seconds,

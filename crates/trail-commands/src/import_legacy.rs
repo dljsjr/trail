@@ -1,10 +1,10 @@
 mod aliases;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_legacy::{LegacyKey, Project, Snapshot, SourcePath, Task};
+use trail_legacy::{LegacyKey, Participant, Project, Snapshot, SourcePath, Task};
 use trail_log::Log;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, ImportPath, ImportProvenance, Timestamp};
@@ -131,7 +131,7 @@ impl<C: IdentityConfig> Session<C> {
     ) -> Result<PlannedImport, Error> {
         let schema = &self.schema;
         let author = Author::load(&self.clone_config, schema, state, staging, time)?;
-        let people = import_people(staging, schema, source, &author, time)?;
+        let (prepared, identities) = prepare_people(staging, schema, source, author.id, time)?;
         let mut projects = BTreeMap::new();
         for project in source.projects() {
             let (create, time) = project_payload(project, source)?;
@@ -146,12 +146,9 @@ impl<C: IdentityConfig> Session<C> {
             projects.insert(project.key.as_str(), id.entity());
         }
         stage_tasks(
-            staging, schema, source, aliases, &projects, &people, author.id,
+            staging, schema, source, aliases, &projects, &prepared, author.id,
         )?;
-        Ok(PlannedImport {
-            author,
-            identities: people.len(),
-        })
+        Ok(PlannedImport { author, identities })
     }
 }
 
@@ -204,25 +201,20 @@ fn stage_tasks(
     source: &Snapshot,
     aliases: &Aliases<'_>,
     projects: &BTreeMap<&str, EntityId>,
-    people: &BTreeMap<&str, EntityId>,
+    prepared: &[PreparedTask<'_>],
     author: EntityId,
 ) -> Result<(), Error> {
     let mut targets = TaskTargets::new();
     let mut staged = Vec::new();
     for child in [false, true] {
-        for (order, task) in source
-            .tasks()
+        for (order, prepared) in prepared
             .iter()
             .enumerate()
-            .filter(|(_, task)| task.parent.is_some() == child)
+            .filter(|(_, row)| row.source.parent.is_some() == child)
         {
+            let task = prepared.source;
             let mapping = || ImportError::Mapping(task.path.clone());
             let project = *projects.get(task.project.as_str()).ok_or_else(mapping)?;
-            let reporter = *people.get(task.reporter.as_str()).ok_or_else(mapping)?;
-            let assignee = match &task.assignee {
-                None => UNASSIGNED,
-                Some(person) => *people.get(person.as_str()).ok_or_else(mapping)?,
-            };
             let parent = match &task.parent {
                 None => None,
                 Some(key) => Some(targets.get(key).copied().ok_or_else(mapping)?),
@@ -232,7 +224,7 @@ fn stage_tasks(
                 staging,
                 schema,
                 EntityType::Task,
-                task_payload(task, project, parent, reporter, assignee, aliases),
+                task_payload(prepared, project, parent, aliases),
                 import_origin(source.commit(), &task.path, author),
                 time,
             )?;
@@ -304,16 +296,39 @@ fn relations(
     Ok(assignments)
 }
 
-fn import_people<'a>(
+struct PreparedTask<'source> {
+    source: &'source Task,
+    reporter: EntityId,
+    assignee: Option<EntityId>,
+}
+
+impl<'source> PreparedTask<'source> {
+    fn new(
+        source: &'source Task,
+        mut intern: impl FnMut(&'source Participant) -> Result<EntityId, Error>,
+    ) -> Result<Self, Error> {
+        let reporter = intern(&source.reporter)?;
+        let assignee = source.assignee.as_ref().map(intern).transpose()?;
+        Ok(Self {
+            source,
+            reporter,
+            assignee,
+        })
+    }
+}
+
+fn prepare_people<'source>(
     staging: &mut Staging<'_>,
     schema: &Schema,
-    source: &'a Snapshot,
-    author: &Author,
+    source: &'source Snapshot,
+    author: EntityId,
     time: Timestamp,
-) -> Result<BTreeMap<&'a str, EntityId>, Error> {
-    legacy_people(source)
-        .into_iter()
-        .map(|name| {
+) -> Result<(Vec<PreparedTask<'source>>, usize), Error> {
+    let mut people = BTreeMap::new();
+    let mut intern = |person: &'source Participant| match people.entry(person.as_str()) {
+        Entry::Occupied(entry) => Ok(*entry.get()),
+        Entry::Vacant(entry) => {
+            let name = *entry.key();
             let create = Create {
                 fields: [
                     (fields::NAME, text(name)),
@@ -328,23 +343,18 @@ fn import_people<'a>(
                 schema,
                 EntityType::Identity,
                 create,
-                NewOrigin::Command(author.id),
+                NewOrigin::Command(author),
                 time,
             )?;
-            Ok((name, id.entity()))
-        })
-        .collect()
-}
-
-fn legacy_people(source: &Snapshot) -> BTreeSet<&str> {
-    source
+            Ok(*entry.insert(id.entity()))
+        }
+    };
+    let tasks = source
         .tasks()
         .iter()
-        .flat_map(|task| {
-            std::iter::once(task.reporter.as_str())
-                .chain(task.assignee.iter().map(|name| name.as_str()))
-        })
-        .collect()
+        .map(|task| PreparedTask::new(task, &mut intern))
+        .collect::<Result<_, _>>()?;
+    Ok((tasks, people.len()))
 }
 
 fn project_payload(project: &Project, source: &Snapshot) -> Result<(Create, Timestamp), Error> {
@@ -382,18 +392,18 @@ fn project_payload(project: &Project, source: &Snapshot) -> Result<(Create, Time
 }
 
 fn task_payload(
-    task: &Task,
+    prepared: &PreparedTask<'_>,
     project: EntityId,
     parent: Option<EntityId>,
-    reporter: EntityId,
-    assignee: EntityId,
     aliases: &Aliases<'_>,
 ) -> Create {
+    let task = prepared.source;
+    let assignee = prepared.assignee.unwrap_or(UNASSIGNED);
     let mut fields = BTreeMap::from([
         (fields::TITLE, text(task.title.as_str())),
         (fields::STATUS, text(task.status.as_str())),
         (fields::PRIORITY, text(task.priority.as_str())),
-        (fields::REPORTER, text(reporter.to_string())),
+        (fields::REPORTER, text(prepared.reporter.to_string())),
         (fields::ASSIGNEE, text(assignee.to_string())),
         (
             fields::LEGACY_KEYS,
