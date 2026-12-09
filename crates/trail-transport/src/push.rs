@@ -16,7 +16,12 @@ pub struct PushReport {
 pub enum PushStatus {
     Updated,
     UpToDate,
-    Refused { kind: Rejection, reason: String },
+    Refused {
+        kind: Rejection,
+        reason: String,
+        /// The failing endpoint of a remote that pushes to several URLs.
+        destination: Option<String>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,24 +44,29 @@ pub fn push(config: &GitConfig, permit: PushPermit) -> Result<PushReport, Error>
             remote: name.clone(),
             source,
         })?;
-    let mut statuses = output
-        .stdout
-        .split(|&byte| byte == b'\n')
-        .filter_map(|line| parse_ref(line).transpose());
-    let status = statuses.next().transpose()?;
-    if let Some(extra) = statuses.next() {
-        extra?;
-        return Err(Error::ExtraPushStatus);
+    let statuses = parse_statuses(&output.stdout)?;
+    let multiple = statuses.len() > 1;
+    let mut status = None;
+    for (url, mut at_url) in statuses {
+        match &mut at_url {
+            PushStatus::Refused { destination, .. } => {
+                *destination = multiple.then(|| String::from_utf8_lossy(url).into_owned());
+                status = Some(at_url);
+                break;
+            }
+            PushStatus::Updated => status = Some(at_url),
+            PushStatus::UpToDate => {
+                status.get_or_insert(at_url);
+            }
+        }
     }
     match status {
-        Some(status @ PushStatus::Refused { .. }) => Ok(PushReport {
-            status,
-            stderr: output.stderr,
-        }),
-        Some(status) if output.status.success() => Ok(PushReport {
-            status,
-            stderr: output.stderr,
-        }),
+        Some(status) if output.status.success() || matches!(status, PushStatus::Refused { .. }) => {
+            Ok(PushReport {
+                status,
+                stderr: output.stderr,
+            })
+        }
         None if output.status.success() => Err(Error::MissingPushStatus),
         _ => Err(Error::PushFailed {
             remote: name.clone(),
@@ -65,20 +75,33 @@ pub fn push(config: &GitConfig, permit: PushPermit) -> Result<PushReport, Error>
     }
 }
 
+fn parse_statuses(stdout: &[u8]) -> Result<Vec<(&[u8], PushStatus)>, Error> {
+    let mut lines = stdout.split(|&byte| byte == b'\n');
+    let mut statuses = Vec::new();
+    while let Some(line) = lines.next() {
+        if let Some(url) = line.strip_prefix(b"To ") {
+            let line = lines.next().unwrap_or_default();
+            let status =
+                parse_ref(line)?.ok_or_else(|| Error::UnexpectedPushStatus(line.to_vec()))?;
+            statuses.push((url, status));
+        } else if parse_ref(line)?.is_some() {
+            return Err(Error::UnexpectedPushStatus(line.to_vec()));
+        }
+    }
+    Ok(statuses)
+}
+
 fn parse_ref(line: &[u8]) -> Result<Option<PushStatus>, Error> {
     let [flag, b'\t', fields @ ..] = line else {
         return Ok(None);
     };
     let unexpected = || Error::UnexpectedPushStatus(line.to_vec());
-    let mut fields = fields.splitn(2, |&byte| byte == b'\t');
-    let pair = fields.next().ok_or_else(unexpected)?;
-    let summary = fields.next().ok_or_else(unexpected)?;
-    let mut names = pair.splitn(2, |&byte| byte == b':');
-    let from = names.next().ok_or_else(unexpected)?;
-    let to = names.next().ok_or_else(unexpected)?;
-    if from != to || to != DATA_REF.as_bytes() {
-        return Err(unexpected());
-    }
+    let summary = fields
+        .strip_prefix(DATA_REF.as_bytes())
+        .and_then(|fields| fields.strip_prefix(b":"))
+        .and_then(|fields| fields.strip_prefix(DATA_REF.as_bytes()))
+        .and_then(|fields| fields.strip_prefix(b"\t"))
+        .ok_or_else(unexpected)?;
     let status = match flag {
         b'=' => PushStatus::UpToDate,
         b' ' | b'*' => PushStatus::Updated,
@@ -92,6 +115,7 @@ fn parse_ref(line: &[u8]) -> Result<Option<PushStatus>, Error> {
             PushStatus::Refused {
                 kind,
                 reason: String::from_utf8_lossy(summary).into_owned(),
+                destination: None,
             }
         }
         _ => return Err(unexpected()),

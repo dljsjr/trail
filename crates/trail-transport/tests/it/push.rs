@@ -45,6 +45,7 @@ fn a_remote_hook_refusal_is_not_reported_as_a_moved_remote() {
         PushStatus::Refused {
             kind: Rejection::Other,
             reason: "[remote rejected] (pre-receive hook declined)".to_owned(),
+            destination: None,
         }
     );
     assert!(
@@ -78,6 +79,7 @@ fn an_unknown_remote_tip_is_also_reported_as_a_moved_remote() {
         PushStatus::Refused {
             kind: Rejection::RemoteMoved,
             reason: "[rejected] (fetch first)".to_owned(),
+            destination: None,
         }
     );
 }
@@ -98,6 +100,59 @@ fn already_shared_refs_are_reported_separately() {
     let report = push_to(&repo, "fork").unwrap();
 
     assert_eq!(report.status, PushStatus::UpToDate);
+}
+
+#[test]
+fn an_updated_url_counts_even_if_the_next_url_is_up_to_date() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let upstream = f.bare_repo("remote");
+    f.bare_repo("mirror");
+    f.git(&local, &["update-ref", "refs/trail/data", "HEAD"]);
+    f.git(&local, &["push", "../mirror", "refs/trail/data"]);
+    f.git(&local, &["remote", "add", "fork", "../remote"]);
+    for url in ["../remote", "../mirror"] {
+        f.git(
+            &local,
+            &["remote", "set-url", "--add", "--push", "fork", url],
+        );
+    }
+
+    let report = push_to(&checked(&local), "fork").unwrap();
+
+    assert_eq!(report.status, PushStatus::Updated);
+    let new = git_stdout(&f, &local, &["rev-parse", "refs/trail/data"]);
+    assert_eq!(
+        git_stdout(&f, &upstream, &["rev-parse", "refs/trail/data"]),
+        new
+    );
+}
+
+#[test]
+fn an_unreachable_url_is_a_transport_error_even_after_another_url_updated() {
+    let f = Fixture::new();
+    let local = f.git_repo("local");
+    let upstream = f.bare_repo("remote");
+    f.git(&local, &["update-ref", "refs/trail/data", "HEAD"]);
+    f.git(&local, &["remote", "add", "fork", "../remote"]);
+    for url in ["../remote", "../not-a-repo.git"] {
+        f.git(
+            &local,
+            &["remote", "set-url", "--add", "--push", "fork", url],
+        );
+    }
+
+    let error = push_to(&checked(&local), "fork").unwrap_err();
+
+    let Error::PushFailed { source, .. } = error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert!(String::from_utf8_lossy(&source.stderr).contains("not-a-repo.git"));
+    let new = git_stdout(&f, &local, &["rev-parse", "refs/trail/data"]);
+    assert_eq!(
+        git_stdout(&f, &upstream, &["rev-parse", "refs/trail/data"]),
+        new
+    );
 }
 
 #[test]

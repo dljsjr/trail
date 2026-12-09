@@ -62,8 +62,16 @@ impl Error {
     fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> Vec<String> {
         let mut causes = Vec::new();
         if let Error::Git(trail_commands_git::Error::PushRejected { report, .. }) = self {
-            if let PushStatus::Refused { reason, .. } = &report.status {
+            if let PushStatus::Refused {
+                reason,
+                destination,
+                ..
+            } = &report.status
+            {
                 causes.push(format!("Git ref `{DATA_REF}`: {reason}"));
+                if let Some(destination) = destination {
+                    causes.push(format!("Push destination: {}", destination.escape_debug()));
+                }
             }
             causes.extend(git_lines(&report.stderr).filter(|line| line.starts_with("remote:")));
         }

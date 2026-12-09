@@ -786,6 +786,85 @@ fn adoption_and_fast_forward_record_the_store_tip() {
 }
 
 #[test]
+fn a_push_to_two_urls_succeeds_after_updating_both() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let mirror = local.fixture.bare_repo("mirror");
+    for dest in [&upstream, &mirror] {
+        local.git(&[
+            "remote",
+            "set-url",
+            "--add",
+            "--push",
+            "origin",
+            dest.to_str().unwrap(),
+        ]);
+    }
+    new_task(&local, "For both destinations");
+
+    let report = local.json(&["sync", "--push"]);
+
+    assert_eq!(report["pushed"], 1);
+    assert_eq!(report["pushed_to"], "origin");
+    let data = store_refs(&local, &local.dir);
+    assert_eq!(store_refs(&local, &upstream), data);
+    assert_eq!(store_refs(&local, &mirror), data);
+}
+
+#[test]
+fn a_push_to_two_urls_names_the_one_that_rejected_it() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let mirror = local.fixture.bare_repo("mirror");
+    let task = new_task(&local, "Shared");
+    local.ok(&["sync", "--push"]);
+    local.git(&[
+        "push",
+        "--quiet",
+        mirror.to_str().unwrap(),
+        "refs/trail/data",
+    ]);
+    let rival = Trail::default();
+    rival.git(&["remote", "add", "origin", mirror.to_str().unwrap()]);
+    rival.ok(&["sync"]);
+    rival.ok(&["task", "update", &task, "--title", "From the mirror"]);
+    rival.ok(&["sync", "--push"]);
+    local.ok(&["task", "update", &task, "--title", "From local"]);
+    for dest in [&upstream, &mirror] {
+        local.git(&[
+            "remote",
+            "set-url",
+            "--add",
+            "--push",
+            "origin",
+            dest.to_str().unwrap(),
+        ]);
+    }
+
+    let run = local.run(&["-f", "json", "sync", "--push"]);
+
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert!(
+        run.stderr
+            .contains(&format!("Push destination: {}", mirror.display())),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains("[rejected] (fetch first)"),
+        "{}",
+        run.stderr
+    );
+    assert!(!run.stderr.contains("Run `trail sync"), "{}", run.stderr);
+    assert_eq!(
+        store_refs(&local, &upstream),
+        store_refs(&local, &local.dir)
+    );
+    assert_eq!(store_refs(&local, &mirror), store_refs(&rival, &rival.dir));
+}
+
+#[test]
 fn a_rejected_push_reports_the_race_and_does_not_retry() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");

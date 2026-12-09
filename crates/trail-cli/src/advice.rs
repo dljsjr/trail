@@ -119,6 +119,7 @@ fn push_rejected(
         report.status,
         PushStatus::Refused {
             kind: Rejection::RemoteMoved,
+            destination: None,
             ..
         }
     );

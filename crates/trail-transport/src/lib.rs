@@ -47,8 +47,6 @@ pub enum Error {
     UnexpectedPushStatus(Vec<u8>),
     #[error("`git push` didn't report a status for Trail data")]
     MissingPushStatus,
-    #[error("`git push` reported more than one status for Trail data")]
-    ExtraPushStatus,
 }
 
 impl Recover for Error {
@@ -61,8 +59,7 @@ impl Recover for Error {
             | Self::PushSpawn { .. }
             | Self::PushFailed { .. }
             | Self::UnexpectedPushStatus(_)
-            | Self::MissingPushStatus
-            | Self::ExtraPushStatus => None,
+            | Self::MissingPushStatus => None,
         }
     }
 }
