@@ -208,6 +208,16 @@ git -C "$src" switch -q -c dangling main
 printf 'APP-99\n' >"$src/$moved"
 git -C "$src" commit -qam 'Refer to a moved task that does not exist'
 dangling=$(git -C "$src" rev-parse HEAD)
+
+# The child file comes first in source order, although the archived top-level
+# task is staged before it. Both files name peers that do not exist.
+git -C "$src" switch -q -c missing-peer main
+awk '{sub(/^  - APP-3$/, "  - APP-99"); print}' "$src/$subtask" >"$work/missing-child"
+mv "$work/missing-child" "$src/$subtask"
+awk '/^updated_at:/ { print "related:\n  - APP-98" } { print }' "$src/$archived" >"$work/missing-archive"
+mv "$work/missing-archive" "$src/$archived"
+git -C "$src" commit -qam 'Refer to two nonexistent tasks'
+missing_peer=$(git -C "$src" rev-parse HEAD)
 git -C "$src" switch -q main
 
 # Reading the working copy instead of the requested commit must give the wrong body.
@@ -307,6 +317,9 @@ refuse_both() {
 refuse_both "$dest" "$commit" absent "$work/destination-before" 'Missing source path'
 refuse_both "$dest" "$invalid" "$path" "$work/destination-before" 'Malformed snapshot'
 refuse_both "$dest" "$dangling" "$path" "$work/destination-before" 'Missing move target'
+refuse_both "$dest" "$missing_peer" "$path" "$work/destination-before" 'Missing relation peers'
+grep -Fq 'Legacy task `APP-2` names missing task `APP-99` in `related`' "$work/error" ||
+  fail 'Did not report the first missing peer in source order'
 
 refs() {
   git -C "$1" for-each-ref --format='%(refname) %(objectname)'
@@ -377,6 +390,10 @@ check_board() {
 }
 
 check_board "$dest"
+snapshot "$dest" >"$work/repeat-before"
+refuse_both "$dest" "$missing_peer" "$path" "$work/repeat-before" 'Nonempty destination with missing relation peers'
+grep -Fxq 'Error: This destination already has Trail data' "$work/error" ||
+  fail 'Did not refuse a nonempty destination before resolving relations'
 snapshot "$dest" >"$work/repeat-before"
 refuse_both "$dest" "$commit" "$path" "$work/repeat-before" 'Repeat import'
 check_board "$dest"

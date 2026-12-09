@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_legacy::{Project, Snapshot, SourcePath, Task};
+use trail_legacy::{LegacyKey, Project, Snapshot, SourcePath, Task};
 use trail_log::Log;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, ImportPath, ImportProvenance, Timestamp};
@@ -85,23 +85,27 @@ impl<C: IdentityConfig> Session<C> {
             return Err(ImportError::Empty(source.root().clone()).into());
         }
         let aliases = Aliases::resolve(source)?;
-        let mut staging = self.store.staging()?;
-        let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
-        check_destination(&state)?;
-        let time = now()?;
-        match mode {
+        let identities = match mode {
             ImportMode::Preview => {
-                self.plan_legacy_import(source, &aliases, &state, &mut staging, time)?;
+                let mut staging = self.store.staging()?;
+                let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
+                check_destination(&state)?;
+                let plan =
+                    self.plan_legacy_import(source, &aliases, &state, &mut staging, now()?)?;
                 staging.check()?;
+                plan.identities
             }
             ImportMode::Publish => {
+                // Capture the time before waiting for the lock, but refuse a bad destination first.
+                let time = now();
                 let mut lock = self
                     .store
                     .lock(|message| self.diagnostics.progress(message))?;
                 let mut txn = lock.txn()?;
                 let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
                 check_destination(&state)?;
-                let author =
+                let time = time?;
+                let PlannedImport { author, identities } =
                     self.plan_legacy_import(source, &aliases, &state, txn.staging(), time)?;
                 author.commit(
                     txn,
@@ -111,9 +115,10 @@ impl<C: IdentityConfig> Session<C> {
                     "Import legacy tasks",
                     self.diagnostics.as_ref(),
                 )?;
+                identities
             }
-        }
-        Ok(import_report(source))
+        };
+        Ok(import_report(source, identities))
     }
 
     fn plan_legacy_import(
@@ -123,7 +128,7 @@ impl<C: IdentityConfig> Session<C> {
         state: &State,
         staging: &mut Staging<'_>,
         time: Timestamp,
-    ) -> Result<Author, Error> {
+    ) -> Result<PlannedImport, Error> {
         let schema = &self.schema;
         let author = Author::load(&self.clone_config, schema, state, staging, time)?;
         let people = import_people(staging, schema, source, &author, time)?;
@@ -143,8 +148,16 @@ impl<C: IdentityConfig> Session<C> {
         stage_tasks(
             staging, schema, source, aliases, &projects, &people, author.id,
         )?;
-        Ok(author)
+        Ok(PlannedImport {
+            author,
+            identities: people.len(),
+        })
     }
+}
+
+struct PlannedImport {
+    author: Author,
+    identities: usize,
 }
 
 fn check_destination(state: &State) -> Result<(), Error> {
@@ -154,7 +167,7 @@ fn check_destination(state: &State) -> Result<(), Error> {
     Ok(())
 }
 
-fn import_report(source: &Snapshot) -> ImportReport {
+fn import_report(source: &Snapshot, identities: usize) -> ImportReport {
     let mut relations = ImportRelations::default();
     let mut parent_links = 0;
     for task in source.tasks() {
@@ -170,13 +183,20 @@ fn import_report(source: &Snapshot) -> ImportReport {
         tasks: source.tasks().len(),
         archived_tasks: source.tasks().iter().filter(|task| task.archived).count(),
         moved_keys: source.moves().len(),
-        identities: legacy_people(source).len(),
+        identities,
         parent_links,
         relations,
     }
 }
 
-type StagedTasks<'source> = BTreeMap<&'source str, (Log, Timestamp)>;
+type TaskTargets<'source> = BTreeMap<&'source LegacyKey, EntityId>;
+
+struct StagedTask<'source> {
+    source: &'source Task,
+    order: usize,
+    log: Log,
+    time: Timestamp,
+}
 
 fn stage_tasks(
     staging: &mut Staging<'_>,
@@ -187,12 +207,14 @@ fn stage_tasks(
     people: &BTreeMap<&str, EntityId>,
     author: EntityId,
 ) -> Result<(), Error> {
-    let mut tasks = StagedTasks::new();
+    let mut targets = TaskTargets::new();
+    let mut staged = Vec::new();
     for child in [false, true] {
-        for task in source
+        for (order, task) in source
             .tasks()
             .iter()
-            .filter(|task| task.parent.is_some() == child)
+            .enumerate()
+            .filter(|(_, task)| task.parent.is_some() == child)
         {
             let mapping = || ImportError::Mapping(task.path.clone());
             let project = *projects.get(task.project.as_str()).ok_or_else(mapping)?;
@@ -203,7 +225,7 @@ fn stage_tasks(
             };
             let parent = match &task.parent {
                 None => None,
-                Some(key) => Some(tasks.get(key.as_str()).ok_or_else(mapping)?.0.entity()),
+                Some(key) => Some(targets.get(key).copied().ok_or_else(mapping)?),
             };
             let time = stored_time(task.created_at.as_millisecond(), &task.path)?;
             let log = stage_create(
@@ -214,17 +236,21 @@ fn stage_tasks(
                 import_origin(source.commit(), &task.path, author),
                 time,
             )?;
-            tasks.insert(task.key.as_str(), (log, time));
+            targets.insert(&task.key, log.entity());
+            staged.push(StagedTask {
+                source: task,
+                order,
+                log,
+                time,
+            });
         }
     }
-    for task in source.tasks() {
-        let assignments = relations(task, schema, &tasks, aliases)?;
+    staged.sort_unstable_by_key(|row| row.order);
+    for row in staged {
+        let assignments = relations(row.source, schema, &targets, aliases)?;
         if !assignments.is_empty() {
-            let (log, time) = tasks
-                .get(task.key.as_str())
-                .ok_or_else(|| ImportError::Mapping(task.path.clone()))?;
             let before = Previous {
-                log,
+                log: &row.log,
                 conflicts: &[],
             };
             Change::Edit(before, assignments).stage(
@@ -232,7 +258,7 @@ fn stage_tasks(
                 schema,
                 EntityType::Task,
                 NewOrigin::Command(author),
-                *time,
+                row.time,
             )?;
         }
     }
@@ -242,7 +268,7 @@ fn stage_tasks(
 fn relations(
     task: &Task,
     schema: &Schema,
-    tasks: &StagedTasks<'_>,
+    targets: &TaskTargets<'_>,
     aliases: &Aliases<'_>,
 ) -> Result<Vec<Assignment>, Error> {
     let mut assignments = Vec::new();
@@ -253,14 +279,13 @@ fn relations(
     ] {
         let mut seen = BTreeSet::new();
         for peer in peers {
-            let (target, _) = tasks.get(aliases.target(peer).as_str()).ok_or_else(|| {
+            let id = targets.get(aliases.target(peer)).copied().ok_or_else(|| {
                 ImportError::MissingPeer {
                     task: task.key.as_str().to_owned(),
                     relation: relation.clone(),
                     peer: peer.as_str().to_owned(),
                 }
             })?;
-            let id = target.entity();
             if !seen.insert(id) {
                 return Err(Error::RepeatedRelationPeer {
                     relation: relation.clone(),

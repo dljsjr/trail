@@ -410,7 +410,7 @@ fn both_modes_refuse_a_missing_relation_target_without_partial_changes() {
 }
 
 #[test]
-fn both_modes_refuse_a_repeat_without_touching_later_rust_work() {
+fn both_modes_refuse_a_repeat_without_changing_the_store_config_or_worktree() {
     let trail = Trail::initialized();
     let (repo, commit) = source(&trail);
     let args = import_args(&repo, &commit);
@@ -434,6 +434,10 @@ fn both_modes_refuse_a_repeat_without_touching_later_rust_work() {
     let preview_args: Vec<_> = args.into_iter().chain(["--dry-run"]).collect();
 
     let preview = trail.run(&preview_args);
+    assert!(
+        !writer_state.exists(),
+        "preview does not take the writer lock"
+    );
     let repeat = trail.run(&args);
 
     assert_eq!(preview.code, 1);
@@ -448,8 +452,8 @@ fn both_modes_refuse_a_repeat_without_touching_later_rust_work() {
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
     assert_eq!(trail.git(&["count-objects", "-v"]), objects);
     assert_eq!(fs::read(trail.dir.join(".git/config")).unwrap(), config);
+    // A refused publish can create local lock state, but cannot change the work.
     assert_eq!(fs::read(target_file).unwrap(), bytes);
-    assert!(!writer_state.exists());
 }
 
 #[test]
