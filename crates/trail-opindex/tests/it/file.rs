@@ -28,7 +28,7 @@ fn the_index_saves_what_it_walked_and_does_not_walk_it_again() {
     let saved = read(&history);
     history.index();
 
-    assert!(saved.starts_with("trail-opindex 1\n"), "{saved}");
+    assert!(saved.starts_with("trail-opindex 2\n"), "{saved}");
     assert!(
         lines_about(&saved, &history.tip().to_string()) > 0,
         "{saved}"
@@ -64,6 +64,19 @@ fn a_ref_that_was_rewritten_rebuilds_the_index_from_the_refs() {
 }
 
 #[test]
+fn a_history_index_from_before_replacements_were_ignored_is_rebuilt() {
+    let history = History::new();
+    history.create();
+    fs::write(history.index_path(), "trail-opindex 1\n").unwrap();
+
+    history.index();
+
+    let index = read(&history);
+    assert!(index.starts_with("trail-opindex 2\n"), "{index}");
+    assert!(lines_about(&index, &history.tip().to_string()) > 0);
+}
+
+#[test]
 fn a_file_that_cannot_be_read_as_this_index_is_rebuilt() {
     let history = History::new();
     let task = history.create().entity();
@@ -74,7 +87,7 @@ fn a_file_that_cannot_be_read_as_this_index_is_rebuilt() {
         // A torn append, a flipped byte, a newer format, and another file.
         saved[..saved.len() - 20].to_owned(),
         saved.replacen("\nC ", "\nC 0", 1),
-        saved.replacen("trail-opindex 1", "trail-opindex 2", 1),
+        saved.replacen("trail-opindex 2", "trail-opindex 3", 1),
         "garbage".to_owned(),
     ];
 

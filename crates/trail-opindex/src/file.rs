@@ -6,7 +6,8 @@ use std::{fs, io, io::Write as _, path::PathBuf};
 use trail_id::OpId;
 use trail_object_id::ObjectId;
 
-const HEADER: &str = "trail-opindex 1\n";
+// A version 1 index may describe the local replacement view of these IDs.
+const HEADER: &str = "trail-opindex 2\n";
 
 pub(crate) enum Entry {
     Commit {

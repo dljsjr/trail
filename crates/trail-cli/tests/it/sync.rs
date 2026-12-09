@@ -613,6 +613,51 @@ fn a_replaced_store_tip_cannot_drop_a_change_when_trail_writes_and_pushes() {
 }
 
 #[test]
+fn a_replacement_cannot_change_what_a_warm_history_index_merges() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "Base");
+    local.ok(&["sync", "--push"]);
+    let [replacement, right] = std::array::from_fn(|_| {
+        let clone = Trail::default();
+        clone.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+        clone.ok(&["sync"]);
+        clone
+    });
+    for (clone, title) in [
+        (&local, "Left"),
+        (&replacement, "Replacement"),
+        (&right, "Right"),
+    ] {
+        clone.ok(&["task", "update", &task, "--title", title]);
+    }
+    let tip = local.git(&["rev-parse", "refs/trail/data"]);
+    let other = replacement.git(&["rev-parse", "refs/trail/data"]);
+    let index = fs::read_to_string(local.dir.join(".git/trail/opindex")).unwrap();
+    assert!(index.lines().any(|line| line == format!("T {tip}")));
+    local.git(&[
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        replacement.dir.to_str().unwrap(),
+        "refs/trail/data:refs/trail-remotes/replacement/data",
+    ]);
+    local.git(&["remote", "add", "right", right.dir.to_str().unwrap()]);
+    local.git(&["replace", &tip, &other]);
+
+    local.ok(&["sync", "right"]);
+
+    let task = local.json(&["task", "show", &task]);
+    let sides: Vec<_> = task["conflicts"][0]["sides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|side| side["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(sides, ["Left", "Right"]);
+}
+
+#[test]
 fn a_replaced_child_still_pushes_as_a_fast_forward() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
