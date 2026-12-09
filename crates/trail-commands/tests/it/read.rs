@@ -24,9 +24,17 @@ fn board_for_show() -> (GixFixture, Session<CloneConfig>) {
 }
 
 fn create_task(session: &mut Session<CloneConfig>, title: &str) -> trail_views::TaskView {
+    create_task_in(session, "APP", title)
+}
+
+fn create_task_in(
+    session: &mut Session<CloneConfig>,
+    project: &str,
+    title: &str,
+) -> trail_views::TaskView {
     session
         .task_create(
-            &"APP".parse().unwrap(),
+            &project.parse().unwrap(),
             None,
             trail_task::Draft {
                 title: title.parse().unwrap(),
@@ -145,11 +153,16 @@ fn show_still_takes_a_cache_hit_with_git_replacements() {
     assert_eq!(index.metadata().unwrap().ino(), before);
 }
 
-#[test]
-fn warm_show_keeps_the_current_rule_conflict() {
+fn board_with_an_open_rule_conflict() -> (
+    GixFixture,
+    Session<CloneConfig>,
+    trail_keys::TaskRef,
+    trail_id::EntityId,
+) {
     let (repo, mut session) = board_for_show();
     let target = create_task(&mut session, "Selected");
-    let peer = create_task(&mut session, "Open blocker");
+    session.project_create(project("OPS")).unwrap();
+    let peer = create_task_in(&mut session, "OPS", "Open blocker");
     create_task(&mut session, "Unrelated");
     let reference = target.key.parse().unwrap();
     session
@@ -189,11 +202,37 @@ fn warm_show_keeps_the_current_rule_conflict() {
     .confirm(&mut ())
     .unwrap();
     drop(guard);
+    (repo, session, reference, peer.id)
+}
+
+#[test]
+fn warm_show_keeps_the_current_rule_conflict() {
+    let (repo, session, reference, peer) = board_with_an_open_rule_conflict();
     let initial = session.task_show(&reference).unwrap();
     assert!(
-        matches!(&initial.rule_conflicts[..], [trail_views::RuleConflict::OpenBlocker { blocker, .. }] if blocker.id == peer.id)
+        matches!(&initial.rule_conflicts[..], [trail_views::RuleConflict::OpenBlocker { blocker, .. }] if blocker.id == peer)
     );
     assert_eq!(reopen(&repo).task_show(&reference).unwrap(), initial);
+}
+
+#[test]
+fn a_filtered_list_keeps_rule_facts_from_tasks_that_did_not_match() {
+    let (_repo, session, _, peer) = board_with_an_open_rule_conflict();
+    let expected = session
+        .task_show(&peer.to_string().parse().unwrap())
+        .unwrap();
+
+    let tasks = session
+        .task_list(trail_commands::TaskFilter {
+            project: Some(&"OPS".parse().unwrap()),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert!(
+        matches!(&expected.rule_conflicts[..], [trail_views::RuleConflict::OpenBlocker { blocker, .. }] if blocker.id == peer)
+    );
+    assert_eq!(tasks, [expected]);
 }
 
 #[test]

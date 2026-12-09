@@ -145,30 +145,36 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
 
     pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
         let mut keys = BTreeMap::new();
-        let mut projects: BTreeMap<&str, BTreeMap<EntityId, ()>> = BTreeMap::new();
+        self.for_each_key(|row, key| {
+            keys.insert(row.key_entry().id, key);
+        });
+        keys
+    }
+
+    pub fn for_each_key(&self, mut visit: impl FnMut(&'a R, String)) {
+        let mut projects: BTreeMap<&str, BTreeMap<EntityId, &R>> = BTreeMap::new();
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
         for row in self.tasks {
             let task = row.key_entry();
             projects
                 .entry(task.project_key.as_str())
                 .or_default()
-                .insert(task.id, ());
+                .insert(task.id, row);
             for key in task.legacy_keys {
                 legacy_owners.entry(key).or_default().push(task.id);
             }
         }
         for (project, group) in projects {
-            for (id, shortest, ()) in unique_prefixes(group) {
+            for (id, shortest, row) in unique_prefixes(group) {
                 let encoded = id.to_string();
                 let key = canonical_key(project, &encoded, shortest.len(), |key| {
                     legacy_owners
                         .get(key)
                         .is_none_or(|owners| owners.iter().all(|owner| *owner == id))
                 });
-                keys.insert(id, key);
+                visit(row, key);
             }
         }
-        keys
     }
 }
 

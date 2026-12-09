@@ -161,14 +161,11 @@ impl<C: IdentityConfig> Session<C> {
             .parent
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
-        let mut tasks = state.view(&self.schema)?.tasks;
-        tasks.retain(|task| {
-            filter
-                .project
-                .is_none_or(|key| state.project_key(task.project.id) == Some(key))
+        let mut tasks = state.task_views(&self.schema, |task, project| {
+            filter.project.is_none_or(|key| key == project)
                 && filter.status.is_none_or(|wanted| task.status == *wanted)
-                && parent.is_none_or(|id| task.parent.as_ref().is_some_and(|label| label.id == id))
-        });
+                && parent.is_none_or(|id| task.placement.parent == Some(id))
+        })?;
         if let Some(query) = filter.search {
             return query.select(tasks);
         }

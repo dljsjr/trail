@@ -19,10 +19,10 @@ pub struct Label {
 
 impl Label {
     /// `id` with the name that `names` has for it.
-    pub fn of(id: EntityId, names: &BTreeMap<EntityId, String>) -> Self {
+    pub fn of(id: EntityId, names: &BTreeMap<EntityId, impl AsRef<str>>) -> Self {
         Self {
             id,
-            name: names.get(&id).cloned(),
+            name: names.get(&id).map(|name| name.as_ref().to_owned()),
         }
     }
 

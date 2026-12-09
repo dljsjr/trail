@@ -125,7 +125,35 @@ impl State {
     }
 
     pub fn view(&self, schema: &Schema) -> Result<StoreView, Error> {
-        let keys = self.task_keys()?;
+        let projects = self
+            .projects()
+            .map(|read| ProjectView::from(&read.entity))
+            .collect();
+        let tasks = self.task_views(schema, |_, _| true)?;
+        Ok(StoreView { tasks, projects })
+    }
+
+    pub fn task_views(
+        &self,
+        schema: &Schema,
+        include: impl Fn(&Task, &ProjectKey) -> bool,
+    ) -> Result<Vec<TaskView>, Error> {
+        let rows = self.task_rows()?;
+        let mut named = Vec::with_capacity(rows.len());
+        DisplayKeys::new(&rows).for_each_key(|row, key| named.push((row, key)));
+        named.sort_unstable_by_key(|(row, _)| row.entry.id);
+        let selected: Vec<_> = named
+            .iter()
+            .filter(|(row, _)| include(&row.read.entity, row.entry.project_key))
+            .collect();
+        if selected.is_empty() {
+            return Ok(Vec::new());
+        }
+        let keys = named
+            .iter()
+            .map(|(row, key)| (row.entry.id, key.as_str()))
+            .collect();
+        let selected_ids: BTreeSet<_> = selected.iter().map(|(row, _)| row.entry.id).collect();
         let identities = self.identity_labels();
         let facts = |task| trail_rules::TaskFacts::of(schema, task);
         let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
@@ -133,24 +161,27 @@ impl State {
                 .map(|read| facts(&read.entity))
                 .ok_or(Error::Unnamed(id))
         })?;
-        let mut rule_conflicts = rule_conflict::labeled(violations, &keys)?;
-        let tasks = self
-            .tasks()
-            .map(|task| {
-                task_view(
+        let relevant = violations.into_iter().filter(|violation| {
+            rule_conflict::involves(violation, |id| selected_ids.contains(&id))
+        });
+        let mut rule_conflicts = rule_conflict::labeled(relevant, &keys)?;
+        selected
+            .into_iter()
+            .map(|(row, key)| {
+                let task = &row.read.entity;
+                task_view_with_key(
                     task,
-                    self.project_label(task.placement.project)?,
+                    key,
+                    Label {
+                        id: task.placement.project,
+                        name: Some(row.entry.project_key.to_string()),
+                    },
                     &keys,
                     &identities,
                     rule_conflicts.remove(&task.id).unwrap_or_default(),
                 )
             })
-            .collect::<Result<_, _>>()?;
-        let projects = self
-            .projects()
-            .map(|read| ProjectView::from(&read.entity))
-            .collect();
-        Ok(StoreView { tasks, projects })
+            .collect()
     }
 
     /// What each identity can be called, for reading and writing references.
@@ -191,10 +222,22 @@ pub(crate) fn task_view(
     identities: &BTreeMap<EntityId, String>,
     rule_conflicts: Vec<RuleConflict>,
 ) -> Result<TaskView, Error> {
+    let key = keys.get(&task.id).ok_or(Error::Unnamed(task.id))?;
+    task_view_with_key(task, key, project, keys, identities, rule_conflicts)
+}
+
+fn task_view_with_key(
+    task: &Task,
+    key: &str,
+    project: Label,
+    keys: &BTreeMap<EntityId, impl AsRef<str>>,
+    identities: &BTreeMap<EntityId, String>,
+    rule_conflicts: Vec<RuleConflict>,
+) -> Result<TaskView, Error> {
     let identity = |id| Label::of(id, identities);
     Ok(TaskView {
         id: task.id,
-        key: keys.get(&task.id).ok_or(Error::Unnamed(task.id))?.clone(),
+        key: key.to_owned(),
         project,
         kind: task.placement.kind.clone(),
         parent: task.placement.parent.map(|id| Label::of(id, keys)),
@@ -219,7 +262,10 @@ pub(crate) fn task_view(
 }
 
 /// The label of each of `ids`, in the order of what they show.
-fn labels_in_order(ids: &BTreeSet<EntityId>, names: &BTreeMap<EntityId, String>) -> Vec<Label> {
+fn labels_in_order(
+    ids: &BTreeSet<EntityId>,
+    names: &BTreeMap<EntityId, impl AsRef<str>>,
+) -> Vec<Label> {
     let mut labels: Vec<_> = ids.iter().map(|&id| Label::of(id, names)).collect();
     labels.sort_by_cached_key(Label::full);
     labels

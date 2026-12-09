@@ -40,14 +40,16 @@ impl RuleConflict {
     }
 
     fn tasks(&self) -> impl Iterator<Item = &RuleTask> {
-        let (pair, group) = match self {
-            Self::OpenSubtask { parent, subtask } => (Some([parent, subtask]), &[][..]),
-            Self::OpenBlocker { task, blocker } => (Some([task, blocker]), &[][..]),
-            Self::Cycle { tasks, .. } => (None, tasks.as_ref()),
+        let (first, second, group) = match self {
+            Self::OpenSubtask { parent, subtask } => (Some(parent), Some(subtask), &[][..]),
+            Self::OpenBlocker { task, blocker } => (
+                Some(task),
+                (task.id != blocker.id).then_some(blocker),
+                &[][..],
+            ),
+            Self::Cycle { tasks, .. } => (None, None, tasks.as_ref()),
         };
-        pair.into_iter()
-            .flat_map(|[a, b]| [Some(a), (a.id != b.id).then_some(b)].into_iter().flatten())
-            .chain(group)
+        [first, second].into_iter().flatten().chain(group)
     }
 
     fn sort_prefix(&self) -> (u8, Option<&RelationType>) {
@@ -86,12 +88,20 @@ impl Display for RuleConflict {
     }
 }
 
+pub(crate) fn involves(violation: &Violation, mut includes: impl FnMut(EntityId) -> bool) -> bool {
+    match violation {
+        Violation::OpenSubtask { parent, subtask } => includes(*parent) || includes(*subtask),
+        Violation::OpenBlocker { task, blocker } => includes(*task) || includes(*blocker),
+        Violation::Cycle { tasks, .. } => tasks.iter().copied().any(includes),
+    }
+}
+
 pub(crate) fn labeled(
-    violations: Vec<Violation>,
-    keys: &BTreeMap<EntityId, String>,
+    violations: impl IntoIterator<Item = Violation>,
+    keys: &BTreeMap<EntityId, impl AsRef<str>>,
 ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
     let label = |id| -> Result<RuleTask, Error> {
-        let key = keys.get(&id).ok_or(Error::Unnamed(id))?.clone();
+        let key = keys.get(&id).ok_or(Error::Unnamed(id))?.as_ref().to_owned();
         Ok(RuleTask { id, key })
     };
     let mut labeled = violations
