@@ -31,7 +31,6 @@ fn a_unique_legacy_key_wins_over_id_prefixes() {
         keys.resolve_task(&"TRAIL-1".parse().unwrap()),
         Ok(legacy_owner)
     );
-    assert_eq!(keys.resolve_mention("TRAIL-1"), Ok(legacy_owner));
 }
 
 #[test]
@@ -39,6 +38,7 @@ fn multiple_legacy_owners_and_prefixes_give_one_sorted_list_of_candidates() {
     let app = "APP".parse().unwrap();
     let other = "OTHER".parse().unwrap();
     let reference = "APP-abcd";
+    let parsed = reference.parse().unwrap();
     let legacy = &[reference.to_owned()];
     let sole_legacy = TaskKeyEntry {
         id: id("abcd2"),
@@ -58,14 +58,12 @@ fn multiple_legacy_owners_and_prefixes_give_one_sorted_list_of_candidates() {
 
     let tasks = [sole_legacy, prefix];
     assert_eq!(
-        DisplayKeys::new(&tasks).resolve_mention(reference),
+        DisplayKeys::new(&tasks).resolve_task(&parsed),
         Ok(sole_legacy.id)
     );
 
     let tasks = [second_legacy, sole_legacy, prefix];
-    let error = DisplayKeys::new(&tasks)
-        .resolve_mention(reference)
-        .unwrap_err();
+    let error = DisplayKeys::new(&tasks).resolve_task(&parsed).unwrap_err();
     assert_eq!(error.to_string(), "More than one task matches `APP-abcd`");
     assert_eq!(
         error,
@@ -98,7 +96,6 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
 
     assert_eq!(keys.display_keys()[&first], first_key);
     assert_eq!(keys.resolve_task(&first_key.parse().unwrap()), Ok(first));
-    assert_eq!(keys.resolve_mention(&first_key), Ok(first));
 }
 
 #[test]
@@ -131,26 +128,7 @@ fn a_legacy_owner_in_another_project_reserves_a_display_spelling() {
 }
 
 #[test]
-fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve_as_mentions() {
-    let app = "APP".parse().unwrap();
-    let invalid = [
-        "A-1", "1A-1", "app-1", "APP-", "APP-İ", "APP-i", "APP-u", "APP-12-3",
-    ];
-    for key in invalid {
-        let tasks = [TaskKeyEntry {
-            id: id("a"),
-            project_key: &app,
-            legacy_keys: &[key.to_owned()],
-        }];
-        assert_eq!(
-            DisplayKeys::new(&tasks).resolve_mention(key),
-            Err(ResolveError::NotFound(key.into()))
-        );
-    }
-}
-
-#[test]
-fn legacy_keys_follow_the_task_after_a_project_change_and_ignore_the_minimum() {
+fn legacy_keys_follow_the_task_after_a_project_change() {
     let app = "APP".parse().unwrap();
     let tasks = [TaskKeyEntry {
         id: id("ab12"),
@@ -163,32 +141,10 @@ fn legacy_keys_follow_the_task_after_a_project_change_and_ignore_the_minimum() {
         keys.resolve_task(&"OLD-1".parse().unwrap()),
         Ok(tasks[0].id)
     );
-    assert_eq!(keys.resolve_mention("OLD-1"), Ok(tasks[0].id));
     assert_eq!(
         keys.resolve_task(&"OLD-10".parse().unwrap()),
         Err(ResolveError::NotFound("OLD-10".into()))
     );
-}
-
-#[test]
-fn mentions_only_resolve_qualified_prefixes_at_the_configured_minimum() {
-    let app = "APP".parse().unwrap();
-    let tasks = [TaskKeyEntry {
-        id: id("ab12"),
-        project_key: &app,
-        legacy_keys: &[],
-    }];
-    let keys = DisplayKeys::new(&tasks);
-
-    assert_eq!(
-        keys.resolve_mention("APP-ab1"),
-        Err(ResolveError::NotFound("APP-ab1".into()))
-    );
-    assert_eq!(
-        keys.resolve_mention("ab12"),
-        Err(ResolveError::NotFound("ab12".into()))
-    );
-    assert_eq!(keys.resolve_mention("APP-ab12"), Ok(tasks[0].id));
 }
 
 #[test]

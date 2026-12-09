@@ -6,7 +6,7 @@ use std::{
 use trail_id::EntityId;
 
 use crate::prefix::{for_each_unique_prefix, unique_length};
-use crate::{MIN_KEY_LENGTH, ProjectKey, TaskRef};
+use crate::{ProjectKey, TaskRef};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolveError {
@@ -71,26 +71,7 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
 
     pub fn resolve_row(&self, reference: &TaskRef) -> Result<&'a R, ResolveError> {
         let (project, prefix) = reference.parts();
-        self.resolve_prefix(reference.as_str(), project, prefix, 1)
-    }
-
-    pub fn resolve_mention(&self, input: &str) -> Result<EntityId, ResolveError> {
-        let reference: TaskRef = input
-            .parse()
-            .map_err(|_| ResolveError::NotFound(input.to_owned()))?;
-        let (project, prefix) = reference.parts();
-        let project = project.ok_or_else(|| ResolveError::NotFound(input.to_owned()))?;
-        self.resolve_prefix(reference.as_str(), Some(project), prefix, MIN_KEY_LENGTH)
-            .map(|row| row.key_entry().id)
-    }
-
-    fn resolve_prefix(
-        &self,
-        reference: &str,
-        project: Option<&str>,
-        prefix: &str,
-        minimum: usize,
-    ) -> Result<&'a R, ResolveError> {
+        let reference = reference.as_str();
         let in_project =
             |task: TaskKeyEntry<'_>| project.is_none_or(|key| task.project_key.as_str() == key);
         let full_id = prefix.parse::<EntityId>().ok();
@@ -116,11 +97,7 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
             return Ok(row);
         }
 
-        let prefix_rows = if full_id.is_none() && prefix.len() >= minimum {
-            self.tasks
-        } else {
-            &[]
-        };
+        let prefix_rows = if full_id.is_none() { self.tasks } else { &[] };
         let mut matches = prefix_rows
             .iter()
             .filter_map(|row| {

@@ -68,9 +68,5 @@ fn every_display_key_is_unique_and_resolves_to_its_task(tc: TestCase) {
         let selected = display.resolve_row(&key.parse().unwrap()).unwrap();
         assert_eq!(selected.id, *task, "command input {key}");
         assert_eq!(display.key_for(selected), *key, "one row's canonical label");
-        // Bare ids appear in command input but not in mentions.
-        if key.contains('-') {
-            assert_eq!(display.resolve_mention(key), Ok(*task), "mention {key}");
-        }
     }
 }
