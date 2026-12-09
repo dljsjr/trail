@@ -10,9 +10,9 @@ mod structure;
 mod write;
 mod yaml;
 
-use trail_file_format::{Error, ParsedFile, parse_task};
 use trail_jcs::Value;
 use trail_schema::Schema;
+use trail_task_md::{Error, ParsedFile, parse_task};
 
 /// Reads a task file whose body wasn't in conflict.
 fn parse(text: &str) -> Result<ParsedFile, Error> {

@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use trail_entity::Task;
-use trail_file_format::ParsedFile;
 use trail_hand_edits::{CompareError, Written};
 use trail_id::EntityId;
 use trail_identity_labels::Identities;
@@ -11,6 +10,7 @@ use trail_payload::Assignment;
 use trail_recovery::Recover;
 use trail_schema::{Schema, TaskResolution, TaskStatus};
 use trail_store::NewOrigin;
+use trail_task_md::ParsedFile;
 use trail_views::{ConflictView, State, TaskView};
 
 use crate::{
@@ -24,7 +24,7 @@ pub enum FileRefusal {
     #[error("The file isn't UTF-8 text")]
     Encoding(#[from] std::str::Utf8Error),
     #[error(transparent)]
-    Format(#[from] trail_file_format::Error),
+    Format(#[from] trail_task_md::Error),
     #[error(transparent)]
     Edit(#[from] trail_hand_edits::EditRefusal),
     #[error("The task no longer exists")]
@@ -150,7 +150,7 @@ struct Markdown {
 impl Markdown {
     fn parse(&self, bytes: &[u8], schema: &Schema) -> Result<ParsedFile, FileRefusal> {
         let text = std::str::from_utf8(bytes)?;
-        Ok(trail_file_format::parse_task(
+        Ok(trail_task_md::parse_task(
             text,
             schema,
             self.body_in_conflict,
@@ -158,7 +158,7 @@ impl Markdown {
     }
 
     fn read_back(&self, task: EntityId, schema: &Schema) -> Result<ParsedFile, Error> {
-        trail_file_format::parse_task(&self.text, schema, self.body_in_conflict)
+        trail_task_md::parse_task(&self.text, schema, self.body_in_conflict)
             .map_err(|source| Error::ReadMarkdown { task, source })
     }
 }
@@ -266,12 +266,8 @@ mod tests {
     fn a_written_identity_that_does_not_resolve_is_a_bug_not_a_refusal() {
         let schema = Schema::format_1();
         let parse = |reporter| {
-            trail_file_format::parse_task(
-                &format!("---\nreporter: {reporter}\n---\n"),
-                &schema,
-                false,
-            )
-            .unwrap()
+            trail_task_md::parse_task(&format!("---\nreporter: {reporter}\n---\n"), &schema, false)
+                .unwrap()
         };
         let names = ComparisonNames {
             task_keys: Vec::new(),

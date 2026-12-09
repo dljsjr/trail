@@ -1,7 +1,7 @@
 //! Frontmatter and conflict-block sides read as YAML 1.2.
 
-use trail_file_format::{Error, ParsedFile};
 use trail_jcs::Value;
+use trail_task_md::{Error, ParsedFile};
 
 use crate::{field, parse, peers, string};
 

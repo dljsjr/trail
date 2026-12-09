@@ -1,6 +1,6 @@
-use trail_file_format::{ConflictBlock, Error, TaskFile};
 use trail_jcs::Value;
 use trail_payload::{FieldName, RelationType};
+use trail_task_md::{ConflictBlock, Error, TaskFile};
 
 fn field(name: &str) -> FieldName {
     name.parse().unwrap()
@@ -82,8 +82,8 @@ fn generated_rule_notes_cannot_change_the_values_or_conflict_blocks() {
     );
     let schema = trail_schema::Schema::format_1();
     assert_eq!(
-        trail_file_format::parse_task(&annotated, &schema, false).unwrap(),
-        trail_file_format::parse_task(&plain, &schema, false).unwrap(),
+        trail_task_md::parse_task(&annotated, &schema, false).unwrap(),
+        trail_task_md::parse_task(&plain, &schema, false).unwrap(),
     );
 }
 

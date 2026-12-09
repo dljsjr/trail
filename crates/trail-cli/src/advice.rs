@@ -41,10 +41,10 @@ fn draft_advice(reason: &FileRefusal) -> Option<String> {
         FileRefusal::Edit(EditRefusal::AmbiguousIdentity { candidates, .. }) => {
             Some(identity_candidate_hint(candidates))
         }
-        FileRefusal::Format(trail_file_format::Error::NoValue { list: true, .. }) => {
+        FileRefusal::Format(trail_task_md::Error::NoValue { list: true, .. }) => {
             Some("To remove these relations, delete the line or write `[]`.".to_owned())
         }
-        FileRefusal::Format(trail_file_format::Error::NoValue { list: false, .. }) => Some(
+        FileRefusal::Format(trail_task_md::Error::NoValue { list: false, .. }) => Some(
             "If you meant that text, quote it, such as `\"~\"`. To remove a field that can be left out, delete its line."
                 .to_owned(),
         ),

@@ -95,13 +95,13 @@ pub enum Error {
     WriteMarkdown {
         key: String,
         #[source]
-        source: trail_file_format::Error,
+        source: trail_task_md::Error,
     },
     #[error("Couldn't read Markdown that Trail wrote for task {task}")]
     ReadMarkdown {
         task: EntityId,
         #[source]
-        source: trail_file_format::Error,
+        source: trail_task_md::Error,
     },
     #[error("Couldn't read an identity label that Trail wrote for task {task}")]
     WrittenIdentity {

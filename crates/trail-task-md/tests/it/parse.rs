@@ -1,6 +1,6 @@
-use trail_file_format::ProjectReference;
 use trail_jcs::Value;
 use trail_schema::Schema;
+use trail_task_md::ProjectReference;
 
 use crate::{field, parse, peers, string};
 

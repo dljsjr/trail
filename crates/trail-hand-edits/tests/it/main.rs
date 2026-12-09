@@ -3,7 +3,6 @@
 
 mod blocks;
 
-use trail_file_format::{ParsedFile, parse_task};
 use trail_hand_edits::{CompareError, EditRefusal, Written};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
@@ -11,6 +10,7 @@ use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_payload::{Assignment, Relation};
 use trail_schema::Schema;
+use trail_task_md::{ParsedFile, parse_task};
 
 pub fn known(identities: Vec<IdentityNames<'_>>) -> Identities<'_> {
     Identities::new(identities)

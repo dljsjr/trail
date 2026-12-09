@@ -17,7 +17,7 @@ workspace = true
 thiserror.workspace = true
 trail-conflict-view = { path = "../trail-conflict-view" }
 trail-entity = { path = "../trail-entity" }
-trail-file-format = { path = "../trail-file-format" }
+trail-task-md = { path = "../trail-task-md" }
 trail-id = { path = "../trail-id" }
 trail-identity-labels = { path = "../trail-identity-labels" }
 trail-jcs = { path = "../trail-jcs" }

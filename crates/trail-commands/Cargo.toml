@@ -36,7 +36,7 @@ trail-legacy = { path = "../trail-legacy" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
-trail-file-format = { path = "../trail-file-format" }
+trail-task-md = { path = "../trail-task-md" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }
 trail-recovery = { path = "../trail-recovery" }

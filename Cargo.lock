@@ -1907,7 +1907,6 @@ dependencies = [
  "trail-commands",
  "trail-commands-git",
  "trail-editor",
- "trail-file-format",
  "trail-files",
  "trail-fsync",
  "trail-gc-guard",
@@ -1932,6 +1931,7 @@ dependencies = [
  "trail-schema",
  "trail-store",
  "trail-task",
+ "trail-task-md",
  "trail-testkit",
  "trail-transport",
 ]
@@ -1945,7 +1945,6 @@ dependencies = [
  "trail-backend-gix",
  "trail-config",
  "trail-entity",
- "trail-file-format",
  "trail-hand-edits",
  "trail-history",
  "trail-id",
@@ -1967,6 +1966,7 @@ dependencies = [
  "trail-schema",
  "trail-store",
  "trail-task",
+ "trail-task-md",
  "trail-testkit",
  "trail-views",
  "unicode-normalization",
@@ -2067,22 +2067,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-file-format"
-version = "0.0.0"
-dependencies = [
- "hegeltest",
- "thiserror",
- "trail-id",
- "trail-jcs",
- "trail-keys",
- "trail-name-grammar",
- "trail-op",
- "trail-payload",
- "trail-schema",
- "trail-yaml",
-]
-
-[[package]]
 name = "trail-files"
 version = "0.0.0"
 dependencies = [
@@ -2130,7 +2114,6 @@ name = "trail-hand-edits"
 version = "0.0.0"
 dependencies = [
  "thiserror",
- "trail-file-format",
  "trail-id",
  "trail-identity-labels",
  "trail-jcs",
@@ -2140,6 +2123,7 @@ dependencies = [
  "trail-payload",
  "trail-schema",
  "trail-task",
+ "trail-task-md",
 ]
 
 [[package]]
@@ -2522,6 +2506,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-task-md"
+version = "0.0.0"
+dependencies = [
+ "hegeltest",
+ "thiserror",
+ "trail-id",
+ "trail-jcs",
+ "trail-keys",
+ "trail-name-grammar",
+ "trail-op",
+ "trail-payload",
+ "trail-schema",
+ "trail-yaml",
+]
+
+[[package]]
 name = "trail-testkit"
 version = "0.0.0"
 dependencies = [
@@ -2560,7 +2560,6 @@ dependencies = [
  "trail-backend-gix",
  "trail-conflict-view",
  "trail-entity",
- "trail-file-format",
  "trail-id",
  "trail-identity-labels",
  "trail-jcs",
@@ -2579,6 +2578,7 @@ dependencies = [
  "trail-state-record",
  "trail-store",
  "trail-task",
+ "trail-task-md",
  "trail-testkit",
 ]
 

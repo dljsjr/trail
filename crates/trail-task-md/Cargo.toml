@@ -1,6 +1,6 @@
 [package]
-name = "trail-file-format"
-description = "Write and parse task Markdown."
+name = "trail-task-md"
+description = "Read and write Markdown for a Trail task."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

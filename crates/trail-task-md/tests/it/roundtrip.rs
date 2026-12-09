@@ -1,10 +1,10 @@
 use hegel::{Generator, Phase, PrintableGenerator, TestCase, generators as gs};
-use trail_file_format::{
-    BlockPart, BlockValue, ConflictBlock, Error, ParsedBlock, ParsedFile, TaskFile, ValueError,
-};
 use trail_jcs::{Number, Object, Value};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::Schema;
+use trail_task_md::{
+    BlockPart, BlockValue, ConflictBlock, Error, ParsedBlock, ParsedFile, TaskFile, ValueError,
+};
 
 use crate::{field as field_of, parse, peers as peers_of, string};
 
@@ -259,7 +259,7 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
     });
 
     let bytes = file.write().unwrap();
-    let read = trail_file_format::parse_task(&bytes, &Schema::format_1(), true).unwrap();
+    let read = trail_task_md::parse_task(&bytes, &Schema::format_1(), true).unwrap();
     assert_eq!(
         &read.blocks[0],
         &ParsedBlock {

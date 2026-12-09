@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use trail_file_format::{BlockPart, ParsedFile, TaskReference};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, Unresolved};
 use trail_jcs::Value;
@@ -8,6 +7,7 @@ use trail_keys::{DisplayKeys, ResolveError, TaskRef, label_or_id};
 use trail_op::EntityType;
 use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, fields};
+use trail_task_md::{BlockPart, ParsedFile, TaskReference};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EditRefusal {

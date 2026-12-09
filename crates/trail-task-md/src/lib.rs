@@ -1,4 +1,4 @@
-//! The Markdown format for a Trail task.
+//! Read and write Markdown for a Trail task.
 
 mod block;
 mod error;
