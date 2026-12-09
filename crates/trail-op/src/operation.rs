@@ -280,6 +280,9 @@ impl Operation {
         {
             return Err(Error::ImportRequiresCreate);
         }
+        if kind == OpKind::Resolve && !matches!(origin, Origin::Merge) {
+            return Err(Error::ResolveRequiresMerge);
+        }
         if !matches!(origin, Origin::Merge)
             && origin.author().is_none()
             && !(entity_type == EntityType::Identity && subject == Subject::Create)

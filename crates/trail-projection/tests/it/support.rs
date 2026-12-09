@@ -55,19 +55,18 @@ impl Op {
     }
 
     pub fn record(self) -> Record {
-        Operation::new(
-            EntityType::Task,
-            self.kind,
-            self.subject,
+        let origin = if self.kind == OpKind::Resolve {
+            Origin::Merge
+        } else {
             Origin::Command {
                 nonce: Nonce::generate().unwrap(),
                 author: Author::Identity(entity_id(1)),
-            },
-            self.data,
-        )
-        .expect("a test operation is valid")
-        .encode()
-        .unwrap()
+            }
+        };
+        Operation::new(EntityType::Task, self.kind, self.subject, origin, self.data)
+            .expect("a test operation is valid")
+            .encode()
+            .unwrap()
     }
 }
 

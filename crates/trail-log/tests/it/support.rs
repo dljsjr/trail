@@ -21,14 +21,19 @@ fn canonical(json: &str) -> CanonicalObject {
 
 /// A valid operation of a task by an author, with a fresh nonce.
 pub fn operation(kind: OpKind, entity: Option<EntityId>, lamport: u64, payload: &str) -> Operation {
+    let origin = if kind == OpKind::Resolve {
+        Origin::Merge
+    } else {
+        Origin::Command {
+            nonce: Nonce::generate().unwrap(),
+            author: Author::Identity(entity_id(1)),
+        }
+    };
     Operation::new(
         EntityType::Task,
         kind,
         entity.map_or(Subject::Create, Subject::Change),
-        Origin::Command {
-            nonce: Nonce::generate().unwrap(),
-            author: Author::Identity(entity_id(1)),
-        },
+        origin,
         OperationData {
             lamport: (lamport).try_into().unwrap(),
             resolves: Default::default(),

@@ -152,6 +152,31 @@ fn create_and_change_subjects_cannot_be_swapped() {
 }
 
 #[test]
+fn a_writer_cannot_construct_a_resolve_without_a_value() {
+    let operation = sample();
+    let entity = id(3).parse().unwrap();
+    let payload =
+        format!(r#"{{"parents":[],"targets":[{{"entity":"{entity}","part":"field:title"}}]}}"#);
+    let error = Operation::new(
+        EntityType::Task,
+        OpKind::Resolve,
+        Subject::Change(entity),
+        operation.origin().clone(),
+        OperationData {
+            payload: CanonicalObject::from_bytes(payload.as_bytes()).unwrap(),
+            ..data(&operation)
+        },
+    )
+    .unwrap_err();
+
+    assert_eq!(error, Error::ResolveRequiresMerge);
+    assert_eq!(
+        error.to_string(),
+        "Only a merge can close a conflict without setting a value"
+    );
+}
+
+#[test]
 fn counters_hold_only_positive_i_json_integers() {
     for value in [1, SpecInt::MAX] {
         assert_eq!(SpecInt::try_from(value).unwrap().get(), value);

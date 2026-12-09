@@ -16,6 +16,8 @@ pub enum Error {
     ChangeHasNoEntity(crate::OpKind),
     #[error("An import change must create a task or project")]
     ImportRequiresCreate,
+    #[error("Only a merge can close a conflict without setting a value")]
+    ResolveRequiresMerge,
     #[error("Key `{member}` in the change record isn't {expected}")]
     WrongForm {
         member: &'static str,

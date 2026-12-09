@@ -6,7 +6,7 @@ use trail_op::{
     Origin, Record, Source, Subject,
 };
 use trail_store::{NewOperation, NewOrigin, Store};
-use trail_testkit::append_records;
+use trail_testkit::{append_records, append_unchecked_record};
 
 use crate::{Trail, sync::bare_remote};
 
@@ -257,9 +257,8 @@ fn task_history_of_a_task_that_does_not_exist_fails() {
     );
 }
 
-/// A hand edit as Trail commits it, and the conflict and resolve that a
-/// merge appends, written into the data ref.
-fn hand_edit_and_merge(trail: &Trail, key: &str) {
+/// A hand edit and an open conflict, plus the setter that would close it.
+fn hand_edit_and_merge(trail: &Trail, key: &str) -> (OpId, Record) {
     let task = trail.json(&["task", "show", key]);
     let history = trail.json(&["task", "history", key]);
     let entity: EntityId = task["id"].as_str().unwrap().parse().unwrap();
@@ -326,13 +325,50 @@ fn hand_edit_and_merge(trail: &Trail, key: &str) {
         vec![conflict.id()],
         r#"{"field":"priority","value":"LOW"}"#,
     );
-    append_records(|| trail.backend(), &[edit, low, high, conflict, resolve]);
+    let id = conflict.id();
+    append_records(|| trail.backend(), &[edit, low, high, conflict]);
+    (id, resolve)
+}
+
+#[test]
+fn a_writer_resolve_without_a_value_is_damaged_data() {
+    for source in ["command", "manual_edit"] {
+        let (trail, key) = task();
+        let original = trail.json(&["task", "history", &key]);
+        let author = original[0]["author"]["id"].as_str().unwrap();
+        let (conflict, setter) = hand_edit_and_merge(&trail, &key);
+        let entity = setter.entity();
+        let line = format!(
+            r#"{{"author":"{author}","entity":"{entity}","lamport":4,"nonce":"00000000000000000000000000","op":"resolve","payload":{{"parents":[],"targets":[{{"entity":"{entity}","part":"field:priority"}}]}},"resolves":["{conflict}"],"source":"{source}","ts":1796000000000,"type":"task","v":1}}"#
+        );
+        append_unchecked_record(
+            || trail.backend(),
+            EntityType::Task,
+            entity,
+            line.as_bytes(),
+        );
+
+        let failed = trail.run(&["task", "history", &key]);
+
+        assert_eq!(failed.code, 1, "{source}: {}", failed.stderr);
+        assert!(failed.stdout.is_empty());
+        assert!(
+            failed.stderr.starts_with("Error: Trail data is damaged:")
+                && failed.stderr.contains(&entity.to_string())
+                && failed
+                    .stderr
+                    .contains("Only a merge can close a conflict without setting a value"),
+            "{}",
+            failed.stderr
+        );
+    }
 }
 
 #[test]
 fn task_history_marks_a_hand_edit_and_what_a_merge_appended() {
     let (trail, key) = task();
-    hand_edit_and_merge(&trail, &key);
+    let (_, resolve) = hand_edit_and_merge(&trail, &key);
+    append_records(|| trail.backend(), &[resolve]);
 
     let history = trail.json(&["task", "history", &key]);
     let text = trail.ok(&["task", "history", &key]);

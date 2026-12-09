@@ -8,7 +8,7 @@ use trail_conflict_detect::detect;
 use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Value, canonicalize};
-use trail_log::{ConflictValues, Log, ObservedConflict};
+use trail_log::{Log, ObservedConflict};
 use trail_nonce::Nonce;
 use trail_op::{EntityType, OpKind, Record, Source};
 use trail_payload::{Part, PartValue, Payload, Target};
@@ -53,25 +53,6 @@ pub fn history(tc: &TestCase, max_steps: usize) -> Vec<Step> {
     let length = tc.draw(gs::integers::<usize>().max_value(max_steps));
     tc.draw(gs::vecs(step()).min_size(length).max_size(length))
 }
-
-/// A history in which no writer closes a conflict without setting the part.
-pub fn setting_history(max_steps: usize) -> impl PrintableGenerator<Vec<Step>> {
-    history(max_steps).map(|steps| {
-        steps
-            .into_iter()
-            .map(|step| match step {
-                Step::Write { host, choice } if choice % 8 == CLOSES => Step::Write {
-                    host,
-                    choice: choice - CLOSES,
-                },
-                step => step,
-            })
-            .collect()
-    })
-}
-
-/// The kind of write that closes a conflict without a value.
-const CLOSES: u8 = 7;
 
 #[derive(Clone)]
 struct Commit {
@@ -216,27 +197,16 @@ impl Sim {
         new
     }
 
-    /// A write that names the open conflicts on the part it sets, or closes
-    /// those of one part without a value.
+    /// A write that names the open conflicts on the part it sets.
     fn write(&mut self, host: usize, choice: u8) {
-        let tip = self.tips[host];
-        let log = self.log(&self.commits[tip].ops);
-        let open = project(&log).open_conflicts;
         let (kind, chosen) = (choice % 8, choice / 16);
         let relation = format!("relation:related:{}", id(7));
         let part = match kind {
-            0..=2 => "field:status".to_owned(),
-            5 => relation,
-            3 => "field:estimate".to_owned(),
-            4 => "body".to_owned(),
-            6 => "field:severity".to_owned(),
-            _ => match open.first() {
-                Some(first) => match &first.values {
-                    ConflictValues::Field { name, .. } => format!("field:{name}"),
-                    ConflictValues::Body(_) => "body".to_owned(),
-                },
-                None => return,
-            },
+            3 => "field:estimate",
+            4 => "body",
+            5 => &relation,
+            6 => "field:severity",
+            _ => "field:status",
         };
         // A few values, so that writes often agree, or return a part to a
         // value that it held before.
@@ -246,11 +216,6 @@ impl Sim {
                 let kinds = [OpKind::AddRelation, OpKind::RemoveRelation];
                 let json = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(7));
                 (kinds[usize::from(chosen % 2)].clone(), json)
-            }
-            0..=2 => {
-                let value = text(&["todo", "doing", "done"]);
-                let json = format!(r#"{{"field":"status","value":"{value}"}}"#);
-                (OpKind::SetField, json)
             }
             3 => match chosen % 4 {
                 0 => (OpKind::UnsetField, r#"{"field":"estimate"}"#.to_owned()),
@@ -272,11 +237,9 @@ impl Sim {
                 )
             }
             _ => {
-                let json = format!(
-                    r#"{{"parents":[],"targets":[{{"entity":"{}","part":"{part}"}}]}}"#,
-                    self.entity
-                );
-                (OpKind::Resolve, json)
+                let value = text(&["todo", "doing", "done"]);
+                let json = format!(r#"{{"field":"status","value":"{value}"}}"#);
+                (OpKind::SetField, json)
             }
         };
         let target = Target {
@@ -378,6 +341,10 @@ impl Sim {
         project(&self.log(&self.commits[self.tips[0]].ops))
     }
 
+    pub fn parts(&self) -> BTreeSet<Part> {
+        set_parts(&self.log(&self.commits[self.tips[0]].ops))
+    }
+
     /// What the merge rule says of each part that some operation sets, worked
     /// out from the whole converged history.
     pub fn judged(&self) -> BTreeMap<Part, Judged> {
@@ -388,12 +355,7 @@ impl Sim {
             reachable: self.commits[tip].reaches.clone(),
         };
         let precedes = |a: &Record, b: &Record| order.precedes(a, b).unwrap();
-        let parts: BTreeSet<Part> = log
-            .entries()
-            .iter()
-            .filter_map(|entry| Some(entry.payload().assignment()?.part()))
-            .collect();
-        parts
+        set_parts(&log)
             .into_iter()
             .map(|part| {
                 let on: Vec<(&Record, PartValue)> = log
@@ -440,28 +402,6 @@ impl Sim {
             .collect()
     }
 
-    /// Whether a writer closed the observation of `heads` without setting
-    /// the part.
-    pub fn closed_by_a_writer(&self, heads: &BTreeSet<OpId>) -> bool {
-        let log = self.log(&self.commits[self.tips[0]].ops);
-        let observed: BTreeSet<OpId> = log
-            .entries()
-            .iter()
-            .filter(|entry| match entry.payload() {
-                Payload::Conflict(conflict) => {
-                    conflict.parents.iter().copied().collect::<BTreeSet<_>>() == *heads
-                }
-                _ => false,
-            })
-            .map(|entry| entry.record().id())
-            .collect();
-        log.entries().iter().any(|entry| {
-            let operation = entry.record().operation();
-            operation.origin().source() != Source::Merge
-                && operation.resolves().iter().any(|id| observed.contains(id))
-        })
-    }
-
     /// The value that the operation `of` gives `part`, as its canonical text.
     pub fn text_of(&self, of: OpId, part: &Part) -> Option<String> {
         let log = self.log(&self.commits[self.tips[0]].ops);
@@ -487,6 +427,13 @@ impl Sim {
             .filter(|open| open.targets(part))
             .collect()
     }
+}
+
+fn set_parts(log: &Log) -> BTreeSet<Part> {
+    log.entries()
+        .iter()
+        .filter_map(|entry| Some(entry.payload().assignment()?.part()))
+        .collect()
 }
 
 #[derive(Debug, Clone)]

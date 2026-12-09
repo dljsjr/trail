@@ -48,11 +48,15 @@ fn operation(tc: &TestCase) -> Operation {
     };
     let nonce: [u8; 16] = tc.draw(gs::arrays(gs::integers::<u8>()));
     let nonce = trail_base32::encode(&nonce).parse().unwrap();
-    let origin = tc.draw(gs::sampled_from(vec![
-        Origin::Command { nonce, author },
-        Origin::ManualEdit { nonce, author },
-        Origin::Merge,
-    ]));
+    let origin = if kind == OpKind::Resolve {
+        Origin::Merge
+    } else {
+        tc.draw(gs::sampled_from(vec![
+            Origin::Command { nonce, author },
+            Origin::ManualEdit { nonce, author },
+            Origin::Merge,
+        ]))
+    };
     let lamport = tc.draw(gs::integers::<u64>().min_value(1).max_value((1 << 53) - 1));
     let ts = tc.draw(gs::integers::<u64>().max_value(trail_op::Timestamp::MAX_MILLIS));
     let resolves = tc.draw(gs::btree_sets(op_id()).max_size(3));

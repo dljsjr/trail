@@ -7,12 +7,11 @@ use trail_id::OpId;
 use trail_log::ObservedConflict;
 use trail_payload::{Part, PartValue};
 
-use crate::sim::{Judged, Seen, Sim, Step, history, setting_history, syncs};
+use crate::sim::{Judged, Seen, Sim, Step, history, syncs};
 
-/// Once the clones hold the same commit, every part that the merge rule finds in
-/// conflict over the whole history has an open observation of its heads,
-/// unless a writer closed it, and every other part shows the merge rule's
-/// value with no conflict open on it.
+/// Once the clones hold the same commit, every conflicted part has an open
+/// observation of its heads. Every clean part shows the merge rule's value
+/// with no open conflict.
 fn check(sim: &Sim) {
     let projection = sim.converged();
     for (part, judged) in sim.judged() {
@@ -23,9 +22,6 @@ fn check(sim: &Sim) {
                 assert_eq!(open, [], "{part}");
             }
             Judged::Conflicted { heads, base } => {
-                if sim.closed_by_a_writer(&heads) {
-                    continue;
-                }
                 assert!(
                     open.iter().any(|open| base_of(open) == base
                         && open.parents.iter().copied().collect::<BTreeSet<_>>() == heads),
@@ -56,31 +52,13 @@ fn open_sides(sim: &Sim, part: &Part) -> BTreeSet<Option<String>> {
     sides
 }
 
-/// The sides of each part that the merge rule finds in conflict and that no
-/// writer closed. Which parts those are, their clean values, and the base of the
-/// observation of all heads follow from the writes alone, which `check`
-/// compares with every order.
-fn conflicted_sides(sim: &Sim) -> BTreeMap<Part, BTreeSet<Option<String>>> {
-    sim.judged()
-        .into_iter()
-        .filter(|(_, judged)| match judged {
-            Judged::Clean { .. } => false,
-            Judged::Conflicted { heads, .. } => !sim.closed_by_a_writer(heads),
-        })
-        .map(|(part, _)| {
-            let sides = open_sides(sim, &part);
-            (part, sides)
-        })
-        .collect()
-}
-
 /// What a clone shows of each part that some operation set, read from the
 /// converged log alone, with no rule applied to it: the value where no
 /// conflict is open, and otherwise the sides of the open conflicts.
 fn shown(sim: &Sim) -> BTreeMap<Part, Result<PartValue, BTreeSet<Option<String>>>> {
     let projection = sim.converged();
-    sim.judged()
-        .into_keys()
+    sim.parts()
+        .into_iter()
         .map(|part| {
             let shown = if sim.open_on(&part).is_empty() {
                 Ok(projection.value_for(&part))
@@ -107,10 +85,9 @@ fn sync_orders() -> impl PrintableGenerator<[Vec<Step>; 3]> {
     gs::arrays(gs::vecs(syncs()).max_size(9))
 }
 
-/// The same writes merged in any order show the same conflicted parts,
-/// sides, and values.
+/// Compare each order with the rule, and each displayed state with the others.
 #[hegel::test]
-fn the_same_writes_merged_in_any_order_give_the_same_conflicts(tc: TestCase) {
+fn the_same_writes_merged_in_any_order_show_the_same_state(tc: TestCase) {
     let shared = tc.draw(history(31));
     let orders = tc.draw(sync_orders());
     let nonce_seed = tc.draw(gs::integers::<u128>());
@@ -122,29 +99,6 @@ fn the_same_writes_merged_in_any_order_give_the_same_conflicts(tc: TestCase) {
         sim.run(&order);
         sim.converge();
         check(&sim);
-        conflicted_sides(&sim)
-    });
-
-    assert_eq!(second, first);
-    assert_eq!(third, first);
-}
-
-/// The clones show the same state in any order, as read from the logs alone
-/// with no merge rule applied to compare them. A writer's close without a
-/// value can leave an older observation open in one order only, so these
-/// histories have none.
-#[hegel::test]
-fn the_same_values_merged_in_any_order_show_the_same_state(tc: TestCase) {
-    let shared = tc.draw(setting_history(31));
-    let orders = tc.draw(sync_orders());
-    let nonce_seed = tc.draw(gs::integers::<u128>());
-    let mut written = Sim::new(nonce_seed);
-    written.run(&shared);
-
-    let [first, second, third] = orders.map(|order| {
-        let mut sim = written.clone();
-        sim.run(&order);
-        sim.converge();
         shown(&sim)
     });
 
@@ -155,6 +109,50 @@ fn the_same_values_merged_in_any_order_show_the_same_state(tc: TestCase) {
 const A: usize = 0;
 const B: usize = 1;
 const C: usize = 2;
+
+#[hegel::test]
+fn concurrent_body_edits_have_the_same_sides_across_sync_schedules(tc: TestCase) {
+    let mut written = Sim::new(tc.draw(gs::integers::<u128>()));
+    written.run(&[
+        Step::Write {
+            host: B,
+            choice: 172,
+        },
+        Step::Write {
+            host: A,
+            choice: 172,
+        },
+        Step::Write {
+            host: C,
+            choice: 84,
+        },
+        Step::Sync { host: C, hub: 0 },
+        Step::Sync { host: B, hub: 1 },
+        Step::Sync { host: A, hub: 1 },
+        Step::Sync { host: C, hub: 1 },
+    ]);
+
+    let [first, second, third] = [
+        Some(Step::Sync { host: A, hub: 0 }),
+        None,
+        Some(Step::Sync { host: B, hub: 0 }),
+    ]
+    .map(|first_sync| {
+        let mut sim = written.clone();
+        sim.run(first_sync.as_slice());
+        sim.converge();
+        shown(&sim)
+    });
+    assert_eq!(first, second);
+    assert_eq!(first, third);
+    assert_eq!(
+        first.get(&Part::Body),
+        Some(&Err(BTreeSet::from([
+            Some("\"a\"".into()),
+            Some("\"b\"".into())
+        ])))
+    );
+}
 
 /// Converges `sim` and checks that the status ends as `value` with no
 /// conflict open on it.

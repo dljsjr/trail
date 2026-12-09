@@ -79,14 +79,19 @@ fn operation(
     lamport: u64,
     payload: CanonicalObject,
 ) -> Record {
+    let origin = if kind == OpKind::Resolve {
+        Origin::Merge
+    } else {
+        Origin::Command {
+            nonce: Nonce::generate().unwrap(),
+            author: Author::Identity(id(0)),
+        }
+    };
     Operation::new(
         ty,
         kind,
         subject,
-        Origin::Command {
-            nonce: Nonce::generate().unwrap(),
-            author: Author::Identity(id(0)),
-        },
+        origin,
         OperationData {
             lamport: lamport.try_into().unwrap(),
             resolves: Default::default(),

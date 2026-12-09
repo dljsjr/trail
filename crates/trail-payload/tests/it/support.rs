@@ -20,14 +20,19 @@ pub fn operation(entity_type: EntityType, kind: OpKind, payload: &str) -> Operat
     } else {
         Subject::Change(id(1).parse().unwrap())
     };
+    let origin = if kind == OpKind::Resolve {
+        Origin::Merge
+    } else {
+        Origin::Command {
+            nonce: "00000000000000000000000000".parse().unwrap(),
+            author: Author::Identity(id(9).parse().unwrap()),
+        }
+    };
     Operation::new(
         entity_type,
         kind,
         subject,
-        Origin::Command {
-            nonce: "00000000000000000000000000".parse().unwrap(),
-            author: Author::Identity(id(9).parse().unwrap()),
-        },
+        origin,
         OperationData {
             lamport: trail_op::SpecInt::ONE,
             resolves: Default::default(),
