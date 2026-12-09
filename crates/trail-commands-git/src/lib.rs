@@ -27,7 +27,10 @@ pub enum Error {
     #[error("Git remote `{remote}` didn't accept the Trail changes")]
     PushRejected {
         remote: trail_layout::RemoteName,
-        report: trail_transport::PushReport,
+        kind: trail_transport::Rejection,
+        reason: String,
+        destination: Option<String>,
+        stderr: Vec<u8>,
     },
     #[error(transparent)]
     Backend(#[from] trail_backend_gix::Error),

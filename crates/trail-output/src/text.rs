@@ -10,7 +10,7 @@ use trail_views::{ConflictSides, ConflictView, FieldValue, Label, ProjectView, T
 use crate::{json, relations};
 
 pub fn synced(report: &SyncReport) -> String {
-    let from = remotes(&report.fetched);
+    let from = remotes(&report.first_fetched, &report.also_fetched);
     let brought = if report.joined {
         format!("Joined the Trail data on {from}.")
     } else if report.integrated == 0 {
@@ -30,14 +30,14 @@ pub fn synced(report: &SyncReport) -> String {
 }
 
 /// ``Git remote `a` ``, or ``Git remotes `a` and `b` ``.
-fn remotes(names: &[RemoteName]) -> String {
-    let quoted: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
-    match quoted.as_slice() {
-        [others @ .., last] if others.len() > 1 => {
-            format!("Git remotes {}, and {last}", others.join(", "))
+fn remotes(first: &RemoteName, rest: &[RemoteName]) -> String {
+    match rest {
+        [] => format!("Git remote `{first}`"),
+        [second] => format!("Git remotes `{first}` and `{second}`"),
+        [middle @ .., last] => {
+            let middle: String = middle.iter().map(|name| format!(", `{name}`")).collect();
+            format!("Git remotes `{first}`{middle}, and `{last}`")
         }
-        [first, second] => format!("Git remotes {first} and {second}"),
-        names => format!("Git remote {}", names.concat()),
     }
 }
 

@@ -101,7 +101,12 @@ fn repository(error: &trail_repository::Error) -> Option<Advice> {
 fn session_git(error: &trail_commands_git::Error) -> Option<Advice> {
     match error {
         trail_commands_git::Error::GitConfig(error) => git_config(error),
-        trail_commands_git::Error::PushRejected { remote, report } => push_rejected(remote, report),
+        trail_commands_git::Error::PushRejected {
+            remote,
+            kind,
+            destination,
+            ..
+        } => push_rejected(remote, kind, destination.as_deref()),
         trail_commands_git::Error::Transport(_) => None,
         trail_commands_git::Error::Backend(error) => backend(error),
         trail_commands_git::Error::Store(error) => store(error),
@@ -111,26 +116,19 @@ fn session_git(error: &trail_commands_git::Error) -> Option<Advice> {
 
 fn push_rejected(
     remote: &trail_layout::RemoteName,
-    report: &trail_transport::PushReport,
+    kind: &trail_transport::Rejection,
+    destination: Option<&str>,
 ) -> Option<Advice> {
-    use trail_transport::{PushStatus, Rejection};
+    use trail_transport::Rejection;
 
-    match &report.status {
-        PushStatus::Refused {
-            kind: Rejection::RemoteMoved,
-            destination: Some(_),
-            ..
-        } => hint(
+    match (kind, destination) {
+        (Rejection::RemoteMoved, Some(_)) => hint(
             "Trail fetches only from the remote's fetch URL. Bring the repository at that push URL up to date outside Trail, then retry `trail sync --push`.",
         ),
-        PushStatus::Refused {
-            kind: Rejection::RemoteMoved,
-            destination: None,
-            ..
-        } => hint(format!(
+        (Rejection::RemoteMoved, None) => hint(format!(
             "Git remote `{remote}` changed. Run `trail sync {remote} --push` to bring in its changes and share yours."
         )),
-        _ => None,
+        (Rejection::Other, _) => None,
     }
 }
 

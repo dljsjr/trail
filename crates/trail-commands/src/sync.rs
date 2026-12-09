@@ -12,13 +12,20 @@ use crate::{Error, IdentityConfig, Session, now};
 
 #[derive(Debug)]
 pub struct SyncReport {
-    /// The remotes whose changes were brought in, in order.
-    pub fetched: Vec<RemoteName>,
+    pub first_fetched: RemoteName,
+    pub also_fetched: Vec<RemoteName>,
     pub joined: bool,
     pub integrated: usize,
     /// The remote that the sync published to, if it was asked to publish.
     pub pushed_to: Option<RemoteName>,
     pub pushed: usize,
+}
+
+impl SyncReport {
+    /// The source remotes, in order.
+    pub fn fetched(&self) -> impl Iterator<Item = &RemoteName> {
+        std::iter::once(&self.first_fetched).chain(&self.also_fetched)
+    }
 }
 
 pub struct Integrated {
@@ -31,9 +38,9 @@ impl<C: IdentityConfig> Session<C> {
     /// Brings in each of `sources` in order, after comparing all of them and
     /// `destination` with this repository's data. `joined` marks an adoption
     /// that took place before this session opened.
-    pub fn integrate(
+    pub fn integrate<'source>(
         &mut self,
-        sources: &[SyncSource],
+        sources: impl Clone + Iterator<Item = &'source SyncSource>,
         destination: Option<&SyncSource>,
         index_path: PathBuf,
         joined: bool,
@@ -42,15 +49,23 @@ impl<C: IdentityConfig> Session<C> {
         let store = &self.store;
         let schema = &self.schema;
         let lock = store.lock(|message| diagnostics.progress(message))?;
-        for source in sources {
-            store.compare_config(&source.remote, source.tracking)?;
+        let mut permit = None;
+        for source in sources.clone() {
+            let allowed = store.compare_config(&source.remote, source.tracking)?;
+            if destination.is_some_and(|push| {
+                push.remote == source.remote && push.tracking == source.tracking
+            }) {
+                permit = Some((source.tracking, allowed));
+            }
         }
-        let permit = destination
-            .map(|destination| {
-                let permit = store.compare_config(&destination.remote, destination.tracking)?;
-                Ok::<_, Error>((destination.tracking, permit))
-            })
-            .transpose()?;
+        if permit.is_none()
+            && let Some(push) = destination
+        {
+            permit = Some((
+                push.tracking,
+                store.compare_config(&push.remote, push.tracking)?,
+            ));
+        }
         check_local_history(&store.snapshot()?, schema)?;
         let changed_refs = trail_integration::integrate(
             &lock,

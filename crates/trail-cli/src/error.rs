@@ -2,7 +2,7 @@ use std::{error::Error as StdError, io, iter};
 
 use trail_layout::DATA_REF;
 use trail_recovery::{Recover, Recovery};
-use trail_transport::{GitExit, PushStatus};
+use trail_transport::GitExit;
 
 use crate::advice::{Advice, advice, warning_advice};
 
@@ -61,22 +61,21 @@ impl Error {
 
     fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> Vec<String> {
         let mut causes = Vec::new();
-        if let Error::Git(trail_commands_git::Error::PushRejected { report, .. }) = self {
-            if let PushStatus::Refused {
-                reason,
-                destination,
-                ..
-            } = &report.status
-            {
-                if let Some(destination) = destination {
-                    causes.push(format!(
-                        "Couldn't push to this URL: {}",
-                        destination.escape_debug()
-                    ));
-                }
-                causes.push(format!("Git ref `{DATA_REF}`: {reason}"));
+        if let Error::Git(trail_commands_git::Error::PushRejected {
+            reason,
+            destination,
+            stderr,
+            ..
+        }) = self
+        {
+            if let Some(destination) = destination {
+                causes.push(format!(
+                    "Couldn't push to this URL: {}",
+                    destination.escape_debug()
+                ));
             }
-            causes.extend(git_lines(&report.stderr).filter(|line| line.starts_with("remote:")));
+            causes.push(format!("Git ref `{DATA_REF}`: {reason}"));
+            causes.extend(git_lines(stderr).filter(|line| line.starts_with("remote:")));
         }
         for diagnostic in errors
             .iter()

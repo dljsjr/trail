@@ -59,9 +59,9 @@ pub fn open_or_join<E>(
 /// Takes each of `sources` into the store of `lock`, in order, and returns how
 /// many ref movements that made. `author` is asked only when a merge needs a
 /// commit.
-pub fn integrate<E>(
+pub fn integrate<'source, E>(
     lock: &Locked<'_>,
-    sources: &[SyncSource],
+    sources: impl IntoIterator<Item = &'source SyncSource>,
     schema: &Schema,
     index_path: PathBuf,
     report: impl Fn(&SaveError) + Clone + 'static,

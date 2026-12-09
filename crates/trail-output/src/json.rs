@@ -41,7 +41,7 @@ pub struct Synced<'a> {
 
 pub fn synced(report: &SyncReport) -> Synced<'_> {
     Synced {
-        fetched: report.fetched.iter().map(RemoteName::as_str).collect(),
+        fetched: report.fetched().map(RemoteName::as_str).collect(),
         integrated: report.integrated,
         joined: report.joined,
         pushed: report.pushed,
