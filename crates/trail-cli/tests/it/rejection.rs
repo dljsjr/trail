@@ -142,10 +142,15 @@ fn a_whole_value_of_null_is_refused_with_how_to_say_what_was_meant() {
 
         assert_eq!(run.code, 1, "{line}: {}", run.stdout);
         let number = if key == "title" { 2 } else { 3 };
-        let expected = format!("Caused by: Field `{key}` on line {number} has no value");
-        assert!(run.stderr.contains(&expected), "{line}: {}", run.stderr);
-        assert!(run.stderr.contains(hint), "{line}: {}", run.stderr);
-        assert_eq!(fs::read_to_string(saved_draft(&run)).unwrap(), edited);
+        let path = saved_draft(&run);
+        assert_eq!(
+            run.stderr,
+            format!(
+                "Error: Couldn't finish editing task `{task}`\nCaused by: Field `{key}` on line {number} has no value\nHint: {hint}\nFind the draft at {}.\n",
+                path.display()
+            )
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), edited);
     }
 }
 

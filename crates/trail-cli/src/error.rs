@@ -52,11 +52,16 @@ impl Error {
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        let mut report = block(&self.to_string(), &causes, advice(self));
-        if let Self::Markdown(crate::md::Error::Draft { path, .. }) = self {
-            report.push_str(&format!("Hint: Find the draft at {}.\n", path.display()));
-        }
-        report
+        let (advice, continuation) = match self {
+            Self::Markdown(crate::md::Error::Draft(error)) => error.advice(),
+            _ => (advice(self), None),
+        };
+        let label = if advice == Some(Advice::Bug) {
+            "Internal error"
+        } else {
+            "Error"
+        };
+        labeled(label, &self.to_string(), &causes, advice, continuation)
     }
 
     fn git_details(&self, errors: &[&(dyn StdError + 'static)]) -> Vec<String> {
@@ -97,20 +102,16 @@ pub fn warning(headline: &str, warning: &(dyn StdError + 'static)) -> String {
     let causes: Vec<_> = iter::successors(warning.source(), |&cause| cause.source())
         .map(ToString::to_string)
         .collect();
-    labeled("Warning", headline, &causes, warning_advice(warning))
+    labeled("Warning", headline, &causes, warning_advice(warning), None)
 }
 
-/// The report of a failure. A bug is an internal error, as in jj.
-fn block(headline: &str, causes: &[String], advice: Option<Advice>) -> String {
-    let label = if advice == Some(Advice::Bug) {
-        "Internal error"
-    } else {
-        "Error"
-    };
-    labeled(label, headline, causes, advice)
-}
-
-fn labeled(label: &str, headline: &str, causes: &[String], advice: Option<Advice>) -> String {
+fn labeled(
+    label: &str,
+    headline: &str,
+    causes: &[String],
+    advice: Option<Advice>,
+    continuation: Option<String>,
+) -> String {
     let mut report = format!("{label}: {headline}\n");
     match causes {
         [] => {}
@@ -122,12 +123,19 @@ fn labeled(label: &str, headline: &str, causes: &[String], advice: Option<Advice
             }
         }
     }
-    if let Some(advice) = advice {
-        let hint = match advice {
+    let mut hint = advice
+        .map(|advice| match advice {
             Advice::Hint(hint) => hint,
             Advice::Bug => BUG.to_owned(),
-        };
-        report.push_str(&format!("Hint: {hint}\n"));
+        })
+        .into_iter()
+        .chain(continuation);
+    if let Some(first) = hint.next() {
+        report.push_str(&format!("Hint: {first}\n"));
+        for line in hint {
+            report.push_str(&line);
+            report.push('\n');
+        }
     }
     report
 }

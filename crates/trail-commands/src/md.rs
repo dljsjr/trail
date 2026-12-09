@@ -2,6 +2,7 @@ use trail_id::EntityId;
 use trail_identity_labels::Identities;
 use trail_keys::{DisplayKeys, TaskKeyEntry, TaskRef};
 use trail_md_edit::{CompareError, Written};
+use trail_op::EntityType;
 use trail_payload::Assignment;
 use trail_recovery::Recover;
 use trail_schema::{Schema, TaskResolution, TaskStatus};
@@ -25,6 +26,8 @@ pub enum FileRefusal {
     Edit(#[from] trail_md_edit::EditRefusal),
     #[error("The task no longer exists")]
     MissingTarget,
+    #[error("The draft refers to a {kind} that no longer exists", kind = .kind.as_str())]
+    StaleReference { kind: EntityType, target: EntityId },
 }
 
 pub struct MdDraft {
@@ -113,7 +116,15 @@ impl<C: IdentityConfig> Session<C> {
                 change: Change::Edit(read.into(), assignments),
                 message: "Edit task Markdown",
             };
-            writer.commit_task(txn, state, command, &author, origin, ts)?;
+            writer
+                .commit_task(txn, state, command, &author, origin, ts)
+                .map_err(|error| match error {
+                    Error::StagedLog {
+                        source: trail_schema::LogError::MissingReference { kind, target, .. },
+                        ..
+                    } => FileRefusal::StaleReference { kind, target }.into(),
+                    error => error,
+                })?;
             Ok(())
         })
     }

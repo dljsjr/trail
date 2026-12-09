@@ -15,7 +15,10 @@ use trail_keys::TaskRef;
 use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
 
-use crate::run::Output;
+use crate::{
+    advice::{Advice, command_advice, retained_draft},
+    run::Output,
+};
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
@@ -47,13 +50,8 @@ pub enum Error {
     Create(#[source] io::Error),
     #[error(transparent)]
     SelectEditor(#[from] trail_editor::SelectError),
-    #[error("Couldn't finish editing task `{task}`")]
-    Draft {
-        task: TaskRef,
-        path: PathBuf,
-        #[source]
-        source: DraftFailure,
-    },
+    #[error(transparent)]
+    Draft(DraftError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -65,22 +63,48 @@ pub struct ExportError {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum DraftFailure {
+#[error("Couldn't finish editing task `{task}`")]
+pub struct DraftError {
+    task: TaskRef,
+    #[source]
+    source: DraftFailure,
+    retained: Option<PathBuf>,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum DraftFailure {
     #[error(transparent)]
     Editor(#[from] trail_editor::Error),
-    #[error("Couldn't read the Markdown draft")]
-    Read(#[source] io::Error),
+    #[error("Couldn't read the Markdown draft: {path}")]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error(transparent)]
     Apply(Box<trail_commands::Error>),
+}
+
+impl DraftError {
+    fn apply_error(&self) -> Option<&trail_commands::Error> {
+        match &self.source {
+            DraftFailure::Apply(error) => Some(error),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn advice(&self) -> (Option<Advice>, Option<String>) {
+        (
+            self.apply_error().and_then(command_advice),
+            self.retained.as_deref().map(retained_draft),
+        )
+    }
 }
 
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::Draft {
-                source: DraftFailure::Apply(error),
-                ..
-            } => error.recovery(),
+            Self::Draft(error) => error.apply_error().and_then(Recover::recovery),
             _ => None,
         }
     }
@@ -130,14 +154,29 @@ fn edit(
     let editor = trail_editor::Editor::select(editor).map_err(Error::SelectEditor)?;
     let (mut temporary, path) = create_draft(draft.text()).map_err(Error::Create)?;
     temporary.disable_cleanup(true);
-    let result = (|| -> Result<(), DraftFailure> {
-        editor.run(directory, &path)?;
-        let edited = fs::read(&path).map_err(DraftFailure::Read)?;
-        session
-            .md_apply(draft, &edited)
-            .map_err(|error| DraftFailure::Apply(Box::new(error)))
-    })();
-    result.map_err(|source| Error::Draft { task, path, source })?;
+    let retained = |source| {
+        Error::Draft(DraftError {
+            task: task.clone(),
+            source,
+            retained: Some(path.clone()),
+        })
+    };
+    editor
+        .run(directory, &path)
+        .map_err(|source| retained(source.into()))?;
+    let edited = fs::read(&path).map_err(|source| {
+        Error::Draft(DraftError {
+            task: task.clone(),
+            source: DraftFailure::Read {
+                path: path.clone(),
+                source,
+            },
+            retained: None,
+        })
+    })?;
+    session
+        .md_apply(draft, &edited)
+        .map_err(|error| retained(DraftFailure::Apply(Box::new(error))))?;
     temporary.disable_cleanup(false);
     Ok(Output::Silent)
 }

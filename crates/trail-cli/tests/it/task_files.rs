@@ -34,7 +34,9 @@ pub(super) fn saved_draft(run: &Run) -> &Path {
         .stderr
         .lines()
         .find_map(|line| {
-            line.strip_prefix("Hint: Find the draft at ")?
+            line.strip_prefix("Hint: ")
+                .unwrap_or(line)
+                .strip_prefix("Find the draft at ")?
                 .strip_suffix('.')
         })
         .unwrap_or_else(|| panic!("No retained draft path in {}", run.stderr));

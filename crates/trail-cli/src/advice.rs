@@ -3,7 +3,7 @@
 //! names a command, a setting, or a path lives here, so that no lower crate
 //! names a command.
 
-use std::error::Error as StdError;
+use std::{error::Error as StdError, path::Path};
 
 use trail_commands::{FileRefusal, ImportError};
 use trail_git_config::PruneExpireWarning;
@@ -29,11 +29,23 @@ fn hint(text: impl Into<String>) -> Option<Advice> {
 
 /// The advice for a failure.
 pub fn advice(error: &Error) -> Option<Advice> {
-    match error.recovery() {
+    recovery(error.recovery()).or_else(|| suggestion(error))
+}
+
+pub(crate) fn command_advice(error: &trail_commands::Error) -> Option<Advice> {
+    recovery(error.recovery()).or_else(|| session(error))
+}
+
+fn recovery(recovery: Option<Recovery>) -> Option<Advice> {
+    match recovery {
         Some(Recovery::UpdateTrail) => hint(UPDATE_TRAIL),
         Some(Recovery::Bug) => Some(Advice::Bug),
-        None => suggestion(error),
+        None => None,
     }
+}
+
+pub(crate) fn retained_draft(path: &Path) -> String {
+    format!("Find the draft at {}.", path.display())
 }
 
 fn draft_advice(reason: &FileRefusal) -> Option<String> {
@@ -71,10 +83,6 @@ fn suggestion(error: &Error) -> Option<Advice> {
         Error::Format(_) | Error::Output(_) | Error::LegacySource(_) | Error::Skill(_) => None,
         Error::Git(error) => session_git(error),
         Error::Session(error) => session(error),
-        Error::Markdown(crate::md::Error::Draft {
-            source: crate::md::DraftFailure::Apply(error),
-            ..
-        }) => session(error),
         Error::Markdown(crate::md::Error::SelectEditor(
             trail_editor::SelectError::NotConfigured,
         )) => hint("Pass `--editor` or set `VISUAL` or `EDITOR`."),

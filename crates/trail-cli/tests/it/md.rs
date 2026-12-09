@@ -147,6 +147,70 @@ fn editing_the_body_keeps_a_priority_written_while_the_editor_is_open() {
 }
 
 #[test]
+fn a_reference_made_stale_while_editing_refuses_and_keeps_the_draft() {
+    let (trail, key) = task_board();
+    let rewind = data_tip(&trail);
+    let peer = trail.json(&["task", "create", "-p", "APP", "-t", "Peer"]);
+    let peer = peer["key"].as_str().unwrap();
+    let location = trail.fixture.root().join("opened draft path");
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        printf '%s' "$1" >"$DRAFT_LOCATION"
+        awk -v peer="$PEER" '/^---$/ && NR > 1 && !done { print "related:"; print "  - " peer; done = 1 } { print }' "$1" >"$1.new"
+        mv "$1.new" "$1"
+        git update-ref refs/trail/data "$REWIND"
+    "#,
+    );
+    command
+        .env("DRAFT_LOCATION", &location)
+        .env("PEER", peer)
+        .env("REWIND", &rewind);
+
+    let run = Run::of(command);
+    let draft_path = fs::read_to_string(location).unwrap();
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Couldn't finish editing task `{key}`\nCaused by: The draft refers to a task that no longer exists\nHint: Find the draft at {draft_path}.\n"
+        )
+    );
+    assert!(
+        fs::read_to_string(draft_path)
+            .unwrap()
+            .contains(&format!("related:\n  - {peer}\n"))
+    );
+    assert_eq!(data_tip(&trail), rewind);
+}
+
+#[test]
+fn an_editor_that_removes_the_draft_leaves_only_its_attempted_read_path() {
+    let (trail, key) = task_board();
+    let location = trail.fixture.root().join("opened draft path");
+    let mut command = editor(
+        &trail,
+        &key,
+        "printf '%s' \"$1\" >\"$DRAFT_LOCATION\"\nrm \"$1\"",
+    );
+    command.env("DRAFT_LOCATION", &location);
+
+    let run = Run::of(command);
+    let draft_path = fs::read_to_string(location).unwrap();
+    let io = fs::read(&draft_path).unwrap_err();
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Couldn't finish editing task `{key}`\nCaused by:\n1: Couldn't read the Markdown draft: {draft_path}\n2: {io}\n"
+        )
+    );
+}
+
+#[test]
 fn visual_supplies_a_quoted_executable_and_arguments_in_a_bare_repository() {
     let mut trail = Trail::default();
     trail.dir = trail.fixture.bare_repo("bare.git");
