@@ -20,49 +20,65 @@ pub(crate) struct Child {
     pub kind: Kind,
 }
 
-/// The objects that the logs read through it hold, so that a log written from
-/// the same records can name them instead of writing them again.
-#[derive(Default)]
-pub(crate) struct Reusable(BTreeMap<ChunkName, Vec<(ObjectId, Entry)>>);
+/// The parts an input log already holds, so a merge can keep their object IDs
+/// without writing them again.
+pub(crate) struct ReusableParts {
+    entries: Vec<Entry>,
+    by_name: BTreeMap<ChunkName, Vec<Part>>,
+}
 
-impl Reusable {
-    pub(crate) fn read(
-        &mut self,
-        backend: &Git,
-        entity: EntityId,
-        tree: ObjectId,
-    ) -> Result<StoredLog, Error> {
-        read_seeing(backend, entity, tree, &mut |id, entry| {
-            self.0
-                .entry(entry.name().clone())
-                .or_default()
-                .push((id, entry.clone()));
+struct Part {
+    id: ObjectId,
+    parents: Vec<usize>,
+    offset: usize,
+}
+
+impl ReusableParts {
+    pub(crate) fn find(&self, entry: &Entry) -> Option<ObjectId> {
+        self.by_name.get(entry.name())?.iter().find_map(|part| {
+            let mut siblings = self.entries.as_slice();
+            for &offset in &part.parents {
+                let Entry::Index { entries, .. } = siblings.get(offset)? else {
+                    return None;
+                };
+                siblings = entries;
+            }
+            (siblings.get(part.offset)? == entry).then_some(part.id)
         })
     }
+}
 
-    pub(crate) fn find(&self, entry: &Entry) -> Option<ObjectId> {
-        self.0
-            .get(entry.name())?
-            .iter()
-            .find_map(|(id, read)| (read == entry).then_some(*id))
-    }
+pub(crate) fn read_for_merge(
+    backend: &Git,
+    entity: EntityId,
+    tree: ObjectId,
+) -> Result<(StoredLog, ReusableParts), Error> {
+    let mut by_name = BTreeMap::<_, Vec<_>>::new();
+    let (log, entries) = read_seeing(backend, entity, tree, &mut |id, entry, parents, offset| {
+        by_name.entry(entry.name().clone()).or_default().push(Part {
+            id,
+            parents: parents.to_vec(),
+            offset,
+        });
+    })?;
+    Ok((log, ReusableParts { entries, by_name }))
 }
 
 pub(crate) fn read(backend: &Git, entity: EntityId, tree: ObjectId) -> Result<StoredLog, Error> {
-    read_seeing(backend, entity, tree, &mut |_, _| {})
+    read_seeing(backend, entity, tree, &mut |_, _, _, _| {}).map(|(log, _)| log)
 }
 
-/// Reads a log, and shows `seen` each object that holds a part of it.
+/// Reads a log and shows `seen` each part with its position in the input tree.
 fn read_seeing(
     backend: &Git,
     entity: EntityId,
     tree: ObjectId,
-    seen: &mut dyn FnMut(ObjectId, &Entry),
-) -> Result<StoredLog, Error> {
+    seen: &mut impl FnMut(ObjectId, &Entry, &[usize], usize),
+) -> Result<(StoredLog, Vec<Entry>), Error> {
     let mut read = || -> Result<_, Error> {
-        let entries = read_entries(backend, tree, seen)?;
+        let entries = read_entries(backend, tree, &mut Vec::new(), seen)?;
         let records = Log::read(&entries)?;
-        Ok(StoredLog { entity, records })
+        Ok((StoredLog { entity, records }, entries))
     };
     read().map_err(|source| log_error(entity, tree, source))
 }
@@ -155,22 +171,29 @@ fn records(backend: &Git, chunks: &[Child]) -> Result<Vec<Record>, Error> {
 fn read_entries(
     backend: &Git,
     tree: ObjectId,
-    seen: &mut dyn FnMut(ObjectId, &Entry),
+    parents: &mut Vec<usize>,
+    seen: &mut impl FnMut(ObjectId, &Entry, &[usize], usize),
 ) -> Result<Vec<Entry>, Error> {
     read_node(backend, tree)?
         .into_iter()
-        .map(|child| {
+        .enumerate()
+        .map(|(offset, child)| {
             let entry = match child.kind {
                 Kind::Chunk => Entry::Chunk {
                     name: child.name,
                     bytes: backend.blob(child.id)?,
                 },
-                Kind::Index => Entry::Index {
-                    name: child.name,
-                    entries: read_entries(backend, child.id, seen)?,
-                },
+                Kind::Index => {
+                    parents.push(offset);
+                    let entries = read_entries(backend, child.id, parents, seen)?;
+                    parents.pop();
+                    Entry::Index {
+                        name: child.name,
+                        entries,
+                    }
+                }
             };
-            seen(child.id, &entry);
+            seen(child.id, &entry, parents, offset);
             Ok(entry)
         })
         .collect()
@@ -272,8 +295,7 @@ mod tests {
                 }],
             )
             .unwrap();
-        let mut reusable = Reusable::default();
-        reusable.read(&backend, entity, tree).unwrap();
+        let (_, reusable) = read_for_merge(&backend, entity, tree).unwrap();
         let hex = blob.to_string();
         std::fs::remove_file(repo.path().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();
 

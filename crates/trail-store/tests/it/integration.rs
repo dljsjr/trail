@@ -246,9 +246,9 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
             .unwrap();
         txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new
     };
-    let (remote, _) = write(&store, Some(id), body("remote"));
+    let (remote, theirs) = write(&store, Some(id), body("remote"));
     reset(&backend, remote, base);
-    write(&store, Some(id), body("local"));
+    let (_, ours) = write(&store, Some(id), body("local"));
     let objects = fixture.git(&path, &["ls-tree", "-rt", DATA_REF]).stdout;
     let objects = std::str::from_utf8(&objects).unwrap();
     let timestamp = UNIX_EPOCH + Duration::from_secs(123);
@@ -282,6 +282,9 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
             object.display()
         );
     }
+    let log = store.snapshot().unwrap().log(TY, id).unwrap().unwrap();
+    assert!(log.records.iter().any(|record| record == &ours));
+    assert!(log.records.iter().any(|record| record == &theirs));
 }
 
 #[test]

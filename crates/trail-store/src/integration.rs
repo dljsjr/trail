@@ -205,12 +205,10 @@ fn union(
             edits.descend(path())?.graft([], change.new)?;
             continue;
         };
-        let mut reusable = stored_log::Reusable::default();
-        let mut ours = reusable
-            .read(backend, change.entity, old)?
-            .records
-            .into_vec();
-        let brought = reusable.read(backend, change.entity, change.new)?;
+        let (local, local_parts) = stored_log::read_for_merge(backend, change.entity, old)?;
+        let (brought, remote_parts) =
+            stored_log::read_for_merge(backend, change.entity, change.new)?;
+        let mut ours = local.records.into_vec();
         let our_ids: BTreeSet<_> = ours.iter().map(Record::id).collect();
         let their_ids: BTreeSet<_> = brought.records.iter().map(Record::id).collect();
         let their_additions: BTreeSet<_> = their_ids.difference(&our_ids).copied().collect();
@@ -250,25 +248,33 @@ fn union(
         let united = Log::build(ours)?;
         let target = edits.descend(path())?;
         target.replace();
-        stage(&reusable, target, united.entries())?;
+        stage([&local_parts, &remote_parts], target, united.into_entries())?;
     }
     Ok(edits)
 }
 
 fn stage(
-    reusable: &stored_log::Reusable,
+    reusable: [&stored_log::ReusableParts; 2],
     target: &mut TreeEdits,
-    entries: &[Entry],
+    entries: Vec<Entry>,
 ) -> Result<(), Error> {
     for entry in entries {
-        let name = entry.name().as_str().as_bytes();
-        match (entry, reusable.find(entry)) {
-            (Entry::Index { .. }, Some(id)) => target.graft([name], id)?,
-            (Entry::Chunk { .. }, Some(id)) => target.blob_ref(name, id),
-            (Entry::Index { entries, .. }, None) => {
-                stage(reusable, target.descend([name])?, entries)?
+        let id = reusable.iter().find_map(|parts| parts.find(&entry));
+        match (entry, id) {
+            (Entry::Index { name, .. }, Some(id)) => {
+                target.graft([name.as_str().as_bytes()], id)?
             }
-            (Entry::Chunk { bytes, .. }, None) => target.blob([name], bytes.clone())?,
+            (Entry::Chunk { name, .. }, Some(id)) => target.blob_ref(name.as_str().as_bytes(), id),
+            (Entry::Index { name, entries }, None) => {
+                stage(
+                    reusable,
+                    target.descend([name.as_str().as_bytes()])?,
+                    entries,
+                )?;
+            }
+            (Entry::Chunk { name, bytes }, None) => {
+                target.blob([name.as_str().as_bytes()], bytes)?
+            }
         }
     }
     Ok(())

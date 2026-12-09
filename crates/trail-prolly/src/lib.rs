@@ -117,6 +117,10 @@ impl Log {
         &self.entries
     }
 
+    pub fn into_entries(self) -> Vec<Entry> {
+        self.entries
+    }
+
     pub fn records(&self) -> &[Record] {
         &self.records
     }
