@@ -32,6 +32,8 @@ cargo nextest run -p trail-conflict-detect
 
 nextest does not run doctests, so tests never live in doc comments. Each crate has at most one integration-test binary, `tests/it/main.rs`, with the tests in modules beside it. Many tests build real Git and jj repositories with the `git` and `jj` commands, so both need to be on your `PATH`.
 
+For the concurrent write test, put a C compiler (`cc`) on your `PATH`. The test loads a library at process startup via `DYLD_INSERT_LIBRARIES` on macOS or `LD_PRELOAD` on Linux.
+
 The end-to-end acceptance scripts in `crates/trail-cli/tests/acceptance/` run inside the suite, from `trail-cli`'s integration tests.
 
 ## Checks before a commit

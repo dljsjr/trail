@@ -73,12 +73,12 @@ fn a_write_cannot_publish_on_a_tip_that_its_rules_did_not_check() {
     assert!(!prepared.exists(), "the test didn't advance the ref");
     assert_eq!(result.code, 1, "{}{}", result.stdout, result.stderr);
     assert_eq!(result.stdout, "");
-    assert!(
-        result
-            .stderr
-            .contains("Something else changed Git ref `refs/trail/data`"),
-        "{}",
-        result.stderr
+    assert_eq!(
+        result.stderr,
+        concat!(
+            "Error: Something else changed Git ref `refs/trail/data` while Trail was writing to it\n",
+            "Hint: Run the command again.\n"
+        )
     );
     assert_eq!(trail.git(&["rev-parse", DATA]), incoming);
 }

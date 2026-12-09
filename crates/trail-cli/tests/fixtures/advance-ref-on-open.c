@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// The write_pin test loads this library to advance a ref during a board read.
 
 #define _GNU_SOURCE
 #include <dlfcn.h>
