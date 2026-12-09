@@ -1,72 +1,69 @@
-//! An entity projection persisted separately from its authoritative log.
+//! The local task-show record, keyed to the history that supplied it.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
-use serde_json::value::RawValue;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use trail_cache_file::{Text, Warning};
+use trail_entity::{Placement, Task};
 use trail_id::{EntityId, OpId};
-use trail_jcs::{Value, canonical_text};
+use trail_jcs::Value;
 use trail_log::{ConflictValues, OpenConflict, Values};
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, Timestamp};
-use trail_payload::{FieldName, Placement, Relation, RelationType};
-use trail_projection::Projection;
+use trail_op::Timestamp;
+use trail_payload::{FieldName, RelationType};
+use trail_schema::{Schema, fields};
 
 const MAGIC: &[u8] = b"trail-state-record 1\n";
 
-pub fn read(
-    cache_dir: &Path,
-    entity: EntityId,
-    ty: EntityType,
-    log: ObjectId,
-) -> Option<Projection> {
-    let record: Image = trail_cache_file::read(&path(cache_dir, entity), MAGIC, log)?;
-    if record.entity.0 != entity || record.entity_type != ty.as_str() {
+pub fn read(cache_dir: &Path, id: EntityId, log: ObjectId, schema: &Schema) -> Option<Task> {
+    let image: Image = trail_cache_file::read(&path(cache_dir, id), MAGIC, log)?;
+    if image.entity.0 != id {
         return None;
     }
-    record.into_projection(ty)
+    image.into_task(schema)
 }
 
-pub fn write(cache_dir: &Path, log: ObjectId, projection: Projection) -> Result<(), Warning> {
-    let path = path(cache_dir, projection.entity);
-    trail_cache_file::write(&path, MAGIC, log, &Image::from(projection))
+pub fn write(cache_dir: &Path, log: ObjectId, task: &Task) -> Result<(), Warning> {
+    trail_cache_file::write(&path(cache_dir, task.id), MAGIC, log, &Image::from(task))
 }
 
 fn path(cache_dir: &Path, entity: EntityId) -> PathBuf {
     cache_dir.join("records").join(entity.to_string())
 }
 
+type Relations = BTreeMap<RelationType, BTreeSet<EntityId>>;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Image {
     entity: Text<EntityId>,
-    entity_type: String,
-    fields: BTreeMap<Text<FieldName>, Json>,
+    placement: Place,
+    title: String,
+    status: String,
+    priority: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "trail_jcs::present"
+    )]
+    resolution: Option<String>,
+    assignee: Text<EntityId>,
+    reporter: Text<EntityId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "trail_jcs::present"
+    )]
+    legacy_keys: Option<Vec<String>>,
     body: String,
-    relations: BTreeSet<(Text<RelationType>, Text<EntityId>)>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "trail_jcs::present"
-    )]
-    placement: Option<Place>,
+    #[serde(with = "relations")]
+    relations: Relations,
     conflicts: Vec<Conflict>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "trail_jcs::present"
-    )]
-    created_at: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "trail_jcs::present"
-    )]
-    updated_at: Option<u64>,
+    created_at: u64,
+    updated_at: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,16 +79,116 @@ struct Place {
     parent: Option<Text<EntityId>>,
 }
 
-struct Json(Value);
-
-impl Serialize for Json {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let text = canonical_text(&self.0).map_err(ser::Error::custom)?;
-        RawValue::from_string(text)
-            .map_err(ser::Error::custom)?
-            .serialize(serializer)
+impl From<&Task> for Image {
+    fn from(task: &Task) -> Self {
+        Self {
+            entity: Text(task.id),
+            placement: Place {
+                project: Text(task.placement.project),
+                kind: task.placement.kind.as_str().to_owned(),
+                parent: task.placement.parent.map(Text),
+            },
+            title: task.title.as_str().to_owned(),
+            status: task.status.as_str().to_owned(),
+            priority: task.priority.as_str().to_owned(),
+            resolution: task
+                .resolution
+                .as_ref()
+                .map(|value| value.as_str().to_owned()),
+            assignee: Text(task.assignee),
+            reporter: Text(task.reporter),
+            legacy_keys: task.legacy_keys.clone(),
+            body: task.body.clone(),
+            relations: task.relations.clone(),
+            conflicts: task.conflicts.iter().cloned().map(Conflict::from).collect(),
+            created_at: task.created_at.millis(),
+            updated_at: task.updated_at.millis(),
+        }
     }
 }
+
+impl Image {
+    fn into_task(self, schema: &Schema) -> Option<Task> {
+        if !fields::can_report_task(self.reporter.0)
+            || self
+                .relations
+                .keys()
+                .any(|relation| !schema.relation_types().contains(relation))
+        {
+            return None;
+        }
+        let resolution = match self.resolution.as_deref() {
+            Some(word) => Some(schema.stored_task_resolution(word)?.clone()),
+            None => None,
+        };
+        let legacy_keys = match self.legacy_keys {
+            Some(keys) => Some(fields::stored_string_order(keys)?),
+            None => None,
+        };
+        Some(Task {
+            id: self.entity.0,
+            placement: Placement {
+                project: self.placement.project.0,
+                kind: schema.stored_task_kind(&self.placement.kind)?.clone(),
+                parent: self.placement.parent.map(|id| id.0),
+            },
+            title: self.title.parse().ok()?,
+            status: schema.stored_task_status(&self.status)?.clone(),
+            priority: schema.stored_task_priority(&self.priority)?.clone(),
+            resolution,
+            assignee: self.assignee.0,
+            reporter: self.reporter.0,
+            legacy_keys,
+            body: self.body,
+            relations: self.relations,
+            conflicts: self
+                .conflicts
+                .into_iter()
+                .map(Conflict::into_open)
+                .collect(),
+            created_at: Timestamp::try_from(self.created_at).ok()?,
+            updated_at: Timestamp::try_from(self.updated_at).ok()?,
+        })
+    }
+}
+
+mod relations {
+    use super::*;
+
+    pub(super) fn serialize<S: Serializer>(
+        relations: &Relations,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(relations.iter().flat_map(|(relation, peers)| {
+            peers.iter().map(move |peer| (Text(relation), Text(peer)))
+        }))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Relations, D::Error> {
+        struct Rows;
+        impl<'de> de::Visitor<'de> for Rows {
+            type Value = Relations;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a list of relation and peer pairs")
+            }
+
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut rows: A) -> Result<Relations, A::Error> {
+                let mut relations = Relations::new();
+                while let Some((Text(relation), Text(peer))) = rows.next_element()? {
+                    relations.entry(relation).or_default().insert(peer);
+                }
+                Ok(relations)
+            }
+        }
+        deserializer.deserialize_seq(Rows)
+    }
+}
+
+#[derive(Serialize)]
+struct Json(Value);
 
 impl<'de> Deserialize<'de> for Json {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -99,70 +196,6 @@ impl<'de> Deserialize<'de> for Json {
             Value::Null => Err(de::Error::custom("A field without a value must be absent")),
             value => Ok(Self(value)),
         }
-    }
-}
-
-impl From<Projection> for Image {
-    fn from(projection: Projection) -> Self {
-        Self {
-            entity: Text(projection.entity),
-            entity_type: projection.entity_type.as_str().into(),
-            fields: projection
-                .fields
-                .into_iter()
-                .map(|(name, value)| (Text(name), Json(value)))
-                .collect(),
-            body: projection.body,
-            relations: projection
-                .relations
-                .into_iter()
-                .map(|relation| (Text(relation.relation), Text(relation.peer)))
-                .collect(),
-            placement: projection.placement.map(|place| Place {
-                project: Text(place.project),
-                kind: place.kind,
-                parent: place.parent.map(Text),
-            }),
-            conflicts: projection
-                .open_conflicts
-                .into_iter()
-                .map(Conflict::from)
-                .collect(),
-            created_at: projection.created_at.map(Timestamp::millis),
-            updated_at: projection.updated_at.map(Timestamp::millis),
-        }
-    }
-}
-
-impl Image {
-    fn into_projection(self, ty: EntityType) -> Option<Projection> {
-        Some(Projection {
-            entity: self.entity.0,
-            entity_type: ty,
-            fields: self
-                .fields
-                .into_iter()
-                .map(|(Text(name), Json(value))| (name, value))
-                .collect(),
-            body: self.body,
-            relations: self
-                .relations
-                .into_iter()
-                .map(|(Text(relation), Text(peer))| Relation { relation, peer })
-                .collect(),
-            placement: self.placement.map(|place| Placement {
-                project: place.project.0,
-                kind: place.kind,
-                parent: place.parent.map(|id| id.0),
-            }),
-            open_conflicts: self
-                .conflicts
-                .into_iter()
-                .map(Conflict::into_open)
-                .collect(),
-            created_at: self.created_at.map(Timestamp::try_from).transpose().ok()?,
-            updated_at: self.updated_at.map(Timestamp::try_from).transpose().ok()?,
-        })
     }
 }
 

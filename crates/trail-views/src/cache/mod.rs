@@ -9,7 +9,6 @@ use trail_keys::{DisplayKeys, TaskRef};
 use trail_list_index::Index;
 use trail_object_id::ObjectId;
 use trail_op::EntityType;
-use trail_projection::Projection;
 use trail_schema::Schema;
 use trail_store::{Head, Store};
 
@@ -73,8 +72,7 @@ pub fn show(
     if try_write_lookup_index(&state, schema, &cache_dir, tree, &warn)
         && let Some(log_id) = snapshot.log_id(EntityType::Task, id)
         && let Some(read) = state.task(id)
-        && let Err(warning) =
-            trail_state_record::write(&cache_dir, log_id, trail_projection::project(&read.log))
+        && let Err(warning) = trail_state_record::write(&cache_dir, log_id, &read.entity)
     {
         warn(&warning);
     }
@@ -110,8 +108,8 @@ fn cached_view(
         Ok(())
     };
     if let Err(warning) = saved.and_then(|()| {
-        if let Some((log, projection)) = candidate.record {
-            trail_state_record::write(dir, log, projection)?;
+        if let Some((log, task)) = candidate.record {
+            trail_state_record::write(dir, log, &task)?;
         }
         Ok(())
     }) {
@@ -122,7 +120,7 @@ fn cached_view(
 
 struct CachedTask {
     view: TaskView,
-    record: Option<(ObjectId, Projection)>,
+    record: Option<(ObjectId, Task)>,
 }
 
 fn prepare_cached_view(
@@ -145,12 +143,10 @@ fn prepare_cached_view(
         .log_location(EntityType::Task, id)?
         .ok_or(Error::MissingIndexedTask(id))?;
     let log_id = location.object_id();
-    let read = if let Some(read) = changed.remove(&id) {
-        read
+    let task = if let Some(read) = changed.remove(&id) {
+        read.entity
     } else {
-        if let Some(projection) = trail_state_record::read(dir, id, EntityType::Task, log_id)
-            && let Ok(task) = Task::from_projection(schema, projection)
-        {
+        if let Some(task) = trail_state_record::read(dir, id, log_id, schema) {
             return Ok(Some(CachedTask {
                 view: lookup.view(schema, &display, &task)?,
                 record: None,
@@ -159,9 +155,10 @@ fn prepare_cached_view(
         read_stored(schema, location.read()?, trail_entity::task, |kind, id| {
             index::contains(index, kind, id)
         })?
+        .entity
     };
     Ok(Some(CachedTask {
-        view: lookup.view(schema, &display, &read.entity)?,
-        record: Some((log_id, trail_projection::project(&read.log))),
+        view: lookup.view(schema, &display, &task)?,
+        record: Some((log_id, task)),
     }))
 }

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fmt};
 
 use trail_id::EntityId;
-use trail_jcs::{Value, canonical_text};
+use trail_jcs::{Value, canonical_string};
 use trail_keys::ProjectKey;
 use trail_one_line::{OneLine, Title};
 use trail_op::EntityType;
@@ -129,16 +129,26 @@ pub fn stored_strings(value: &Value) -> Option<Vec<&str>> {
     let Value::Array(values) = value else {
         return None;
     };
-    let sorted = sorted_strings(value)?;
-    if sorted.is_empty() {
-        return None;
+    stored_string_order(
+        values
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()?,
+    )
+}
+
+/// Keeps the strings if their canonical spellings are nonempty as a set and strictly ordered.
+pub fn stored_string_order<T: AsRef<str>>(strings: Vec<T>) -> Option<Vec<T>> {
+    let (first, rest) = strings.split_first()?;
+    let mut previous = canonical_string(first.as_ref());
+    for string in rest {
+        let key = canonical_string(string.as_ref());
+        if previous >= key {
+            return None;
+        }
+        previous = key;
     }
-    sorted
-        .iter()
-        .copied()
-        .map(Some)
-        .eq(values.iter().map(Value::as_str))
-        .then_some(sorted)
+    Some(strings)
 }
 
 pub fn sorted_strings(value: &Value) -> Option<Vec<&str>> {
@@ -148,8 +158,8 @@ pub fn sorted_strings(value: &Value) -> Option<Vec<&str>> {
     let mut sorted = BTreeMap::new();
     for value in values {
         let text = value.as_str()?;
-        let bytes = canonical_text(value).ok()?;
-        if sorted.insert(bytes, text).is_some() {
+        let key = canonical_string(text);
+        if sorted.insert(key, text).is_some() {
             return None;
         }
     }

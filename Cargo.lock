@@ -2452,15 +2452,15 @@ name = "trail-state-record"
 version = "0.0.0"
 dependencies = [
  "serde",
- "serde_json",
  "trail-cache-file",
+ "trail-entity",
  "trail-id",
  "trail-jcs",
  "trail-log",
  "trail-object-id",
  "trail-op",
  "trail-payload",
- "trail-projection",
+ "trail-schema",
 ]
 
 [[package]]
@@ -2547,8 +2547,10 @@ dependencies = [
 name = "trail-views"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "thiserror",
  "trail-backend-gix",
+ "trail-cache-file",
  "trail-conflict-view",
  "trail-entity",
  "trail-id",
@@ -2562,7 +2564,6 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-project",
- "trail-projection",
  "trail-recovery",
  "trail-rules",
  "trail-schema",

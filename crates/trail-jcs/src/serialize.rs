@@ -14,6 +14,13 @@ pub fn canonical_text(value: &Value) -> Result<String, Error> {
     Ok(out)
 }
 
+/// The canonical serialization of a string.
+pub fn canonical_string(text: &str) -> String {
+    let mut out = String::new();
+    write_string(&mut out, text);
+    out
+}
+
 /// The canonical bytes of `object`, without cloning it into a [`Value`].
 pub fn canonicalize_object(object: &Object) -> Result<Vec<u8>, Error> {
     let mut out = String::new();

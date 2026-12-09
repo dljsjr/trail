@@ -3,7 +3,6 @@ use std::os::unix::fs::MetadataExt;
 use trail_backend_gix::{Commit, Swap};
 use trail_keys::{DisplayKeys, TaskRef};
 use trail_payload::encode_set_field;
-use trail_projection::project as projection_of;
 use trail_views::{Error, TaskView, show};
 
 use super::*;
@@ -209,7 +208,7 @@ fn a_record_at_the_right_path_with_the_wrong_entity_is_a_miss() {
     let reference = id.to_string().parse().unwrap();
     let expected = show(&store, &schema, &reference, |_| {}).unwrap();
     let state = State::read(&store, &schema).unwrap();
-    let wrong = projection_of(&state.task(peer).unwrap().log);
+    let wrong = &state.task(peer).unwrap().entity;
     let log = store
         .snapshot()
         .unwrap()
@@ -232,20 +231,23 @@ fn a_record_with_a_refused_projection_is_rebuilt_from_its_log() {
     let reference = id.to_string().parse().unwrap();
     let expected = show(&store, &schema, &reference, |_| {}).unwrap();
     let state = State::read(&store, &schema).unwrap();
-    let original = projection_of(&state.task(id).unwrap().log);
-    let mut invalid = original.clone();
-    invalid.fields.remove(&trail_schema::fields::TITLE);
+    let original = &state.task(id).unwrap().entity;
     let log = store
         .snapshot()
         .unwrap()
         .log_id(EntityType::Task, id)
         .unwrap();
     let dir = repo.path().join("trail/cache");
-    trail_state_record::write(&dir, log, invalid).unwrap();
+    let path = dir.join("records").join(id.to_string());
+    let magic = b"trail-state-record 1\n";
+    let mut invalid: serde_json::Value = trail_cache_file::read(&path, magic, log).unwrap();
+    invalid.as_object_mut().unwrap().remove("title");
+    trail_cache_file::write(&path, magic, log, &invalid).unwrap();
+    assert!(trail_state_record::read(&dir, id, log, &schema).is_none());
 
     assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);
     assert_eq!(
-        trail_state_record::read(&dir, id, EntityType::Task, log),
+        trail_state_record::read(&dir, id, log, &schema).as_ref(),
         Some(original)
     );
 }

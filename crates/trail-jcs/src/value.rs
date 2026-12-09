@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use serde::de::{Deserialize, Deserializer, Error as _};
+use serde::{
+    Serialize, Serializer,
+    de::{Deserialize, Deserializer, Error as _},
+};
 
 use crate::{Error, SpecInt};
 
@@ -12,6 +15,19 @@ pub enum Value {
     String(String),
     Array(Vec<Value>),
     Object(Object),
+}
+
+impl Serialize for Value {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Null => serializer.serialize_unit(),
+            Self::Bool(value) => serializer.serialize_bool(*value),
+            Self::Number(value) => serializer.serialize_f64(value.as_f64()),
+            Self::String(text) => serializer.serialize_str(text),
+            Self::Array(items) => serializer.collect_seq(items),
+            Self::Object(object) => serializer.collect_map(object.iter()),
+        }
+    }
 }
 
 impl Value {

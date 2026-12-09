@@ -798,6 +798,11 @@ fn task_show_keeps_conflict_values_in_the_cache_without_merge_parents() {
             .windows(b"\"parents\"".len())
             .any(|window| window == b"\"parents\"")
     );
+    assert!(
+        !bytes
+            .windows(b"\"entity_type\"".len())
+            .any(|window| window == b"\"entity_type\"")
+    );
     assert_eq!(trail.json(&["task", "show", &task.key]), cold);
 }
 

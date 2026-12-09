@@ -309,6 +309,28 @@ fn membership_checks_authors_placement_and_historical_values_in_order() {
 }
 
 #[test]
+fn stored_string_sets_use_the_order_of_their_json_spellings() {
+    let json = |strings: &[&str]| {
+        Value::Array(
+            strings
+                .iter()
+                .map(|text| Value::String((*text).into()))
+                .collect(),
+        )
+    };
+    let in_order = json(&[" ", "\n"]);
+    let reversed = json(&["\n", " "]);
+    let repeated = json(&["a", "a"]);
+
+    assert_eq!(
+        trail_schema::fields::stored_strings(&in_order),
+        Some(vec![" ", "\n"])
+    );
+    assert_eq!(trail_schema::fields::stored_strings(&reversed), None);
+    assert_eq!(trail_schema::fields::stored_strings(&repeated), None);
+}
+
+#[test]
 fn a_stored_task_create_needs_an_assignee() {
     let reporter = id(0);
     let task = task_create(&format!(
