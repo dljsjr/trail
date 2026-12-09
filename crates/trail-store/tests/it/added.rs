@@ -50,7 +50,12 @@ fn commit(
     let mut txn = lock.txn().unwrap();
     let mut appended = Vec::new();
     for (entity, operations) in commands {
-        appended.extend_from_slice(txn.append(TASKS, entity, operations).unwrap());
+        appended.extend(
+            txn.append(TASKS, entity, operations)
+                .unwrap()
+                .records()
+                .cloned(),
+        );
     }
     (
         txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,

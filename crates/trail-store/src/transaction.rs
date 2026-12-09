@@ -1,6 +1,7 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fmt::Display,
+    iter,
 };
 
 use trail_backend_gix::{Commit, CommitMeta};
@@ -40,9 +41,39 @@ struct Prepared {
 }
 
 struct Pending {
-    existing: Option<ObjectId>,
-    tail: Option<Tail>,
-    records: Vec<Record>,
+    base: Base,
+    batch: Batch,
+}
+
+enum Base {
+    New,
+    Existing { tree: ObjectId, tail: Tail },
+}
+
+struct Batch {
+    first: Record,
+    rest: Vec<Record>,
+}
+
+/// A nonempty batch that staged successfully for one entity.
+#[derive(Debug)]
+pub struct Appended<'a> {
+    first: &'a Record,
+    rest: &'a [Record],
+}
+
+impl Appended<'_> {
+    pub fn entity(&self) -> EntityId {
+        self.first.entity()
+    }
+
+    pub fn first(&self) -> &Record {
+        self.first
+    }
+
+    pub fn records(&self) -> impl Iterator<Item = &Record> {
+        iter::once(self.first).chain(self.rest)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -161,7 +192,7 @@ impl<'a, 'store> Txn<'a, 'store> {
         ty: EntityType,
         entity: Option<EntityId>,
         ops: Vec<NewOperation>,
-    ) -> Result<&[Record], Error> {
+    ) -> Result<Appended<'_>, Error> {
         self.staging.append(ty, entity, ops)
     }
 
@@ -215,29 +246,90 @@ impl Staging<'_> {
         ty: EntityType,
         entity: Option<EntityId>,
         ops: Vec<NewOperation>,
-    ) -> Result<&[Record], Error> {
+    ) -> Result<Appended<'_>, Error> {
         let mut ops = ops.into_iter();
         let first = ops.next().ok_or(Error::EmptyAppend)?;
-        let staged = entity.and_then(|id| self.pending.get(&(ty, id)));
-        let (existing, tail) = match (entity, staged) {
-            (Some(id), None) => {
-                let tree = self
-                    .snapshot
-                    .log_id(ty, id)
-                    .ok_or(Error::MissingEntity(id))?;
-                (
-                    Some(tree),
-                    Some(stored_log::tail(self.snapshot.backend, id, tree)?),
-                )
+        let stage = |last| Batch::stage(ty, entity, last, first, ops);
+        let pending = match entity {
+            Some(id) => match self.pending.entry((ty, id)) {
+                Entry::Occupied(entry) => {
+                    let pending = entry.into_mut();
+                    let batch = stage(pending.batch.last().lamport())?;
+                    return Ok(pending.batch.extend(batch));
+                }
+                Entry::Vacant(entry) => {
+                    let tree = self
+                        .snapshot
+                        .log_id(ty, id)
+                        .ok_or(Error::MissingEntity(id))?;
+                    let tail = stored_log::tail(self.snapshot.backend, id, tree)?;
+                    let batch = stage(tail.last_lamport())?;
+                    entry.insert(Pending {
+                        base: Base::Existing { tree, tail },
+                        batch,
+                    })
+                }
+            },
+            None => {
+                let batch = stage(0)?;
+                let id = batch.first.entity();
+                if self.snapshot.contains(ty, id) {
+                    return Err(Error::EntityExists(id));
+                }
+                let Entry::Vacant(entry) = self.pending.entry((ty, id)) else {
+                    return Err(Error::EntityExists(id));
+                };
+                entry.insert(Pending {
+                    base: Base::New,
+                    batch,
+                })
             }
-            _ => (None, None),
         };
-        let mut last = staged
-            .and_then(|pending| pending.records.last())
-            .map_or_else(
-                || tail.as_ref().map_or(0, Tail::last_lamport),
-                Record::lamport,
-            );
+        Ok(pending.batch.appended())
+    }
+
+    fn prepare(self) -> Result<Prepared, Error> {
+        if self.pending.is_empty() {
+            return Err(Error::EmptyTransaction);
+        }
+        let mut edits = TreeEdits::new();
+        let mut appended = Vec::new();
+        for ((ty, entity), Pending { base, batch }) in self.pending {
+            let start = appended.len();
+            appended.push(batch.first);
+            appended.extend(batch.rest);
+            let records = &appended[start..];
+            let entity_path = entity_path(ty, entity);
+            let target = edits.descend(entity_path.each_ref().map(String::as_bytes))?;
+            let append = match base {
+                Base::New => trail_prolly::append(None, records)?,
+                Base::Existing { tree, tail } => {
+                    let append = trail_prolly::append(Some(tail), records)?;
+                    if let Some(graft) = &append.graft_root_under {
+                        target.graft(graft.iter().map(|name| name.as_str().as_bytes()), tree)?;
+                    }
+                    append
+                }
+            };
+            for chunk in append.chunks {
+                target.blob(
+                    chunk.path.iter().map(|name| name.as_str().as_bytes()),
+                    chunk.bytes,
+                )?;
+            }
+        }
+        Ok(Prepared { edits, appended })
+    }
+}
+
+impl Batch {
+    fn stage(
+        ty: EntityType,
+        entity: Option<EntityId>,
+        mut last: u64,
+        first: NewOperation,
+        rest: impl Iterator<Item = NewOperation>,
+    ) -> Result<Self, Error> {
         let mut stage = |target: Option<EntityId>, op: NewOperation| -> Result<Record, Error> {
             let lamport = SpecInt::try_from(last + 1)?;
             last = lamport.get();
@@ -261,51 +353,32 @@ impl Staging<'_> {
             Ok(operation.encode()?)
         };
         let first = stage(entity, first)?;
-        let id = first.entity();
-        let mut records = vec![first];
-        for op in ops {
-            records.push(stage(Some(id), op)?);
-        }
-        if entity.is_none()
-            && (self.pending.contains_key(&(ty, id)) || self.snapshot.log_id(ty, id).is_some())
-        {
-            return Err(Error::EntityExists(id));
-        }
-        let pending = self.pending.entry((ty, id)).or_insert_with(|| Pending {
-            existing,
-            tail,
-            records: Vec::new(),
-        });
-        let start = pending.records.len();
-        pending.records.extend(records);
-        Ok(&pending.records[start..])
+        let entity = first.entity();
+        let rest = rest
+            .map(|op| stage(Some(entity), op))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { first, rest })
     }
 
-    fn prepare(self) -> Result<Prepared, Error> {
-        if self.pending.is_empty() {
-            return Err(Error::EmptyTransaction);
+    fn last(&self) -> &Record {
+        self.rest.last().unwrap_or(&self.first)
+    }
+
+    fn appended(&self) -> Appended<'_> {
+        Appended {
+            first: &self.first,
+            rest: &self.rest,
         }
-        let mut edits = TreeEdits::new();
-        let mut appended = Vec::new();
-        for ((ty, entity), pending) in self.pending {
-            let append = trail_prolly::append(pending.tail, &pending.records)?;
-            let entity_path = entity_path(ty, entity);
-            let target = edits.descend(entity_path.each_ref().map(String::as_bytes))?;
-            if let Some(graft) = append.graft_root_under {
-                target.graft(
-                    graft.iter().map(|name| name.as_str().as_bytes()),
-                    pending.existing.ok_or(Error::MissingEntity(entity))?,
-                )?;
-            }
-            for chunk in append.chunks {
-                target.blob(
-                    chunk.path.iter().map(|name| name.as_str().as_bytes()),
-                    chunk.bytes,
-                )?;
-            }
-            appended.extend(pending.records);
+    }
+
+    fn extend(&mut self, batch: Self) -> Appended<'_> {
+        let start = self.rest.len();
+        self.rest.push(batch.first);
+        self.rest.extend(batch.rest);
+        Appended {
+            first: &self.rest[start],
+            rest: &self.rest[start + 1..],
         }
-        Ok(Prepared { edits, appended })
     }
 }
 

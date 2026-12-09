@@ -230,7 +230,7 @@ fn append(
         ts: 100_u64.try_into().unwrap(),
         resolves: Default::default(),
     };
-    txn.append(ty, entity, vec![operation]).unwrap()[0].entity()
+    txn.append(ty, entity, vec![operation]).unwrap().entity()
 }
 
 #[test]

@@ -49,7 +49,7 @@ fn append(
         ts: 1_u64.try_into().unwrap(),
         resolves: Default::default(),
     };
-    let entity = txn.append(ty, entity, vec![operation]).unwrap()[0].entity();
+    let entity = txn.append(ty, entity, vec![operation]).unwrap().entity();
     txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     entity
 }

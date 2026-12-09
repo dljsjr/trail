@@ -117,7 +117,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
             let (ops, deferred_body) =
                 task_history(session.schema(), project.id, author, task, row)?;
             let records = txn.append(EntityType::Task, None, ops)?;
-            let log = Log::new(EntityType::Task, records.iter().cloned())?;
+            let log = Log::new(EntityType::Task, records.records().cloned())?;
             if let Some(body) = deferred_body {
                 probe = Some((log.entity(), body));
             }

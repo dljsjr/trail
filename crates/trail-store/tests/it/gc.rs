@@ -58,7 +58,10 @@ fn survives_git_gc_prune_now(durability: &'static str) {
             })
             .unwrap();
         let mut txn = locked.txn().unwrap();
-        let task = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
+        let task = txn
+            .append(EntityType::Task, None, vec![create()])
+            .unwrap()
+            .entity();
         let commit = txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new;
 
         assert_eq!(

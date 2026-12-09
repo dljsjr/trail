@@ -37,19 +37,52 @@ fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
     let first = txn
         .append(EntityType::Task, None, vec![create(), change.clone()])
         .unwrap();
-    let entity = first[0].entity();
+    let entity = first.entity();
     assert_eq!(
-        first.iter().map(Record::lamport).collect::<Vec<_>>(),
-        [1, 2]
+        first
+            .records()
+            .map(|record| (record.entity(), record.lamport()))
+            .collect::<Vec<_>>(),
+        [(entity, 1), (entity, 2)]
     );
-    assert_eq!(first[1].entity(), entity);
     let next = txn
         .append(EntityType::Task, Some(entity), vec![change])
         .unwrap();
-    assert_eq!(next[0].lamport(), 3);
+    assert_eq!(next.first().lamport(), 3);
     assert_ne!(
-        txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity(),
+        txn.append(EntityType::Task, None, vec![create()])
+            .unwrap()
+            .entity(),
         entity
+    );
+}
+
+#[test]
+fn a_refused_batch_does_not_extend_the_staged_tail() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let mut locked = store.lock(|_| {}).unwrap();
+    let mut txn = locked.txn().unwrap();
+    let ty = EntityType::Task;
+    let entity = txn.append(ty, None, vec![create()]).unwrap().entity();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    let mut txn = locked.txn().unwrap();
+    let change = operation(OpKind::SetBody, br#"{"body":"append"}"#);
+
+    assert!(matches!(
+        txn.append(ty, Some(entity), vec![change.clone(), create()]),
+        Err(Error::CreateOnExistingItem(id)) if id == entity
+    ));
+    for lamport in [2, 3] {
+        let appended = txn.append(ty, Some(entity), vec![change.clone()]).unwrap();
+        assert_eq!(appended.entity(), entity);
+        assert_eq!(appended.first().lamport(), lamport);
+    }
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    let log = store.snapshot().unwrap().log(ty, entity).unwrap().unwrap();
+    assert_eq!(
+        log.records.iter().map(Record::lamport).collect::<Vec<_>>(),
+        [1, 2, 3]
     );
 }
 
@@ -105,8 +138,16 @@ fn append(backend: Git) {
     let before = store.snapshot().unwrap();
     let mut observed = Observer(Vec::new());
     let mut txn = locked.txn().unwrap();
-    let first = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].clone();
-    let second = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].clone();
+    let first = txn
+        .append(EntityType::Task, None, vec![create()])
+        .unwrap()
+        .first()
+        .clone();
+    let second = txn
+        .append(EntityType::Task, None, vec![create()])
+        .unwrap()
+        .first()
+        .clone();
     let first_commit = txn.commit(&META).unwrap().confirm(&mut observed).unwrap();
     assert_eq!(store.tip().unwrap(), first_commit.new);
     assert!(before.logs(EntityType::Task).unwrap().is_empty());
@@ -123,7 +164,9 @@ fn append(backend: Git) {
             ],
         )
         .unwrap()
-        .to_vec();
+        .records()
+        .cloned()
+        .collect::<Vec<_>>();
     assert_eq!(
         updates.iter().map(Record::lamport).collect::<Vec<_>>(),
         [2, 3]
@@ -177,14 +220,17 @@ fn grows_an_index(backend: Git) {
     let mut txn = locked.txn().unwrap();
     let mut ops = vec![create()];
     ops.extend(vec![update.clone(); 30]);
-    let mut expected = txn.append(EntityType::Task, None, ops).unwrap().to_vec();
-    let entity = expected[0].entity();
+    let created = txn.append(EntityType::Task, None, ops).unwrap();
+    let entity = created.entity();
+    let mut expected = created.records().cloned().collect::<Vec<_>>();
     txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
 
     let mut txn = locked.txn().unwrap();
-    expected.extend_from_slice(
+    expected.extend(
         txn.append(EntityType::Task, Some(entity), vec![update; 101])
-            .unwrap(),
+            .unwrap()
+            .records()
+            .cloned(),
     );
     txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     let snap = store.snapshot().unwrap();

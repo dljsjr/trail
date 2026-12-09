@@ -140,7 +140,10 @@ fn the_delta_lists_only_added_and_changed_locations() {
     let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
     let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
-    let edited = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
+    let edited = txn
+        .append(EntityType::Task, None, vec![create()])
+        .unwrap()
+        .entity();
     txn.append(EntityType::Task, None, vec![create()]).unwrap();
     txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     let before = store.head().unwrap().tree();
@@ -148,7 +151,10 @@ fn the_delta_lists_only_added_and_changed_locations() {
     let update = operation(OpKind::SetBody, br#"{"body":"Changed"}"#);
     txn.append(EntityType::Task, Some(edited), vec![update])
         .unwrap();
-    let added = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
+    let added = txn
+        .append(EntityType::Task, None, vec![create()])
+        .unwrap()
+        .entity();
     txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
 
     let head = store.head().unwrap();

@@ -65,7 +65,8 @@ fn run_writer() -> bool {
         let change = operation(OpKind::SetBody, br#"{"body":"Written by a contender"}"#);
         let id = txn
             .append(EntityType::Task, Some(entity), vec![change])
-            .unwrap()[0]
+            .unwrap()
+            .first()
             .id();
         txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
         acknowledged.push_str(&id.to_string());
@@ -81,7 +82,10 @@ fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
     let entity = {
         let mut locked = store.lock(|_| unreachable!()).unwrap();
         let mut txn = locked.txn().unwrap();
-        let entity = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
+        let entity = txn
+            .append(EntityType::Task, None, vec![create()])
+            .unwrap()
+            .entity();
         txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
         entity
     };

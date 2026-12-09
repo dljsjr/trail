@@ -714,7 +714,7 @@ fn initialized(backend: Git) -> Store {
 fn write(store: &Store, entity: Option<EntityId>, op: NewOperation) -> (ObjectId, Record) {
     let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
-    let record = txn.append(TY, entity, vec![op]).unwrap()[0].clone();
+    let record = txn.append(TY, entity, vec![op]).unwrap().first().clone();
     (
         txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,
         record,

@@ -154,7 +154,7 @@ fn create_tasks(store: &Store, tasks: usize) -> Result<Vec<EntityId>> {
                 r#"{{"fields":{{"title":"Task {number}"}},"placement":{{"kind":"TASK","project":"{AUTHOR}"}}}}"#
             );
             let create = operation(OpKind::Create, CanonicalObject::from_bytes(create.as_bytes())?)?;
-            Ok(txn.append(TASKS, None, vec![create])?[0].entity())
+            Ok(txn.append(TASKS, None, vec![create])?.entity())
         })
         .collect::<Result<_>>()?;
     txn.commit(&META)?.confirm(&mut ())?;

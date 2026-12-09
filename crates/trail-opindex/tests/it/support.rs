@@ -72,7 +72,12 @@ impl History {
     ) -> Vec<Record> {
         let mut lock = self.store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
-        let records = txn.append(TASKS, task, changes.to_vec()).unwrap().to_vec();
+        let records = txn
+            .append(TASKS, task, changes.to_vec())
+            .unwrap()
+            .records()
+            .cloned()
+            .collect();
         txn.commit(&META).unwrap().confirm(observer).unwrap();
         records
     }

@@ -3,10 +3,10 @@ use std::{collections::BTreeMap, fmt::Display};
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_log::{Log, OpenConflict};
-use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
+use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, LogError, Schema, UNASSIGNED};
-use trail_store::{Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
+use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
@@ -101,16 +101,13 @@ fn validate(
     schema: &Schema,
     ty: EntityType,
     previous: Option<&Log>,
-    staged: &[Record],
+    staged: Appended<'_>,
 ) -> Result<CheckedLog, Error> {
-    let entity = staged
-        .first()
-        .ok_or(trail_store::Error::EmptyAppend)?
-        .entity();
+    let entity = staged.entity();
     let old = previous
         .into_iter()
         .flat_map(|log| log.entries().iter().map(|entry| entry.record()));
-    OrderedRecords::new(old.chain(staged).cloned())
+    OrderedRecords::new(old.chain(staged.records()).cloned())
         .map_err(LogError::from)
         .and_then(|records| schema.read_log(ty, entity, records))
         .map_err(|source| Error::StagedLog { entity, source })

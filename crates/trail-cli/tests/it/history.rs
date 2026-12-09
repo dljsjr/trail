@@ -62,7 +62,6 @@ fn append_import_with(
         )
         .unwrap()
         .first()
-        .unwrap()
         .clone();
     txn.commit(&trail_backend_gix::CommitMeta {
         name: "Test User",

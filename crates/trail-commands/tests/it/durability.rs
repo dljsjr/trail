@@ -229,7 +229,7 @@ fn a_missing_entity_stops_the_read() {
                 resolves: Default::default(),
             }],
         )
-        .unwrap()[0]
+        .unwrap()
         .entity();
     txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     drop(lock);

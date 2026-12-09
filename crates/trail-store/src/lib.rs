@@ -19,7 +19,9 @@ mod tree_edits;
 pub use added::{HistoryCommit, HistoryReader, HistoryTree};
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use snapshot::{Head, LogChange, LogLocation, Snapshot, StoredLog};
-pub use transaction::{Locked, NewOperation, NewOrigin, Published, Receipt, Staging, Txn};
+pub use transaction::{
+    Appended, Locked, NewOperation, NewOrigin, Published, Receipt, Staging, Txn,
+};
 
 pub struct Store {
     backend: Git,
