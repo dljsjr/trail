@@ -75,7 +75,8 @@ fn header(object: &Object) -> Result<(Revision, EntityType, OpKind), Error> {
         });
     }
     let name = header_string(object, "type")?;
-    if !TypeName::is_valid(name) {
+    let entity_type = EntityType::from_name(name);
+    if entity_type.is_none() && !TypeName::is_valid(name) {
         return Err(Error::WrongForm {
             member: "type",
             expected: "a type name",
@@ -83,7 +84,7 @@ fn header(object: &Object) -> Result<(Revision, EntityType, OpKind), Error> {
     }
     let op = header_string(object, "op")?;
     let revision = Revision::from_number(version).ok_or(NewerData)?;
-    let entity_type = EntityType::from_name(name).ok_or(NewerData)?;
+    let entity_type = entity_type.ok_or(NewerData)?;
     let kind = OpKind::from_name(op).ok_or(NewerData)?;
     Ok((revision, entity_type, kind))
 }

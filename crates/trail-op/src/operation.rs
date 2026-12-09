@@ -239,10 +239,12 @@ pub struct OperationData<R = BTreeSet<OpId>> {
     pub payload: CanonicalObject,
 }
 
+/// Strictly ascending conflict IDs, so each occurs at most once.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ResolvedIds(Vec<OpId>);
 
 impl ResolvedIds {
+    /// A present wire member also has at least one ID.
     pub(crate) fn present(ids: Vec<OpId>) -> Option<Self> {
         (!ids.is_empty() && ids.windows(2).all(|pair| pair[0] < pair[1])).then_some(Self(ids))
     }

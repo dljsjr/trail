@@ -92,10 +92,13 @@ pub fn entity_path(entity_type: EntityType, id: EntityId) -> EntityPath {
 
 pub fn type_directory(name: &[u8]) -> Result<EntityType, Error> {
     let name = String::from_utf8_lossy(name);
-    if !TypeName::is_valid(&name) {
-        return Err(Error::TypeDirectory(name.into_owned()));
+    if let Some(entity_type) = EntityType::from_name(&name) {
+        Ok(entity_type)
+    } else if TypeName::is_valid(&name) {
+        Err(NewerData.into())
+    } else {
+        Err(Error::TypeDirectory(name.into_owned()))
     }
-    EntityType::from_name(&name).ok_or_else(|| NewerData.into())
 }
 
 pub fn parse_entity_directory(shards: [&[u8]; 2], name: &[u8]) -> Result<EntityId, Error> {
