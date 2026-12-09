@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt::Display};
+use std::{collections::BTreeMap, fmt::Display, rc::Rc};
 
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
@@ -9,7 +9,7 @@ use trail_schema::{CheckedLog, Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
-use crate::{Error, IdentityConfig, Session, commit_meta, now, rules};
+use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
 /// What a change to a task or a project builds on.
 pub(crate) struct Previous<'a> {
@@ -123,6 +123,10 @@ pub(crate) struct Author {
     created: bool,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("Couldn't save the Git setting `trail.identity`.")]
+struct IdentitySaveWarning(#[source] BoxError);
+
 impl Author {
     pub(crate) fn load(
         config: &impl IdentityConfig,
@@ -171,12 +175,23 @@ impl Author {
         observer: &mut dyn RefObserver,
         ts: Timestamp,
         message: &str,
+        diagnostics: &dyn Diagnostics,
     ) -> Result<Receipt, Error> {
-        let receipt = txn.commit(&commit_meta(&self.name, &self.email, ts, message), observer)?;
-        if self.created {
-            config.set_identity(self.id).map_err(Error::SaveIdentity)?;
+        let published = txn.commit(&commit_meta(&self.name, &self.email, ts, message))?;
+        let saved = if self.created {
+            config.set_identity(self.id)
+        } else {
+            Ok(())
+        };
+        match published.confirm(observer) {
+            Ok(receipt) => saved.map(|()| receipt).map_err(Error::SaveIdentity),
+            Err(error) => {
+                if let Err(identity) = saved {
+                    diagnostics.warn(&IdentitySaveWarning(identity));
+                }
+                Err(error.into())
+            }
         }
-        Ok(receipt)
     }
 }
 
@@ -226,7 +241,8 @@ impl<C: IdentityConfig> Session<C> {
             &mut AuthorId<'_>,
         ) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, StoreView), Error> {
-        let session = self.lock()?;
+        let diagnostics = Rc::clone(&self.diagnostics);
+        let mut session = self.lock()?;
         let ts = now()?;
         let mut txn = session.lock.txn()?;
         let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
@@ -267,7 +283,14 @@ impl<C: IdentityConfig> Session<C> {
             }
         }
 
-        author.commit(txn, session.config, session.observer, ts, command.message)?;
+        author.commit(
+            txn,
+            session.config,
+            session.observer,
+            ts,
+            command.message,
+            diagnostics.as_ref(),
+        )?;
         let view = State::read(session.store, session.schema)?.view(session.schema)?;
         Ok((id, view))
     }
@@ -294,7 +317,7 @@ mod tests {
             &mut (),
         )
         .unwrap();
-        let lock = store.lock(|_| {}).unwrap();
+        let mut lock = store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
         let change = Change::Create(
             trail_project::Draft::new("APP".parse().unwrap(), "App".parse().unwrap(), None, None)
@@ -328,7 +351,7 @@ mod tests {
             &mut (),
         )
         .unwrap();
-        let lock = store.lock(|_| {}).unwrap();
+        let mut lock = store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
         let change = Change::Create(
             Create {

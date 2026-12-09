@@ -215,7 +215,7 @@ fn a_missing_entity_stops_the_read() {
     })
     .unwrap();
     let store = Store::open(repo.open()).unwrap();
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let task = txn
         .append(
@@ -231,7 +231,7 @@ fn a_missing_entity_stops_the_read() {
         )
         .unwrap()[0]
         .entity();
-    txn.commit(&META, &mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     drop(lock);
 
     let error = session

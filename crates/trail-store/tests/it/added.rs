@@ -46,13 +46,16 @@ fn commit(
     store: &Store,
     commands: Vec<(Option<EntityId>, Vec<NewOperation>)>,
 ) -> (ObjectId, Vec<Record>) {
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let mut appended = Vec::new();
     for (entity, operations) in commands {
         appended.extend_from_slice(txn.append(TASKS, entity, operations).unwrap());
     }
-    (txn.commit(&META, &mut ()).unwrap().new, appended)
+    (
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,
+        appended,
+    )
 }
 
 fn sorted(
@@ -101,7 +104,7 @@ fn a_newer_record_stops_store_reads_and_appends_without_reporting_damage() {
     trail_testkit::append_unchecked_record(|| repo.open(), TASKS, entity, record.as_bytes());
     let snapshot = store.snapshot().unwrap();
     let tip = snapshot.tip();
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
 
     for error in [

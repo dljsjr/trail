@@ -138,18 +138,18 @@ fn git_stops_at_a_well_formed_unknown_type_directory() {
 fn the_delta_lists_only_added_and_changed_locations() {
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let edited = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
     txn.append(EntityType::Task, None, vec![create()]).unwrap();
-    txn.commit(&META, &mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     let before = store.head().unwrap().tree();
     let mut txn = lock.txn().unwrap();
     let update = operation(OpKind::SetBody, br#"{"body":"Changed"}"#);
     txn.append(EntityType::Task, Some(edited), vec![update])
         .unwrap();
     let added = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
-    txn.commit(&META, &mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
 
     let head = store.head().unwrap();
     let changes = head.changed_since(before).unwrap();

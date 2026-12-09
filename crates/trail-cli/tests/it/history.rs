@@ -42,7 +42,7 @@ fn append_import_with(
         .unwrap()
         .unwrap();
     let create = original.records.first().operation();
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let staged = txn
         .append(
@@ -64,15 +64,14 @@ fn append_import_with(
         .first()
         .unwrap()
         .clone();
-    txn.commit(
-        &trail_backend_gix::CommitMeta {
-            name: "Test User",
-            email: "test@example.com",
-            seconds: 0,
-            message: "Import a task",
-        },
-        &mut (),
-    )
+    txn.commit(&trail_backend_gix::CommitMeta {
+        name: "Test User",
+        email: "test@example.com",
+        seconds: 0,
+        message: "Import a task",
+    })
+    .unwrap()
+    .confirm(&mut ())
     .unwrap();
     staged
 }

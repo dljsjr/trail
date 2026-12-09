@@ -70,10 +70,10 @@ impl History {
         changes: &[NewOperation],
         observer: &mut dyn RefObserver,
     ) -> Vec<Record> {
-        let lock = self.store.lock(|_| {}).unwrap();
+        let mut lock = self.store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
         let records = txn.append(TASKS, task, changes.to_vec()).unwrap().to_vec();
-        txn.commit(&META, observer).unwrap();
+        txn.commit(&META).unwrap().confirm(observer).unwrap();
         records
     }
 

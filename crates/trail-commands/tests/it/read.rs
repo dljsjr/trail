@@ -159,7 +159,7 @@ fn warm_show_keeps_the_current_rule_conflict() {
         )
         .unwrap();
     let store = Store::open(repo.open()).unwrap();
-    let guard = store.lock(|_| {}).unwrap();
+    let mut guard = store.lock(|_| {}).unwrap();
     let mut txn = guard.txn().unwrap();
     // This log is the result of integrating a new block into a completed task.
     let payload = trail_payload::encode_relation(trail_payload::Relation {
@@ -179,15 +179,14 @@ fn warm_show_keeps_the_current_rule_conflict() {
         }],
     )
     .unwrap();
-    txn.commit(
-        &trail_backend_gix::CommitMeta {
-            name: "Test User",
-            email: "test@example.com",
-            seconds: 0,
-            message: "Integrate the blocker",
-        },
-        &mut (),
-    )
+    txn.commit(&trail_backend_gix::CommitMeta {
+        name: "Test User",
+        email: "test@example.com",
+        seconds: 0,
+        message: "Integrate the blocker",
+    })
+    .unwrap()
+    .confirm(&mut ())
     .unwrap();
     drop(guard);
     let initial = session.task_show(&reference).unwrap();

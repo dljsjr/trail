@@ -19,7 +19,7 @@ mod tree_edits;
 pub use added::HistoryReader;
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use snapshot::{Head, LogChange, LogLocation, Snapshot, StoredLog};
-pub use transaction::{Locked, NewOperation, NewOrigin, Receipt, Staging, Txn};
+pub use transaction::{Locked, NewOperation, NewOrigin, Published, Receipt, Staging, Txn};
 
 pub struct Store {
     backend: Git,
@@ -373,26 +373,43 @@ impl<'a> HeldLock<'a> {
     }
 }
 
-/// The commit routine's last steps: every store ref moves here, under the lock.
-/// When the gc guard fails, the ref may have moved although the observer did
-/// not hear of it, so no observer may count on hearing of every movement.
-fn move_ref<'a>(
+fn move_ref(
     backend: &Git,
-    lock: &HeldLock<'a>,
+    lock: &HeldLock<'_>,
     old: Option<ObjectId>,
     new: ObjectId,
     movement: Movement<'_>,
     observer: &mut dyn RefObserver,
 ) -> Result<(), Error> {
-    match backend.compare_and_swap(&lock.guard, old, new)? {
-        Swap::Moved => {
-            trail_gc_guard::confirm(backend, &lock.guard, new, &lock.waiting)?;
-            observer.moved(old, new, movement);
-            Ok(())
-        }
+    publish_ref(backend, &lock.guard, old, new)?;
+    confirm_ref(backend, lock, old, new, movement, observer)
+}
+
+fn publish_ref(
+    backend: &Git,
+    guard: &Guard,
+    old: Option<ObjectId>,
+    new: ObjectId,
+) -> Result<(), Error> {
+    match backend.compare_and_swap(guard, old, new)? {
+        Swap::Moved => Ok(()),
         Swap::Stale { actual } => Err(Error::RefMoved {
             expected: old,
             actual,
         }),
     }
+}
+
+/// An error can leave the ref moved without notifying the observer.
+fn confirm_ref(
+    backend: &Git,
+    lock: &HeldLock<'_>,
+    old: Option<ObjectId>,
+    new: ObjectId,
+    movement: Movement<'_>,
+    observer: &mut dyn RefObserver,
+) -> Result<(), Error> {
+    trail_gc_guard::confirm(backend, &lock.guard, new, &lock.waiting)?;
+    observer.moved(old, new, movement);
+    Ok(())
 }

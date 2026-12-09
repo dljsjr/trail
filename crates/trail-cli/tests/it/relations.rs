@@ -296,7 +296,7 @@ fn an_ambiguous_relation_ref_lists_the_candidates_without_writing() {
     let second = create(&trail, "Second");
     let task = create(&trail, "Target");
     let store = trail_store::Store::open(trail.backend()).unwrap();
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     for peer in [&first, &second] {
         let alias = trail_jcs::Value::Array(vec![trail_jcs::Value::String("OLD-17".into())]);
@@ -316,15 +316,14 @@ fn an_ambiguous_relation_ref_lists_the_candidates_without_writing() {
         )
         .unwrap();
     }
-    txn.commit(
-        &trail_backend_gix::CommitMeta {
-            name: "Test User",
-            email: "test@example.com",
-            seconds: 0,
-            message: "Plant two matching legacy keys",
-        },
-        &mut (),
-    )
+    txn.commit(&trail_backend_gix::CommitMeta {
+        name: "Test User",
+        email: "test@example.com",
+        seconds: 0,
+        message: "Plant two matching legacy keys",
+    })
+    .unwrap()
+    .confirm(&mut ())
     .unwrap();
     drop(lock);
     let before = tip(&trail);

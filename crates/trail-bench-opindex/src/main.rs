@@ -146,7 +146,7 @@ fn operation(kind: OpKind, payload: CanonicalObject) -> Result<NewOperation> {
 }
 
 fn create_tasks(store: &Store, tasks: usize) -> Result<Vec<EntityId>> {
-    let lock = store.lock(|_| {})?;
+    let mut lock = store.lock(|_| {})?;
     let mut txn = lock.txn()?;
     let ids = (0..tasks)
         .map(|number| {
@@ -157,7 +157,7 @@ fn create_tasks(store: &Store, tasks: usize) -> Result<Vec<EntityId>> {
             Ok(txn.append(TASKS, None, vec![create])?[0].entity())
         })
         .collect::<Result<_>>()?;
-    txn.commit(&META, &mut ())?;
+    txn.commit(&META)?.confirm(&mut ())?;
     Ok(ids)
 }
 
@@ -185,10 +185,10 @@ fn write(
     change: NewOperation,
     observer: &mut dyn RefObserver,
 ) -> Result<()> {
-    let lock = store.lock(|_| {})?;
+    let mut lock = store.lock(|_| {})?;
     let mut txn = lock.txn()?;
     txn.append(TASKS, Some(task), vec![change])?;
-    txn.commit(&META, observer)?;
+    txn.commit(&META)?.confirm(observer)?;
     Ok(())
 }
 

@@ -51,7 +51,7 @@ fn survives_git_gc_prune_now(durability: &'static str) {
         let gc = fixture.frozen_gc(&repo);
         let notices = RefCell::new(Vec::new());
 
-        let locked = store
+        let mut locked = store
             .lock(|notice: &dyn Display| {
                 notices.borrow_mut().push(notice.to_string());
                 gc.release();
@@ -59,7 +59,7 @@ fn survives_git_gc_prune_now(durability: &'static str) {
             .unwrap();
         let mut txn = locked.txn().unwrap();
         let task = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
-        let commit = txn.commit(&META, &mut ()).unwrap().new;
+        let commit = txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new;
 
         assert_eq!(
             *notices.borrow(),
@@ -91,13 +91,13 @@ fn write_beside_a_gc(
 ) -> Result<Receipt, Error> {
     let gc_pid = repo.join(".git/gc.pid");
     fs::write(&gc_pid, format!("{} {}", std::process::id(), host(fixture))).unwrap();
-    let locked = store.lock(|_: &dyn Display| {
+    let mut locked = store.lock(|_: &dyn Display| {
         meanwhile();
         fs::remove_file(&gc_pid).unwrap();
     })?;
     let mut txn = locked.txn()?;
     txn.append(EntityType::Task, None, vec![create()])?;
-    txn.commit(&META, observer)
+    txn.commit(&META)?.confirm(observer)
 }
 
 fn host(fixture: &Fixture) -> String {
@@ -177,7 +177,7 @@ fn a_write_stops_waiting_when_the_gc_process_dies() {
         .unwrap();
         let sleeper = RefCell::new(sleeper);
 
-        let locked = store
+        let mut locked = store
             .lock(|_: &dyn Display| {
                 let mut sleeper = sleeper.borrow_mut();
                 sleeper.kill().unwrap();
@@ -186,7 +186,7 @@ fn a_write_stops_waiting_when_the_gc_process_dies() {
             .unwrap();
         let mut txn = locked.txn().unwrap();
         txn.append(EntityType::Task, None, vec![create()]).unwrap();
-        txn.commit(&META, &mut ()).unwrap();
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     });
 }
 
@@ -198,7 +198,7 @@ fn each_ref_that_moves_under_one_lock_is_confirmed() {
     let gc = format!("{} {}", std::process::id(), host(&fixture));
     let moving = Cell::new(EntityType::Identity);
 
-    let locked = store
+    let mut locked = store
         .lock(|_: &dyn Display| {
             // As prune would, delete the commit that the ref now names.
 
@@ -215,7 +215,7 @@ fn each_ref_that_moves_under_one_lock_is_confirmed() {
         fs::write(&gc_pid, &gc).unwrap();
         let mut txn = locked.txn().unwrap();
         txn.append(ty, None, vec![operation]).unwrap();
-        txn.commit(&META, &mut ()).unwrap();
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     }
 
     fixture.git(&repo, &["fsck", "--connectivity-only", "--no-progress"]);
@@ -226,6 +226,27 @@ fn identity() -> NewOperation {
         origin: NewOrigin::CreateIdentity,
         ..operation(OpKind::Create, br#"{"fields":{"name":"Someone"}}"#)
     }
+}
+
+#[test]
+fn publication_can_succeed_before_gc_confirmation_fails() {
+    let f = Fixture::new();
+    let (repo, store) = initialized(&f);
+    let old = store.tip().unwrap();
+    fs::create_dir(repo.join(".git/gc.pid")).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn().unwrap();
+    txn.append(EntityType::Task, None, vec![create()]).unwrap();
+
+    let publication = txn.commit(&META).unwrap();
+    let published = store.tip().unwrap();
+    let mut observer = Observer(Vec::new());
+    let error = publication.confirm(&mut observer).unwrap_err();
+
+    assert_ne!(old, published);
+    assert_eq!(store.tip().unwrap(), published);
+    assert!(matches!(error, Error::Guard(_)), "{error:?}");
+    assert!(observer.0.is_empty());
 }
 
 #[test]

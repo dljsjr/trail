@@ -60,14 +60,14 @@ fn run_writer() -> bool {
     let store = Store::open(open_git(Path::new("."))).unwrap();
     let mut acknowledged = String::new();
     for _ in 0..WRITES {
-        let locked = store.lock(|_| fs::write(&ready, []).unwrap()).unwrap();
+        let mut locked = store.lock(|_| fs::write(&ready, []).unwrap()).unwrap();
         let mut txn = locked.txn().unwrap();
         let change = operation(OpKind::SetBody, br#"{"body":"Written by a contender"}"#);
         let id = txn
             .append(EntityType::Task, Some(entity), vec![change])
             .unwrap()[0]
             .id();
-        txn.commit(&META, &mut ()).unwrap();
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
         acknowledged.push_str(&id.to_string());
         acknowledged.push('\n');
     }
@@ -79,10 +79,10 @@ fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
     fixture.git(primary, &["config", "--local", "trail.durability", "on"]);
     let store = Store::init(open_git(primary), &META, |_| {}, &mut ()).unwrap();
     let entity = {
-        let locked = store.lock(|_| unreachable!()).unwrap();
+        let mut locked = store.lock(|_| unreachable!()).unwrap();
         let mut txn = locked.txn().unwrap();
         let entity = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].entity();
-        txn.commit(&META, &mut ()).unwrap();
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
         entity
     };
 

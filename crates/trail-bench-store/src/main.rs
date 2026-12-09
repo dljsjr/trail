@@ -110,7 +110,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
     let mut rng = SplitMix64(seed);
     let mut probe = None;
     {
-        let lock = store.lock(|_| {})?;
+        let mut lock = store.lock(|_| {})?;
         let mut txn = lock.txn()?;
         for task in 1..=count.get() {
             let row = &rows[rng.sample(rows.len())];
@@ -122,15 +122,13 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
                 probe = Some((log.entity(), body));
             }
         }
-        txn.commit(
-            &CommitMeta {
-                name: NAME,
-                email: EMAIL,
-                seconds: (TIMESTAMP / 1000) as i64,
-                message: "Build benchmark task logs",
-            },
-            &mut (),
-        )?;
+        txn.commit(&CommitMeta {
+            name: NAME,
+            email: EMAIL,
+            seconds: (TIMESTAMP / 1000) as i64,
+            message: "Build benchmark task logs",
+        })?
+        .confirm(&mut ())?;
     }
     let (id, body) = probe.expect("the first task reserved a body update");
     let mut session = trail_commands_git::open(checked, Rc::new(()), schema)?;

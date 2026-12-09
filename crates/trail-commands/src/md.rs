@@ -92,7 +92,7 @@ impl<C: IdentityConfig> Session<C> {
             return Ok(());
         }
         let schema = &self.schema;
-        let lock = self
+        let mut lock = self
             .store
             .lock(|message| self.diagnostics.progress(message))?;
         let mut txn = lock.txn()?;
@@ -136,6 +136,7 @@ impl<C: IdentityConfig> Session<C> {
             self.observer.as_mut(),
             ts,
             "Edit task Markdown",
+            self.diagnostics.as_ref(),
         )?;
         Ok(())
     }

@@ -36,7 +36,7 @@ fn append(
     entity: Option<EntityId>,
     (kind, payload): (OpKind, CanonicalObject),
 ) -> EntityId {
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let operation = NewOperation {
         kind,
@@ -50,7 +50,7 @@ fn append(
         resolves: Default::default(),
     };
     let entity = txn.append(ty, entity, vec![operation]).unwrap()[0].entity();
-    txn.commit(&META, &mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     entity
 }
 

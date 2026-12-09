@@ -322,7 +322,7 @@ fn a_cached_record_preserves_body_conflicts_and_unset_field_sides() {
 /// Appends changes through the store's writer, as a hand edit import does.
 fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: &[(OpKind, &str)]) {
     let store = Store::open(repo.open()).unwrap();
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let author = task.reporter.id;
     let origin = match source {
@@ -341,7 +341,7 @@ fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: 
         })
         .collect();
     txn.append(EntityType::Task, Some(task.id), ops).unwrap();
-    txn.commit(&META, &mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
 }
 
 #[test]

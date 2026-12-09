@@ -48,7 +48,7 @@ impl Histories {
             body: None,
         };
         let (base, task, author) = {
-            let lock = store.lock(|_| {}).unwrap();
+            let mut lock = store.lock(|_| {}).unwrap();
             let mut txn = lock.txn().unwrap();
             let author = append(
                 &mut txn,
@@ -77,7 +77,11 @@ impl Histories {
                 encode_create(create).unwrap(),
                 NewOrigin::Command(author),
             );
-            (txn.commit(&META, &mut ()).unwrap().new, task, author)
+            (
+                txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,
+                task,
+                author,
+            )
         };
         Self {
             fixture,
@@ -91,7 +95,7 @@ impl Histories {
 
     fn set_priority(&self, word: &str) -> ObjectId {
         let payload = encode_set_field(fields::PRIORITY, Value::String(word.into())).unwrap();
-        let lock = self.store.lock(|_| {}).unwrap();
+        let mut lock = self.store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
         append(
             &mut txn,
@@ -101,7 +105,7 @@ impl Histories {
             payload,
             NewOrigin::Command(self.author),
         );
-        txn.commit(&META, &mut ()).unwrap().new
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new
     }
 
     fn reset(&self, to: ObjectId) {

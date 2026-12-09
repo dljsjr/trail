@@ -234,11 +234,11 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
     let (_, task) = write(&store, None, create());
     let id = task.entity();
     let base = {
-        let lock = store.lock(|_| {}).unwrap();
+        let mut lock = store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
         txn.append(TY, Some(id), vec![body(&"x".repeat(65_536)); 130])
             .unwrap();
-        txn.commit(&META, &mut ()).unwrap().new
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new
     };
     let (remote, _) = write(&store, Some(id), body("remote"));
     reset(&backend, remote, base);
@@ -670,10 +670,13 @@ fn initialized(backend: Git) -> Store {
 }
 
 fn write(store: &Store, entity: Option<EntityId>, op: NewOperation) -> (ObjectId, Record) {
-    let lock = store.lock(|_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let record = txn.append(TY, entity, vec![op]).unwrap()[0].clone();
-    (txn.commit(&META, &mut ()).unwrap().new, record)
+    (
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,
+        record,
+    )
 }
 
 /// The tree that holds the log of `entity` in `commit`.

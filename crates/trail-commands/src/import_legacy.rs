@@ -95,7 +95,7 @@ impl<C: IdentityConfig> Session<C> {
                 staging.check()?;
             }
             ImportMode::Publish => {
-                let lock = self
+                let mut lock = self
                     .store
                     .lock(|message| self.diagnostics.progress(message))?;
                 let mut txn = lock.txn()?;
@@ -109,6 +109,7 @@ impl<C: IdentityConfig> Session<C> {
                     self.observer.as_mut(),
                     time,
                     "Import legacy tasks",
+                    self.diagnostics.as_ref(),
                 )?;
             }
         }

@@ -15,7 +15,7 @@ use trail_op::{
 use trail_prolly::Tail;
 
 use crate::{
-    Error, HeldLock, Movement, RefObserver, Snapshot, Store, move_ref, stored_log,
+    Error, HeldLock, Movement, RefObserver, Snapshot, Store, confirm_ref, publish_ref, stored_log,
     tree_edits::TreeEdits,
 };
 
@@ -25,7 +25,7 @@ pub struct Locked<'a> {
 }
 
 pub struct Txn<'a, 'store> {
-    locked: &'a Locked<'store>,
+    locked: &'a mut Locked<'store>,
     staging: Staging<'store>,
 }
 
@@ -96,6 +96,31 @@ pub struct Receipt {
     pub new: ObjectId,
 }
 
+/// The ref has moved, with durability applied as configured. Confirm it
+/// before reporting success or letting another transaction use this lock.
+#[must_use = "a published change still needs GC confirmation"]
+pub struct Published<'a, 'store> {
+    locked: &'a mut Locked<'store>,
+    receipt: Receipt,
+    appended: Vec<Record>,
+}
+
+impl Published<'_, '_> {
+    pub fn confirm(self, observer: &mut dyn RefObserver) -> Result<Receipt, Error> {
+        confirm_ref(
+            &self.locked.store.backend,
+            &self.locked.lock,
+            Some(self.receipt.old),
+            self.receipt.new,
+            Movement::KnownIntroductions {
+                appended: &self.appended,
+            },
+            observer,
+        )?;
+        Ok(self.receipt)
+    }
+}
+
 impl Store {
     /// `waiting` reports what the lock, or a write under it, waits for.
     pub fn lock<'a>(&'a self, waiting: impl Fn(&dyn Display) + 'a) -> Result<Locked<'a>, Error> {
@@ -117,15 +142,16 @@ impl<'store> Locked<'store> {
         self.store
     }
 
-    pub fn txn(&self) -> Result<Txn<'_, 'store>, Error> {
+    pub fn txn(&mut self) -> Result<Txn<'_, 'store>, Error> {
+        let staging = self.store.staging()?;
         Ok(Txn {
             locked: self,
-            staging: self.store.staging()?,
+            staging,
         })
     }
 }
 
-impl<'store> Txn<'_, 'store> {
+impl<'a, 'store> Txn<'a, 'store> {
     pub fn staging(&mut self) -> &mut Staging<'store> {
         &mut self.staging
     }
@@ -139,11 +165,8 @@ impl<'store> Txn<'_, 'store> {
         self.staging.append(ty, entity, ops)
     }
 
-    pub fn commit(
-        self,
-        meta: &CommitMeta<'_>,
-        observer: &mut dyn RefObserver,
-    ) -> Result<Receipt, Error> {
+    /// Advances the ref, without waiting for Git garbage collection.
+    pub fn commit(self, meta: &CommitMeta<'_>) -> Result<Published<'a, 'store>, Error> {
         let Snapshot {
             backend,
             tip: old,
@@ -162,11 +185,12 @@ impl<'store> Txn<'_, 'store> {
             },
             meta,
         )?;
-        let movement = Movement::KnownIntroductions {
-            appended: &appended,
-        };
-        move_ref(backend, lock, Some(old), new, movement, observer)?;
-        Ok(Receipt { old, new })
+        publish_ref(backend, guard, Some(old), new)?;
+        Ok(Published {
+            locked: self.locked,
+            receipt: Receipt { old, new },
+            appended,
+        })
     }
 }
 

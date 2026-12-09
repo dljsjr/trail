@@ -31,7 +31,7 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
 fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
-    let locked = store.lock(|_| {}).unwrap();
+    let mut locked = store.lock(|_| {}).unwrap();
     let mut txn = locked.txn().unwrap();
     let change = operation(OpKind::SetBody, br#"{"body":"append"}"#);
     let first = txn
@@ -53,25 +53,61 @@ fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
     );
 }
 
-fn append(backend: Git) {
-    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
-    let locked = store.lock(|_| {}).unwrap();
-    let before = store.snapshot().unwrap();
-    let mut stale = locked.txn().unwrap();
+#[test]
+fn an_external_ref_advance_makes_a_pinned_transaction_stale() {
+    let f = Fixture::new();
+    let path = f.git_repo("repo");
+    let store = Store::init(open_git(&path), &META, |_| {}, &mut ()).unwrap();
+    let base = store.tip().unwrap();
+    let newer = {
+        let mut lock = store.lock(|_| {}).unwrap();
+        let mut txn = lock.txn().unwrap();
+        txn.append(EntityType::Task, None, vec![create()]).unwrap();
+        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new
+    };
+    f.git(
+        &path,
+        &[
+            "update-ref",
+            DATA_REF,
+            &base.to_string(),
+            &newer.to_string(),
+        ],
+    );
+    let mut lock = store.lock(|_| {}).unwrap();
+    let mut stale = lock.txn().unwrap();
     stale
         .append(EntityType::Task, None, vec![create()])
         .unwrap();
 
+    f.git(
+        &path,
+        &[
+            "update-ref",
+            DATA_REF,
+            &newer.to_string(),
+            &base.to_string(),
+        ],
+    );
+    let Err(error) = stale.commit(&META) else {
+        panic!("a stale plan must not publish");
+    };
+
+    assert!(matches!(
+        error, Error::RefMoved { expected: Some(old), actual: Some(new) } if old == base && new == newer
+    ));
+    assert_eq!(store.tip().unwrap(), newer);
+}
+
+fn append(backend: Git) {
+    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
+    let mut locked = store.lock(|_| {}).unwrap();
+    let before = store.snapshot().unwrap();
     let mut observed = Observer(Vec::new());
     let mut txn = locked.txn().unwrap();
     let first = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].clone();
     let second = txn.append(EntityType::Task, None, vec![create()]).unwrap()[0].clone();
-    let first_commit = txn.commit(&META, &mut observed).unwrap();
-    let error = stale.commit(&META, &mut observed).unwrap_err();
-    assert!(
-        matches!(error, Error::RefMoved { expected: Some(base), actual: Some(tip) } if base == before.tip() && tip == first_commit.new),
-        "{error}"
-    );
+    let first_commit = txn.commit(&META).unwrap().confirm(&mut observed).unwrap();
     assert_eq!(store.tip().unwrap(), first_commit.new);
     assert!(before.logs(EntityType::Task).unwrap().is_empty());
 
@@ -92,7 +128,7 @@ fn append(backend: Git) {
         updates.iter().map(Record::lamport).collect::<Vec<_>>(),
         [2, 3]
     );
-    let next = txn.commit(&META, &mut observed).unwrap();
+    let next = txn.commit(&META).unwrap().confirm(&mut observed).unwrap();
     assert_eq!(next.old, first_commit.new);
     assert_eq!(
         observed.0,
@@ -135,7 +171,7 @@ fn append(backend: Git) {
 
 fn grows_an_index(backend: Git) {
     let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
-    let locked = store.lock(|_| {}).unwrap();
+    let mut locked = store.lock(|_| {}).unwrap();
     let payload = format!(r#"{{"body":"{}"}}"#, "a".repeat(65_536));
     let update = operation(OpKind::SetBody, payload.as_bytes());
     let mut txn = locked.txn().unwrap();
@@ -143,14 +179,14 @@ fn grows_an_index(backend: Git) {
     ops.extend(vec![update.clone(); 30]);
     let mut expected = txn.append(EntityType::Task, None, ops).unwrap().to_vec();
     let entity = expected[0].entity();
-    txn.commit(&META, &mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
 
     let mut txn = locked.txn().unwrap();
     expected.extend_from_slice(
         txn.append(EntityType::Task, Some(entity), vec![update; 101])
             .unwrap(),
     );
-    txn.commit(&META, &mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
     let snap = store.snapshot().unwrap();
     let log = snap.log(EntityType::Task, entity).unwrap().unwrap();
     assert_eq!(log.records.into_vec(), expected);
@@ -165,7 +201,7 @@ fn git_grafts_the_old_root_when_the_log_grows_an_index() {
 
 fn refuses_invalid_appends(backend: Git) {
     let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
-    let locked = store.lock(|_| {}).unwrap();
+    let mut locked = store.lock(|_| {}).unwrap();
     let body = operation(OpKind::SetBody, br#"{"body":"change"}"#);
 
     let mut txn = locked.txn().unwrap();
@@ -173,10 +209,7 @@ fn refuses_invalid_appends(backend: Git) {
         txn.append(EntityType::Task, None, vec![]),
         Err(Error::EmptyAppend)
     ));
-    assert!(matches!(
-        txn.commit(&META, &mut ()),
-        Err(Error::EmptyTransaction)
-    ));
+    assert!(matches!(txn.commit(&META), Err(Error::EmptyTransaction)));
     let mut txn = locked.txn().unwrap();
     assert!(matches!(
         txn.append(EntityType::Task, None, vec![body.clone()]),
@@ -190,10 +223,7 @@ fn refuses_invalid_appends(backend: Git) {
         txn.append(EntityType::Task, None, vec![create(), create()]),
         Err(Error::CreateOnExistingItem(_))
     ));
-    assert!(matches!(
-        txn.commit(&META, &mut ()),
-        Err(Error::EmptyTransaction)
-    ));
+    assert!(matches!(txn.commit(&META), Err(Error::EmptyTransaction)));
     assert!(
         store
             .snapshot()
@@ -212,7 +242,7 @@ fn git_refuses_bad_operation_sequences_without_moving_the_ref() {
 }
 
 #[test]
-fn git_appends_multiple_entities_in_one_commit_and_refuses_a_stale_plan() {
+fn git_appends_multiple_entities_in_one_commit() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
     fixture.git(&path, &["tag", "untouched"]);
