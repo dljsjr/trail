@@ -8,7 +8,7 @@ use trail_conflict_detect::detect;
 use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Value, canonicalize};
-use trail_log::{Log, ObservedConflict};
+use trail_log::Log;
 use trail_nonce::Nonce;
 use trail_op::{EntityType, OpKind, Record, Source};
 use trail_payload::{Part, PartValue, Payload, Target};
@@ -425,14 +425,22 @@ impl Sim {
     }
 
     /// The open concurrent conflicts of the converged log on `part`.
-    pub fn open_on(&self, part: &Part) -> Vec<ObservedConflict> {
+    pub fn open_on(&self, part: &Part) -> Vec<Witnesses> {
         self.log(&self.commits[self.tips[0]].ops)
             .open_conflicts()
-            .iter()
             .filter(|open| open.display.targets(part))
-            .cloned()
+            .map(|open| Witnesses {
+                base: open.base().record().id(),
+                parents: open.parents().map(|entry| entry.record().id()).collect(),
+            })
             .collect()
     }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Witnesses {
+    pub base: OpId,
+    pub parents: Vec<OpId>,
 }
 
 fn set_parts(log: &Log) -> BTreeSet<Part> {

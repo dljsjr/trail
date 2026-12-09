@@ -4,7 +4,7 @@ use trail_id::EntityId;
 use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
 use trail_payload::{Payload, decode};
 
-use crate::{Entry, Error, ObservedConflict};
+use crate::{Entry, Error, ObservedConflict, conflict::Evidence};
 
 /// The operations of one entity in log order, `(lamport, id)`, which doesn't
 /// depend on the order in which they arrived. The history is valid: it has one
@@ -14,7 +14,7 @@ pub struct Log {
     entity: EntityId,
     entity_type: EntityType,
     entries: Vec<Entry>,
-    conflicts: Vec<ObservedConflict>,
+    conflicts: Vec<Evidence>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -96,8 +96,10 @@ impl Log {
         self.updated_at
     }
 
-    pub fn open_conflicts(&self) -> &[ObservedConflict] {
-        &self.conflicts
+    pub fn open_conflicts(&self) -> impl ExactSizeIterator<Item = ObservedConflict<'_>> {
+        self.conflicts
+            .iter()
+            .map(|evidence| evidence.in_log(&self.entries))
     }
 }
 
@@ -124,11 +126,11 @@ fn entry(record: Record) -> Result<Entry, Error> {
     Ok(Entry { record, payload })
 }
 
-fn check_references(entries: &[Entry]) -> Result<Vec<ObservedConflict>, Error> {
+fn check_references(entries: &[Entry]) -> Result<Vec<Evidence>, Error> {
     let mut by_id = None;
     let mut resolved_ids = BTreeSet::new();
     let mut conflicts = Vec::new();
-    for entry in entries {
+    for (position, entry) in entries.iter().enumerate() {
         let observes = match entry.payload() {
             Payload::Conflict(conflict) => Some(conflict),
             _ => None,
@@ -139,14 +141,15 @@ fn check_references(entries: &[Entry]) -> Result<Vec<ObservedConflict>, Error> {
         let by_id = by_id.get_or_insert_with(|| {
             entries
                 .iter()
-                .map(|entry| (entry.record().id(), entry))
+                .enumerate()
+                .map(|(index, entry)| (entry.record().id(), index))
                 .collect::<BTreeMap<_, _>>()
         });
         let operation = entry.record().id();
         for &resolved in entry.record().resolves() {
             if !by_id
                 .get(&resolved)
-                .is_some_and(|entry| matches!(entry.payload(), Payload::Conflict(_)))
+                .is_some_and(|&index| matches!(entries[index].payload(), Payload::Conflict(_)))
             {
                 return Err(Error::ResolvesNoConflict {
                     operation,
@@ -156,7 +159,7 @@ fn check_references(entries: &[Entry]) -> Result<Vec<ObservedConflict>, Error> {
             resolved_ids.insert(resolved);
         }
         if let Some(conflict) = observes {
-            conflicts.push(ObservedConflict::read(conflict, operation, by_id)?);
+            conflicts.push(Evidence::read(conflict, position, entries, by_id)?);
         }
     }
     conflicts.retain(|conflict| !resolved_ids.contains(&conflict.display.id));

@@ -3,8 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hegel::{Database, Phase, PrintableGenerator, TestCase, generators as gs};
-use trail_id::OpId;
-use trail_log::ObservedConflict;
 use trail_payload::{Part, PartValue};
 
 use crate::sim::{Judged, Seen, Sim, Step, history, syncs};
@@ -27,7 +25,7 @@ fn check(sim: &Sim) {
             }
             Judged::Conflicted { heads, base } => {
                 assert!(
-                    open.iter().any(|open| base_of(open) == base
+                    open.iter().any(|open| open.base == base
                         && open.parents.iter().copied().collect::<BTreeSet<_>>() == heads),
                     "{part}: {open:?}"
                 );
@@ -36,16 +34,12 @@ fn check(sim: &Sim) {
     }
 }
 
-fn base_of(open: &ObservedConflict) -> OpId {
-    open.display.base_rank.1
-}
-
 /// The sides of the conflicts that are open on `part`, each against its own
 /// base.
 fn open_sides(sim: &Sim, part: &Part) -> BTreeSet<Option<String>> {
     let mut sides = BTreeSet::new();
     for open in sim.open_on(part) {
-        let base = sim.text_of(base_of(&open), part);
+        let base = sim.text_of(open.base, part);
         let values = open.parents.iter();
         sides.extend(
             values

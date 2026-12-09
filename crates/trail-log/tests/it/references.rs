@@ -28,6 +28,33 @@ fn an_operation_may_resolve_a_conflict_of_the_log() {
 }
 
 #[test]
+fn an_open_conflict_carries_the_entries_it_observed_in_that_log() {
+    let create = create();
+    let entity = entity_of(&create);
+    let left = set_body(entity, 2, "left");
+    let right = set_body(entity, 3, "right");
+    let mut parents = [left.id(), right.id()];
+    parents.sort();
+    let base = create.id();
+    let conflict = observation(entity, &parents, base);
+    let observation = conflict.id();
+    let log = Log::new(EntityType::Task, [right, conflict, left, create]).unwrap();
+    let mut open = log.open_conflicts();
+    let conflict = open.next().unwrap();
+
+    assert_eq!(conflict.base().record().id(), base);
+    assert_eq!(conflict.entry().record().id(), observation);
+    assert_eq!(conflict.display.id, observation);
+    assert!(
+        conflict
+            .parents()
+            .map(|entry| entry.record().id())
+            .eq(parents)
+    );
+    assert!(open.next().is_none());
+}
+
+#[test]
 fn an_operation_that_resolves_something_that_is_not_a_conflict_is_rejected() {
     let create = create();
     let entity = entity_of(&create);

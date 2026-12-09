@@ -31,8 +31,6 @@ pub enum Error {
         "Trail data is damaged: a merge changed `{part}` in item {entity}, which no one had changed"
     )]
     UnwrittenMergeValue { entity: EntityId, part: Part },
-    #[error("A conflict in item {entity} names the change {change}, which the item doesn't have")]
-    UnknownChange { entity: EntityId, change: OpId },
     #[error("A merge of item {0} names no changes")]
     NoMergeInputs(EntityId),
     #[error("The history is too long to merge another change")]
@@ -47,7 +45,6 @@ impl Recover for Error {
             Self::Causality(_)
             | Self::NoBase { .. }
             | Self::RelationConflict(_)
-            | Self::UnknownChange { .. }
             | Self::NoMergeInputs(_) => Some(Recovery::Bug),
             Self::Encode(_) | Self::Lamport(_) | Self::UnwrittenMergeValue { .. } => None,
         }
@@ -274,8 +271,8 @@ fn stale<'log>(
 ) -> Result<Vec<&'log Entry>, Error> {
     let mut stale = Vec::new();
     for open in merged.open_conflicts() {
-        if open.display.targets(&target.part) && is_stale(merged, open, heads, causality)? {
-            stale.push(named(merged, open.display.id)?);
+        if open.display.targets(&target.part) && is_stale(&open, heads, causality)? {
+            stale.push(open.entry());
         }
     }
     Ok(stale)
@@ -284,39 +281,26 @@ fn stale<'log>(
 /// Whether the writes moved on from what `open` observed: a head doesn't
 /// follow its base, or a head that isn't one of its parents follows one.
 fn is_stale(
-    merged: &Log,
-    open: &ObservedConflict,
+    open: &ObservedConflict<'_>,
     heads: &[&Setting],
     causality: &impl Causality,
 ) -> Result<bool, Error> {
-    let base = named(merged, open.display.base_rank.1)?.record();
+    let base = open.base().record();
     for head in heads {
         let head = head.entry.record();
         if !causality.precedes(base, head)? {
             return Ok(true);
         }
-        if open.parents.contains(&head.id()) {
+        if open.parents().any(|entry| entry.record().id() == head.id()) {
             continue;
         }
-        for &parent in &open.parents {
-            if causality.precedes(named(merged, parent)?.record(), head)? {
+        for parent in open.parents() {
+            if causality.precedes(parent.record(), head)? {
                 return Ok(true);
             }
         }
     }
     Ok(false)
-}
-
-/// The change `id`, which a conflict of `merged` is or names.
-fn named(merged: &Log, id: OpId) -> Result<&Entry, Error> {
-    merged
-        .entries()
-        .iter()
-        .find(|entry| entry.record().id() == id)
-        .ok_or(Error::UnknownChange {
-            entity: merged.entity(),
-            change: id,
-        })
 }
 
 /// An operation that a merge appends, or `None` if already in the log. It has no

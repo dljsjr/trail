@@ -33,7 +33,6 @@ pub fn project(log: &Log) -> Projection {
         placement: None,
         open_conflicts: log
             .open_conflicts()
-            .iter()
             .map(|conflict| conflict.display.clone())
             .collect(),
         created_at: log.created_at(),
