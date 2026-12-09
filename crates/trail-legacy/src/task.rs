@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::Deserialize;
 use trail_keys::ProjectKey;
-use trail_one_line::{OneLine, Title};
+use trail_one_line::Title;
 use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus};
 use trail_task::Body;
 
@@ -45,14 +45,50 @@ pub struct Task {
     pub kind: TaskKind,
     pub priority: TaskPriority,
     pub resolution: Option<TaskResolution>,
-    pub assignee: Option<OneLine>,
-    pub reporter: OneLine,
+    pub assignee: Option<Participant>,
+    pub reporter: Participant,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub body: Body,
     pub depends_on: Vec<LegacyKey>,
     pub blocked_by: Vec<LegacyKey>,
     pub related: Vec<LegacyKey>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Participant(String);
+
+impl Participant {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+struct PrintablePerson<'a> {
+    trimmed: &'a str,
+    field: &'static str,
+}
+
+impl<'a> PrintablePerson<'a> {
+    fn parse(field: &'static str, text: &'a str) -> Result<Self, DataError> {
+        if !text
+            .bytes()
+            .all(|byte| byte == b' ' || byte.is_ascii_graphic())
+        {
+            return Err(DataError::ParticipantSpelling(field));
+        }
+        Ok(Self {
+            trimmed: text.trim(),
+            field,
+        })
+    }
+
+    fn name(self) -> Result<Participant, DataError> {
+        if self.trimmed.is_empty() {
+            return Err(DataError::Field(self.field));
+        }
+        Ok(Participant(self.trimmed.to_owned()))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -133,18 +169,9 @@ pub(crate) fn parse(
     let text = std::str::from_utf8(bytes)?.replace("\r\n", "\n");
     let (yaml, markdown) = sections(&text)?;
     let fields: Fields = crate::failsafe::read(yaml)?;
-    for (name, person) in [
-        ("assignee", &fields.assignee),
-        ("reporter", &fields.reporter),
-    ] {
-        if !person
-            .bytes()
-            .all(|byte| byte == b' ' || byte.is_ascii_graphic())
-        {
-            return Err(DataError::ParticipantSpelling(name));
-        }
-    }
-    let title: Title = title_or_person(&fields.title, "title")?;
+    let assignee = PrintablePerson::parse("assignee", &fields.assignee)?;
+    let reporter = PrintablePerson::parse("reporter", &fields.reporter)?;
+    let title = title(&fields.title)?;
     let status = field(schema.stored_task_status(&fields.status), "status")?;
     let kind = field(schema.stored_task_kind(&fields.kind), "kind")?;
     let priority = field(schema.stored_task_priority(&fields.priority), "priority")?;
@@ -164,12 +191,12 @@ pub(crate) fn parse(
     {
         return Err(DataError::Placement);
     }
-    let assignee = if fields.assignee.trim().eq_ignore_ascii_case("UNASSIGNED") {
+    let assignee = if assignee.trimmed.eq_ignore_ascii_case("UNASSIGNED") {
         None
     } else {
-        Some(title_or_person(&fields.assignee, "assignee")?)
+        Some(assignee.name()?)
     };
-    let reporter: OneLine = title_or_person(&fields.reporter, "reporter")?;
+    let reporter = reporter.name()?;
     if reporter.as_str().eq_ignore_ascii_case("UNASSIGNED") {
         return Err(DataError::Field("reporter"));
     }
@@ -213,7 +240,7 @@ fn description(markdown: &str) -> Result<&str, DataError> {
     for (body, tail) in markdown.rmatch_indices("\n---\n\n# Activity Log\n") {
         let tail = &markdown[body + tail.len()..];
         let mut lines = tail.lines().filter(|line| !line.is_empty()).peekable();
-        if !lines.peek().is_some_and(|line| activity_date(line)) {
+        if !lines.next().is_some_and(activity_date) {
             continue;
         }
         if let Some(fence) = open_fence(&markdown[..body]) {
@@ -222,12 +249,15 @@ fn description(markdown: &str) -> Result<&str, DataError> {
             }
             return Err(DataError::AmbiguousActivity);
         }
-        while let Some(heading) = lines.next() {
-            if !activity_date(heading) || !lines.next().is_some_and(activity_field) {
+        loop {
+            if !lines.next().is_some_and(activity_field) {
                 return Err(DataError::AmbiguousActivity);
             }
-            while lines.peek().is_some_and(|line| activity_field(line)) {
-                lines.next();
+            while lines.next_if(|line| activity_field(line)).is_some() {}
+            match lines.next() {
+                None => break,
+                Some(heading) if activity_date(heading) => {}
+                Some(_) => return Err(DataError::AmbiguousActivity),
             }
         }
         return Ok(&markdown[..body]);
@@ -288,26 +318,25 @@ fn activity_field(line: &str) -> bool {
         .is_some_and(|(field, _)| !field.is_empty())
 }
 
-fn title_or_person<T: std::str::FromStr>(value: &str, name: &'static str) -> Result<T, DataError> {
-    if value.trim().is_empty() || value.contains(['\r', '\n', '\u{2028}', '\u{2029}']) {
-        return Err(DataError::Field(name));
+fn title(value: &str) -> Result<Title, DataError> {
+    if value.contains(['\r', '\n', '\u{2028}', '\u{2029}']) {
+        return Err(DataError::Field("title"));
     }
-    value.trim().parse().map_err(|_| DataError::Field(name))
+    value.trim().parse().map_err(|_| DataError::Field("title"))
 }
 
 fn utc_millis(text: &str, name: &'static str) -> Result<Timestamp, DataError> {
-    if text.len() != 24
-        || !text.ends_with('Z')
-        || text.as_bytes().get(10) != Some(&b'T')
-        || text.as_bytes().get(19) != Some(&b'.')
-        || text
-            .as_bytes()
-            .get(17)
-            .is_none_or(|&digit| !(b'0'..=b'5').contains(&digit))
-    {
-        return Err(DataError::Field(name));
+    match <&[u8; 24]>::try_from(text.as_bytes()) {
+        Ok(bytes)
+            if matches!(
+                (bytes[10], bytes[17], bytes[19], bytes[23]),
+                (b'T', b'0'..=b'5', b'.', b'Z')
+            ) =>
+        {
+            text.parse().map_err(|_| DataError::Field(name))
+        }
+        _ => Err(DataError::Field(name)),
     }
-    text.parse().map_err(|_| DataError::Field(name))
 }
 
 fn keys(values: &[String]) -> Result<Vec<LegacyKey>, DataError> {
@@ -329,6 +358,10 @@ mod tests {
             .replacen("updated_at:", &format!("{fields}updated_at:"), 1)
             .replace("assignee: UNASSIGNED", "assignee: 123")
             .replace("reporter: USER", "reporter: null");
+        read_fixture(&text)
+    }
+
+    fn read_fixture(text: &str) -> Result<Task, DataError> {
         parse(
             &Schema::format_1(),
             text.as_bytes(),
@@ -365,8 +398,80 @@ mod tests {
     }
 
     #[test]
-    fn task_timestamps_require_the_legacy_utc_separator() {
-        assert!(utc_millis("2026-03-24 12:00:00.000Z", "created_at").is_err());
+    fn a_duplicate_wins_over_its_unsupported_yaml_value() {
+        assert!(
+            matches!(read_with("priority: {nested: HIGH}\n"), Err(DataError::DuplicateField(key)) if key == "priority")
+        );
+    }
+
+    #[test]
+    fn task_timestamps_require_the_fixed_width_utc_spelling() {
+        for text in [
+            "2026-03-24 12:00:00.000Z",
+            "2026-03-24T12:00:60.000Z",
+            "2026-03-24T12:00:00.00Z",
+            "2026-03-24T12:00:00.000z",
+        ] {
+            assert!(
+                matches!(
+                    utc_millis(text, "created_at"),
+                    Err(DataError::Field("created_at"))
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn participants_are_printable_and_nonempty_after_trimming() {
+        let text = include_str!("../tests/it/task.md");
+        let task = read_fixture(
+            &text
+                .replace("assignee: UNASSIGNED", r#"assignee: "  unassigned  ""#)
+                .replace("reporter: USER", r#"reporter: "  Other User  ""#),
+        )
+        .unwrap();
+        assert!(task.assignee.is_none());
+        assert_eq!(task.reporter.as_str(), "Other User");
+
+        let non_ascii = text.replace("reporter: USER", r#"reporter: "Café""#);
+        assert!(matches!(
+            read_fixture(&non_ascii),
+            Err(DataError::ParticipantSpelling("reporter"))
+        ));
+        let tab = text.replace("assignee: UNASSIGNED", r#"assignee: "A\tB""#);
+        assert!(matches!(
+            read_fixture(&tab),
+            Err(DataError::ParticipantSpelling("assignee"))
+        ));
+        let blank = text.replace("reporter: USER", r#"reporter: "  ""#);
+        assert!(matches!(
+            read_fixture(&blank),
+            Err(DataError::Field("reporter"))
+        ));
+
+        let multiline_title = text.replace("title: First", r#"title: "First\u2028Second""#);
+        assert!(matches!(
+            read_fixture(&multiline_title),
+            Err(DataError::Field("title"))
+        ));
+    }
+
+    #[test]
+    fn every_activity_date_requires_a_field() {
+        let body = "Description.\n";
+        let first = "\n---\n\n# Activity Log\n\n## 2026-03-24\n\n- **Status**: Done\n";
+        let second = "\n## 2026-03-25\n\n- **Title**: Final\n";
+        assert_eq!(
+            description(&format!("{body}{first}{second}")).unwrap(),
+            body
+        );
+
+        let without_field = "\n## 2026-03-25\n";
+        assert!(matches!(
+            description(&format!("{body}{first}{without_field}")),
+            Err(DataError::AmbiguousActivity)
+        ));
     }
 
     #[test]

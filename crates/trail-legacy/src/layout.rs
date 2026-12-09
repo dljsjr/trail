@@ -85,44 +85,39 @@ impl Scanner<'_> {
                     project.path = file;
                     project.metadata = Some(metadata);
                 }
-                (mode, other)
-                    if regular(mode)
-                        && other.ends_with(".moved")
+                (mode, other) if regular(mode) => {
+                    if let Some(base) = other.strip_suffix(".moved")
                         && !archived
-                        && parent.is_none() =>
-                {
-                    let base = other
-                        .strip_suffix(".moved")
-                        .ok_or_else(|| Error::Layout(file.clone()))?;
-                    let old = project_task_key(base, &project.key, &file)?;
-                    let bytes = self.git.blob(entry.id)?;
-                    let target = moved_target(&bytes).map_err(|source| Error::Data {
-                        path: file.clone(),
-                        source,
-                    })?;
-                    self.catalog.moves.push(MovedKey {
-                        old,
-                        target,
-                        path: file,
-                    });
-                }
-                (mode, other) if regular(mode) && other.ends_with(".md") => {
-                    let base = other
-                        .strip_suffix(".md")
-                        .ok_or_else(|| Error::Layout(file.clone()))?;
-                    let key = project_task_key(base, &project.key, &file)?;
-                    let bytes = self.git.blob(entry.id)?;
-                    let task = task::parse(
-                        &self.schema,
-                        &bytes,
-                        file.clone(),
-                        key,
-                        project.key.clone(),
-                        parent.cloned(),
-                        archived,
-                    )
-                    .map_err(|source| Error::Data { path: file, source })?;
-                    self.catalog.tasks.push(task);
+                        && parent.is_none()
+                    {
+                        let old = project_task_key(base, &project.key, &file)?;
+                        let bytes = self.git.blob(entry.id)?;
+                        let target = moved_target(&bytes).map_err(|source| Error::Data {
+                            path: file.clone(),
+                            source,
+                        })?;
+                        self.catalog.moves.push(MovedKey {
+                            old,
+                            target,
+                            path: file,
+                        });
+                    } else if let Some(base) = other.strip_suffix(".md") {
+                        let key = project_task_key(base, &project.key, &file)?;
+                        let bytes = self.git.blob(entry.id)?;
+                        let task = task::parse(
+                            &self.schema,
+                            &bytes,
+                            file.clone(),
+                            key,
+                            project.key.clone(),
+                            parent.cloned(),
+                            archived,
+                        )
+                        .map_err(|source| Error::Data { path: file, source })?;
+                        self.catalog.tasks.push(task);
+                    } else {
+                        return Err(Error::Layout(file));
+                    }
                 }
                 _ => return Err(Error::Layout(file)),
             }

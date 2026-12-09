@@ -1,5 +1,5 @@
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, map::Entry};
 use serde_saphyr::granit_parser::{Event, Parser, ScalarStyle, Span, StrInput};
 
 use crate::DataError;
@@ -21,10 +21,12 @@ pub(crate) fn read<T: DeserializeOwned>(yaml: &str) -> Result<T, DataError> {
             Event::Scalar(name, _, 0, None) => name.into_owned(),
             _ => return Err(DataError::YamlShape),
         };
-        if fields.contains_key(&name) {
-            return Err(DataError::DuplicateField(name));
+        match fields.entry(name) {
+            Entry::Occupied(entry) => return Err(DataError::DuplicateField(entry.key().clone())),
+            Entry::Vacant(entry) => {
+                entry.insert(value(&mut events)?);
+            }
         }
-        fields.insert(name, value(&mut events)?);
     }
     if !matches!(event(&mut events)?.0, Event::DocumentEnd)
         || !matches!(event(&mut events)?.0, Event::StreamEnd)

@@ -12,7 +12,7 @@ mod task;
 
 pub use layout::MovedKey;
 pub use project::{Project, ProjectMetadata};
-pub use task::{DataError, LegacyKey, Task};
+pub use task::{DataError, LegacyKey, Participant, Task};
 
 /// Files read together so their task and move keys are unique across the snapshot.
 #[derive(Debug, PartialEq, Eq)]
