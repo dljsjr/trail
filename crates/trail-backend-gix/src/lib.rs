@@ -139,6 +139,7 @@ impl Git {
     pub fn open(checked: &Checked, durability: Durability) -> Result<Self, Error> {
         let path = checked.git_dir();
         let mut repo = gix::open::Options::default()
+            .config_overrides(["core.useReplaceRefs=false"])
             .open_path_as_is(true)
             .open(path)
             .map_err(|source| Error::Open {
@@ -155,34 +156,12 @@ impl Git {
         })
     }
 
-    /// Opens Git objects without configured replacements, so IDs name their own bytes.
-    pub fn open_immutable(checked: &Checked) -> Result<Self, Error> {
-        let mut git = Self::open(checked, Durability::default())?;
-        git.repo.objects.ignore_replacements = true;
-        Ok(git)
-    }
-
     pub fn state_dir(&self) -> &std::path::Path {
         &self.state_dir
     }
 
-    /// Replacement objects can return different bytes for the same ID.
-    pub fn has_replacements(&self) -> bool {
-        !self.repo.objects.ignore_replacements
-            && self
-                .repo
-                .objects
-                .store_ref()
-                .replacements()
-                .next()
-                .is_some()
-    }
-
     /// Reads history with a temporary cache for objects shared by nearby commits.
     pub fn with_cached_history<T>(&self, read: impl FnOnce(&Self) -> T) -> T {
-        if self.has_replacements() {
-            return read(self);
-        }
         let mut repo = self.repo.clone();
         repo.object_cache_size(32 * 1024 * 1024);
         read(&Self {

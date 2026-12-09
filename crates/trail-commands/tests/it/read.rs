@@ -116,7 +116,7 @@ fn show_refuses_a_record_from_an_older_log_at_the_current_tree() {
 }
 
 #[test]
-fn show_does_not_take_a_hit_when_git_has_effective_replacements() {
+fn show_still_takes_a_cache_hit_with_git_replacements() {
     let (repo, mut session) = board_for_show();
     let shown = create_task(&mut session, "Selected");
     let peer = create_task(&mut session, "Replaced");
@@ -137,14 +137,12 @@ fn show_does_not_take_a_hit_when_git_has_effective_replacements() {
         format!("{other}\n"),
     )
     .unwrap();
-    let store = Store::open(repo.open()).unwrap();
-    let expected = trail_views::State::read(&store, &crate::schema())
-        .err()
-        .expect("replacing the peer log by a different entity's log should fail strict reads");
+    let index = repo.path().join("trail/cache/index");
+    let before = index.metadata().unwrap().ino();
 
-    let error = reopen(&repo).task_show(&reference).unwrap_err();
+    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), shown);
 
-    assert_eq!(error.to_string(), expected.to_string());
+    assert_eq!(index.metadata().unwrap().ino(), before);
 }
 
 #[test]

@@ -142,7 +142,8 @@ fn fetch_command(git_dir: &Path, remote: &RemoteName, durability: Durability) ->
 
 fn git_command(git_dir: &Path) -> Command {
     let mut git = Command::new("git");
-    git.arg("--git-dir")
+    git.env("GIT_NO_REPLACE_OBJECTS", "1")
+        .arg("--git-dir")
         .arg(git_dir)
         .args(["-c", "core.hooksPath=/dev/null"]);
     git

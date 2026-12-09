@@ -570,6 +570,70 @@ fn legacy_refs_on_either_side_are_ignored_and_not_published() {
     assert_eq!(fresh.json(&["task", "list"]).as_array().unwrap().len(), 1);
 }
 #[test]
+fn a_replaced_store_tip_cannot_drop_a_change_when_trail_writes_and_pushes() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "Base");
+    local.ok(&["sync", "--push"]);
+
+    let sibling = Trail::default();
+    sibling.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    sibling.ok(&["sync"]);
+    sibling.ok(&["task", "update", &task, "--priority", "HIGH"]);
+    let replacement = sibling.git(&["rev-parse", "refs/trail/data"]);
+    local.git(&[
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        sibling.dir.to_str().unwrap(),
+        "refs/trail/data:refs/trail-remotes/sibling/data",
+    ]);
+    local.ok(&["task", "update", &task, "--title", "First update"]);
+    local.ok(&["sync", "--push"]);
+    let tip = local.git(&["rev-parse", "refs/trail/data"]);
+
+    let witness = Trail::default();
+    witness.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    witness.ok(&["sync"]);
+    let before = witness.json(&["task", "history", &task]);
+    let first_update = &before[1]["id"];
+    assert_eq!(before[1]["set"]["title"], "First update");
+    local.git(&["replace", &tip, &replacement]);
+
+    local.ok(&["task", "update", &task, "--title", "Second update"]);
+    local.ok(&["sync", "--push"]);
+    witness.ok(&["sync"]);
+
+    let history = witness.json(&["task", "history", &task]);
+    assert_eq!(&history[1]["id"], first_update, "{history}");
+    assert_eq!(
+        witness.json(&["task", "show", &task])["title"],
+        "Second update"
+    );
+}
+
+#[test]
+fn a_replaced_child_still_pushes_as_a_fast_forward() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "Base");
+    local.ok(&["sync", "--push"]);
+    local.ok(&["task", "update", &task, "--title", "Local child"]);
+    let tip = local.git(&["rev-parse", "refs/trail/data"]);
+    let tree = local.git(&["rev-parse", "refs/trail/data^{tree}"]);
+    let replacement = local.git(&["commit-tree", &tree, "-m", "Replacement without parents"]);
+    local.git(&["replace", &tip, &replacement]);
+
+    let result = local.json(&["sync", "--push"]);
+
+    assert_eq!(result["pushed"], 1);
+    let remote = local
+        .fixture
+        .git(&upstream, &["rev-parse", "refs/trail/data"]);
+    assert_eq!(String::from_utf8(remote.stdout).unwrap().trim(), tip);
+}
+
+#[test]
 fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");

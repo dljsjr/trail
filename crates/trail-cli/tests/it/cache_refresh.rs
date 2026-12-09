@@ -180,7 +180,7 @@ fn sync_without_incoming_changes_leaves_the_lookup_index_alone() {
 }
 
 #[test]
-fn effective_git_replacements_keep_sync_from_warming_the_index() {
+fn a_code_replacement_does_not_stop_sync_from_warming_the_index() {
     let (seed, _) = with_app();
     let task = app_task(&seed, "Selected");
     let key = task["key"].as_str().unwrap();
@@ -189,16 +189,12 @@ fn effective_git_replacements_keep_sync_from_warming_the_index() {
     let tree = trail.git(&["rev-parse", "HEAD^{tree}"]);
     let replacement = trail.git(&["commit-tree", &tree, "-m", "Unrelated replacement"]);
     trail.git(&["replace", &before, &replacement]);
-    assert!(trail.backend().has_replacements());
     let index = trail.dir.join(".git/trail/cache/index");
 
     let result = trail.json(&["sync"]);
 
     assert_eq!(result["joined"], true);
-    assert!(
-        !index.exists(),
-        "joining wrote an index with replacements active"
-    );
+    let adopted = fs::File::open(&index).unwrap();
 
     seed.ok(&["task", "update", key, "--title", "From sync"]);
     seed.ok(&["sync", "--push"]);
@@ -210,9 +206,9 @@ fn effective_git_replacements_keep_sync_from_warming_the_index() {
         trail.git(&["rev-parse", DATA]),
         seed.git(&["rev-parse", DATA])
     );
-    assert!(
-        !index.exists(),
-        "integration wrote an index with replacements active"
+    assert_ne!(
+        index.metadata().unwrap().ino(),
+        adopted.metadata().unwrap().ino()
     );
 }
 

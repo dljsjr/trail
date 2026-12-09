@@ -90,8 +90,8 @@ impl<'a> Head<'a> {
         self.root
     }
 
-    pub fn cache_dir(&self) -> Option<PathBuf> {
-        (!self.backend.has_replacements()).then(|| self.backend.state_dir().join("cache"))
+    pub fn cache_dir(&self) -> PathBuf {
+        self.backend.state_dir().join("cache")
     }
 
     pub fn check_root_layout(&self) -> Result<(), Error> {

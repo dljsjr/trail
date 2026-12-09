@@ -29,7 +29,7 @@ fn a_history_walk_reuses_a_tree_only_within_its_scope() {
 }
 
 #[test]
-fn a_history_walk_does_not_cache_objects_when_replacements_take_effect() {
+fn a_history_walk_ignores_git_replacements() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
     let checked = trail_repository::open(&path).unwrap();
@@ -54,7 +54,6 @@ fn a_history_walk_does_not_cache_objects_when_replacements_take_effect() {
     let backend = Git::open(&checked, Durability::Off).unwrap();
 
     backend.with_cached_history(|history| {
-        assert_eq!(history.blob(original_id).unwrap(), replacement);
-        assert!(!history.repo.objects.has_object_cache());
+        assert_eq!(history.blob(original_id).unwrap(), original);
     });
 }
