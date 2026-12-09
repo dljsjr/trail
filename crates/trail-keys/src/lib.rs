@@ -7,7 +7,7 @@ mod prefix;
 mod project;
 mod reference;
 
-pub use display::{DisplayKeys, ResolveError, TaskKeyEntry};
+pub use display::{DisplayKeys, ResolveError, TaskKeyEntry, TaskKeyRow};
 
 pub use project::{InvalidProjectKey, ProjectKey};
 pub use reference::{InvalidTaskRef, TaskRef};

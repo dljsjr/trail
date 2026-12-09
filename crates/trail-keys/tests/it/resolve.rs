@@ -90,6 +90,35 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
 }
 
 #[test]
+fn a_legacy_owner_in_another_project_reserves_a_display_spelling() {
+    let app = "APP".parse().unwrap();
+    let elsewhere = "OTHER".parse().unwrap();
+    let tasks = [
+        TaskKeyEntry {
+            id: id("abcd1"),
+            project_key: &app,
+            legacy_keys: &[],
+        },
+        TaskKeyEntry {
+            id: id("b"),
+            project_key: &elsewhere,
+            legacy_keys: &["APP-abcd".to_owned()],
+        },
+    ];
+    let keys = DisplayKeys::new(&tasks);
+
+    assert_eq!(
+        keys.resolve_task(&"APP-abcd".parse().unwrap()),
+        Ok(tasks[1].id)
+    );
+    assert_eq!(keys.display_keys()[&tasks[0].id], "APP-abcd1");
+    assert_eq!(
+        keys.resolve_task(&"APP-abcd1".parse().unwrap()),
+        Ok(tasks[0].id)
+    );
+}
+
+#[test]
 fn legacy_fields_outside_the_qualified_key_grammar_do_not_resolve_as_mentions() {
     let app = "APP".parse().unwrap();
     let invalid = [

@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     fmt,
 };
 
@@ -37,22 +37,38 @@ impl fmt::Display for ResolveError {
 impl std::error::Error for ResolveError {}
 
 /// The keys that refer to a task.
+#[derive(Clone, Copy)]
 pub struct TaskKeyEntry<'a> {
     pub id: EntityId,
     pub project_key: &'a ProjectKey,
     pub legacy_keys: &'a [String],
 }
 
-pub struct DisplayKeys<'a> {
-    tasks: &'a [TaskKeyEntry<'a>],
+/// A row that carries the columns used for assigning and resolving keys.
+pub trait TaskKeyRow {
+    fn key_entry(&self) -> TaskKeyEntry<'_>;
 }
 
-impl<'a> DisplayKeys<'a> {
-    pub fn new(tasks: &'a [TaskKeyEntry<'a>]) -> Self {
+impl TaskKeyRow for TaskKeyEntry<'_> {
+    fn key_entry(&self) -> TaskKeyEntry<'_> {
+        *self
+    }
+}
+
+pub struct DisplayKeys<'a, R = TaskKeyEntry<'a>> {
+    tasks: &'a [R],
+}
+
+impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
+    pub fn new(tasks: &'a [R]) -> Self {
         Self { tasks }
     }
 
     pub fn resolve_task(&self, reference: &TaskRef) -> Result<EntityId, ResolveError> {
+        self.resolve_row(reference).map(|row| row.key_entry().id)
+    }
+
+    pub fn resolve_row(&self, reference: &TaskRef) -> Result<&'a R, ResolveError> {
         let (project, prefix) = reference.parts();
         self.resolve_prefix(reference.as_str(), project, prefix, 1)
     }
@@ -64,6 +80,7 @@ impl<'a> DisplayKeys<'a> {
         let (project, prefix) = reference.parts();
         let project = project.ok_or_else(|| ResolveError::NotFound(input.to_owned()))?;
         self.resolve_prefix(reference.as_str(), Some(project), prefix, MIN_KEY_LENGTH)
+            .map(|row| row.key_entry().id)
     }
 
     fn resolve_prefix(
@@ -72,46 +89,67 @@ impl<'a> DisplayKeys<'a> {
         project: Option<&str>,
         prefix: &str,
         minimum: usize,
-    ) -> Result<EntityId, ResolveError> {
-        let mut candidates = BTreeSet::new();
+    ) -> Result<&'a R, ResolveError> {
+        let mut candidates = BTreeMap::new();
         let mut legacy_matches = Vec::new();
-        for task in self.tasks {
+        for row in self.tasks {
+            let task = row.key_entry();
             if project.is_none_or(|key| task.project_key.as_str() == key) {
                 let encoded = task.id.to_string();
                 // A full id must resolve even if every shorter spelling is reserved.
                 if encoded == prefix {
-                    return Ok(task.id);
+                    return Ok(row);
                 }
                 if prefix.len() >= minimum && encoded.starts_with(prefix) {
-                    candidates.insert(task.id);
+                    candidates.insert(task.id, row);
                 }
             }
             if project.is_some() && task.legacy_keys.iter().any(|key| key == reference) {
-                legacy_matches.push(task.id);
+                legacy_matches.push((task.id, row));
             }
         }
-        if let [id] = legacy_matches.as_slice() {
-            return Ok(*id);
+        if let [(_, row)] = legacy_matches.as_slice() {
+            return Ok(row);
         }
         candidates.extend(legacy_matches);
-        unique_candidate(reference, candidates)
+        let mut matches = candidates.into_iter();
+        match (matches.next(), matches.next()) {
+            (None, _) => Err(ResolveError::NotFound(reference.to_owned())),
+            (Some((_, row)), None) => Ok(row),
+            (Some((first, _)), Some((second, _))) => Err(ResolveError::Ambiguous {
+                reference: reference.to_owned(),
+                candidates: [first, second]
+                    .into_iter()
+                    .chain(matches.map(|(id, _)| id))
+                    .collect(),
+            }),
+        }
     }
 
     pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
-        let mut keys = BTreeMap::new();
-        let mut projects: BTreeMap<&str, BTreeMap<EntityId, ()>> = BTreeMap::new();
+        self.labeled_rows()
+            .into_iter()
+            .map(|(row, key)| (row.key_entry().id, key))
+            .collect()
+    }
+
+    /// Each row with the canonical key it displays.
+    pub fn labeled_rows(&self) -> Vec<(&'a R, String)> {
+        let mut keys = Vec::with_capacity(self.tasks.len());
+        let mut projects: BTreeMap<&str, BTreeMap<EntityId, &R>> = BTreeMap::new();
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
-        for task in self.tasks {
+        for row in self.tasks {
+            let task = row.key_entry();
             projects
                 .entry(task.project_key.as_str())
                 .or_default()
-                .insert(task.id, ());
+                .insert(task.id, row);
             for key in task.legacy_keys {
                 legacy_owners.entry(key).or_default().push(task.id);
             }
         }
         for (project, group) in projects {
-            for (id, shortest, ()) in unique_prefixes(group) {
+            for (id, shortest, row) in unique_prefixes(group) {
                 let encoded = id.to_string();
                 let key = (shortest.len()..encoded.len())
                     .map(|length| format!("{project}-{}", &encoded[..length]))
@@ -121,24 +159,9 @@ impl<'a> DisplayKeys<'a> {
                             .is_none_or(|owners| owners.iter().all(|owner| *owner == id))
                     })
                     .unwrap_or_else(|| format!("{project}-{encoded}"));
-                keys.insert(id, key);
+                keys.push((row, key));
             }
         }
         keys
-    }
-}
-
-fn unique_candidate(
-    reference: &str,
-    candidates: BTreeSet<EntityId>,
-) -> Result<EntityId, ResolveError> {
-    let candidates: Vec<_> = candidates.into_iter().collect();
-    match candidates.as_slice() {
-        [] => Err(ResolveError::NotFound(reference.to_owned())),
-        [id] => Ok(*id),
-        _ => Err(ResolveError::Ambiguous {
-            reference: reference.to_owned(),
-            candidates,
-        }),
     }
 }

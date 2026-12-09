@@ -39,10 +39,9 @@ impl<C: IdentityConfig> Session<C> {
             let project = resolve_project(state, project)?;
             let parent = parent
                 .map(|reference| {
-                    let id = resolve_task(state, reference)?;
-                    let task = &state.task(id).ok_or(Error::Unlisted(id))?.entity;
+                    let task = &state.select_task(reference)?.read().entity;
                     Ok::<_, Error>(Parent {
-                        id,
+                        id: task.id,
                         project: task.placement.project,
                         kind: &task.placement.kind,
                     })
@@ -121,8 +120,7 @@ impl<C: IdentityConfig> Session<C> {
         edit: impl FnOnce(&State, &mut AuthorId<'_>) -> Result<Edit, Error>,
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
-            let id = resolve_task(state, task)?;
-            let read = state.task(id).ok_or(Error::Unlisted(id))?;
+            let read = state.select_task(task)?.read();
             let edit = edit(state, author)?;
             let task = &read.entity;
             let mut assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
@@ -142,9 +140,8 @@ impl<C: IdentityConfig> Session<C> {
 
     pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
         let state = State::read(&self.store, &self.schema)?;
-        let id = resolve_task(&state, task)?;
-        let task = state.task(id).ok_or(Error::Unlisted(id))?;
-        Ok(trail_history::history(&state, task)?)
+        let selected = state.select_task(task)?;
+        Ok(trail_history::history(&state, selected.read())?)
     }
 
     pub fn task_show(&self, task: &TaskRef) -> Result<TaskView, Error> {
