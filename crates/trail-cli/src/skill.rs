@@ -153,6 +153,10 @@ struct Installation {
     outcome: Outcome,
     #[serde(skip)]
     previous: SkillFiles,
+    #[serde(skip)]
+    skill: Put,
+    #[serde(skip)]
+    record: Put,
 }
 
 #[derive(Eq, PartialEq)]
@@ -215,25 +219,42 @@ impl Outcome {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Put {
+    Keep,
+    Create,
+    Replace,
+}
+
+impl Put {
+    fn plan(before: Option<&[u8]>, after: &[u8]) -> Self {
+        match before {
+            Some(bytes) if bytes == after => Self::Keep,
+            Some(_) => Self::Replace,
+            None => Self::Create,
+        }
+    }
+}
+
 impl Installation {
     fn plan(destination: PathBuf, expected_record: &[u8], force: bool) -> Result<Self, Error> {
         let previous = SkillFiles::read(&destination)?;
-        let same_skill = previous.skill.as_deref() == Some(SKILL.as_bytes());
-        let outcome = if same_skill && previous.record.as_deref() == Some(expected_record) {
-            Outcome::Unchanged
-        } else if previous.skill.is_none() && previous.record.is_none() {
-            Outcome::Installed
-        } else if same_skill || previous.checkout_is_unchanged() {
-            Outcome::Updated
-        } else if force {
-            Outcome::Replaced
-        } else {
-            return Err(Error::Modified(destination.join("SKILL.md")));
+        let skill = Put::plan(previous.skill.as_deref(), SKILL.as_bytes());
+        let record = Put::plan(previous.record.as_deref(), expected_record);
+        let outcome = match (skill, record) {
+            (Put::Keep, Put::Keep) => Outcome::Unchanged,
+            (Put::Create, Put::Create) => Outcome::Installed,
+            (Put::Keep, _) => Outcome::Updated,
+            _ if previous.checkout_is_unchanged() => Outcome::Updated,
+            _ if force => Outcome::Replaced,
+            _ => return Err(Error::Modified(destination.join("SKILL.md"))),
         };
         Ok(Self {
             destination,
             outcome,
             previous,
+            skill,
+            record,
         })
     }
 
@@ -244,31 +265,17 @@ impl Installation {
         if SkillFiles::read(&self.destination)? != self.previous {
             return Err(Error::Changed(self.destination));
         }
-        put_file(
-            &self.destination,
-            "SKILL.md",
-            self.previous.skill.as_deref(),
-            SKILL.as_bytes(),
-        )?;
-        put_file(
-            &self.destination,
-            RECORD,
-            self.previous.record.as_deref(),
-            expected_record,
-        )
+        put_file(&self.destination, "SKILL.md", self.skill, SKILL.as_bytes())?;
+        put_file(&self.destination, RECORD, self.record, expected_record)
     }
 }
 
-fn put_file(
-    directory: &Path,
-    name: &str,
-    before: Option<&[u8]>,
-    after: &[u8],
-) -> Result<(), Error> {
+fn put_file(directory: &Path, name: &str, action: Put, after: &[u8]) -> Result<(), Error> {
     let path = directory.join(name);
-    match before {
-        None => trail_atomic_write::create(&path, after)?,
-        Some(bytes) if bytes != after => {
+    match action {
+        Put::Keep => {}
+        Put::Create => trail_atomic_write::create(&path, after)?,
+        Put::Replace => {
             let save_error = |source| Error::SavePrevious {
                 path: path.clone(),
                 source,
@@ -298,7 +305,6 @@ fn put_file(
                 return Err(Error::UnsafePath(path));
             }
         }
-        Some(_) => {}
     }
     Ok(())
 }
@@ -343,7 +349,7 @@ mod tests {
         fs::write(&path, b"a late edit").unwrap();
         let inode = fs::metadata(&path).unwrap().ino();
 
-        put_file(directory, name, Some(b"earlier bytes"), b"new skill").unwrap();
+        put_file(directory, name, Put::Replace, b"new skill").unwrap();
 
         assert_eq!(fs::read(directory.join(name)).unwrap(), b"new skill");
         let backup = fs::read_dir(directory)
@@ -366,7 +372,7 @@ mod tests {
         fs::create_dir(&path).unwrap();
         fs::write(path.join("untouched"), b"keep this").unwrap();
 
-        let outcome = put_file(directory, name, Some(b"earlier bytes"), b"new skill");
+        let outcome = put_file(directory, name, Put::Replace, b"new skill");
 
         assert!(matches!(outcome, Err(Error::UnsafePath(path)) if path == directory.join(name)));
         assert_eq!(fs::read(path.join("untouched")).unwrap(), b"keep this");

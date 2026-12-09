@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, os::unix::fs::MetadataExt};
 
 use serde_json::Value;
 use trail_testkit::Fixture;
@@ -175,6 +175,26 @@ fn force_replaces_only_the_managed_files() {
     );
     assert_eq!(fs::read_to_string(unrelated).unwrap(), "keep\n");
     assert!(saved_skills(&directory).contains(&"edited\n".to_owned()));
+}
+
+#[test]
+fn force_replaces_a_modified_skill_but_keeps_its_matching_install_record() {
+    let fixture = Fixture::new();
+    let installed = command(&fixture, &["skill", "install", "--global"]);
+    assert_eq!(installed.code, 0, "{}", installed.stderr);
+    let directory = fixture.root().join(".agents/skills/trail");
+    let record = directory.join(".trail-skill.json");
+    let inode = fs::metadata(&record).unwrap().ino();
+    let skill = directory.join("SKILL.md");
+    fs::write(&skill, "local edits\n").unwrap();
+
+    let forced = command(&fixture, &["skill", "install", "--global", "--force"]);
+
+    assert_eq!(forced.code, 0, "{}", forced.stderr);
+    assert!(forced.stdout.ends_with(": replaced\n"));
+    assert_eq!(fs::metadata(record).unwrap().ino(), inode);
+    assert_eq!(fs::read_to_string(skill).unwrap(), SKILL);
+    assert_eq!(saved_skills(&directory), ["local edits\n"]);
 }
 
 #[test]
