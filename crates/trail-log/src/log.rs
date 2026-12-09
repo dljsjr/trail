@@ -47,8 +47,8 @@ impl Log {
     ) -> Result<(Self, T), Error> {
         Self::build(EntityType::Task, Some(entity), records, |record| {
             let create = decode_task_create(&record.operation().payload)?;
-            let initial = initial(record, &create);
-            Ok((Payload::Create(create.map_placement(Some)), initial))
+            let checked_create = initial(record, &create);
+            Ok((Payload::Create(create.map_placement(Some)), checked_create))
         })
     }
 

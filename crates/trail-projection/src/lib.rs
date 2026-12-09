@@ -7,7 +7,7 @@ use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_log::{Log, OpenConflict};
 use trail_op::{EntityType, Timestamp};
-use trail_payload::{AssignmentRef, FieldName, Part, PartValueRef, Payload, Placement, Relation};
+use trail_payload::{FieldName, Part, PartValueRef, Payload, Placement, Relation};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projection {
@@ -28,8 +28,8 @@ pub fn project(log: &Log) -> Projection {
         entity: log.entity(),
         entity_type: log.entity_type(),
         fields: BTreeMap::new(),
-        body: String::new(),
-        relations: BTreeSet::new(),
+        body: body(log),
+        relations: relations(log),
         placement: None,
         open_conflicts: log
             .open_conflicts()
@@ -42,17 +42,45 @@ pub fn project(log: &Log) -> Projection {
         match entry.payload() {
             Payload::Create(create) => {
                 projection.fields = create.fields.clone();
-                projection.body = create.body.clone();
                 projection.placement = create.placement.clone();
             }
-            payload => {
-                if let Some(assignment) = payload.assignment_ref() {
-                    projection.apply(assignment);
-                }
+            Payload::SetField { field, value } => {
+                projection.fields.insert(field.clone(), value.clone());
             }
+            Payload::UnsetField { field } => {
+                projection.fields.remove(field);
+            }
+            _ => {}
         }
     }
     projection
+}
+
+/// The body given by the last entry that sets it.
+pub fn body(log: &Log) -> String {
+    log.entries()
+        .iter()
+        .rev()
+        .find_map(|entry| entry.payload().body_value())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The relations left after applying the relation changes in log order.
+pub fn relations(log: &Log) -> BTreeSet<Relation> {
+    let mut present = BTreeSet::new();
+    for entry in log.entries() {
+        match entry.payload() {
+            Payload::AddRelation(relation) => {
+                present.insert(relation.clone());
+            }
+            Payload::RemoveRelation(relation) => {
+                present.remove(relation);
+            }
+            _ => {}
+        }
+    }
+    present
 }
 
 impl Projection {
@@ -61,33 +89,6 @@ impl Projection {
             Part::Field(field) => PartValueRef::Field(self.fields.get(field)),
             Part::Body => PartValueRef::Body(&self.body),
             Part::Relation(relation) => PartValueRef::Relation(self.relations.contains(relation)),
-        }
-    }
-
-    fn apply(&mut self, assignment: AssignmentRef<'_>) {
-        match assignment {
-            AssignmentRef::Field { field, value: None } => {
-                self.fields.remove(field);
-            }
-            AssignmentRef::Field {
-                field,
-                value: Some(value),
-            } => {
-                self.fields.insert(field.clone(), value.clone());
-            }
-            AssignmentRef::Body(body) => self.body = body.to_owned(),
-            AssignmentRef::Relation {
-                relation,
-                present: true,
-            } => {
-                self.relations.insert(relation.clone());
-            }
-            AssignmentRef::Relation {
-                relation,
-                present: false,
-            } => {
-                self.relations.remove(relation);
-            }
         }
     }
 }

@@ -272,10 +272,10 @@ impl Schema {
     ) -> Result<CheckedLog<TaskData>, LogError> {
         check_entity(entity)?;
         let mut checks = Checks::default();
-        let (log, initial) = Log::at_task(entity, records, |record, create| {
+        let (log, checked_create) = Log::at_task(entity, records, |record, create| {
             self.task_create(create, checks.entry(record)?)
         })?;
-        let mut task = initial?;
+        let mut task = checked_create?;
         self.check_task_changes(log.entries().iter().skip(1), &mut task.fields, &mut checks)?;
         Ok(checks.finish(log, task))
     }

@@ -309,6 +309,7 @@ static IDENTITY: [Field; 3] = [
 ];
 
 /// The fields of an entity of `entity_type`, with the form of each.
+/// This is a catalogue, not the order to write or show the fields.
 pub fn forms(entity_type: EntityType) -> impl Iterator<Item = (&'static FieldName, Form)> {
     for_type(entity_type)
         .iter()

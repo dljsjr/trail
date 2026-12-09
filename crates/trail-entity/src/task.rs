@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
-use trail_log::{Log, OpenConflict};
+use trail_log::OpenConflict;
 use trail_one_line::Title;
 use trail_op::Timestamp;
-use trail_payload::{AssignmentRef, RelationType};
+use trail_payload::RelationType;
 use trail_schema::{TaskData, TaskPriority, TaskResolution, TaskStatus, TypedLog};
 
 pub use trail_schema::TaskPlacement as Placement;
@@ -33,7 +33,13 @@ impl Task {
         let task = checked.fields();
         let fields = &task.fields;
         let log = checked.log();
-        let (body, relations) = contents(log);
+        let mut relations = BTreeMap::<_, BTreeSet<_>>::new();
+        for relation in trail_projection::relations(log) {
+            relations
+                .entry(relation.relation)
+                .or_default()
+                .insert(relation.peer);
+        }
         Self {
             id: log.entity(),
             placement: task.placement.clone(),
@@ -44,7 +50,7 @@ impl Task {
             assignee: fields.assignee,
             reporter: fields.reporter,
             legacy_keys: fields.legacy_keys.clone(),
-            body,
+            body: trail_projection::body(log),
             relations,
             conflicts: log
                 .open_conflicts()
@@ -54,29 +60,4 @@ impl Task {
             updated_at: log.updated_at(),
         }
     }
-}
-
-fn contents(log: &Log) -> (String, BTreeMap<RelationType, BTreeSet<EntityId>>) {
-    let mut body = "";
-    let mut relations = BTreeMap::<_, BTreeSet<_>>::new();
-    for entry in log.entries() {
-        let payload = entry.payload();
-        if let Some(value) = payload.body_value() {
-            body = value;
-        }
-        if let Some(AssignmentRef::Relation { relation, present }) = payload.assignment_ref() {
-            if present {
-                relations
-                    .entry(relation.relation.clone())
-                    .or_default()
-                    .insert(relation.peer);
-            } else if let Some(peers) = relations.get_mut(&relation.relation) {
-                peers.remove(&relation.peer);
-                if peers.is_empty() {
-                    relations.remove(&relation.relation);
-                }
-            }
-        }
-    }
-    (body.to_owned(), relations)
 }
