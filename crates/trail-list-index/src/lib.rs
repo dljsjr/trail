@@ -2,10 +2,15 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt,
+    marker::PhantomData,
     path::Path,
 };
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{
+    Deserialize, Deserializer, Serialize, Serializer,
+    de::{MapAccess, SeqAccess, Visitor},
+};
 use trail_cache_file::{Text, Warning};
 use trail_id::EntityId;
 use trail_object_id::ObjectId;
@@ -76,11 +81,25 @@ mod id_map {
     pub(super) fn deserialize<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
         deserializer: D,
     ) -> Result<BTreeMap<EntityId, V>, D::Error> {
-        BTreeMap::<Text<EntityId>, V>::deserialize(deserializer).map(|map| {
-            map.into_iter()
-                .map(|(Text(id), value)| (id, value))
-                .collect()
-        })
+        deserializer.deserialize_map(IdMap(PhantomData))
+    }
+
+    struct IdMap<V>(PhantomData<V>);
+
+    impl<'de, V: Deserialize<'de>> Visitor<'de> for IdMap<V> {
+        type Value = BTreeMap<EntityId, V>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a map")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some((Text(id), value)) = entries.next_entry()? {
+                map.insert(id, value);
+            }
+            Ok(map)
+        }
     }
 }
 
@@ -131,7 +150,24 @@ mod ids {
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<BTreeSet<EntityId>, D::Error> {
-        BTreeSet::<Text<EntityId>>::deserialize(deserializer)
-            .map(|ids| ids.into_iter().map(|id| id.0).collect())
+        deserializer.deserialize_seq(IdSet)
+    }
+
+    struct IdSet;
+
+    impl<'de> Visitor<'de> for IdSet {
+        type Value = BTreeSet<EntityId>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a sequence")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+            let mut set = BTreeSet::new();
+            while let Some(Text(id)) = entries.next_element()? {
+                set.insert(id);
+            }
+            Ok(set)
+        }
     }
 }

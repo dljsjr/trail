@@ -235,6 +235,47 @@ fn warm_lookup_resolves_the_same_legacy_keys_prefixes_and_failures_as_the_store(
 }
 
 #[test]
+fn the_list_index_round_trips_its_ids_and_refuses_damaged_ones() {
+    use trail_list_index::Index;
+
+    let (repo, store) = initialized_store();
+    let schema = Schema::format_1();
+    let project = project(&store, "APP");
+    let [id, peer] = [(); 2].map(|()| task(&store, &schema, project));
+    link(&store, id, schema.dependency_relation(), peer);
+    let text = id.to_string();
+    let reference = text.parse().unwrap();
+    let expected = show(&store, &schema, &reference, |_| {}).unwrap();
+    let dir = repo.path().join("trail/cache");
+    let path = dir.join("index");
+    let written = std::fs::read(&path).unwrap();
+    let (tree, index) = Index::read(&dir).unwrap();
+    assert_eq!(index.tasks[&id].dependencies, [peer].into());
+    index.write(&dir, tree).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), written);
+
+    let magic = b"trail-list-index 1\n";
+    let json: serde_json::Value = trail_cache_file::read(&path, magic, tree).unwrap();
+    let mut bad_key = json.clone();
+    let tasks = bad_key["tasks"].as_object_mut().unwrap();
+    let row = tasks.remove(&text).unwrap();
+    tasks.insert("not-an-id".into(), row);
+    let mut bad_element = json;
+    let bad_padding = format!("{}1", &text[..text.len() - 1]);
+    bad_element["tasks"][&text]["dependencies"]
+        .as_array_mut()
+        .unwrap()
+        .push(bad_padding.into());
+    for (location, payload) in [("map key", bad_key), ("set member", bad_element)] {
+        trail_cache_file::write(&dir, "index", magic, tree, &payload).unwrap();
+        assert!(Index::read(&dir).is_none(), "accepted invalid {location}");
+    }
+
+    assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);
+    assert_eq!(std::fs::read(&path).unwrap(), written);
+}
+
+#[test]
 fn a_record_at_the_right_path_with_the_wrong_entity_is_a_miss() {
     let (repo, store) = initialized_store();
     let schema = Schema::format_1();
