@@ -22,7 +22,6 @@ trail-log = { path = "../trail-log" }
 trail-one-line = { path = "../trail-one-line" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
-trail-projection = { path = "../trail-projection" }
 trail-recovery = { path = "../trail-recovery" }
 trail-schema = { path = "../trail-schema" }
 

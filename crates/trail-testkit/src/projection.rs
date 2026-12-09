@@ -1,5 +1,4 @@
-//! The projection of an entity's log: a pure function of the log. Field names
-//! and values stay data.
+//! An untyped field projection for tests of stored history and merge order.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,8 +27,8 @@ pub fn project(log: &Log) -> Projection {
         entity: log.entity(),
         entity_type: log.entity_type(),
         fields: BTreeMap::new(),
-        body: body(log),
-        relations: relations(log),
+        body: log.body().to_owned(),
+        relations: log.relations(),
         placement: None,
         open_conflicts: log
             .open_conflicts()
@@ -54,33 +53,6 @@ pub fn project(log: &Log) -> Projection {
         }
     }
     projection
-}
-
-/// The body given by the last entry that sets it.
-pub fn body(log: &Log) -> String {
-    log.entries()
-        .iter()
-        .rev()
-        .find_map(|entry| entry.payload().body_value())
-        .unwrap_or_default()
-        .to_owned()
-}
-
-/// The relations left after applying the relation changes in log order.
-pub fn relations(log: &Log) -> BTreeSet<Relation> {
-    let mut present = BTreeSet::new();
-    for entry in log.entries() {
-        match entry.payload() {
-            Payload::AddRelation(relation) => {
-                present.insert(relation.clone());
-            }
-            Payload::RemoveRelation(relation) => {
-                present.remove(relation);
-            }
-            _ => {}
-        }
-    }
-    present
 }
 
 impl Projection {

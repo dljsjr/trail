@@ -20,5 +20,5 @@ trail-log = { path = "../trail-log" }
 trail-payload = { path = "../trail-payload" }
 
 [dev-dependencies]
-trail-projection = { path = "../trail-projection" }
+trail-testkit = { path = "../trail-testkit" }
 trail-op = { path = "../trail-op" }

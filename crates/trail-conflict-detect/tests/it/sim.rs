@@ -12,7 +12,7 @@ use trail_log::Log;
 use trail_nonce::Nonce;
 use trail_op::{EntityType, OpKind, Record, Source};
 use trail_payload::{Part, PartValue, Payload, Target};
-use trail_projection::{Projection, project};
+use trail_testkit::projection::{Projection, project};
 
 use crate::scene::{Scene, id, operation, payload};
 

@@ -5,7 +5,7 @@ use trail_nonce::Nonce;
 use trail_op::{
     Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
 };
-use trail_projection::{Projection, project};
+use trail_testkit::projection::{Projection, project};
 
 /// A 52-symbol id that is the same for the same `n`.
 pub fn id(n: u8) -> String {

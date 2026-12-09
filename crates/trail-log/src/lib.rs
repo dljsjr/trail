@@ -1,6 +1,7 @@
 //! Log order, validity, and Lamport times.
 
 mod conflict;
+mod content;
 mod entry;
 mod error;
 mod log;

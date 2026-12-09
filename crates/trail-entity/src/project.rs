@@ -47,7 +47,7 @@ impl Project {
             description: fields.description.clone(),
             when_to_read: fields.when_to_read.clone(),
             status: fields.status.clone(),
-            body: trail_projection::body(log),
+            body: log.body().to_owned(),
             created_at: log.created_at(),
             updated_at: log.updated_at(),
         }

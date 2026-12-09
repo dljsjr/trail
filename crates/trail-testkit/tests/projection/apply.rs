@@ -8,7 +8,7 @@ fn text(text: &str) -> Value {
     Value::String(text.to_owned())
 }
 
-fn field(projection: &trail_projection::Projection, name: &str) -> Option<Value> {
+fn field(projection: &trail_testkit::projection::Projection, name: &str) -> Option<Value> {
     projection.fields.get(&name.parse().unwrap()).cloned()
 }
 

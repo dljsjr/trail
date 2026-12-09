@@ -3,7 +3,7 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Sides;
 use trail_op::{OpKind, Record};
-use trail_projection::project;
+use trail_testkit::projection::project;
 
 use crate::support::{create, log, record, target};
 

@@ -2022,8 +2022,8 @@ dependencies = [
  "trail-nonce",
  "trail-op",
  "trail-payload",
- "trail-projection",
  "trail-recovery",
+ "trail-testkit",
 ]
 
 [[package]]
@@ -2035,7 +2035,7 @@ dependencies = [
  "trail-log",
  "trail-op",
  "trail-payload",
- "trail-projection",
+ "trail-testkit",
 ]
 
 [[package]]
@@ -2061,7 +2061,6 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-project",
- "trail-projection",
  "trail-recovery",
  "trail-schema",
  "trail-task",
@@ -2162,7 +2161,6 @@ dependencies = [
  "trail-op",
  "trail-opindex",
  "trail-payload",
- "trail-projection",
  "trail-recovery",
  "trail-repository",
  "trail-schema",
@@ -2388,18 +2386,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-projection"
-version = "0.0.0"
-dependencies = [
- "trail-id",
- "trail-jcs",
- "trail-log",
- "trail-nonce",
- "trail-op",
- "trail-payload",
-]
-
-[[package]]
 name = "trail-prolly"
 version = "0.0.0"
 dependencies = [
@@ -2527,9 +2513,13 @@ dependencies = [
  "trail-backend-gix",
  "trail-fsync",
  "trail-id",
+ "trail-jcs",
  "trail-layout",
+ "trail-log",
+ "trail-nonce",
  "trail-object-id",
  "trail-op",
+ "trail-payload",
  "trail-prolly",
  "trail-repository",
  "trail-store",

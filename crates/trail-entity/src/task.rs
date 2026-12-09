@@ -55,7 +55,7 @@ impl Task {
         let fields = &task.fields;
         let log = checked.log();
         let mut relations = BTreeMap::<_, BTreeSet<_>>::new();
-        for relation in trail_projection::relations(log) {
+        for relation in log.relations() {
             relations
                 .entry(relation.relation)
                 .or_default()
@@ -71,7 +71,7 @@ impl Task {
             assignee: fields.assignee,
             reporter: fields.reporter,
             legacy_keys: fields.legacy_keys.clone(),
-            body: trail_projection::body(log),
+            body: log.body().to_owned(),
             relations,
             conflicts: log
                 .open_conflicts()

@@ -12,10 +12,10 @@ use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
 use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{Part, encode_create, encode_set_field};
-use trail_projection::project;
 use trail_schema::{Schema, fields};
 use trail_store::{MergeAuthor, NewOperation, NewOrigin, Store, Txn};
 use trail_testkit::Fixture;
+use trail_testkit::projection::project;
 
 const TASKS: EntityType = EntityType::Task;
 const META: CommitMeta<'static> = CommitMeta {

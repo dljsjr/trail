@@ -22,7 +22,13 @@ trail-backend-gix = { path = "../trail-backend-gix" }
 trail-repository = { path = "../trail-repository" }
 trail-fsync = { path = "../trail-fsync" }
 trail-id = { path = "../trail-id" }
+trail-jcs = { path = "../trail-jcs" }
+trail-log = { path = "../trail-log" }
 trail-layout = { path = "../trail-layout" }
 trail-op = { path = "../trail-op" }
+trail-payload = { path = "../trail-payload" }
 trail-prolly = { path = "../trail-prolly" }
 trail-store = { path = "../trail-store" }
+
+[dev-dependencies]
+trail-nonce = { path = "../trail-nonce" }

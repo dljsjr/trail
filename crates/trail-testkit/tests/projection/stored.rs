@@ -1,7 +1,7 @@
 use trail_jcs::Value;
 use trail_log::Log;
 use trail_op::{EntityType, Record};
-use trail_projection::project;
+use trail_testkit::projection::project;
 
 use crate::support::id;
 

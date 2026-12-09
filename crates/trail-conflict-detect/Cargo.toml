@@ -27,4 +27,4 @@ hegeltest.workspace = true
 trail-base32 = { path = "../trail-base32" }
 trail-jcs = { path = "../trail-jcs" }
 trail-nonce = { path = "../trail-nonce" }
-trail-projection = { path = "../trail-projection" }
+trail-testkit = { path = "../trail-testkit" }

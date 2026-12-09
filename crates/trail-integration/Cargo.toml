@@ -30,7 +30,6 @@ trail-fsync = { path = "../trail-fsync" }
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-payload = { path = "../trail-payload" }
-trail-projection = { path = "../trail-projection" }
 trail-repository = { path = "../trail-repository" }
 trail-task = { path = "../trail-task" }
 trail-testkit = { path = "../trail-testkit" }

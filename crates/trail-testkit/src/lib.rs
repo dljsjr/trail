@@ -5,6 +5,7 @@
 
 mod gc;
 mod gix_fixture;
+pub mod projection;
 
 pub use gc::FrozenGc;
 pub use gix_fixture::GixFixture;
