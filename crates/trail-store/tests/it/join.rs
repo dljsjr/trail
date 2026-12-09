@@ -6,7 +6,7 @@ use trail_object_id::ObjectId;
 use trail_store::{Error, Opened, Store};
 use trail_testkit::{Fixture, GixFixture};
 
-use crate::{GOOD_CONFIG, META, open_git};
+use crate::{GOOD_CONFIG, META, UncheckedMerge, open_git};
 
 #[test]
 fn joining_adopts_the_exact_validated_config_commit() {
@@ -18,7 +18,7 @@ fn joining_adopts_the_exact_validated_config_commit() {
         &"fork".parse().unwrap(),
         Some(tip),
         |_| {},
-        &mut (),
+        &mut UncheckedMerge,
     )
     .unwrap();
 
@@ -41,7 +41,7 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
         &"fork".parse().unwrap(),
         Some(tip),
         |_| {},
-        &mut (),
+        &mut UncheckedMerge,
     );
 
     assert!(matches!(result, Err(Error::NewerConfig(2))));
@@ -52,7 +52,13 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
 fn neither_side_holding_trail_data_names_the_requested_remote() {
     let repo = GixFixture::new();
     let backend = repo.open();
-    let result = Store::open_or_join(repo.open(), &"fork".parse().unwrap(), None, |_| {}, &mut ());
+    let result = Store::open_or_join(
+        repo.open(),
+        &"fork".parse().unwrap(),
+        None,
+        |_| {},
+        &mut UncheckedMerge,
+    );
 
     let Some(error) = result.err() else {
         panic!("joined an empty remote");
@@ -94,7 +100,7 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
                     Swap::Moved
                 );
             },
-            &mut (),
+            &mut UncheckedMerge,
         );
 
         assert_eq!(other.tip().unwrap(), Some(first));
@@ -103,6 +109,27 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
         };
         assert_eq!(store.compare_config(&name, Some(remote)).is_ok(), same);
     }
+}
+
+#[test]
+fn comparing_equal_tips_still_checks_the_configuration() {
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let old = store.tip().unwrap();
+    let newer = std::str::from_utf8(GOOD_CONFIG)
+        .unwrap()
+        .replace("\"format\":1", "\"format\":2");
+    let same = candidate(&backend, newer.as_bytes());
+    let guard = backend.lock(|_| {}).unwrap();
+    assert_eq!(
+        backend.compare_and_swap(&guard, Some(old), same).unwrap(),
+        Swap::Moved
+    );
+
+    let permit = store.compare_config(&"fork".parse().unwrap(), Some(same));
+
+    assert!(matches!(permit, Err(Error::NewerConfig(2))));
 }
 
 fn candidate(backend: &Git, bytes: &[u8]) -> ObjectId {
@@ -151,7 +178,14 @@ fn git_joins_in_the_state_that_open_refuses() {
     ));
     let tracking = open_git(&path).tracking_tip(&origin).unwrap();
 
-    let opened = Store::open_or_join(open_git(&path), &origin, tracking, |_| {}, &mut ()).unwrap();
+    let opened = Store::open_or_join(
+        open_git(&path),
+        &origin,
+        tracking,
+        |_| {},
+        &mut UncheckedMerge,
+    )
+    .unwrap();
 
     assert!(matches!(opened, Opened::Joined(_)));
     assert_eq!(open_git(&path).tip().unwrap(), Some(config));

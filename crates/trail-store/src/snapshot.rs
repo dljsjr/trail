@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use trail_backend_gix::{Entry, Git, TREE_MODE};
-use trail_config::FILE_NAME;
+use trail_config::{Config, FILE_NAME};
 use trail_id::EntityId;
 use trail_layout::{entity_path, parse_entity_directory, type_directory};
 use trail_object_id::ObjectId;
@@ -16,7 +16,13 @@ pub struct Head<'a> {
     backend: &'a Git,
     tip: ObjectId,
     root: ObjectId,
-    entries: Vec<Entry>,
+    config: shared::ConfigBlob,
+    directories: Vec<TypeDirectory>,
+}
+
+struct TypeDirectory {
+    ty: EntityType,
+    tree: ObjectId,
 }
 
 pub struct Snapshot<'a> {
@@ -61,7 +67,7 @@ impl Store {
     }
 
     pub fn snapshot_at(&self, tip: ObjectId) -> Result<Snapshot<'_>, Error> {
-        Snapshot::read(&self.backend, tip)
+        Head::read(&self.backend, tip)?.snapshot()
     }
 
     pub fn head(&self) -> Result<Head<'_>, Error> {
@@ -70,15 +76,17 @@ impl Store {
 }
 
 impl<'a> Head<'a> {
-    fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
+    pub(crate) fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
         let root = backend.commit(tip)?.tree;
         let entries = entries(backend, root)?;
-        shared::read_config(backend, tip, &entries)?;
+        let config = shared::read_config(backend, tip, &entries)?;
+        let directories = type_directories(root, &entries)?;
         Ok(Self {
             backend,
             tip,
             root,
-            entries,
+            config,
+            directories,
         })
     }
 
@@ -94,11 +102,24 @@ impl<'a> Head<'a> {
         self.backend.state_dir().join("cache")
     }
 
-    pub fn check_root_layout(&self) -> Result<(), Error> {
-        for entry in self.entries.iter().filter(|entry| entry.name != FILE_NAME) {
-            entry_type(self.root, entry)?;
-        }
-        Ok(())
+    pub(crate) fn config(&self) -> Config {
+        self.config.value
+    }
+
+    fn directory(&self, ty: EntityType) -> Option<ObjectId> {
+        self.directories
+            .iter()
+            .find(|directory| directory.ty == ty)
+            .map(|directory| directory.tree)
+    }
+
+    pub(crate) fn changed_from(&self, previous: &Self) -> Result<Vec<ChangedLog>, Error> {
+        changed_types(
+            self.backend,
+            |ty| previous.directory(ty),
+            &self.directories,
+            |_, _| {},
+        )
     }
 
     pub fn log_location(
@@ -106,15 +127,9 @@ impl<'a> Head<'a> {
         ty: EntityType,
         entity: EntityId,
     ) -> Result<Option<LogLocation<'a>>, Error> {
-        let Some(entry) = self
-            .entries
-            .iter()
-            .find(|entry| entry.name == ty.as_str().as_bytes())
-        else {
+        let Some(mut tree) = self.directory(ty) else {
             return Ok(None);
         };
-        require_directory(self.root, entry)?;
-        let mut tree = entry.id;
         for name in entity_path(ty, entity).into_iter().skip(1) {
             let Some(entry) = directories(self.backend, tree)?
                 .into_iter()
@@ -135,12 +150,23 @@ impl<'a> Head<'a> {
     /// reference in an unchanged log. The base tree must have been validated.
     /// `None` includes walk errors; use the full snapshot for the diagnostic.
     pub fn changed_since(&self, base: ObjectId) -> Option<Vec<LogChange<'a>>> {
+        let before = entries(self.backend, base).ok()?;
+        if !before.iter().all(|entry| {
+            if entry.name == FILE_NAME {
+                entry.id == self.config.id
+            } else {
+                self.directories
+                    .iter()
+                    .any(|directory| directory.ty.as_str().as_bytes() == entry.name)
+            }
+        }) {
+            return None;
+        }
         let mut additions_and_changes_only = true;
         let logs = changed_types(
             self.backend,
-            Some(base),
-            self.root,
-            &self.entries,
+            |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
+            &self.directories,
             |before, after| {
                 additions_and_changes_only &= keeps_entries(before, after);
             },
@@ -163,7 +189,7 @@ impl<'a> Head<'a> {
 
     pub fn snapshot(&self) -> Result<Snapshot<'a>, Error> {
         let mut locations = Locations::new();
-        for log in changed_types(self.backend, None, self.root, &self.entries, |_, _| {})? {
+        for log in changed_types(self.backend, |_| None, &self.directories, |_, _| {})? {
             locations
                 .entry(log.ty)
                 .or_default()
@@ -179,10 +205,6 @@ impl<'a> Head<'a> {
 }
 
 impl<'a> Snapshot<'a> {
-    pub(crate) fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
-        Head::read(backend, tip)?.snapshot()
-    }
-
     pub fn tip(&self) -> ObjectId {
         self.tip
     }
@@ -200,6 +222,19 @@ impl<'a> Snapshot<'a> {
             .locations
             .iter()
             .all(|(&kind, locations)| locations.keys().all(|&entity| self.contains(kind, entity)))
+    }
+
+    /// Log paths in the same order as the Git tree.
+    pub(crate) fn locations(&self) -> impl Iterator<Item = (EntityType, EntityId, ObjectId)> + '_ {
+        let mut types = EntityType::ALL;
+        types.sort_unstable_by_key(|ty| ty.as_str());
+        types.into_iter().flat_map(|ty| {
+            self.locations
+                .get(&ty)
+                .into_iter()
+                .flatten()
+                .map(move |(&id, &tree)| (ty, id, tree))
+        })
     }
 
     pub fn log(&self, ty: EntityType, entity: EntityId) -> Result<Option<StoredLog>, Error> {
@@ -233,7 +268,30 @@ pub(crate) fn changed_logs(
     if old == Some(new) {
         return Ok(Vec::new());
     }
-    changed_types(backend, old, new, &entries(backend, new)?, |_, _| {})
+    let after = type_directories(new, &entries(backend, new)?)?;
+    let before = old
+        .map(|tree| entries(backend, tree))
+        .transpose()?
+        .unwrap_or_default();
+    changed_types(
+        backend,
+        |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
+        &after,
+        |_, _| {},
+    )
+}
+
+fn type_directories(tree: ObjectId, entries: &[Entry]) -> Result<Vec<TypeDirectory>, Error> {
+    entries
+        .iter()
+        .filter(|entry| entry.name != FILE_NAME)
+        .map(|entry| {
+            Ok(TypeDirectory {
+                ty: entry_type(tree, entry)?,
+                tree: entry.id,
+            })
+        })
+        .collect()
 }
 
 fn entry_type(tree: ObjectId, entry: &Entry) -> Result<EntityType, Error> {
@@ -246,23 +304,17 @@ fn entry_type(tree: ObjectId, entry: &Entry) -> Result<EntityType, Error> {
 
 fn changed_types(
     backend: &Git,
-    old: Option<ObjectId>,
-    new: ObjectId,
-    root_entries: &[Entry],
+    previous: impl Fn(EntityType) -> Option<ObjectId>,
+    directories: &[TypeDirectory],
     mut compare: impl FnMut(&[Entry], &[Entry]),
 ) -> Result<Vec<ChangedLog>, Error> {
-    let before = old
-        .map(|root| entries(backend, root))
-        .transpose()?
-        .unwrap_or_default();
-    compare(&before, root_entries);
     let mut logs = Vec::new();
-    for root_entry in root_entries.iter().filter(|entry| entry.name != FILE_NAME) {
-        let ty = entry_type(new, root_entry)?;
-        let Some(ty_dir) = difference(&before, root_entry) else {
+    for &TypeDirectory { ty, tree } in directories {
+        let old = previous(ty);
+        if old == Some(tree) {
             continue;
-        };
-        for c0 in changed_directories(backend, ty_dir.old, ty_dir.new, &mut compare)? {
+        }
+        for c0 in changed_directories(backend, old, tree, &mut compare)? {
             for c1 in changed_directories(backend, c0.old, c0.new, &mut compare)? {
                 for leaf in changed_directories(backend, c1.old, c1.new, &mut compare)? {
                     let entity = parse_entity_directory([&c0.name, &c1.name], &leaf.name).map_err(
@@ -298,10 +350,9 @@ fn named<'a>(entries: &'a [Entry], name: &[u8]) -> Option<&'a Entry> {
 }
 
 fn keeps_entries(before: &[Entry], after: &[Entry]) -> bool {
-    before.iter().all(|entry| {
-        named(after, &entry.name)
-            .is_some_and(|current| entry.name != FILE_NAME || entry.id == current.id)
-    })
+    before
+        .iter()
+        .all(|entry| named(after, &entry.name).is_some())
 }
 
 fn difference(before: &[Entry], entry: &Entry) -> Option<ChangedDirectory> {

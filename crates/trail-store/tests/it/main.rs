@@ -15,7 +15,10 @@ use std::path::Path;
 use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Swap};
 use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
-use trail_store::{Error, Movement, RefObserver, Store};
+use trail_op::{EntityType, Record};
+use trail_store::{
+    Error, MergeLog, MergeObserver, Movement, RefObserver, Snapshot, Store, StoredLog,
+};
 use trail_testkit::{Fixture, GixFixture};
 
 const GOOD_CONFIG: &[u8] = b"{\"format\":1,\"store\":\"00000000000000000000000000\"}\n";
@@ -38,6 +41,21 @@ impl RefObserver for Observer {
             Movement::NeedsHistoryWalk => None,
         };
         self.0.push((old, new, written));
+    }
+}
+
+/// Storage tests cover the tree mechanics without applying domain rules.
+struct UncheckedMerge;
+
+impl MergeObserver for UncheckedMerge {
+    type Error = std::convert::Infallible;
+
+    fn check(&mut self, _: &Snapshot<'_>, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
+        Ok(Vec::new())
     }
 }
 

@@ -116,7 +116,7 @@ fn refuses_invalid_tree(fresh: impl Fn() -> Git) {
 }
 
 #[test]
-fn git_stops_at_a_well_formed_unknown_type_directory() {
+fn a_head_cannot_hold_a_newer_type_directory() {
     let fixture = Fixture::new();
     let store = stored(
         open_git(&fixture.bare_repo("future")),
@@ -125,7 +125,7 @@ fn git_stops_at_a_well_formed_unknown_type_directory() {
         None,
     );
 
-    let Err(error) = store.snapshot() else {
+    let Err(error) = store.head() else {
         panic!("the unknown type directory must stop the read");
     };
     assert_eq!(
@@ -242,10 +242,14 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
             backend.compare_and_swap(&guard, Some(old), new).unwrap(),
             Swap::Moved
         );
-        assert!(
-            store.head().unwrap().changed_since(before).is_none(),
-            "accepted delta for changed {case}: {tree}"
-        );
+        if case == "mode" {
+            assert!(matches!(store.head(), Err(Error::TreeMode { .. })));
+        } else {
+            assert!(
+                store.head().unwrap().changed_since(before).is_none(),
+                "accepted delta for changed {case}: {tree}"
+            );
+        }
     }
 }
 

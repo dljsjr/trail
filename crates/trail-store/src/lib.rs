@@ -317,8 +317,9 @@ impl Store {
             return Self::open_at(backend, tip).map(Opened::Existing);
         }
         let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
-        let store = Self::open_at(backend, id)?;
-        integration::check_brought(&store, None, id, merge)?;
+        let store = Self { backend };
+        let candidate = Head::read(&store.backend, id)?.snapshot()?;
+        integration::check_brought(&candidate, None, merge)?;
         move_ref(
             &store.backend,
             &lock,
@@ -339,8 +340,10 @@ impl Store {
         tracking: Option<ObjectId>,
     ) -> Result<PushPermit, Error> {
         let backend = &self.backend;
-        let local = shared::read_at(backend, self.tip()?)?;
+        let tip = self.tip()?;
+        let local = shared::read_at(backend, tip)?;
         let tracking = tracking
+            .filter(|&id| id != tip)
             .map(|id| shared::read_at(backend, id))
             .transpose()?;
         compare(remote, local, tracking).map_err(|source| Error::ConfigMismatch {

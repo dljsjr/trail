@@ -9,8 +9,8 @@ use trail_prolly::{Entry, Log};
 use trail_recovery::Classified;
 
 use crate::{
-    Error, Locked, Movement, Receipt, RefObserver, Snapshot, Store, StoredLog, move_ref, shared,
-    snapshot::changed_logs, stored_log, tree_edits::TreeEdits,
+    Error, Head, Locked, Movement, Receipt, RefObserver, Snapshot, Store, StoredLog, move_ref,
+    stored_log, tree_edits::TreeEdits,
 };
 
 #[derive(Debug)]
@@ -89,19 +89,14 @@ pub trait MergeObserver {
 
     /// Judges a log that an integration brings in as the remote holds it.
     /// Refusing it leaves the local ref where it is.
-    fn check(&mut self, _: &Snapshot<'_>, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
-        Ok(())
-    }
+    fn check(
+        &mut self,
+        candidate: &Snapshot<'_>,
+        ty: EntityType,
+        log: &StoredLog,
+    ) -> Result<(), Self::Error>;
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error>;
-}
-
-impl MergeObserver for () {
-    type Error = std::convert::Infallible;
-
-    fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
-        Ok(Vec::new())
-    }
 }
 
 impl Locked<'_> {
@@ -116,27 +111,28 @@ impl Locked<'_> {
         if local == tracking {
             return Ok(Integration::Unchanged);
         }
-        shared::read_at(backend, local)?
-            .check_store(shared::read_at(backend, tracking)?)
+        let left = Head::read(backend, local)?;
+        let right = Head::read(backend, tracking)?;
+        left.config()
+            .check_store(right.config())
             .map_err(|_| Error::MergeConfig)?;
         let base = backend.merge_base(local, tracking)?;
         if base == Some(tracking) {
             return Ok(Integration::Unchanged);
         }
+        let remote = right.snapshot()?;
         if base == Some(local) {
-            check_brought(self.store, Some(local), tracking, merge)?;
+            check_brought(&remote, Some(&left.snapshot()?), merge)?;
             return self
                 .advance(local, tracking, moved)
                 .map(Integration::FastForwarded);
         }
-        let left = backend.commit(local)?.tree;
-        let remote = self.store.snapshot_at(tracking)?;
-        let edits = union(self.store, local, left, &remote, merge)?;
+        let edits = union(self.store, &left, &right, &remote, merge)?;
         Ok(Integration::Diverged(PendingMerge {
             locked: self,
             local,
             tracking,
-            local_tree: left,
+            local_tree: left.tree(),
             edits,
         }))
     }
@@ -159,24 +155,19 @@ impl Locked<'_> {
     }
 }
 
-/// Reads and judges each log that moving a ref from `old` to the commit `new`
-/// brings, so that a ref never moves to a log that later commands can't read.
+/// Judges the logs the candidate brings before it can become the new tip.
 pub(crate) fn check_brought(
-    store: &Store,
-    old: Option<ObjectId>,
-    new: ObjectId,
+    candidate: &Snapshot<'_>,
+    previous: Option<&Snapshot<'_>>,
     observer: &mut impl MergeObserver,
 ) -> Result<(), Error> {
-    let backend = &store.backend;
-    let candidate = store.snapshot_at(new)?;
-    let previous = old.map(|id| store.snapshot_at(id)).transpose()?;
     // A removed entity can invalidate a reference in a log that did not change.
-    let base = previous
-        .filter(|prior| candidate.contains_all_from(prior))
-        .map(|prior| prior.root);
-    for change in changed_logs(backend, base, candidate.root)? {
-        let log = stored_log::read(backend, change.entity, change.new)?;
-        judge(observer, &candidate, change.ty, &log)?;
+    let base = previous.filter(|prior| candidate.contains_all_from(prior));
+    for (ty, entity, tree) in candidate.locations() {
+        if base.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
+            let log = stored_log::read(candidate.backend, entity, tree)?;
+            judge(observer, candidate, ty, &log)?;
+        }
     }
     Ok(())
 }
@@ -197,14 +188,14 @@ fn judge(
 
 fn union(
     store: &Store,
-    local: ObjectId,
-    left: ObjectId,
+    left: &Head<'_>,
+    right: &Head<'_>,
     remote: &Snapshot<'_>,
     merge: &mut impl MergeObserver,
 ) -> Result<TreeEdits, Error> {
     let backend = &store.backend;
     let mut edits = TreeEdits::new();
-    for change in changed_logs(backend, Some(left), remote.root)? {
+    for change in right.changed_from(left)? {
         let ty = change.ty;
         let path = entity_path(ty, change.entity);
         let path = || path.each_ref().map(String::as_bytes);
@@ -246,7 +237,7 @@ fn union(
                 MergeLog {
                     entity_type: ty,
                     entity: change.entity,
-                    tips: [local, remote.tip()],
+                    tips: [left.tip(), remote.tip()],
                     records: &ours,
                     added: [&our_additions, &their_additions],
                 },

@@ -139,7 +139,6 @@ fn prepare_cached_view(
     let Some(entries) = lookup.key_entries() else {
         return Ok(None);
     };
-    head.check_root_layout()?;
     let display = DisplayKeys::new(&entries);
     let id = display.resolve_task(reference)?;
     let location = head

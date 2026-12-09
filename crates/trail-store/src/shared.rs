@@ -8,21 +8,34 @@ use trail_object_id::ObjectId;
 
 use crate::{Error, HeldLock, Movement, RefObserver, move_ref};
 
-pub(crate) fn read_at(backend: &Git, id: ObjectId) -> Result<Config, Error> {
-    let entries = backend.tree(backend.commit(id)?.tree)?;
-    read_config(backend, id, &entries)
+pub(crate) struct ConfigBlob {
+    pub id: ObjectId,
+    pub value: Config,
 }
 
-pub(crate) fn read_config(backend: &Git, id: ObjectId, entries: &[Entry]) -> Result<Config, Error> {
+pub(crate) fn read_at(backend: &Git, id: ObjectId) -> Result<Config, Error> {
+    let entries = backend.tree(backend.commit(id)?.tree)?;
+    Ok(read_config(backend, id, &entries)?.value)
+}
+
+pub(crate) fn read_config(
+    backend: &Git,
+    id: ObjectId,
+    entries: &[Entry],
+) -> Result<ConfigBlob, Error> {
     let entry = entries
         .iter()
         .find(|entry| entry.name == FILE_NAME)
         .filter(|entry| entry.mode == BLOB_MODE)
         .ok_or(Error::ConfigTree { commit: id })?;
     let bytes = backend.blob(entry.id)?;
-    Config::parse(&bytes).map_err(|source| match source {
+    let value = Config::parse(&bytes).map_err(|source| match source {
         trail_config::Error::NewerFormat(format) => Error::NewerConfig(format),
         source => Error::ConfigBytes { commit: id, source },
+    })?;
+    Ok(ConfigBlob {
+        id: entry.id,
+        value,
     })
 }
 
