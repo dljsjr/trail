@@ -87,6 +87,7 @@ fn sync_orders() -> impl PrintableGenerator<[Vec<Step>; 3]> {
 
 /// Compare each order with the rule, and each displayed state with the others.
 #[hegel::test]
+#[hegel::explicit_test_case(shared = BODY_EDITS.to_vec(), orders = body_sync_orders(), nonce_seed = 0u128)]
 fn the_same_writes_merged_in_any_order_show_the_same_state(tc: TestCase) {
     let shared = tc.draw(history(31));
     let orders = tc.draw(sync_orders());
@@ -110,43 +111,41 @@ const A: usize = 0;
 const B: usize = 1;
 const C: usize = 2;
 
-#[hegel::test]
-fn concurrent_body_edits_have_the_same_sides_across_sync_schedules(tc: TestCase) {
-    let mut written = Sim::new(tc.draw(gs::integers::<u128>()));
-    written.run(&[
-        Step::Write {
-            host: B,
-            choice: 172,
-        },
-        Step::Write {
-            host: A,
-            choice: 172,
-        },
-        Step::Write {
-            host: C,
-            choice: 84,
-        },
-        Step::Sync { host: C, hub: 0 },
-        Step::Sync { host: B, hub: 1 },
-        Step::Sync { host: A, hub: 1 },
-        Step::Sync { host: C, hub: 1 },
-    ]);
+const BODY_EDITS: [Step; 7] = [
+    Step::Write {
+        host: B,
+        choice: 172,
+    },
+    Step::Write {
+        host: A,
+        choice: 172,
+    },
+    Step::Write {
+        host: C,
+        choice: 84,
+    },
+    Step::Sync { host: C, hub: 0 },
+    Step::Sync { host: B, hub: 1 },
+    Step::Sync { host: A, hub: 1 },
+    Step::Sync { host: C, hub: 1 },
+];
 
-    let [first, second, third] = [
-        Some(Step::Sync { host: A, hub: 0 }),
-        None,
-        Some(Step::Sync { host: B, hub: 0 }),
+fn body_sync_orders() -> [Vec<Step>; 3] {
+    [
+        vec![Step::Sync { host: A, hub: 0 }],
+        vec![],
+        vec![Step::Sync { host: B, hub: 0 }],
     ]
-    .map(|first_sync| {
-        let mut sim = written.clone();
-        sim.run(first_sync.as_slice());
-        sim.converge();
-        shown(&sim)
-    });
-    assert_eq!(first, second);
-    assert_eq!(first, third);
+}
+
+#[test]
+fn concurrent_body_edits_keep_both_sides_open() {
+    let mut sim = Sim::new(0);
+    sim.run(&BODY_EDITS);
+    sim.converge();
+
     assert_eq!(
-        first.get(&Part::Body),
+        shown(&sim).get(&Part::Body),
         Some(&Err(BTreeSet::from([
             Some("\"a\"".into()),
             Some("\"b\"".into())

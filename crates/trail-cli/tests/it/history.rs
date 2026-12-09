@@ -348,19 +348,32 @@ fn a_writer_resolve_without_a_value_is_damaged_data() {
             entity,
             line.as_bytes(),
         );
+        let store = Store::open(trail.backend()).unwrap();
+        let tree = store
+            .head()
+            .unwrap()
+            .log_location(EntityType::Task, entity)
+            .unwrap()
+            .unwrap()
+            .object_id();
+        let entries = trail.backend().tree(tree).unwrap();
+        let [chunk] = entries.as_slice() else {
+            panic!("the fixture has one history part");
+        };
+        let name = std::str::from_utf8(&chunk.name).unwrap();
 
         let failed = trail.run(&["task", "history", &key]);
 
         assert_eq!(failed.code, 1, "{source}: {}", failed.stderr);
         assert!(failed.stdout.is_empty());
-        assert!(
-            failed.stderr.starts_with("Error: Trail data is damaged:")
-                && failed.stderr.contains(&entity.to_string())
-                && failed
-                    .stderr
-                    .contains("Only a merge can close a conflict without setting a value"),
-            "{}",
-            failed.stderr
+        assert_eq!(
+            failed.stderr,
+            format!(
+                "Error: Trail data is damaged: the history of item {entity} in Git tree {tree} isn't valid\n\
+                 Caused by:\n\
+                 1: Couldn't read line 6 of history part {name}\n\
+                 2: Only a merge can close a conflict without setting a value\n"
+            )
         );
     }
 }
