@@ -24,6 +24,15 @@ fn plain_git_from_a_subdirectory() {
 }
 
 #[test]
+fn a_visible_git_root_hides_an_unreadable_outer_jj_path() {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo("inner");
+    std::os::unix::fs::symlink(".jj", fixture.root().join(".jj")).unwrap();
+
+    assert_location(&repo, &repo.join(".git"), &repo.join(".git"), Some(&repo));
+}
+
+#[test]
 fn git_worktree_from_a_subdirectory() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("main");

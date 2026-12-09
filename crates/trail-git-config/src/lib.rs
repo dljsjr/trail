@@ -202,21 +202,21 @@ fn sync_remotes(config: &gix::config::Snapshot<'_>) -> Result<SyncRemotes, Error
             let value = text("trail.fetch", value)?;
             remote("trail.fetch", &value)
         });
-    let fetch = match fetched.next() {
-        Some(first) => first?,
-        None => remote("trail.fetch", ORIGIN)?,
-    };
+    let fetch = fetched
+        .next()
+        .transpose()?
+        .unwrap_or_else(RemoteName::origin);
     let also_fetch = fetched.collect::<Result<_, _>>()?;
-    let push = setting(config, "trail.push")?;
-    let push = remote("trail.push", push.as_deref().unwrap_or(ORIGIN))?;
+    let push = setting(config, "trail.push")?
+        .map(|value| remote("trail.push", &value))
+        .transpose()?
+        .unwrap_or_else(RemoteName::origin);
     Ok(SyncRemotes {
         fetch,
         also_fetch,
         push,
     })
 }
-
-const ORIGIN: &str = "origin";
 
 fn prune_expire_warning(value: gix::bstr::BString) -> Option<PruneExpireWarning> {
     let Ok(text) = std::str::from_utf8(&value) else {

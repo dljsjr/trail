@@ -29,6 +29,10 @@ impl Checked {
         self.work_tree.as_deref()
     }
 
+    fn root(&self) -> &Path {
+        self.work_tree().unwrap_or(self.git_dir())
+    }
+
     pub fn open_store(&self) -> Result<StoreRepository<'_>, Error> {
         let path = self.git_dir();
         let repository = gix::open::Options::default()
@@ -151,7 +155,6 @@ fn named(start: &Path, git_dir: &Path) -> Result<Checked, Error> {
 /// Searches upwards as Git does, within `GIT_CEILING_DIRECTORIES`. A jj
 /// workspace, which Git doesn't know, hides what lies above it.
 fn search(start: &Path) -> Result<Checked, Error> {
-    let workspace = jj_workspace(start)?;
     let options = upwards::Options {
         match_ceiling_dir_or_error: false,
         cross_fs: true,
@@ -178,14 +181,17 @@ fn search(start: &Path) -> Result<Checked, Error> {
     let is_ceiling = |directory: &Path| {
         directory != start && ceilings.iter().any(|ceiling| ceiling == directory)
     };
-    let hidden = |repository: &Checked| {
-        let directory = repository.work_tree().unwrap_or(repository.git_dir());
-        is_ceiling(directory)
-            || workspace.is_some_and(|workspace| !directory.starts_with(workspace))
-    };
-    let found = found.filter(|(repository, _)| !hidden(repository));
+    let visible = found.filter(|(repository, _)| !is_ceiling(repository.root()));
+    let git_root = visible
+        .as_ref()
+        .map(|(repository, _)| repository.root())
+        .filter(|root| start.starts_with(root));
+    let workspace = jj_workspace(start, git_root)?;
+    let found = visible.filter(|(repository, _)| {
+        workspace.is_none_or(|workspace| repository.root().starts_with(workspace))
+    });
     let end = match (&found, workspace) {
-        (Some((repository, _)), _) => Some(repository.work_tree().unwrap_or(repository.git_dir())),
+        (Some((repository, _)), _) => Some(repository.root()),
         (None, workspace) => workspace.and_then(Path::parent),
     };
     refuse_broken_git_file(start, |directory| {
@@ -224,8 +230,11 @@ fn found_nothing(error: &gix::Error) -> bool {
     )
 }
 
-fn jj_workspace(start: &Path) -> Result<Option<&Path>, Error> {
-    for directory in start.ancestors() {
+fn jj_workspace<'a>(start: &'a Path, before: Option<&Path>) -> Result<Option<&'a Path>, Error> {
+    for directory in start
+        .ancestors()
+        .take_while(|directory| Some(*directory) != before)
+    {
         if is_dir(&directory.join(".jj"))? {
             return Ok(Some(directory));
         }

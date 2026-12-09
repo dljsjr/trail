@@ -2,7 +2,8 @@
 
 use std::{
     error::Error as StdError,
-    fmt::Display,
+    fmt::{self, Display},
+    marker::PhantomData,
     path::{Path, PathBuf},
     str::FromStr,
 };
@@ -62,14 +63,18 @@ pub fn write<T: Serialize>(
         path: path.to_owned(),
         source,
     };
-    let mut payload = Vec::from(key.into_bytes());
-    serde_json::to_writer(&mut payload, data).map_err(|source| warning(Box::new(source)))?;
+    let key = key.into_bytes();
     let mut bytes =
-        Vec::with_capacity(magic.len() + COMPATIBILITY_ID.len() + blake3::OUT_LEN + payload.len());
+        Vec::with_capacity(magic.len() + COMPATIBILITY_ID.len() + blake3::OUT_LEN + key.len());
     bytes.extend_from_slice(magic);
     bytes.extend_from_slice(COMPATIBILITY_ID);
-    bytes.extend_from_slice(blake3::hash(&payload).as_bytes());
-    bytes.extend_from_slice(&payload);
+    let hash_at = bytes.len();
+    bytes.extend_from_slice(&[0; blake3::OUT_LEN]);
+    let payload_at = bytes.len();
+    bytes.extend_from_slice(&key);
+    serde_json::to_writer(&mut bytes, data).map_err(|source| warning(Box::new(source)))?;
+    let (header, payload) = bytes.split_at_mut(payload_at);
+    header[hash_at..].copy_from_slice(blake3::hash(payload).as_bytes());
     trail_atomic_write::write(path, &bytes).map_err(|source| warning(Box::new(source)))?;
     Ok(())
 }
@@ -89,10 +94,24 @@ where
     T::Err: Display,
 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer)?
-            .parse()
-            .map(Self)
-            .map_err(de::Error::custom)
+        deserializer.deserialize_str(TextVisitor(PhantomData))
+    }
+}
+
+struct TextVisitor<T>(PhantomData<T>);
+
+impl<T: FromStr> de::Visitor<'_> for TextVisitor<T>
+where
+    T::Err: Display,
+{
+    type Value = Text<T>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a string")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Self::Value, E> {
+        text.parse().map(Text).map_err(E::custom)
     }
 }
 
@@ -118,6 +137,38 @@ mod tests {
         mutate(&mut bytes);
         std::fs::write(&file, bytes).unwrap();
         assert_eq!(read::<String>(&file, MAGIC, key()), None);
+    }
+
+    #[test]
+    fn a_written_cache_signs_the_key_and_json_as_one_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cache");
+
+        write(&file, MAGIC, key(), &DATA).unwrap();
+
+        let bytes = std::fs::read(&file).unwrap();
+        let (hash, payload) = bytes
+            .strip_prefix(MAGIC)
+            .unwrap()
+            .strip_prefix(COMPATIBILITY_ID)
+            .unwrap()
+            .split_at(blake3::OUT_LEN);
+        assert_eq!(
+            payload,
+            [key().into_bytes().as_slice(), br#""cache value""#].concat()
+        );
+        assert_eq!(hash, blake3::hash(payload).as_bytes());
+    }
+
+    #[test]
+    fn cached_text_decodes_plain_and_escaped_strings() {
+        use std::collections::BTreeMap;
+
+        let values: BTreeMap<Text<u16>, Text<u16>> =
+            serde_json::from_str(r#"{"17":"\u0032\u0033"}"#).unwrap();
+
+        assert_eq!(values, BTreeMap::from([(Text(17), Text(23))]));
+        assert!(serde_json::from_str::<Text<u16>>(r#""not an integer""#).is_err());
     }
 
     #[test]

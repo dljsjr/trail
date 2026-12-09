@@ -65,7 +65,11 @@ impl Config {
             Some(newer) if newer > FORMAT => return Err(Error::NewerFormat(newer)),
             _ => return Err(Error::Member("format")),
         }
-        let wire = serde_json::from_slice::<Wire>(json).map_err(trail_jcs::Error::Decode)?;
+        let wire: Wire = object.deserialize_as().map_err(|source| {
+            // The decoded object has no source positions. Recover them only for a diagnostic.
+            let source = serde_json::from_slice::<Wire>(json).err().unwrap_or(source);
+            trail_jcs::Error::Decode(source)
+        })?;
         Ok(Self {
             store: wire.store.parse()?,
         })

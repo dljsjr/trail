@@ -15,6 +15,10 @@ pub const TRACKING_ROOT: &str = "refs/trail-remotes/";
 pub struct RemoteName(String);
 
 impl RemoteName {
+    pub fn origin() -> Self {
+        Self("origin".to_owned())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
