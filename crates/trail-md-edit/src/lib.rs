@@ -10,7 +10,9 @@ use trail_op::{EntityType, Timestamp};
 use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, TaskResolution, TaskStatus, fields};
 use trail_task::{ReadField, ResolutionChange};
-use trail_task_md::{BlockValues, Body, FieldLine, ParsedFile, TaskFile, WrittenValue};
+use trail_task_md::{
+    BlockValues, Body, FieldLine, ParsedFile, TaskFile, WrittenValue, written_body,
+};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EditRefusal {
@@ -145,7 +147,7 @@ pub fn compare(
     if let Body::Plain(text) = &edited.body
         && !written
             .iter()
-            .any(|file| file.body_block.is_none() && same_body(text, &file.body))
+            .any(|file| file.body_block.is_none() && text == written_body(&file.body).as_ref())
     {
         let body = text
             .parse::<trail_task::Body>()
@@ -320,10 +322,11 @@ fn refuse_changed_blocks(edited: &ParsedFile, base: &TaskFile) -> Result<(), Edi
         }
     }
     if let Body::Block(draft) = &edited.body
-        && !base
-            .body_block
-            .as_ref()
-            .is_some_and(|base| same_block(draft, base, |draft, base| same_body(draft, base)))
+        && !base.body_block.as_ref().is_some_and(|base| {
+            same_block(draft, base, |draft, base| {
+                draft == written_body(base).as_ref()
+            })
+        })
     {
         return Err(EditRefusal::ConflictBlock);
     }
@@ -342,10 +345,4 @@ fn same_block<D, W>(
             .iter()
             .zip(written.sides.iter())
             .all(|(draft, written)| same(draft, written))
-}
-
-fn same_body(edited: &str, written: &str) -> bool {
-    // The writer appends a line feed, so a final carriage return is part of that line ending.
-    let written = written.strip_suffix('\r').unwrap_or(written);
-    edited == written || (written.contains("\r\n") && edited == written.replace("\r\n", "\n"))
 }

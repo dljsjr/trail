@@ -6,7 +6,7 @@ use trail_payload::FieldName;
 use trail_schema::fields;
 
 use crate::{
-    Error,
+    Error, body,
     lines::{Line, Lines},
     yaml,
 };
@@ -72,11 +72,11 @@ pub(crate) fn read_block(
             Ok(ParsedBlock::Field((name, values)))
         }
         BlockPart::Body => Ok(ParsedBlock::Body(BlockValues {
-            base: read_body(lines.base),
+            base: body::read(lines.base),
             sides: Sides {
-                first: read_body(lines.sides.first),
-                second: read_body(lines.sides.second),
-                rest: lines.sides.rest.into_iter().map(read_body).collect(),
+                first: body::read(lines.sides.first),
+                second: body::read(lines.sides.second),
+                rest: lines.sides.rest.into_iter().map(body::read).collect(),
             },
         })),
     }
@@ -167,14 +167,6 @@ fn read_field(
         },
         _ => Err(Error::InvalidConflictValue { line: opening }),
     }
-}
-
-fn read_body(lines: Vec<Line<'_>>) -> String {
-    lines
-        .into_iter()
-        .map(|line| line.text)
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn until<'a>(lines: &mut Lines<'a>, expected: &str, width: usize) -> Option<Vec<Line<'a>>> {

@@ -3,7 +3,7 @@ use trail_schema::Schema;
 use crate::{
     Body, Error, ParsedFile,
     block::{self, FieldBlock, ParsedBlock},
-    frontmatter,
+    body, frontmatter,
     lines::{Line, Lines},
     yaml,
 };
@@ -55,11 +55,7 @@ fn parse_body(mut lines: Lines<'_>, body_width: Option<usize>) -> Result<Body, E
         }
         return Ok(Body::Block(values));
     }
-    let mut body = raw.replace("\r\n", "\n");
-    if body.ends_with('\n') {
-        body.pop();
-    }
-    Ok(Body::Plain(body))
+    Ok(Body::Plain(body::read(Lines::new(raw))))
 }
 
 /// Reads the lines up to the closing `---`. A conflict block stands for a key,

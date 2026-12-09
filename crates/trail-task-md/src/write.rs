@@ -10,7 +10,7 @@ use trail_schema::{TaskKind, TaskResolution, TaskStatus, fields};
 use crate::{
     BlockValues, Error, FieldLine,
     block::{BlockPart, MARKERS, MIN_MARKER, run},
-    scalar,
+    body, scalar,
 };
 
 /// A reference and the exact spelling the file shows for it.
@@ -84,11 +84,11 @@ impl TaskFile {
         write_rule_notes(&mut text, &self.rule_notes);
         text.push_str("---\n");
         let (body, body_width) = if let Some(block) = &self.body_block {
-            let sides = block.sides.map_ref(|side| body_lines(side));
-            let (text, width) = write_sides(&BlockPart::Body, &body_lines(&block.base), &sides);
+            let sides = block.sides.map_ref(|side| body::write(side));
+            let (text, width) = write_sides(&BlockPart::Body, &body::write(&block.base), &sides);
             (text, Some(width))
         } else {
-            (body_lines(&self.body), None)
+            (body::write(&self.body), None)
         };
         if !body.is_empty() {
             text.push('\n');
@@ -136,14 +136,6 @@ fn write_field(name: &FieldName, line: &FieldLine<WrittenValue>) -> Result<Strin
             };
             Ok(write_sides(&BlockPart::Field(name.clone()), &base, &sides).0)
         }
-    }
-}
-
-fn body_lines(body: &str) -> String {
-    if body.is_empty() {
-        String::new()
-    } else {
-        format!("{body}\n")
     }
 }
 

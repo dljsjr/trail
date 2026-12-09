@@ -240,6 +240,46 @@ fn the_writer_adds_one_line_feed_after_the_body() {
 }
 
 #[test]
+fn written_plain_bodies_and_block_sides_read_the_same_line_endings() {
+    let raw = "First\r\nSecond\r";
+    let expected = "First\nSecond";
+    assert_eq!(trail_task_md::written_body(raw), expected);
+    assert_eq!(trail_task_md::written_body("Another\r\n"), "Another\n");
+    let mut file = TaskFile {
+        body: raw.into(),
+        ..task()
+    };
+    let schema = trail_schema::Schema::format_1();
+    let read = |file: &TaskFile| {
+        let rendered = file.render().unwrap();
+        trail_task_md::parse_task(&rendered.text, &schema, rendered.body_width)
+            .unwrap()
+            .body
+    };
+    assert_eq!(read(&file), trail_task_md::Body::Plain(expected.into()));
+
+    file.body_block = Some(BlockValues {
+        base: raw.into(),
+        sides: Sides {
+            first: raw.into(),
+            second: "Another\r\n".into(),
+            rest: vec![],
+        },
+    });
+    assert_eq!(
+        read(&file),
+        trail_task_md::Body::Block(BlockValues {
+            base: expected.into(),
+            sides: Sides {
+                first: expected.into(),
+                second: "Another\n".into(),
+                rest: vec![]
+            },
+        })
+    );
+}
+
+#[test]
 fn times_are_written_in_utc_to_the_millisecond() {
     let times = |millis: u64| {
         let file = TaskFile {

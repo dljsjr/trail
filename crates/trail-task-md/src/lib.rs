@@ -1,6 +1,7 @@
 //! Read and write Markdown for a Trail task.
 
 mod block;
+mod body;
 mod error;
 mod frontmatter;
 mod lines;
@@ -11,6 +12,7 @@ mod write;
 mod yaml;
 
 pub use block::BlockValues;
+pub use body::written_body;
 pub use error::{Error, ValueError};
 pub use model::{Body, FieldLine, ParsedFile, Placement, ProjectReference};
 pub use parse::parse_task;
