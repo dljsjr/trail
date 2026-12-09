@@ -2,12 +2,17 @@
 
 use data_encoding::Encoding;
 
-/// Most significant bit first, zero padding bits, and no padding characters.
-/// The symbols are in ASCII order, so the string order of two texts of equal
-/// length equals the order of their bytes.
-const CROCKFORD: Encoding = data_encoding_macro::new_encoding! {
-    symbols: "0123456789abcdefghjkmnpqrstvwxyz",
-};
+// Use the same alphabet for byte strings and for left-padded counters.
+macro_rules! crockford {
+    ($symbols:literal) => {
+        const CROCKFORD: Encoding = data_encoding_macro::new_encoding! { symbols: $symbols, };
+        const SYMBOLS: &[u8] = $symbols.as_bytes();
+    };
+}
+
+// Most significant bit first, zero padding bits, and no padding characters.
+// The symbols are in ASCII order, so equal-length texts sort as their bytes do.
+crockford!("0123456789abcdefghjkmnpqrstvwxyz");
 
 /// Checks the alphabet only; unlike decoding, this accepts an incomplete final byte.
 pub fn has_only_symbols(text: &str) -> bool {
@@ -18,18 +23,22 @@ pub fn encode(bytes: &[u8]) -> String {
     CROCKFORD.encode(bytes)
 }
 
-const U64_DIGITS: usize = 13;
-
-/// Writes a number in base 32, padded on the left to 13 digits.
-pub fn encode_u64(number: u64) -> String {
-    // 13 digits hold 65 bits, so they are the first 13 symbols of the number
-    // placed one bit below the top of 128.
-    let mut text = encode(&(u128::from(number) << 63).to_be_bytes());
-    text.truncate(U64_DIGITS);
-    text
+/// Appends the text form of `bytes` without a temporary string.
+pub fn encode_append(bytes: &[u8], text: &mut String) {
+    CROCKFORD.encode_append(bytes, text);
 }
 
-/// Reads a number written by `encode_u64`.
+const U64_DIGITS: usize = 13;
+
+/// Appends a number in base 32, padded on the left to 13 digits.
+pub fn encode_u64_append(number: u64, text: &mut String) {
+    for place in (0..U64_DIGITS).rev() {
+        let digit = ((number >> (place * 5)) & 31) as usize;
+        text.push(char::from(SYMBOLS[digit]));
+    }
+}
+
+/// Reads a number written by `encode_u64_append`.
 pub fn decode_u64(text: &str) -> Result<u64, DecodeError> {
     check_length(text, U64_DIGITS)?;
     text.chars().try_fold(0_u64, |number, symbol| {
@@ -79,14 +88,15 @@ pub enum DecodeError {
 /// alphabet, exactly the length that `N` bytes encode to, and zero padding bits.
 pub fn decode<const N: usize>(text: &str) -> Result<[u8; N], DecodeError> {
     check_length(text, CROCKFORD.encode_len(N))?;
-    for symbol in text.chars() {
-        digit_value(symbol)?;
-    }
     let mut bytes = [0; N];
-    // The length of `bytes` fits the checked length of the text, and with every
-    // symbol known, only the padding bits can still be wrong.
     CROCKFORD
         .decode_mut(text.as_bytes(), &mut bytes)
-        .map_err(|_| DecodeError::NonZeroPadding)?;
+        .map_err(|_| {
+            // Find the offending character only on refusal. If the alphabet was
+            // right, the already length-checked text can only have bad padding.
+            text.chars()
+                .find_map(|symbol| digit_value(symbol).err())
+                .unwrap_or(DecodeError::NonZeroPadding)
+        })?;
     Ok(bytes)
 }

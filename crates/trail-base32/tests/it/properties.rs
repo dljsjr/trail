@@ -1,12 +1,14 @@
 use hegel::{TestCase, generators as gs};
-use trail_base32::{decode, decode_u64, encode, encode_u64};
+use trail_base32::{decode, decode_u64, encode, encode_u64_append};
 
 #[hegel::test]
 fn padded_numerals_round_trip_and_sort_by_value(tc: TestCase) {
     let a = tc.draw(gs::integers::<u64>());
     let b = tc.draw(gs::integers::<u64>());
-    let left = encode_u64(a);
-    let right = encode_u64(b);
+    let mut left = String::new();
+    let mut right = String::new();
+    encode_u64_append(a, &mut left);
+    encode_u64_append(b, &mut right);
 
     assert_eq!(left.len(), 13);
     assert_eq!(decode_u64(&left), Ok(a));

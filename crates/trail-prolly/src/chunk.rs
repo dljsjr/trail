@@ -1,22 +1,59 @@
 //! Chunk boundaries and names. A boundary depends only on the records, and the
 //! order of names is log order.
 
-use std::{fmt, str::FromStr};
+use std::{cmp::Ordering, fmt, str::FromStr};
 
 use trail_id::OpId;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ChunkName(String);
+#[derive(Clone, Debug)]
+pub struct ChunkName {
+    key: Start,
+    text: Box<str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Start {
+    lamport: u64,
+    prefix: [u8; 10],
+}
 
 impl ChunkName {
     pub fn new(lamport: u64, id: OpId) -> Self {
-        let time = trail_base32::encode_u64(lamport);
-        let prefix = trail_base32::encode(&id.as_bytes()[..10]);
-        Self(format!("{time}-{prefix}"))
+        let prefix = std::array::from_fn(|index| id.as_bytes()[index]);
+        let key = Start { lamport, prefix };
+        let mut text = String::with_capacity(30);
+        trail_base32::encode_u64_append(lamport, &mut text);
+        text.push('-');
+        trail_base32::encode_append(&prefix, &mut text);
+        Self {
+            key,
+            text: text.into_boxed_str(),
+        }
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.text
+    }
+}
+
+impl PartialEq for ChunkName {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for ChunkName {}
+
+impl Ord for ChunkName {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // The fixed-width text sorts in this same order.
+        self.key.cmp(&other.key)
+    }
+}
+
+impl PartialOrd for ChunkName {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -41,9 +78,14 @@ impl FromStr for ChunkName {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let (time, prefix) = text.split_once('-').ok_or(NameError::Separator)?;
-        trail_base32::decode_u64(time).map_err(NameError::Lamport)?;
-        trail_base32::decode::<10>(prefix).map_err(NameError::Prefix)?;
-        Ok(Self(text.to_owned()))
+        let key = Start {
+            lamport: trail_base32::decode_u64(time).map_err(NameError::Lamport)?,
+            prefix: trail_base32::decode(prefix).map_err(NameError::Prefix)?,
+        };
+        Ok(Self {
+            key,
+            text: text.into(),
+        })
     }
 }
 

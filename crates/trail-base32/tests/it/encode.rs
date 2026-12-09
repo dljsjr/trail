@@ -12,6 +12,15 @@ fn pads_the_last_group_with_zero_bits_and_writes_no_padding_characters() {
 }
 
 #[test]
+fn a_counter_and_prefix_append_their_exact_spelling() {
+    let mut text = "history/".to_owned();
+    trail_base32::encode_u64_append(u64::MAX, &mut text);
+    text.push('-');
+    trail_base32::encode_append(&[0xff; 10], &mut text);
+    assert_eq!(text, "history/fzzzzzzzzzzzz-zzzzzzzzzzzzzzzz");
+}
+
+#[test]
 fn encodes_no_bytes_as_the_empty_string() {
     assert_eq!(encode(&[]), "");
 }
