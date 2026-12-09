@@ -10,8 +10,8 @@ use trail_op::{
     CanonicalObject, OpKind, Operation, OperationData, Origin, Record, Source, SpecInt, Subject,
 };
 use trail_payload::{
-    Assignment, Conflict, ConflictPart, Part, PartValue, Payload, Resolve, Target,
-    encode_assignment, encode_concurrent_conflict, encode_resolve,
+    Assignment, AssignmentRef, Conflict, ConflictPart, Part, PartValueRef, Payload, Resolve,
+    Target, encode_assignment, encode_concurrent_conflict, encode_resolve,
 };
 use trail_projection::{Projection, project};
 use trail_recovery::{Recover, Recovery};
@@ -63,10 +63,15 @@ pub fn detect(
     added: [&BTreeSet<OpId>; 2],
     causality: &impl Causality,
 ) -> Result<Vec<Record>, Error> {
-    let projection = project(merged);
     let [ours, theirs] = added.map(|side| touched(merged, side));
+    let mut shared = ours.intersection(&theirs).peekable();
+    if shared.peek().is_none() {
+        return Ok(Vec::new());
+    }
+
+    let projection = project(merged);
     let mut appended = Vec::new();
-    for part in ours.intersection(&theirs) {
+    for part in shared {
         appended.extend(observe(merged, &projection, part, causality)?);
     }
     Ok(appended)
@@ -87,7 +92,7 @@ fn touched(merged: &Log, ids: &BTreeSet<OpId>) -> BTreeSet<Part> {
             Payload::Resolve(resolve) => {
                 parts.extend(resolve.targets.iter().map(|target| target.part.clone()))
             }
-            payload => parts.extend(payload.assignment().map(|assignment| assignment.part())),
+            payload => parts.extend(payload.assignment_ref().map(AssignmentRef::part)),
         }
     }
     parts
@@ -96,7 +101,7 @@ fn touched(merged: &Log, ids: &BTreeSet<OpId>) -> BTreeSet<Part> {
 /// An operation that sets the examined part, and the value it gives it.
 struct Setting<'a> {
     entry: &'a Entry,
-    value: PartValue,
+    value: PartValueRef<'a>,
 }
 
 /// The operations that a merge appends for a part that both sides touched: a
@@ -200,7 +205,13 @@ fn concurrent_conflict(
             base: base.entry.record().id(),
         },
     )?;
-    merge_made(merged, OpKind::Conflict, payload, parents, &[])
+    merge_made(
+        merged,
+        OpKind::Conflict,
+        payload,
+        parents.iter().copied(),
+        &[],
+    )
 }
 
 fn merge_update(
@@ -210,26 +221,26 @@ fn merge_update(
     value: Option<Assignment>,
     stale: &[&Entry],
 ) -> Result<Option<Record>, Error> {
-    let mut follows = parents.to_vec();
-    let (kind, payload) = match value {
+    let heads = parents.iter().copied();
+    match value {
         Some(assignment) => {
             // A part shows the value of the last operation in log order, so this
             // one must come after every value that a merge gave the part before.
-            follows.extend(merged.entries().iter().filter(|entry| {
+            let earlier = merged.entries().iter().filter(|entry| {
                 made_by_merge(entry) && entry.payload().value_for(&target.part).is_some()
-            }));
-            encode_assignment(assignment)?
+            });
+            let (kind, payload) = encode_assignment(assignment)?;
+            merge_made(merged, kind, payload, heads.chain(earlier), stale)
         }
-        None if stale.is_empty() => return Ok(None),
-        None => (
-            OpKind::Resolve,
-            encode_resolve(&Resolve {
+        None if stale.is_empty() => Ok(None),
+        None => {
+            let payload = encode_resolve(&Resolve {
                 parents: ids(parents),
                 targets: vec![target],
-            })?,
-        ),
-    };
-    merge_made(merged, kind, payload, &follows, stale)
+            })?;
+            merge_made(merged, OpKind::Resolve, payload, heads, stale)
+        }
+    }
 }
 
 fn made_by_merge(entry: &Entry) -> bool {
@@ -312,16 +323,15 @@ fn named(merged: &Log, id: OpId) -> Result<&Entry, Error> {
 /// An operation that a merge appends, or `None` if already in the log. It has no
 /// author or nonce, and its times come from what it follows, so that two merges
 /// that observe the same thing append the same bytes.
-fn merge_made(
+fn merge_made<'a>(
     merged: &Log,
     kind: OpKind,
     payload: CanonicalObject,
-    parents: &[&Entry],
-    resolved: &[&Entry],
+    follows: impl Iterator<Item = &'a Entry>,
+    resolved: &[&'a Entry],
 ) -> Result<Option<Record>, Error> {
-    let (last, ts) = parents
-        .iter()
-        .chain(resolved)
+    let (last, ts) = follows
+        .chain(resolved.iter().copied())
         .map(|entry| {
             let record = entry.record();
             (record.lamport(), record.operation().ts)

@@ -16,7 +16,7 @@ fn a_projection_gives_each_part_its_value() {
         &format!(r#"{{"relation":"blocked_by","peer":"{}"}}"#, id(4)),
     ));
     let projection = build.project();
-    let value = |part: &str| projection.value_for(&part.parse::<Part>().unwrap());
+    let value = |part: &str| PartValue::from(projection.value_for(&part.parse::<Part>().unwrap()));
 
     assert_eq!(
         value("field:title"),

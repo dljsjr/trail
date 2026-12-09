@@ -57,15 +57,17 @@ impl ObservedConflict {
                     id,
                     base,
                     &parents,
-                    |payload| payload.field_value(name),
+                    |payload| payload.field_value(name).map(|value| value.cloned()),
                     |value| value.clone(),
                 )?,
             },
-            ConflictPart::Body => {
-                ConflictValues::Body(values(id, base, &parents, Payload::body_value, |body| {
-                    Some(Value::String(body.clone()))
-                })?)
-            }
+            ConflictPart::Body => ConflictValues::Body(values(
+                id,
+                base,
+                &parents,
+                |payload| payload.body_value().map(str::to_owned),
+                |body| Some(Value::String(body.clone())),
+            )?),
         };
         Ok(Self {
             id,

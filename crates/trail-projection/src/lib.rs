@@ -7,7 +7,7 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::{Log, ObservedConflict};
 use trail_op::{EntityType, Timestamp};
-use trail_payload::{Assignment, FieldName, Part, PartValue, Payload, Placement, Relation};
+use trail_payload::{AssignmentRef, FieldName, Part, PartValueRef, Payload, Placement, Relation};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projection {
@@ -48,7 +48,7 @@ pub fn project(log: &Log) -> Projection {
                 projection.placement = create.placement.clone();
             }
             payload => {
-                if let Some(assignment) = payload.assignment() {
+                if let Some(assignment) = payload.assignment_ref() {
                     projection.apply(assignment);
                 }
             }
@@ -64,34 +64,37 @@ pub fn project(log: &Log) -> Projection {
 }
 
 impl Projection {
-    pub fn value_for(&self, part: &Part) -> PartValue {
+    pub fn value_for(&self, part: &Part) -> PartValueRef<'_> {
         match part {
-            Part::Field(field) => PartValue::field(self.fields.get(field)),
-            Part::Body => PartValue::Body(self.body.clone()),
-            Part::Relation(relation) => PartValue::Relation(self.relations.contains(relation)),
+            Part::Field(field) => PartValueRef::Field(self.fields.get(field)),
+            Part::Body => PartValueRef::Body(&self.body),
+            Part::Relation(relation) => PartValueRef::Relation(self.relations.contains(relation)),
         }
     }
 
-    fn apply(&mut self, assignment: Assignment) {
+    fn apply(&mut self, assignment: AssignmentRef<'_>) {
         match assignment {
-            Assignment::UnsetField(field) => {
-                self.fields.remove(&field);
+            AssignmentRef::Field { field, value: None } => {
+                self.fields.remove(field);
             }
-            Assignment::Field { field, value } => {
-                self.fields.insert(field, value);
+            AssignmentRef::Field {
+                field,
+                value: Some(value),
+            } => {
+                self.fields.insert(field.clone(), value.clone());
             }
-            Assignment::Body(body) => self.body = body,
-            Assignment::Relation {
+            AssignmentRef::Body(body) => self.body = body.to_owned(),
+            AssignmentRef::Relation {
                 relation,
                 present: true,
             } => {
-                self.relations.insert(relation);
+                self.relations.insert(relation.clone());
             }
-            Assignment::Relation {
+            AssignmentRef::Relation {
                 relation,
                 present: false,
             } => {
-                self.relations.remove(&relation);
+                self.relations.remove(relation);
             }
         }
     }

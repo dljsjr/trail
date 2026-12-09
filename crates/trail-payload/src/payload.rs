@@ -51,16 +51,21 @@ pub enum Part {
 
 /// What a part holds. A field may have no value.
 #[derive(Debug, Clone, PartialEq)]
-pub enum PartValue {
-    Field(Option<Value>),
-    Body(String),
+pub enum PartValue<F = Value, B = String> {
+    Field(Option<F>),
+    Body(B),
     Relation(bool),
 }
 
-impl PartValue {
-    /// The value of a field that holds `value`, or has none.
-    pub fn field(value: Option<&Value>) -> Self {
-        PartValue::Field(value.cloned())
+pub type PartValueRef<'a> = PartValue<&'a Value, &'a str>;
+
+impl From<PartValueRef<'_>> for PartValue {
+    fn from(value: PartValueRef<'_>) -> Self {
+        match value {
+            PartValueRef::Field(value) => Self::Field(value.cloned()),
+            PartValueRef::Body(body) => Self::Body(body.to_owned()),
+            PartValueRef::Relation(present) => Self::Relation(present),
+        }
     }
 }
 
@@ -92,13 +97,46 @@ impl Assignment {
     }
 }
 
-impl From<Assignment> for PartValue {
-    fn from(assignment: Assignment) -> Self {
-        match assignment {
-            Assignment::Field { value, .. } => PartValue::Field(Some(value)),
-            Assignment::UnsetField(_) => PartValue::Field(None),
-            Assignment::Body(body) => PartValue::Body(body),
-            Assignment::Relation { present, .. } => PartValue::Relation(present),
+/// A setting whose data remains in the payload.
+#[derive(Debug, Clone, Copy)]
+pub enum AssignmentRef<'a> {
+    Field {
+        field: &'a FieldName,
+        value: Option<&'a Value>,
+    },
+    Body(&'a str),
+    Relation {
+        relation: &'a Relation,
+        present: bool,
+    },
+}
+
+impl AssignmentRef<'_> {
+    pub fn part(self) -> Part {
+        match self {
+            Self::Field { field, .. } => Part::Field(field.clone()),
+            Self::Body(_) => Part::Body,
+            Self::Relation { relation, .. } => Part::Relation(relation.clone()),
+        }
+    }
+}
+
+impl From<AssignmentRef<'_>> for Assignment {
+    fn from(setting: AssignmentRef<'_>) -> Self {
+        match setting {
+            AssignmentRef::Field {
+                field,
+                value: Some(value),
+            } => Self::Field {
+                field: field.clone(),
+                value: value.clone(),
+            },
+            AssignmentRef::Field { field, value: None } => Self::UnsetField(field.clone()),
+            AssignmentRef::Body(body) => Self::Body(body.to_owned()),
+            AssignmentRef::Relation { relation, present } => Self::Relation {
+                relation: relation.clone(),
+                present,
+            },
         }
     }
 }
@@ -167,35 +205,33 @@ pub struct Resolve {
 impl Payload {
     /// The value this payload gives the field. The outer option is absent
     /// when the operation does not set the field at all.
-    pub fn field_value(&self, name: &FieldName) -> Option<Option<Value>> {
+    pub fn field_value(&self, name: &FieldName) -> Option<Option<&Value>> {
         match self {
-            Payload::Create(create) => Some(create.fields.get(name).cloned()),
-            Payload::SetField { field, value } if field == name => Some(Some(value.clone())),
+            Payload::Create(create) => Some(create.fields.get(name)),
+            Payload::SetField { field, value } if field == name => Some(Some(value)),
             Payload::UnsetField { field } if field == name => Some(None),
             _ => None,
         }
     }
 
-    pub fn body_value(&self) -> Option<String> {
+    pub fn body_value(&self) -> Option<&str> {
         match self {
-            Payload::Create(create) => Some(create.body.clone()),
-            _ => match self.assignment()? {
-                Assignment::Body(body) => Some(body),
-                _ => None,
-            },
+            Payload::Create(create) => Some(&create.body),
+            Payload::SetBody(body) => Some(body),
+            _ => None,
         }
     }
 
     /// The value that this payload gives `part`, if it sets it. A `create`
     /// sets every part that its type has to its initial value.
-    pub fn value_for(&self, part: &Part) -> Option<PartValue> {
+    pub fn value_for(&self, part: &Part) -> Option<PartValueRef<'_>> {
         match part {
             Part::Field(name) => self.field_value(name).map(PartValue::Field),
             Part::Body => self.body_value().map(PartValue::Body),
             Part::Relation(wanted) => match self {
                 Payload::Create(_) => Some(PartValue::Relation(false)),
-                _ => match self.assignment()? {
-                    Assignment::Relation { relation, present } if relation == *wanted => {
+                _ => match self.assignment_ref()? {
+                    AssignmentRef::Relation { relation, present } if relation == wanted => {
                         Some(PartValue::Relation(present))
                     }
                     _ => None,
@@ -204,22 +240,26 @@ impl Payload {
         }
     }
 
-    /// The part this payload sets, and its new value. A `create` sets every
-    /// part. A `conflict` or `resolve` sets none.
     pub fn assignment(&self) -> Option<Assignment> {
+        self.assignment_ref().map(Assignment::from)
+    }
+
+    /// The part a setter changes, and its new value. Creates, conflicts, and
+    /// resolves are not setters.
+    pub fn assignment_ref(&self) -> Option<AssignmentRef<'_>> {
         match self {
-            Payload::SetField { field, value } => Some(Assignment::Field {
-                field: field.clone(),
-                value: value.clone(),
+            Payload::SetField { field, value } => Some(AssignmentRef::Field {
+                field,
+                value: Some(value),
             }),
-            Payload::UnsetField { field } => Some(Assignment::UnsetField(field.clone())),
-            Payload::SetBody(body) => Some(Assignment::Body(body.clone())),
-            Payload::AddRelation(relation) => Some(Assignment::Relation {
-                relation: relation.clone(),
+            Payload::UnsetField { field } => Some(AssignmentRef::Field { field, value: None }),
+            Payload::SetBody(body) => Some(AssignmentRef::Body(body)),
+            Payload::AddRelation(relation) => Some(AssignmentRef::Relation {
+                relation,
                 present: true,
             }),
-            Payload::RemoveRelation(relation) => Some(Assignment::Relation {
-                relation: relation.clone(),
+            Payload::RemoveRelation(relation) => Some(AssignmentRef::Relation {
+                relation,
                 present: false,
             }),
             Payload::Create(_) | Payload::Conflict(_) | Payload::Resolve(_) => None,

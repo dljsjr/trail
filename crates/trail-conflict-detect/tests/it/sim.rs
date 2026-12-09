@@ -363,7 +363,7 @@ impl Sim {
                     .iter()
                     .filter(|entry| entry.record().operation().origin().source() != Source::Merge)
                     .filter_map(|entry| {
-                        let value = entry.payload().value_for(&part)?;
+                        let value = entry.payload().value_for(&part)?.into();
                         Some((entry.record(), value))
                     })
                     .collect();
@@ -410,7 +410,12 @@ impl Sim {
             .iter()
             .find(|entry| entry.record().id() == of)
             .unwrap();
-        let value = match entry.payload().value_for(part).unwrap() {
+        let value = match entry
+            .payload()
+            .value_for(part)
+            .map(PartValue::from)
+            .unwrap()
+        {
             PartValue::Field(value) => value?,
             PartValue::Body(body) => Value::String(body),
             PartValue::Relation(held) => Value::Bool(held),
