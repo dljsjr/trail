@@ -110,3 +110,55 @@ fn a_write_acknowledges_the_confirmed_task_even_if_the_live_ref_moves() {
         created
     );
 }
+
+struct RemoveAfterConfirm(std::path::PathBuf);
+
+impl RefObserver for RemoveAfterConfirm {
+    fn moved(&mut self, _: Option<ObjectId>, _: ObjectId, _: Movement<'_>) {
+        std::fs::remove_file(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn acknowledging_a_task_does_not_reread_unrelated_logs() {
+    let repo = GixFixture::new();
+    let mut session = Session::init(
+        repo.open(),
+        CloneConfig::default(),
+        Rc::new(()),
+        crate::schema(),
+        Box::new(()),
+    )
+    .unwrap();
+    session.project_create(project("APP")).unwrap();
+    let app = "APP".parse().unwrap();
+    let draft = |title: &str| trail_task::Draft {
+        title: title.parse().unwrap(),
+        kind: None,
+        priority: None,
+        body: None,
+    };
+    let unrelated = session
+        .task_create(&app, None, draft("Other task"), Default::default())
+        .unwrap();
+    let store = trail_store::Store::open(repo.open()).unwrap();
+    let log = store
+        .snapshot()
+        .unwrap()
+        .log_id(EntityType::Task, unrelated.id)
+        .unwrap()
+        .to_string();
+    let (prefix, rest) = log.split_at(2);
+    let object = repo.path().join("objects").join(prefix).join(rest);
+    let mut session = session.observing(Box::new(RemoveAfterConfirm(object.clone())));
+
+    let created = session
+        .task_create(&app, None, draft("New task"), Default::default())
+        .unwrap();
+
+    assert!(
+        !object.exists(),
+        "the write must confirm before reporting success"
+    );
+    assert_eq!(created.title.as_str(), "New task");
+}

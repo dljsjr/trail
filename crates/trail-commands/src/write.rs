@@ -1,15 +1,15 @@
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
+use trail_identity_labels::IdentityNames;
 use trail_log::{Log, OpenConflict};
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, History, LogError, Schema, UNASSIGNED};
 use trail_store::{Appended, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
-use trail_views::{State, StoreView};
+use trail_views::{State, TaskView};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
-/// What a change to a task or a project builds on.
 pub(crate) struct Previous<'a> {
     pub log: &'a History,
     pub conflicts: &'a [OpenConflict],
@@ -26,8 +26,12 @@ impl<'a> From<&'a Read<Task>> for Previous<'a> {
 
 pub(crate) type AuthorId<'a> = dyn FnMut() -> Result<EntityId, Error> + 'a;
 
-pub(crate) struct Command<'a> {
-    pub ty: EntityType,
+pub(crate) enum TaskPlan<'a> {
+    Write(TaskCommand<'a>),
+    Unchanged(&'a Task),
+}
+
+pub(crate) struct TaskCommand<'a> {
     pub change: Change<'a>,
     pub message: &'static str,
 }
@@ -166,6 +170,14 @@ impl Author {
         })
     }
 
+    fn new_name(&self) -> Option<IdentityNames<'_>> {
+        self.created.then(|| IdentityNames {
+            id: self.id,
+            name: Some(&self.name),
+            aliases: Vec::new(),
+        })
+    }
+
     pub(crate) fn commit(
         &self,
         txn: Txn<'_, '_>,
@@ -196,93 +208,107 @@ impl Author {
 pub(crate) struct Writer<'a, C> {
     pub schema: &'a Schema,
     pub config: &'a C,
-    pub diagnostics: &'a dyn Diagnostics,
+    diagnostics: &'a dyn Diagnostics,
     observer: &'a mut dyn RefObserver,
 }
 
 impl<C: IdentityConfig> Writer<'_, C> {
-    pub(crate) fn apply(
+    pub(crate) fn commit_task(
         self,
         mut txn: Txn<'_, '_>,
         state: &State,
-        command: Command<'_>,
-        author: Author,
+        command: TaskCommand<'_>,
+        author: &Author,
         origin: NewOrigin,
         ts: Timestamp,
-    ) -> Result<(EntityId, Receipt), Error> {
-        let log = command
-            .change
-            .stage(txn.staging(), self.schema, command.ty, origin, ts)?;
-        if command.ty == EntityType::Task {
-            let proposed = Task::from_log(self.schema, log.log())?;
-            if let Some(refusal) = rules::introduced(self.schema, state, &proposed)? {
-                return Err(refusal.into());
-            }
+    ) -> Result<Task, Error> {
+        let history =
+            command
+                .change
+                .stage(txn.staging(), self.schema, EntityType::Task, origin, ts)?;
+        let task = Task::from_log(self.schema, history.log())?;
+        if let Some(refusal) = rules::introduced(self.schema, state, &task)? {
+            return Err(refusal.into());
         }
-        let receipt = author.commit(
+        self.commit(txn, author, ts, command.message, task)
+    }
+
+    pub(crate) fn commit<T>(
+        self,
+        txn: Txn<'_, '_>,
+        author: &Author,
+        ts: Timestamp,
+        message: &str,
+        result: T,
+    ) -> Result<T, Error> {
+        author.commit(
             txn,
             self.config,
             self.observer,
             ts,
-            command.message,
+            message,
             self.diagnostics,
         )?;
-        Ok((log.log().entity(), receipt))
+        Ok(result)
     }
 }
 
 impl<C: IdentityConfig> Session<C> {
-    pub(crate) fn writer(&mut self) -> (&trail_store::Store, Writer<'_, C>) {
-        (
-            &self.store,
+    pub(crate) fn with_write<R>(
+        &mut self,
+        run: impl FnOnce(Writer<'_, C>, Txn<'_, '_>, &State) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let diagnostics = self.diagnostics.as_ref();
+        let mut lock = self.store.lock(|message| diagnostics.progress(message))?;
+        let mut txn = lock.txn()?;
+        let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
+        run(
             Writer {
                 schema: &self.schema,
                 config: &self.clone_config,
-                diagnostics: self.diagnostics.as_ref(),
+                diagnostics,
                 observer: self.observer.as_mut(),
             },
+            txn,
+            &state,
         )
     }
 
-    pub(crate) fn write(
+    pub(crate) fn write_task(
         &mut self,
         prepare: impl for<'a> FnOnce(
             &'a State,
             &Schema,
             &mut AuthorId<'_>,
-        ) -> Result<Command<'a>, Error>,
-    ) -> Result<(EntityId, StoreView), Error> {
-        let (store, writer) = self.writer();
-        let schema = writer.schema;
-        let diagnostics = writer.diagnostics;
-        let mut lock = store.lock(|message| diagnostics.progress(message))?;
-        let mut txn = lock.txn()?;
-        let state = State::read_snapshot(txn.staging().snapshot(), schema)?;
-        let ts = now()?;
-        let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
-            cached.map_or_else(
-                || Author::load(writer.config, schema, &state, staging, ts),
-                Ok,
-            )
-        };
-        let mut cached = None;
-        let command = prepare(&state, schema, &mut || {
-            let author = load_author(txn.staging(), cached.take())?;
-            let id = author.id;
-            cached = Some(author);
-            Ok(id)
-        })?;
-        if let Change::Edit(previous, assignments) = &command.change
-            && assignments.is_empty()
-        {
-            return Ok((previous.log.log().entity(), state.view(schema)?));
-        }
-        let author = load_author(txn.staging(), cached)?;
-        let origin = NewOrigin::Command(author.id);
-        let (id, receipt) = writer.apply(txn, &state, command, author, origin, ts)?;
-        let committed = store.snapshot_at(receipt.new)?;
-        let view = State::read_snapshot(&committed, schema)?.view(schema)?;
-        Ok((id, view))
+        ) -> Result<TaskPlan<'a>, Error>,
+    ) -> Result<TaskView, Error> {
+        self.with_write(|writer, mut txn, state| {
+            let schema = writer.schema;
+            let ts = now()?;
+            let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
+                cached.map_or_else(
+                    || Author::load(writer.config, schema, state, staging, ts),
+                    Ok,
+                )
+            };
+            let mut cached = None;
+            let plan = prepare(state, schema, &mut || {
+                let author = load_author(txn.staging(), cached.take())?;
+                let id = author.id;
+                cached = Some(author);
+                Ok(id)
+            })?;
+            let command = match plan {
+                TaskPlan::Write(command) => command,
+                TaskPlan::Unchanged(task) => {
+                    return Ok(state.proposed_task_view(schema, task, None)?);
+                }
+            };
+            let author = load_author(txn.staging(), cached)?;
+            let origin = NewOrigin::Command(author.id);
+            let task = writer.commit_task(txn, state, command, &author, origin, ts)?;
+            Ok(state.proposed_task_view(schema, &task, author.new_name())?)
+        })
     }
 }
 

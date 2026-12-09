@@ -1,7 +1,6 @@
 use trail_id::EntityId;
 use trail_identity_labels::Unresolved;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
-use trail_op::EntityType;
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
 use trail_views::{Label, State, StoreView, TaskView};
@@ -10,7 +9,7 @@ use crate::{
     Error, IdentityConfig, Session, TaskRelations,
     project::resolve_project,
     search::Query,
-    write::{AuthorId, Change, Command},
+    write::{AuthorId, Change, TaskCommand, TaskPlan},
 };
 
 #[derive(Debug)]
@@ -35,7 +34,7 @@ impl<C: IdentityConfig> Session<C> {
         draft: Draft,
         relations: TaskRelations,
     ) -> Result<TaskView, Error> {
-        let (id, view) = self.write(|state, schema, author| {
+        self.write_task(|state, schema, author| {
             let project = resolve_project(state, project)?.entity.id;
             let parent = parent
                 .map(|reference| {
@@ -48,16 +47,14 @@ impl<C: IdentityConfig> Session<C> {
                 })
                 .transpose()?;
             let create = draft.create(schema, project, parent, author()?)?;
-            Ok(Command {
-                ty: EntityType::Task,
+            Ok(TaskPlan::Write(TaskCommand {
                 change: Change::Create(
                     create,
                     relations.plan(state, schema, None)?.unwrap_or_default(),
                 ),
                 message: "Create task",
-            })
-        })?;
-        take_task(view, id)
+            }))
+        })
     }
 
     pub fn task_update(
@@ -119,7 +116,7 @@ impl<C: IdentityConfig> Session<C> {
         relations: TaskRelations,
         edit: impl FnOnce(&State, &mut AuthorId<'_>) -> Result<Edit, Error>,
     ) -> Result<TaskView, Error> {
-        let (id, view) = self.write(|state, schema, author| {
+        self.write_task(|state, schema, author| {
             let read = state.select_task(task)?.read();
             let edit = edit(state, author)?;
             let task = &read.entity;
@@ -129,13 +126,14 @@ impl<C: IdentityConfig> Session<C> {
                 return Err(Error::EmptyUpdate);
             }
             assignments.extend(relations.unwrap_or_default());
-            Ok(Command {
-                ty: EntityType::Task,
+            if assignments.is_empty() {
+                return Ok(TaskPlan::Unchanged(task));
+            }
+            Ok(TaskPlan::Write(TaskCommand {
                 change: Change::Edit(read.into(), assignments),
                 message,
-            })
-        })?;
-        take_task(view, id)
+            }))
+        })
     }
 
     pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {

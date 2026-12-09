@@ -2,7 +2,6 @@ use trail_id::EntityId;
 use trail_identity_labels::Identities;
 use trail_keys::{DisplayKeys, TaskKeyEntry, TaskRef};
 use trail_md_edit::{CompareError, Written};
-use trail_op::EntityType;
 use trail_payload::Assignment;
 use trail_recovery::Recover;
 use trail_schema::{Schema, TaskResolution, TaskStatus};
@@ -13,7 +12,7 @@ use trail_views::{State, TaskView};
 use crate::{
     Error, IdentityConfig, Session, now,
     task::{resolve_task, take_task},
-    write::{Author, Change, Command},
+    write::{Author, Change, TaskCommand},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -88,39 +87,35 @@ impl<C: IdentityConfig> Session<C> {
         if draft.text().as_bytes() == edited {
             return Ok(());
         }
-        let (store, writer) = self.writer();
-        let schema = writer.schema;
-        let diagnostics = writer.diagnostics;
-        let mut lock = store.lock(|message| diagnostics.progress(message))?;
-        let mut txn = lock.txn()?;
-        let state = State::read_snapshot(txn.staging().snapshot(), schema)?;
-        let read = state.task(draft.id).ok_or(FileRefusal::MissingTarget)?;
-        let current = render(&state, schema, draft.id)?;
-        let edited = parse_edited(&draft.document, edited, schema)?;
-        let base_names = ComparisonNames::new(&draft.base)?;
-        let tip_names = ComparisonNames::new(&state)?;
-        let base = base_names.written(read_back(&draft.document, draft.id, schema)?);
-        let tip = tip_names.written(read_back(&current, draft.id, schema)?);
-        let assignments = compare_assignments(draft.id, &edited, &base, &tip, schema)??;
-        if assignments.is_empty() {
-            return Ok(());
-        }
-        let assignments = with_implied_clear(
-            schema,
-            &read.entity.status,
-            read.entity.resolution.as_ref(),
-            assignments,
-        )??;
-        let ts = now()?;
-        let author = Author::load(writer.config, schema, &state, txn.staging(), ts)?;
-        let origin = NewOrigin::ManualEdit(author.id);
-        let command = Command {
-            ty: EntityType::Task,
-            change: Change::Edit(read.into(), assignments),
-            message: "Edit task Markdown",
-        };
-        writer.apply(txn, &state, command, author, origin, ts)?;
-        Ok(())
+        self.with_write(|writer, mut txn, state| {
+            let schema = writer.schema;
+            let read = state.task(draft.id).ok_or(FileRefusal::MissingTarget)?;
+            let current = render(state, schema, draft.id)?;
+            let edited = parse_edited(&draft.document, edited, schema)?;
+            let base_names = ComparisonNames::new(&draft.base)?;
+            let tip_names = ComparisonNames::new(state)?;
+            let base = base_names.written(read_back(&draft.document, draft.id, schema)?);
+            let tip = tip_names.written(read_back(&current, draft.id, schema)?);
+            let assignments = compare_assignments(draft.id, &edited, &base, &tip, schema)??;
+            if assignments.is_empty() {
+                return Ok(());
+            }
+            let assignments = with_implied_clear(
+                schema,
+                &read.entity.status,
+                read.entity.resolution.as_ref(),
+                assignments,
+            )??;
+            let ts = now()?;
+            let author = Author::load(writer.config, schema, state, txn.staging(), ts)?;
+            let origin = NewOrigin::ManualEdit(author.id);
+            let command = TaskCommand {
+                change: Change::Edit(read.into(), assignments),
+                message: "Edit task Markdown",
+            };
+            writer.commit_task(txn, state, command, &author, origin, ts)?;
+            Ok(())
+        })
     }
 }
 

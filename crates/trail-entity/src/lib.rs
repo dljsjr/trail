@@ -43,7 +43,7 @@ pub fn project(
     records: OrderedRecords,
 ) -> Result<Read<Project, CheckedLog>, Error> {
     read(schema, EntityType::Project, entity, records, |log| {
-        project::build(schema, Values::from_log(log))
+        Project::from_log(schema, log)
     })
 }
 

@@ -1,24 +1,39 @@
 use trail_entity::{Project, Read};
-use trail_id::EntityId;
 use trail_keys::ProjectKey;
+use trail_op::EntityType;
+use trail_store::NewOrigin;
+use trail_views::{ProjectView, State};
 
-use trail_views::{ProjectView, State, StoreView};
-
-use crate::{Error, IdentityConfig, Session, write};
+use crate::{
+    Error, IdentityConfig, Session, now,
+    write::{Author, Change},
+};
 
 impl<C: IdentityConfig> Session<C> {
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
-        let (id, view) = self.write(|state, _, _| {
+        self.with_write(|writer, mut txn, state| {
+            let ts = now()?;
             if state.projects().any(|read| read.entity.key == *draft.key()) {
                 return Err(Error::DuplicateProject(draft.key().clone()));
             }
-            Ok(write::Command {
-                ty: trail_op::EntityType::Project,
-                change: write::Change::Create(draft.create(), Vec::new()),
-                message: "Create project",
-            })
-        })?;
-        take_project(view, id)
+            let schema = writer.schema;
+            let author = Author::load(writer.config, schema, state, txn.staging(), ts)?;
+            let history = Change::Create(draft.create(), Vec::new()).stage(
+                txn.staging(),
+                schema,
+                EntityType::Project,
+                NewOrigin::Command(author.id),
+                ts,
+            )?;
+            let project = Project::from_log(schema, history.log())?;
+            writer.commit(
+                txn,
+                &author,
+                ts,
+                "Create project",
+                ProjectView::from(&project),
+            )
+        })
     }
 
     pub fn project_list(&self) -> Result<Vec<ProjectView>, Error> {
@@ -36,13 +51,6 @@ impl<C: IdentityConfig> Session<C> {
         let project = resolve_project(&state, key)?;
         Ok(ProjectView::from(&project.entity))
     }
-}
-
-fn take_project(view: StoreView, id: EntityId) -> Result<ProjectView, Error> {
-    view.projects
-        .into_iter()
-        .find(|project| project.id == id)
-        .ok_or(Error::Unlisted(id))
 }
 
 pub(crate) fn resolve_project<'a>(
