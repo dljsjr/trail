@@ -11,7 +11,7 @@ use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
 use trail_opindex::SaveError;
 use trail_schema::Schema;
-use trail_store::{Integration, Locked, MergeAuthor, RefObserver, Store};
+use trail_store::{Integration, Locked, MergeAuthor, Opened, RefObserver, Store};
 
 use detector::Detector;
 
@@ -41,18 +41,19 @@ pub fn open_or_join<E>(
     waiting: impl Fn(&dyn Display),
 ) -> Result<(Store, bool), Error<E>> {
     let mut detector = Detector::new(schema, index_path, report);
-    let (store, joined) = Store::open_or_join(
+    match Store::open_or_join(
         backend,
         &source.remote,
         source.tracking,
         waiting,
-        &mut (),
         &mut detector,
-    )?;
-    if joined {
-        detector.index(&store)?;
+    )? {
+        Opened::Existing(store) => Ok((store, false)),
+        Opened::Joined(joined) => {
+            detector.index(joined.store())?;
+            Ok((joined.into_store(), true))
+        }
     }
-    Ok((store, joined))
 }
 
 /// Takes each of `sources` into the store of `lock`, in order, and returns how

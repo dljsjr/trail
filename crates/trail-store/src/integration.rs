@@ -152,7 +152,7 @@ impl Locked<'_> {
             &self.lock,
             Some(old),
             new,
-            Movement::Moved,
+            Movement::NeedsHistoryWalk,
             moved,
         )?;
         Ok(Receipt { old, new })

@@ -84,7 +84,7 @@ fn measure(repository: &Path, tasks: usize, writes: usize, busy: usize) -> Resul
     let mut recorder = Recorder::new(path.clone(), |error| eprintln!("{error}"));
     let appended = busy_records(&store, busy_task)?;
     let last = &appended[appended.len() - 1..];
-    let movement = Movement::Write { appended: last };
+    let movement = Movement::KnownIntroductions { appended: last };
     let (_, time) = timed(|| recorder.moved(Some(before), after, movement));
     println!("recording one write: {}", milliseconds(time));
 

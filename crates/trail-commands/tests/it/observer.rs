@@ -13,7 +13,7 @@ struct Writes(Rc<RefCell<Vec<Vec<EntityType>>>>);
 
 impl RefObserver for Writes {
     fn moved(&mut self, _: Option<ObjectId>, _: ObjectId, movement: Movement<'_>) {
-        let Movement::Write { appended } = movement else {
+        let Movement::KnownIntroductions { appended } = movement else {
             panic!("a command only writes: {movement:?}");
         };
         self.0

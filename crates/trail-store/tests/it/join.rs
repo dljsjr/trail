@@ -3,32 +3,29 @@ use std::cell::RefCell;
 use trail_backend_gix::{BLOB_MODE, Commit, Entry, Git, Swap};
 use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
-use trail_store::{Error, Store};
+use trail_store::{Error, Opened, Store};
 use trail_testkit::{Fixture, GixFixture};
 
-use crate::{GOOD_CONFIG, META, Observer, open_git};
+use crate::{GOOD_CONFIG, META, open_git};
 
 #[test]
 fn joining_adopts_the_exact_validated_config_commit() {
     let repo = GixFixture::new();
     let backend = repo.open();
     let tip = candidate(&backend, GOOD_CONFIG);
-    let mut observer = Observer(Vec::new());
-    let tracking = Some(tip);
-
-    let (store, joined) = Store::open_or_join(
+    let opened = Store::open_or_join(
         backend,
         &"fork".parse().unwrap(),
-        tracking,
+        Some(tip),
         |_| {},
-        &mut observer,
         &mut (),
     )
     .unwrap();
 
-    assert!(joined);
-    assert_eq!(store.tip().unwrap(), tip);
-    assert_eq!(observer.0, [(None, tip, None)]);
+    let Opened::Joined(joined) = opened else {
+        panic!("expected an adoption");
+    };
+    assert_eq!(joined.store().tip().unwrap(), tip);
 }
 
 #[test]
@@ -39,14 +36,11 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
         .unwrap()
         .replace("\"format\":1", "\"format\":2");
     let tip = candidate(&backend, bytes.as_bytes());
-    let tracking = Some(tip);
-
     let result = Store::open_or_join(
         repo.open(),
         &"fork".parse().unwrap(),
-        tracking,
+        Some(tip),
         |_| {},
-        &mut (),
         &mut (),
     );
 
@@ -58,16 +52,7 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
 fn neither_side_holding_trail_data_names_the_requested_remote() {
     let repo = GixFixture::new();
     let backend = repo.open();
-    let tracking = None;
-
-    let result = Store::open_or_join(
-        repo.open(),
-        &"fork".parse().unwrap(),
-        tracking,
-        |_| {},
-        &mut (),
-        &mut (),
-    );
+    let result = Store::open_or_join(repo.open(), &"fork".parse().unwrap(), None, |_| {}, &mut ());
 
     let Some(error) = result.err() else {
         panic!("joined an empty remote");
@@ -98,8 +83,6 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
         let backend = open_git(&repo);
         let name = "fork".parse().unwrap();
         let tracking = Some(remote);
-        let mut observer = Observer(Vec::new());
-
         let result = Store::open_or_join(
             backend,
             &name,
@@ -111,14 +94,13 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
                     Swap::Moved
                 );
             },
-            &mut observer,
             &mut (),
         );
 
-        assert!(observer.0.is_empty());
         assert_eq!(other.tip().unwrap(), Some(first));
-        let (store, joined) = result.unwrap();
-        assert!(!joined);
+        let Opened::Existing(store) = result.unwrap() else {
+            panic!("another writer already adopted");
+        };
         assert_eq!(store.compare_config(&name, Some(remote)).is_ok(), same);
     }
 }
@@ -169,9 +151,8 @@ fn git_joins_in_the_state_that_open_refuses() {
     ));
     let tracking = open_git(&path).tracking_tip(&origin).unwrap();
 
-    let (_, joined) =
-        Store::open_or_join(open_git(&path), &origin, tracking, |_| {}, &mut (), &mut ()).unwrap();
+    let opened = Store::open_or_join(open_git(&path), &origin, tracking, |_| {}, &mut ()).unwrap();
 
-    assert!(joined);
+    assert!(matches!(opened, Opened::Joined(_)));
     assert_eq!(open_git(&path).tip().unwrap(), Some(config));
 }

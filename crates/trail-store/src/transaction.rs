@@ -162,7 +162,7 @@ impl<'store> Txn<'_, 'store> {
             },
             meta,
         )?;
-        let movement = Movement::Write {
+        let movement = Movement::KnownIntroductions {
             appended: &appended,
         };
         move_ref(backend, lock, Some(old), new, movement, observer)?;

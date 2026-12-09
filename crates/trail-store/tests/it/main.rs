@@ -34,8 +34,8 @@ struct Observer(Vec<(Option<ObjectId>, ObjectId, Option<usize>)>);
 impl RefObserver for Observer {
     fn moved(&mut self, old: Option<ObjectId>, new: ObjectId, movement: Movement<'_>) {
         let written = match movement {
-            Movement::Write { appended } => Some(appended.len()),
-            Movement::Moved => None,
+            Movement::KnownIntroductions { appended } => Some(appended.len()),
+            Movement::NeedsHistoryWalk => None,
         };
         self.0.push((old, new, written));
     }

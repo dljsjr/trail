@@ -85,7 +85,7 @@ pub(crate) fn create(
         lock,
         None,
         commit,
-        Movement::Write { appended: &[] },
+        Movement::KnownIntroductions { appended: &[] },
         observer,
     )
 }

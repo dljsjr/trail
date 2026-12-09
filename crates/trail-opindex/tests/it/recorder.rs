@@ -76,7 +76,7 @@ fn a_movement_that_is_not_a_write_records_nothing() {
     history.create();
     let tip = history.tip();
 
-    recorder(&history).moved(None, tip, Movement::Moved);
+    recorder(&history).moved(None, tip, Movement::NeedsHistoryWalk);
 
     assert!(!history.index_path().exists());
 }
@@ -121,7 +121,7 @@ fn what_a_merge_appended_is_introduced_by_the_merge_commit() {
         left,
         std::slice::from_ref(&appended),
     );
-    recorder(&history).moved(Some(right), merge, Movement::Moved);
+    recorder(&history).moved(Some(right), merge, Movement::NeedsHistoryWalk);
     index.moved(&history.store, merge).unwrap();
 
     let file = fs::read_to_string(history.index_path()).unwrap();

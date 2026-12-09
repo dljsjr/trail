@@ -28,7 +28,7 @@ impl Recorder {
 
 impl RefObserver for Recorder {
     fn moved(&mut self, old: Option<ObjectId>, new: ObjectId, movement: Movement<'_>) {
-        let Movement::Write { appended } = movement else {
+        let Movement::KnownIntroductions { appended } = movement else {
             return;
         };
         let commit = Entry::Commit {

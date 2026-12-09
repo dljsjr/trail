@@ -25,15 +25,37 @@ pub struct Store {
     backend: Git,
 }
 
+pub enum Opened {
+    Existing(Store),
+    Joined(Joined),
+}
+
+/// The adopted store and its writer guard. The caller records the adopted history
+/// before returning the store to other writers.
+pub struct Joined {
+    store: Store,
+    _guard: Guard,
+}
+
+impl Joined {
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Releases the adoption lock.
+    pub fn into_store(self) -> Store {
+        self.store
+    }
+}
+
 /// How a store ref moved.
 #[derive(Debug, Clone, Copy)]
 pub enum Movement<'a> {
-    /// A write moved the ref to a new commit on `old`, or to its first one,
-    /// which appends these records.
-    Write { appended: &'a [Record] },
-    /// Any other movement: the creation of the settings, a fast-forward, an
-    /// adoption, or a merge. An observer reads what it brought from Git.
-    Moved,
+    /// The publisher knows all records this movement introduced. The first
+    /// commit contains only the configuration and introduces none.
+    KnownIntroductions { appended: &'a [Record] },
+    /// A fast-forward, adoption, or merge. Find introductions in Git history.
+    NeedsHistoryWalk,
 }
 
 pub trait RefObserver {
@@ -259,6 +281,10 @@ impl Store {
             shared::refuse_unjoined_data(&backend)?;
             return Err(Error::MissingConfig);
         };
+        Self::open_at(backend, tip)
+    }
+
+    fn open_at(backend: Git, tip: ObjectId) -> Result<Self, Error> {
         shared::read_at(&backend, tip)?;
         Ok(Self { backend })
     }
@@ -281,31 +307,30 @@ impl Store {
         remote: &RemoteName,
         tracking: Option<ObjectId>,
         waiting: impl Fn(&dyn Display),
-        observer: &mut dyn RefObserver,
         merge: &mut impl MergeObserver,
-    ) -> Result<(Self, bool), Error> {
-        if backend.tip()?.is_some() {
-            return Self::open(backend).map(|store| (store, false));
+    ) -> Result<Opened, Error> {
+        if let Some(tip) = backend.tip()? {
+            return Self::open_at(backend, tip).map(Opened::Existing);
         }
-        let store = Self { backend };
-        let joined = {
-            let backend = &store.backend;
-            let lock = HeldLock::acquire(backend, waiting)?;
-            match backend.tip()? {
-                Some(tip) => {
-                    shared::read_at(backend, tip)?;
-                    false
-                }
-                None => {
-                    let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
-                    shared::read_at(backend, id)?;
-                    integration::check_brought(&store, None, id, merge)?;
-                    move_ref(backend, &lock, None, id, Movement::Moved, observer)?;
-                    true
-                }
-            }
-        };
-        Ok((store, joined))
+        let lock = HeldLock::acquire(&backend, waiting)?;
+        if let Some(tip) = backend.tip()? {
+            return Self::open_at(backend, tip).map(Opened::Existing);
+        }
+        let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
+        let store = Self::open_at(backend, id)?;
+        integration::check_brought(&store, None, id, merge)?;
+        move_ref(
+            &store.backend,
+            &lock,
+            None,
+            id,
+            Movement::NeedsHistoryWalk,
+            &mut (),
+        )?;
+        Ok(Opened::Joined(Joined {
+            store,
+            _guard: lock.guard,
+        }))
     }
 
     pub fn compare_config(
@@ -339,7 +364,7 @@ struct HeldLock<'a> {
 }
 
 impl<'a> HeldLock<'a> {
-    fn acquire(backend: &'a Git, waiting: impl Fn(&dyn Display) + 'a) -> Result<Self, Error> {
+    fn acquire(backend: &Git, waiting: impl Fn(&dyn Display) + 'a) -> Result<Self, Error> {
         let guard = backend.lock(|message| waiting(message))?;
         Ok(Self {
             guard,
