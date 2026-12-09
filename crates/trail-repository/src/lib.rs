@@ -28,6 +28,42 @@ impl Checked {
     pub fn work_tree(&self) -> Option<&Path> {
         self.work_tree.as_deref()
     }
+
+    pub fn open_store(&self) -> Result<StoreRepository<'_>, Error> {
+        let path = self.git_dir();
+        let repository = gix::open::Options::default()
+            .config_overrides(["core.useReplaceRefs=false"])
+            .open_path_as_is(true)
+            .open(path)
+            .map_err(|source| Error::Open {
+                path: path.to_owned(),
+                source: Box::new(source),
+            })?;
+        Ok(StoreRepository {
+            checked: self,
+            repository,
+        })
+    }
+}
+
+/// One opening of the repository, with Git replacement refs disabled.
+pub struct StoreRepository<'a> {
+    checked: &'a Checked,
+    repository: gix::Repository,
+}
+
+impl StoreRepository<'_> {
+    pub fn checked(&self) -> &Checked {
+        self.checked
+    }
+
+    pub fn repository(&self) -> &gix::Repository {
+        &self.repository
+    }
+
+    pub fn into_repository(self) -> gix::Repository {
+        self.repository
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

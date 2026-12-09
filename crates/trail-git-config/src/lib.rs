@@ -12,7 +12,7 @@ use std::{
 use trail_fsync::{Durability, Syncer};
 use trail_id::{EntityId, ParseIdError};
 use trail_layout::RemoteName;
-use trail_repository::Checked;
+use trail_repository::{Checked, StoreRepository};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -97,10 +97,18 @@ pub struct GitConfig {
 
 impl GitConfig {
     pub fn open(repo: &Checked) -> Result<Self, Error> {
-        Ok(Self {
-            repository: open_at(repo.git_dir())?,
+        Ok(Self::from_parts(repo, open_at(repo.git_dir())?))
+    }
+
+    pub fn from_store(opened: &StoreRepository<'_>) -> Self {
+        Self::from_parts(opened.checked(), opened.repository().clone())
+    }
+
+    fn from_parts(repo: &Checked, repository: gix::Repository) -> Self {
+        Self {
+            repository,
             working_dir: repo.work_tree().unwrap_or(repo.git_dir()).to_owned(),
-        })
+        }
     }
 
     pub fn user(&self) -> Result<User, Error> {

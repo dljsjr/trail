@@ -24,7 +24,7 @@ use trail_fsync::{Durability, Syncer};
 use trail_layout::{DATA_REF, RemoteName, TRACKING_ROOT};
 use trail_object_id::ObjectId;
 use trail_recovery::{Recover, Recovery};
-use trail_repository::Checked;
+use trail_repository::{Checked, StoreRepository};
 
 pub struct Git {
     repo: gix::Repository,
@@ -51,12 +51,8 @@ type Observer = Box<dyn Fn(trail_fsync::Event<'_>)>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Couldn't open the Git repository: {path}")]
-    Open {
-        path: PathBuf,
-        #[source]
-        source: gix::Error,
-    },
+    #[error(transparent)]
+    Open(#[from] trail_repository::Error),
     #[error("Couldn't create the lock file's directory: {path}")]
     LockDirectory {
         path: PathBuf,
@@ -126,7 +122,7 @@ impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
             Self::Mode(_) => Some(Recovery::Bug),
-            Self::Open { .. }
+            Self::Open(_)
             | Self::LockDirectory { .. }
             | Self::Lock(_)
             | Self::Durability(_)
@@ -146,23 +142,20 @@ impl Recover for Error {
 
 impl Git {
     pub fn open(checked: &Checked, durability: Durability) -> Result<Self, Error> {
-        let path = checked.git_dir();
-        let mut repo = gix::open::Options::default()
-            .config_overrides(["core.useReplaceRefs=false"])
-            .open_path_as_is(true)
-            .open(path)
-            .map_err(|source| Error::Open {
-                path: path.to_owned(),
-                source,
-            })?;
+        Ok(Self::from_store(checked.open_store()?, durability))
+    }
+
+    pub fn from_store(opened: StoreRepository<'_>, durability: Durability) -> Self {
+        let state_dir = opened.checked().common_dir().join("trail");
+        let mut repo = opened.into_repository();
         repo.refs.write_reflog = gix::refs::store::WriteReflog::Disable;
-        Ok(Self {
+        Self {
             repo,
-            state_dir: checked.common_dir().join("trail"),
+            state_dir,
             durability,
             #[cfg(test)]
             observe: None,
-        })
+        }
     }
 
     pub fn state_dir(&self) -> &std::path::Path {

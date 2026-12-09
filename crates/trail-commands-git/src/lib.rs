@@ -121,9 +121,12 @@ fn git_components(
     checked: Checked,
     diagnostics: &dyn Diagnostics,
 ) -> Result<(Git, GitClone), Error> {
-    let config = GitConfig::open(&checked)?;
+    let opened = checked
+        .open_store()
+        .map_err(trail_backend_gix::Error::from)?;
+    let config = GitConfig::from_store(&opened);
     let settings = read_settings(&config, diagnostics)?;
-    let backend = Git::open(&checked, settings.durability)?;
+    let backend = Git::from_store(opened, settings.durability);
     Ok((
         backend,
         GitClone {
