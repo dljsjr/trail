@@ -7,6 +7,8 @@ set -eu
 : "${TRAIL:?set TRAIL to the new trail binary}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+mkdir "$work/temporary"
+export TMPDIR="$work/temporary"
 fail() {
   echo "FAIL: $*" >&2
   exit 1
