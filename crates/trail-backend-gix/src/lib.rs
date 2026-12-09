@@ -9,7 +9,7 @@ mod records;
 mod refs;
 
 pub use objects::Objects;
-pub use records::{BLOB_MODE, Commit, CommitMeta, Entry, Swap, TREE_MODE};
+pub use records::{BLOB_MODE, Commit, CommitMeta, CommitSnapshot, Entry, Swap, TREE_MODE};
 
 use std::{
     cell::RefCell,
@@ -302,16 +302,25 @@ impl Git {
         self.objects().commit(id)
     }
 
-    /// The committer time of an immutable commit, in Unix seconds.
-    pub fn commit_time(&self, id: ObjectId) -> Result<i64, Error> {
+    /// Keep the time error separate so the caller can inspect the tree first.
+    pub fn commit_snapshot(&self, id: ObjectId) -> Result<CommitSnapshot, Error> {
         let commit = self
             .repo
             .find_commit(raw(id))
             .map_err(|source| read_error(Kind::Commit, id, source))?;
-        commit
-            .time()
-            .map(|time| time.seconds)
-            .map_err(|source| read_error(Kind::Commit, id, source))
+        let mut tokens = CommitRefIter::from_bytes(&commit.data, gix::hash::Kind::Sha1);
+        let header = decode_commit_prefix(&mut tokens).map_err(|source| Error::ReadObject {
+            kind: Kind::Commit,
+            id,
+            source,
+        })?;
+        let committer_seconds =
+            (|| -> Result<i64, gix::Error> { Ok(tokens.committer()?.trim().time()?.seconds) })()
+                .map_err(|source| read_error(Kind::Commit, id, source));
+        Ok(CommitSnapshot {
+            tree: header.tree,
+            committer_seconds,
+        })
     }
 
     pub fn tree(&self, id: ObjectId) -> Result<Vec<Entry>, Error> {
@@ -433,7 +442,12 @@ fn object_id(id: gix::ObjectId) -> Result<ObjectId, UnsupportedObjectId> {
 
 /// The tree and parents of a commit. Nothing after them is read.
 fn decode_commit(data: &[u8]) -> Result<Commit, Box<dyn std::error::Error + Send + Sync>> {
-    let mut tokens = CommitRefIter::from_bytes(data, gix::hash::Kind::Sha1);
+    decode_commit_prefix(&mut CommitRefIter::from_bytes(data, gix::hash::Kind::Sha1))
+}
+
+fn decode_commit_prefix(
+    tokens: &mut CommitRefIter<'_>,
+) -> Result<Commit, Box<dyn std::error::Error + Send + Sync>> {
     let tree = tokens.tree_id()?;
     let mut parents = Vec::new();
     // `parent_ids` would end the list quietly at a line that it can't parse.

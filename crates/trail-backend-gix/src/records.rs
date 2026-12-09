@@ -1,5 +1,7 @@
 use trail_object_id::ObjectId;
 
+use crate::Error;
+
 pub const BLOB_MODE: u16 = 0o100644;
 pub const TREE_MODE: u16 = 0o040000;
 
@@ -14,6 +16,13 @@ pub struct Entry {
 pub struct Commit {
     pub tree: ObjectId,
     pub parents: Vec<ObjectId>,
+}
+
+/// The tree and committer time read from one source commit.
+#[derive(Debug)]
+pub struct CommitSnapshot {
+    pub tree: ObjectId,
+    pub committer_seconds: Result<i64, Error>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -57,6 +57,56 @@ fn an_artifact_outside_the_known_legacy_layout_is_not_ignored() {
 }
 
 #[test]
+fn commit_time_errors_do_not_hide_an_unusable_catalog() {
+    let fixture = Fixture::new();
+    let repository = fixture.git_repo("legacy");
+    fs::create_dir(repository.join("APP")).unwrap();
+    fs::write(repository.join("APP/APP-1.md"), include_str!("task.md")).unwrap();
+    commit(&fixture, &repository, "valid catalog");
+
+    let invalid = commit_with_time(&fixture, &repository, "unreadable");
+    assert!(matches!(
+        read(&repository, invalid, Path::new(".")),
+        Err(Error::Git(_))
+    ));
+    let out_of_range = commit_with_time(&fixture, &repository, "253402300800");
+    assert!(matches!(
+        read(&repository, out_of_range, Path::new(".")),
+        Err(Error::CommitTime { commit, .. }) if commit == out_of_range
+    ));
+
+    fs::write(repository.join("APP/wrong.md"), "Wrong layout").unwrap();
+    commit(&fixture, &repository, "unusable catalog");
+    let invalid = commit_with_time(&fixture, &repository, "unreadable");
+    assert!(matches!(
+        read(&repository, invalid, Path::new(".")),
+        Err(Error::Layout(path)) if path.as_str() == "APP/wrong.md"
+    ));
+}
+
+fn commit_with_time(fixture: &Fixture, repository: &Path, time: &str) -> ObjectId {
+    let output = fixture.git(repository, &["rev-parse", "HEAD^{tree}"]);
+    let tree = std::str::from_utf8(&output.stdout).unwrap().trim();
+    let name = "raw-commit";
+    let file = repository.join(name);
+    fs::write(
+        &file,
+        format!("tree {tree}\nauthor Test <test@example.com> 0 +0000\ncommitter Test <test@example.com> {time} +0000\n\nSnapshot\n"),
+    )
+    .unwrap();
+    let output = fixture.git(
+        repository,
+        &["hash-object", "--literally", "-w", "-t", "commit", name],
+    );
+    fs::remove_file(file).unwrap();
+    std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[test]
 fn an_unsafe_path_or_a_symlink_in_the_selected_tree_is_refused() {
     let fixture = Fixture::new();
     let repository = fixture.git_repo("legacy");

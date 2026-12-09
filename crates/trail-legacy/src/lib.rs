@@ -102,9 +102,10 @@ pub fn read(source: &Path, commit: ObjectId, path: &Path) -> Result<Snapshot, Er
     let root = SourcePath::new(path)?;
     let repo = trail_repository::open_at(source)?;
     let git = Git::open(&repo, Default::default())?;
-    let tree = task_tree(&git, commit, &root)?;
+    let snapshot = git.commit_snapshot(commit)?;
+    let tree = task_tree(&git, snapshot.tree, &root)?;
     let catalog = layout::scan(&git, tree, &root)?;
-    let commit_time = jiff::Timestamp::from_second(git.commit_time(commit)?)
+    let commit_time = jiff::Timestamp::from_second(snapshot.committer_seconds?)
         .map_err(|source| Error::CommitTime { commit, source })?;
     Ok(Snapshot {
         commit,
@@ -137,8 +138,7 @@ impl SourcePath {
     }
 }
 
-fn task_tree(git: &Git, commit: ObjectId, path: &SourcePath) -> Result<ObjectId, Error> {
-    let mut tree = git.commit(commit)?.tree;
+fn task_tree(git: &Git, mut tree: ObjectId, path: &SourcePath) -> Result<ObjectId, Error> {
     if path.as_str() != "." {
         for part in path.as_str().split('/') {
             tree = git
