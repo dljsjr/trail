@@ -140,16 +140,7 @@ pub(crate) fn introduced(
     };
     proposal
         .first_violation()?
-        .map(|violation| {
-            let keys = if before.task(changed.id).is_some()
-                || matches!(violation, Violation::NewSubtask { .. })
-            {
-                before.task_keys()?
-            } else {
-                before.task_keys_for(changed)?
-            };
-            violation.refusal(schema, &keys)
-        })
+        .map(|violation| violation.refusal(schema, &before.task_keys()?))
         .transpose()
 }
 

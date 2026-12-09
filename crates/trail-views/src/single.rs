@@ -1,7 +1,4 @@
-use std::collections::BTreeMap;
-
 use trail_entity::Task;
-use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_schema::Schema;
@@ -30,11 +27,6 @@ impl State {
         new_author: Option<IdentityNames<'_>>,
     ) -> Result<TaskView, Error> {
         self.focused_view(schema, Focus::Proposed { task, new_author })
-    }
-
-    pub fn task_keys_for(&self, proposed: &Task) -> Result<BTreeMap<EntityId, String>, Error> {
-        let entries = self.entries_including(self.key_entry(proposed)?)?;
-        Ok(DisplayKeys::new(&entries).display_keys())
     }
 
     fn focused_view(&self, schema: &Schema, focus: Focus<'_>) -> Result<TaskView, Error> {

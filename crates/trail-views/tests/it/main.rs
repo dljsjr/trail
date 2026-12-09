@@ -206,24 +206,25 @@ fn a_proposed_task_view_includes_its_new_author_and_disambiguates_its_peers() {
         .proposed_task_view(&schema, &proposed, Some(author_names))
         .unwrap();
 
-    let keys = state.task_keys_for(&proposed).unwrap();
     assert_eq!(view.reporter.name.as_deref(), Some("Staged Author"));
-    assert_eq!(view.key, keys[&proposed.id]);
-    assert!(view.key.starts_with(&format!("APP-{prefix}")));
-    assert_ne!(view.key, format!("APP-{prefix}"));
-    assert_eq!(
-        view.rule_conflicts,
-        [RuleConflict::OpenBlocker {
-            task: RuleTask {
-                id: proposed.id,
-                key: view.key.clone()
-            },
-            blocker: RuleTask {
-                id: blocker,
-                key: keys[&blocker].clone()
-            },
-        }],
-    );
+    let [
+        RuleConflict::OpenBlocker {
+            task,
+            blocker: peer,
+        },
+    ] = view.rule_conflicts.as_slice()
+    else {
+        panic!("expected one open blocker: {:?}", view.rule_conflicts);
+    };
+    assert_eq!(task.id, proposed.id);
+    assert_eq!(task.key, view.key);
+    assert_eq!(peer.id, blocker);
+    let common = format!("APP-{prefix}");
+    assert!(task.key.starts_with(&common));
+    assert!(peer.key.starts_with(&common));
+    assert_ne!(task.key, common);
+    assert_ne!(peer.key, common);
+    assert_ne!(task.key, peer.key);
 }
 
 #[test]
