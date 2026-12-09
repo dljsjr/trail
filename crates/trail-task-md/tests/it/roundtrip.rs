@@ -2,9 +2,7 @@ use hegel::{Generator, Phase, PrintableGenerator, TestCase, generators as gs};
 use trail_jcs::{Number, Object, Value};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::Schema;
-use trail_task_md::{
-    BlockPart, BlockValue, ConflictBlock, Error, ParsedBlock, ParsedFile, TaskFile, ValueError,
-};
+use trail_task_md::{BlockValues, Body, ConflictBlock, Error, ParsedFile, TaskFile, ValueError};
 
 use crate::{field as field_of, parse, peers as peers_of, string};
 
@@ -261,14 +259,7 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
     let rendered = file.render().unwrap();
     let read = trail_task_md::parse_task(&rendered.text, &Schema::format_1(), rendered.body_width)
         .unwrap();
-    assert_eq!(
-        &read.blocks[0],
-        &ParsedBlock {
-            part: BlockPart::Body,
-            base: BlockValue::Body(base),
-            sides: text.into_iter().map(BlockValue::Body).collect(),
-        }
-    );
+    assert_eq!(read.body, Body::Block(BlockValues { base, sides: text }));
     let opening = rendered.text.split_once("\n---\n\n").unwrap().1;
     let width = opening.bytes().take_while(|&byte| byte == b'<').count();
     assert_eq!(rendered.body_width, Some(width));
@@ -357,7 +348,7 @@ fn any_task_file_reads_back_unchanged(tc: TestCase) {
 
     let read = read_back(&file);
 
-    assert_eq!(&read.body, &body);
+    assert_eq!(read.body, Body::Plain(body));
     assert_eq!(field_of(&read, "title"), Some(&Value::String(title)));
     for (name, value) in &fields {
         assert_eq!(field_of(&read, name), Some(value));

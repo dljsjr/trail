@@ -14,7 +14,7 @@ pub(crate) const MIN_MARKER: usize = 7;
 pub(crate) const MARKERS: &str = "<|=>+-";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum BlockPart {
+pub(crate) enum BlockPart {
     Field(FieldName),
     Body,
 }
@@ -30,17 +30,16 @@ impl fmt::Display for BlockPart {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum BlockValue {
-    /// `None` for a side without a line: the field has no value.
-    Field(Option<Value>),
-    Body(String),
+pub struct BlockValues<T> {
+    pub base: T,
+    pub sides: Vec<T>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParsedBlock {
-    pub part: BlockPart,
-    pub base: BlockValue,
-    pub sides: Vec<BlockValue>,
+pub(crate) type FieldBlock = (FieldName, BlockValues<Option<Value>>);
+
+pub(crate) enum ParsedBlock {
+    Field(FieldBlock),
+    Body(BlockValues<String>),
 }
 
 pub(crate) fn read(first: Line<'_>, lines: &mut Lines<'_>) -> Option<Result<ParsedBlock, Error>> {
@@ -60,24 +59,33 @@ pub(crate) fn read_block(
     let diff3_label = header.strip_suffix(": side 1 of 2");
     let title = diff3_label.unwrap_or(header);
     let part = read_part(title).ok_or_else(bad)?;
-    let sides = if diff3_label.is_some() {
+    let lines = if diff3_label.is_some() {
         read_diff3(lines, width, title)
     } else {
         read_snapshot(lines, width, title)
     }
     .ok_or_else(bad)?;
-    let base = read_value(&part, sides.base, first.number)?;
-    let sides = sides
-        .sides
-        .into_iter()
-        .map(|value| read_value(&part, value, first.number))
-        .collect::<Result<_, _>>()?;
-    Ok(ParsedBlock { part, base, sides })
+    match part {
+        BlockPart::Field(name) => {
+            let values = lines.try_map(|lines| read_field(&name, lines, first.number))?;
+            Ok(ParsedBlock::Field((name, values)))
+        }
+        BlockPart::Body => Ok(ParsedBlock::Body(BlockValues {
+            base: read_body(lines.base),
+            sides: lines.sides.into_iter().map(read_body).collect(),
+        })),
+    }
 }
 
-struct SideLines<'a> {
-    base: Vec<Line<'a>>,
-    sides: Vec<Vec<Line<'a>>>,
+type SideLines<'a> = BlockValues<Vec<Line<'a>>>;
+
+impl<T> BlockValues<T> {
+    fn try_map<U, E>(self, mut read: impl FnMut(T) -> Result<U, E>) -> Result<BlockValues<U>, E> {
+        Ok(BlockValues {
+            base: read(self.base)?,
+            sides: self.sides.into_iter().map(read).collect::<Result<_, _>>()?,
+        })
+    }
 }
 
 fn read_diff3<'a>(lines: &mut Lines<'a>, width: usize, title: &str) -> Option<SideLines<'a>> {
@@ -124,30 +132,32 @@ fn read_part(title: &str) -> Option<BlockPart> {
     (field != fields::TITLE).then_some(BlockPart::Field(field))
 }
 
-fn read_value(part: &BlockPart, lines: Vec<Line<'_>>, opening: usize) -> Result<BlockValue, Error> {
-    Ok(match part {
-        BlockPart::Body => BlockValue::Body(
-            lines
-                .iter()
-                .map(|line| line.text)
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
-        BlockPart::Field(name) => match yaml::read(&lines)?.as_slice() {
-            [] => BlockValue::Field(None),
-            [entry] if entry.key == name.as_str() => match &entry.value {
-                Value::Null => {
-                    return Err(Error::NoValue {
-                        line: entry.line,
-                        key: entry.key.clone(),
-                        list: false,
-                    });
-                }
-                value => BlockValue::Field(Some(value.clone())),
-            },
-            _ => return Err(Error::InvalidConflictValue { line: opening }),
+fn read_field(
+    name: &FieldName,
+    lines: Vec<Line<'_>>,
+    opening: usize,
+) -> Result<Option<Value>, Error> {
+    let mut entries = yaml::read(&lines)?.into_iter();
+    match (entries.next(), entries.next()) {
+        (None, _) => Ok(None),
+        (Some(entry), None) if entry.key == name.as_str() => match entry.value {
+            Value::Null => Err(Error::NoValue {
+                line: entry.line,
+                key: entry.key,
+                list: false,
+            }),
+            value => Ok(Some(value)),
         },
-    })
+        _ => Err(Error::InvalidConflictValue { line: opening }),
+    }
+}
+
+fn read_body(lines: Vec<Line<'_>>) -> String {
+    lines
+        .into_iter()
+        .map(|line| line.text)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn until<'a>(lines: &mut Lines<'a>, expected: &str, width: usize) -> Option<Vec<Line<'a>>> {

@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 use trail_schema::Schema;
-use trail_task_md::ProjectReference;
+use trail_task_md::{Body, FieldLine, ProjectReference};
 
 use crate::{field, parse, peers, string};
 
@@ -43,12 +43,13 @@ fn a_task_file_reads_as_its_parts() {
     assert_eq!(
         fields,
         [
-            ("assignee", string("Doug Stephen")),
-            ("priority", string("MEDIUM")),
-            ("reporter", string("Doug Stephen")),
-            ("status", string("IN PROGRESS")),
-            ("title", string("Import progress indicator")),
+            ("assignee", "Doug Stephen"),
+            ("priority", "MEDIUM"),
+            ("reporter", "Doug Stephen"),
+            ("status", "IN PROGRESS"),
+            ("title", "Import progress indicator"),
         ]
+        .map(|(name, value)| (name, FieldLine::Plain(string(value))))
     );
     assert_eq!(file.created_at, Some(string("2026-11-27T00:00:00.000Z")));
     assert_eq!(file.updated_at, Some(string("2026-11-28T12:00:00.000Z")));
@@ -58,7 +59,7 @@ fn a_task_file_reads_as_its_parts() {
     );
     assert_eq!(
         file.body,
-        "Show progress while large files import. See APP-q8w5 for the parser."
+        Body::Plain("Show progress while large files import. See APP-q8w5 for the parser.".into())
     );
 }
 

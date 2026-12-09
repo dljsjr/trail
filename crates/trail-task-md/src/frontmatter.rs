@@ -9,7 +9,8 @@ use trail_payload::FieldName;
 use trail_schema::{Schema, fields};
 
 use crate::{
-    BlockPart, Error, ParsedBlock, ParsedFile, Placement, ProjectReference, ValueError, model::Slot,
+    Body, Error, FieldLine, ParsedFile, Placement, ProjectReference, ValueError, block::FieldBlock,
+    model::Slot,
 };
 
 /// Reads the entries of the frontmatter and the labels of its blocks into a
@@ -17,23 +18,21 @@ use crate::{
 pub(crate) fn read(
     schema: &Schema,
     entries: Vec<trail_yaml::Entry>,
-    blocks: Vec<ParsedBlock>,
+    blocks: Vec<FieldBlock>,
 ) -> Result<ParsedFile, Error> {
     let mut seen = BTreeSet::new();
-    for block in &blocks {
-        let BlockPart::Field(name) = &block.part else {
-            continue;
-        };
+    let mut values = BTreeMap::new();
+    for (name, block) in blocks {
         if !fields::is_known(EntityType::Task, name.as_str()) {
             return Err(Error::UnknownKey(name.as_str().to_owned()));
         }
         if !seen.insert(name.as_str().to_owned()) {
             return Err(Error::DuplicateKey(name.as_str().to_owned()));
         }
+        values.insert(name, FieldLine::Block(block));
     }
     let mut placement = Placement::default();
     let mut relations = BTreeMap::new();
-    let mut values = BTreeMap::new();
     let [mut created_at, mut updated_at] = [None, None];
     for trail_yaml::Entry { line, key, value } in entries {
         if !seen.insert(key.clone()) {
@@ -80,7 +79,7 @@ pub(crate) fn read(
                 if !fields::is_known(EntityType::Task, &key) {
                     return Err(Error::UnknownKey(key));
                 }
-                values.insert(name, value);
+                values.insert(name, FieldLine::Plain(value));
             }
         }
     }
@@ -90,8 +89,7 @@ pub(crate) fn read(
         fields: values,
         created_at,
         updated_at,
-        body: String::new(),
-        blocks,
+        body: Body::Plain(String::new()),
     })
 }
 

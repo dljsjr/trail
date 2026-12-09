@@ -5,8 +5,8 @@ use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
 
 use crate::{
-    BlockPart, Error,
-    block::{MARKERS, MIN_MARKER, run},
+    Error,
+    block::{BlockPart, MARKERS, MIN_MARKER, run},
     model::Slot,
     scalar,
 };

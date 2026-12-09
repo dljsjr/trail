@@ -434,11 +434,18 @@ fn editing_inside_conflict_markers_holds_the_file() {
         "",
     );
     let base = read(&text);
-    let edited_values = read(&text.replace("priority: HIGH", "priority: MEDIUM"));
-    assert_eq!(
-        compare(&edited_values, &base, &base).unwrap_err(),
-        EditRefusal::ConflictBlock
-    );
+    for modified in [
+        text.replace("priority: HIGH", "priority: MEDIUM"),
+        text.replace("priority: MEDIUM", "priority: LOW"),
+        text.replace("priority: HIGH", "priority: TEMP")
+            .replace("priority: LOW", "priority: HIGH")
+            .replace("priority: TEMP", "priority: LOW"),
+    ] {
+        assert_eq!(
+            compare(&read(&modified), &base, &base).unwrap_err(),
+            EditRefusal::ConflictBlock
+        );
+    }
     let plain = file_with_priority("Edited", "LOW");
     let title = Assignment::Field {
         field: "title".parse().unwrap(),
@@ -455,7 +462,12 @@ fn editing_inside_conflict_markers_holds_the_file() {
     let unedited_block = read(
         &text
             .replace("title: First", "title: Edited")
-            .replace("priority: HIGH", "priority: 'HIGH'"),
+            .replace("<<<<<<< ", "<<<<<<<< ")
+            .replace("||||||| ", "|||||||| ")
+            .replace("=======\n", "========\n")
+            .replace(">>>>>>> ", ">>>>>>>> ")
+            .replace("priority: HIGH", "priority: 'HIGH' # same side")
+            .replace('\n', "\r\n"),
     );
     assert_eq!(compare(&unedited_block, &base, &base).unwrap(), [title]);
 }

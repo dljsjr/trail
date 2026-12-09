@@ -1,4 +1,4 @@
-use trail_task_md::Error;
+use trail_task_md::{Body, Error};
 
 use crate::{field, parse, string};
 
@@ -23,25 +23,36 @@ fn blank_lines_and_full_line_comments_in_the_frontmatter_are_ignored() {
 
 #[test]
 fn a_file_without_a_body_part_has_an_empty_body() {
-    assert_eq!(parse("---\ntitle: a\n---\n").unwrap().body, "");
-    assert_eq!(parse("---\ntitle: a\n---").unwrap().body, "");
+    for text in ["---\ntitle: a\n---\n", "---\ntitle: a\n---"] {
+        assert_eq!(parse(text).unwrap().body, Body::Plain(String::new()));
+    }
 }
 
 #[test]
 fn the_parser_removes_one_line_feed_after_the_body_and_no_more() {
     let body = |text: &str| parse(text).unwrap().body;
 
-    assert_eq!(body("---\ntitle: a\n---\n\ntext\n"), "text");
-    assert_eq!(body("---\ntitle: a\n---\n\ntext\n\n"), "text\n");
-    assert_eq!(body("---\ntitle: a\n---\n\n\ntext\n"), "\ntext");
-    assert_eq!(body("---\ntitle: a\n---\n\ntext"), "text");
+    for (suffix, expected) in [
+        ("text\n", "text"),
+        ("text\n\n", "text\n"),
+        ("\ntext\n", "\ntext"),
+        ("text", "text"),
+    ] {
+        assert_eq!(
+            body(&format!("---\ntitle: a\n---\n\n{suffix}")),
+            Body::Plain(expected.into())
+        );
+    }
 }
 
 #[test]
 fn the_body_is_read_verbatim_whatever_lines_it_holds() {
     let file = parse("---\ntitle: a\n---\n\n---\ntitle: b\n<<<<<<< conflict body\n").unwrap();
 
-    assert_eq!(file.body, "---\ntitle: b\n<<<<<<< conflict body");
+    assert_eq!(
+        file.body,
+        Body::Plain("---\ntitle: b\n<<<<<<< conflict body".into())
+    );
 }
 
 #[test]

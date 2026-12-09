@@ -1,5 +1,5 @@
 use trail_schema::Schema;
-use trail_task_md::{BlockPart, BlockValue, Error, ParsedBlock, parse_task};
+use trail_task_md::{BlockValues, Body, Error, FieldLine, parse_task};
 
 use crate::{field, parse, string};
 
@@ -30,20 +30,16 @@ fn only_a_body_that_was_in_conflict_is_read_as_a_body_block() {
     let ordinary = parse_task(&text, &Schema::format_1(), None).unwrap();
     let conflicted = parse_task(&text, &Schema::format_1(), Some(7)).unwrap();
 
-    assert_eq!(ordinary.body, DIFF3_BODY.trim_end_matches('\n'));
-    assert!(ordinary.blocks.is_empty());
-    assert!(conflicted.body.is_empty());
-    assert_eq!(conflicted.blocks.len(), 1);
     assert_eq!(
-        conflicted.blocks[0],
-        ParsedBlock {
-            part: BlockPart::Body,
-            base: BlockValue::Body(String::new()),
-            sides: vec![
-                BlockValue::Body("Our body\n".to_owned()),
-                BlockValue::Body("Their body".to_owned())
-            ],
-        }
+        ordinary.body,
+        Body::Plain(DIFF3_BODY.trim_end_matches('\n').into())
+    );
+    assert_eq!(
+        conflicted.body,
+        Body::Block(BlockValues {
+            base: String::new(),
+            sides: vec!["Our body\n".into(), "Their body".into()],
+        })
     );
 }
 
@@ -62,10 +58,11 @@ fn plain_text_beside_a_body_block_does_not_replace_the_block() {
     let text =
         "---\n---\n\nA plain replacement, even with literal markers\n<<<<<<<<< ordinary text\n";
     let plain = parse_task(text, &Schema::format_1(), Some(7)).unwrap();
-    assert!(plain.blocks.is_empty());
     assert_eq!(
         plain.body,
-        "A plain replacement, even with literal markers\n<<<<<<<<< ordinary text"
+        Body::Plain(
+            "A plain replacement, even with literal markers\n<<<<<<<<< ordinary text".into()
+        )
     );
 }
 
@@ -115,16 +112,15 @@ fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
     .unwrap();
     assert_eq!(lf, crlf);
     assert_eq!(
-        lf.blocks[0],
-        ParsedBlock {
-            part: BlockPart::Body,
-            base: BlockValue::Body("---".to_owned()),
+        lf.body,
+        Body::Block(BlockValues {
+            base: "---".into(),
             sides: vec![
-                BlockValue::Body("<<<<<<< ordinary marker text".to_owned()),
-                BlockValue::Body(String::new()),
-                BlockValue::Body("Third body".to_owned())
+                "<<<<<<< ordinary marker text".into(),
+                String::new(),
+                "Third body".into()
             ],
-        }
+        })
     );
 }
 
@@ -169,15 +165,11 @@ fn title_is_the_label_for_a_conflict_on_the_title_field() {
     let file = parse(&format!("---\n{block}---\n")).unwrap();
 
     assert_eq!(
-        file.blocks[0],
-        ParsedBlock {
-            part: BlockPart::Field("title".parse().unwrap()),
-            base: BlockValue::Field(Some(string("MEDIUM"))),
-            sides: vec![
-                BlockValue::Field(Some(string("HIGH"))),
-                BlockValue::Field(Some(string("LOW"))),
-            ],
-        }
+        file.fields.get(&"title".parse().unwrap()),
+        Some(&FieldLine::Block(BlockValues {
+            base: Some(string("MEDIUM")),
+            sides: vec![Some(string("HIGH")), Some(string("LOW"))],
+        }))
     );
 }
 
@@ -195,7 +187,7 @@ fn field_title_is_not_the_label_for_a_title_conflict() {
 
 #[test]
 fn a_diff3_field_block_reads_the_same_values_with_wider_markers_and_quoted_scalars() {
-    let write = |block: &str| parse(&format!("---\n{block}---\n")).unwrap().blocks;
+    let read = |block: &str| parse(&format!("---\n{block}---\n")).unwrap().fields;
     let alternate = ["<", "|", "=", ">"]
         .iter()
         .fold(DIFF3_FIELD.to_owned(), |block, marker| {
@@ -206,7 +198,7 @@ fn a_diff3_field_block_reads_the_same_values_with_wider_markers_and_quoted_scala
             "\n# base comment\npriority: \"MEDIUM\" # inline comment",
         );
 
-    assert_eq!(write(DIFF3_FIELD), write(&alternate));
+    assert_eq!(read(DIFF3_FIELD), read(&alternate));
 }
 
 #[test]

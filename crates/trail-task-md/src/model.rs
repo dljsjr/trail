@@ -6,7 +6,7 @@ use trail_keys::{ProjectKey, TaskRef};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::{TaskKind, fields};
 
-use crate::ParsedBlock;
+use crate::BlockValues;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Slot<'a> {
@@ -41,14 +41,23 @@ impl<'a> Slot<'a> {
 pub struct ParsedFile {
     pub placement: Placement,
     pub relations: BTreeMap<RelationType, Vec<TaskRef>>,
-    /// The fields with their values as read, none of which is null. The
-    /// schema judges them.
-    pub fields: BTreeMap<FieldName, Value>,
+    pub fields: BTreeMap<FieldName, FieldLine<Value>>,
     /// Trail writes the two times; a reader only compares them.
     pub created_at: Option<Value>,
     pub updated_at: Option<Value>,
-    pub body: String,
-    pub blocks: Vec<ParsedBlock>,
+    pub body: Body,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldLine<T> {
+    Plain(T),
+    Block(BlockValues<Option<T>>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Body {
+    Plain(String),
+    Block(BlockValues<String>),
 }
 
 /// Where a task file says its task is.

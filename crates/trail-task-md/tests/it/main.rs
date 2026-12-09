@@ -12,7 +12,7 @@ mod yaml;
 
 use trail_jcs::Value;
 use trail_schema::Schema;
-use trail_task_md::{Error, ParsedFile, parse_task};
+use trail_task_md::{Error, FieldLine, ParsedFile, parse_task};
 
 /// Reads a task file whose body wasn't in conflict.
 fn parse(text: &str) -> Result<ParsedFile, Error> {
@@ -21,7 +21,10 @@ fn parse(text: &str) -> Result<ParsedFile, Error> {
 
 /// The value of the field `name`, if the file gives it one.
 fn field<'a>(file: &'a ParsedFile, name: &str) -> Option<&'a Value> {
-    file.fields.get(&name.parse().unwrap())
+    match file.fields.get(&name.parse().unwrap())? {
+        FieldLine::Plain(value) => Some(value),
+        FieldLine::Block(_) => None,
+    }
 }
 
 /// The tasks that the file lists under the relation type `name`, as text.

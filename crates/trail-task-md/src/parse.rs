@@ -1,7 +1,9 @@
 use trail_schema::Schema;
 
 use crate::{
-    BlockPart, Error, ParsedBlock, ParsedFile, block, frontmatter,
+    Body, Error, ParsedFile,
+    block::{self, FieldBlock, ParsedBlock},
+    frontmatter,
     lines::{Line, Lines},
     yaml,
 };
@@ -20,17 +22,13 @@ pub fn parse_task(
         .ok_or(Error::NoOpeningRule)?;
     let (entries, blocks) = split_frontmatter(&mut lines)?;
     let mut file = frontmatter::read(schema, entries, blocks)?;
-    file.body = parse_body(lines, body_width, &mut file.blocks)?;
+    file.body = parse_body(lines, body_width)?;
     Ok(file)
 }
 
-fn parse_body(
-    mut lines: Lines<'_>,
-    body_width: Option<usize>,
-    blocks: &mut Vec<ParsedBlock>,
-) -> Result<String, Error> {
+fn parse_body(mut lines: Lines<'_>, body_width: Option<usize>) -> Result<Body, Error> {
     if lines.remaining.is_empty() {
-        return Ok(String::new());
+        return Ok(Body::Plain(String::new()));
     }
     let blank = lines
         .next()
@@ -49,25 +47,26 @@ fn parse_body(
         let block::Boundary::Open(width) = boundary else {
             return Err(Error::MalformedConflict { line: first.number });
         };
-        let block = block::read_block(first, &mut lines, width)?;
-        if block.part != BlockPart::Body || !lines.remaining.is_empty() {
+        let ParsedBlock::Body(values) = block::read_block(first, &mut lines, width)? else {
+            return Err(misplaced());
+        };
+        if !lines.remaining.is_empty() {
             return Err(misplaced());
         }
-        blocks.push(block);
-        return Ok(String::new());
+        return Ok(Body::Block(values));
     }
     let mut body = raw.replace("\r\n", "\n");
     if body.ends_with('\n') {
         body.pop();
     }
-    Ok(body)
+    Ok(Body::Plain(body))
 }
 
 /// Reads the lines up to the closing `---`. A conflict block stands for a key,
 /// so the lines between two blocks are a mapping of their own.
 fn split_frontmatter(
     lines: &mut Lines<'_>,
-) -> Result<(Vec<trail_yaml::Entry>, Vec<ParsedBlock>), Error> {
+) -> Result<(Vec<trail_yaml::Entry>, Vec<FieldBlock>), Error> {
     let mut entries = Vec::new();
     let mut blocks = Vec::new();
     let mut between: Vec<Line<'_>> = Vec::new();
@@ -80,10 +79,9 @@ fn split_frontmatter(
             between.push(line);
             continue;
         };
-        let block = block?;
-        if block.part == BlockPart::Body {
+        let ParsedBlock::Field(block) = block? else {
             return Err(Error::MisplacedConflict { line: line.number });
-        }
+        };
         entries.extend(yaml::read(&between)?);
         between.clear();
         blocks.push(block);
