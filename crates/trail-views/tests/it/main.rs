@@ -175,6 +175,58 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
 }
 
 #[test]
+fn a_proposed_task_view_includes_its_new_author_and_disambiguates_its_peers() {
+    let (_repo, store) = initialized_store();
+    let schema = Schema::format_1();
+    let project = project(&store, "APP");
+    let blocker = task(&store, &schema, project);
+    let state = State::read(&store, &schema).unwrap();
+    let mut proposed = state.task(blocker).unwrap().entity.clone();
+    let encoded = blocker.to_string();
+    let prefix = &encoded[..4];
+    proposed.id = [format!("{prefix:0<51}g"), format!("{prefix:0<52}")]
+        .iter()
+        .map(|id| id.parse().unwrap())
+        .find(|&id| id != blocker)
+        .unwrap();
+    proposed.status = schema.parse_task_status("COMPLETE").unwrap();
+    proposed.resolution = Some(schema.parse_task_resolution("DONE").unwrap());
+    proposed
+        .relations
+        .insert(schema.blocker_relation().clone(), [blocker].into());
+    let author = EntityId::from_bytes([1; 32]);
+    let author_names = trail_identity_labels::IdentityNames {
+        id: author,
+        name: Some("Staged Author"),
+        aliases: Vec::new(),
+    };
+    proposed.reporter = author;
+
+    let view = state
+        .proposed_task_view(&schema, &proposed, Some(author_names))
+        .unwrap();
+
+    let keys = state.task_keys_for(&proposed).unwrap();
+    assert_eq!(view.reporter.name.as_deref(), Some("Staged Author"));
+    assert_eq!(view.key, keys[&proposed.id]);
+    assert!(view.key.starts_with(&format!("APP-{prefix}")));
+    assert_ne!(view.key, format!("APP-{prefix}"));
+    assert_eq!(
+        view.rule_conflicts,
+        [RuleConflict::OpenBlocker {
+            task: RuleTask {
+                id: proposed.id,
+                key: view.key.clone()
+            },
+            blocker: RuleTask {
+                id: blocker,
+                key: keys[&blocker].clone()
+            },
+        }],
+    );
+}
+
+#[test]
 fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
     let (_repo, store) = initialized_store();
     let schema = Schema::format_1();

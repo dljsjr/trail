@@ -179,7 +179,7 @@ impl State {
         let selected_ids: BTreeSet<_> = selected.iter().map(|(row, _)| row.entry.id).collect();
         let identities = self.identity_labels();
         let mut rule_conflicts =
-            self.rule_conflicts(schema, &keys, |id| selected_ids.contains(&id))?;
+            self.rule_conflicts(schema, None, &keys, |id| selected_ids.contains(&id))?;
         selected
             .into_iter()
             .map(|(row, key)| {
@@ -199,16 +199,23 @@ impl State {
             .collect()
     }
 
-    pub(crate) fn rule_conflicts(
-        &self,
+    pub(crate) fn rule_conflicts<'a>(
+        &'a self,
         schema: &Schema,
+        proposed: Option<&'a Task>,
         keys: &BTreeMap<EntityId, impl AsRef<str>>,
         includes: impl Fn(EntityId) -> bool,
     ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
+        let tasks = self
+            .tasks()
+            .filter(|task| proposed.is_none_or(|replacement| replacement.id != task.id))
+            .chain(proposed);
         let facts = |task| trail_rules::TaskFacts::of(schema, task);
-        let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
-            self.task(id)
-                .map(|read| &read.entity.status)
+        let violations = trail_rules::active(schema, tasks.map(facts), |id| {
+            proposed
+                .filter(|task| task.id == id)
+                .or_else(|| self.task(id).map(|read| &read.entity))
+                .map(|task| &task.status)
                 .ok_or(Error::Unnamed(id))
         })?;
         let relevant = violations
@@ -219,11 +226,22 @@ impl State {
 
     /// What each identity can be called, for reading and writing references.
     pub fn identity_names(&self) -> Identities<'_> {
-        identity_names(self.identities().map(|(id, identity)| IdentityNames {
-            id,
-            name: Some(identity.name.as_str()),
-            aliases: identity.aliases.iter().map(String::as_str).collect(),
-        }))
+        self.identity_names_including(None)
+    }
+
+    pub(crate) fn identity_names_including<'a>(
+        &'a self,
+        new_author: Option<IdentityNames<'a>>,
+    ) -> Identities<'a> {
+        identity_names(
+            self.identities()
+                .map(|(id, identity)| IdentityNames {
+                    id,
+                    name: Some(identity.name.as_str()),
+                    aliases: identity.aliases.iter().map(String::as_str).collect(),
+                })
+                .chain(new_author),
+        )
     }
 
     /// The label of each identity that doesn't need its full id.
