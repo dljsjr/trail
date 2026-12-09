@@ -1,10 +1,13 @@
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet, hash_map::Entry as MapEntry},
+    path::PathBuf,
+};
 
 use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::OpId;
 use trail_object_id::ObjectId;
 use trail_op::Record;
-use trail_store::{HistoryReader, Store};
+use trail_store::{HistoryCommit, HistoryReader, HistoryTree, Store};
 
 use crate::{
     Error, SaveError,
@@ -25,6 +28,34 @@ pub struct History<'a> {
     graph: &'a Graph,
     /// Only the commits that the two tips reach count.
     within: Reachable,
+}
+
+struct Pending {
+    id: ObjectId,
+    commit: HistoryCommit,
+    // Visit the parents from last to first; the index records their original order.
+    positions: Vec<Position>,
+}
+
+impl Pending {
+    fn read(history: &HistoryReader<'_>, id: ObjectId) -> Result<Self, Error> {
+        let commit = history.commit(id)?;
+        let positions = Vec::with_capacity(commit.parents.len());
+        Ok(Self {
+            id,
+            commit,
+            positions,
+        })
+    }
+
+    fn next_parent(&self) -> Option<ObjectId> {
+        self.commit
+            .parents
+            .iter()
+            .rev()
+            .nth(self.positions.len())
+            .copied()
+    }
 }
 
 impl OpIndex {
@@ -89,7 +120,7 @@ impl OpIndex {
                         .graph
                         .positions(&parents)
                         .map(|parents| self.graph.add(id, parents))
-                        .is_ok()
+                        .is_some()
             }
             Entry::Introduced { operation, commit } => {
                 let commit = self.graph.position(commit);
@@ -149,24 +180,26 @@ impl OpIndex {
         history: &HistoryReader<'_>,
         tip: ObjectId,
     ) -> Result<Position, Error> {
-        // Each commit here waits for the one after it.
+        let mut trees = HashMap::new();
         let mut waiting = Vec::new();
-        let mut next = (tip, history.parents(tip)?);
+        let mut next = Pending::read(history, tip)?;
         loop {
-            match self.graph.positions(&next.1) {
-                Err(missing) => {
+            if let Some(parent) = next.next_parent() {
+                if let Some(position) = self.graph.position(parent) {
+                    next.positions.push(position);
+                } else {
                     waiting.push(next);
-                    next = (missing, history.parents(missing)?);
+                    next = Pending::read(history, parent)?;
                 }
-                Ok(positions) => {
-                    let (commit, parents) = next;
-                    let position = self.record(history, commit, parents, positions)?;
-                    let Some(child) = waiting.pop() else {
-                        return Ok(position);
-                    };
-                    next = child;
-                }
+                continue;
             }
+
+            let position = self.record(history, &mut trees, next)?;
+            let Some(mut child) = waiting.pop() else {
+                return Ok(position);
+            };
+            child.positions.push(position);
+            next = child;
         }
     }
 
@@ -174,19 +207,25 @@ impl OpIndex {
     fn record(
         &mut self,
         history: &HistoryReader<'_>,
-        commit: ObjectId,
-        parents: Vec<ObjectId>,
-        positions: Vec<Position>,
+        trees: &mut HashMap<ObjectId, HistoryTree>,
+        pending: Pending,
     ) -> Result<Position, Error> {
-        let introduced = introduced(history, commit, &parents)?;
-        let position = self.graph.add(commit, positions);
-        self.unsaved.push(Entry::Commit {
-            id: commit,
-            parents,
-        });
+        let Pending {
+            id,
+            commit: HistoryCommit { tree, parents },
+            mut positions,
+        } = pending;
+        let introduced = introduced(history, trees, id, tree, &parents)?;
+        trees.insert(id, tree);
+        positions.reverse();
+        let position = self.graph.add(id, positions);
+        self.unsaved.push(Entry::Commit { id, parents });
         for operation in introduced {
             self.graph.introduce(operation, position);
-            self.unsaved.push(Entry::Introduced { operation, commit });
+            self.unsaved.push(Entry::Introduced {
+                operation,
+                commit: id,
+            });
         }
         Ok(position)
     }
@@ -195,12 +234,21 @@ impl OpIndex {
 /// The operations that `commit` holds and none of its parents does.
 fn introduced(
     history: &HistoryReader<'_>,
+    trees: &mut HashMap<ObjectId, HistoryTree>,
     commit: ObjectId,
+    tree: HistoryTree,
     parents: &[ObjectId],
 ) -> Result<Vec<OpId>, Error> {
-    let added = |parent| -> Result<Vec<OpId>, Error> {
+    let mut added = |parent| -> Result<Vec<OpId>, Error> {
+        let before = match parent {
+            None => None,
+            Some(parent) => Some(match trees.entry(parent) {
+                MapEntry::Occupied(seen) => *seen.get(),
+                MapEntry::Vacant(missing) => *missing.insert(history.commit(parent)?.tree),
+            }),
+        };
         let mut ids = Vec::new();
-        for (ty, entity, records) in history.added(parent, commit)? {
+        for (ty, entity, records) in history.added(before, tree)? {
             for record in records {
                 trail_log::check_record_location(ty, entity, &record).map_err(|source| {
                     Error::Location {

@@ -74,10 +74,12 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
     let (second, appended) = commit(&store, vec![(Some(entity), vec![body("a"), body("b")])]);
 
     store.with_cached_history(|history| {
-        assert_eq!(history.parents(first).unwrap().len(), 1);
-        assert_eq!(history.parents(second).unwrap(), [first]);
+        let before = history.commit(first).unwrap();
+        let after = history.commit(second).unwrap();
+        assert_eq!(before.parents.len(), 1);
+        assert_eq!(after.parents, [first]);
         assert_eq!(
-            sorted(history.added(None, first).unwrap()),
+            sorted(history.added(None, before.tree).unwrap()),
             sorted(
                 created
                     .into_iter()
@@ -86,11 +88,30 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
             )
         );
         assert_eq!(
-            history.added(Some(first), second).unwrap(),
+            history.added(Some(before.tree), after.tree).unwrap(),
             [(TASKS, entity, appended)]
         );
-        assert_eq!(history.added(Some(second), second).unwrap(), []);
+        assert_eq!(history.added(Some(after.tree), after.tree).unwrap(), []);
     });
+}
+
+#[test]
+fn a_diff_of_loaded_trees_does_not_read_their_commits_again() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let (before, created) = commit(&store, vec![(None, vec![create()])]);
+    let entity = created[0].entity();
+    let (after, appended) = commit(&store, vec![(Some(entity), vec![body("New body")])]);
+    let (old_tree, new_tree) = store.with_cached_history(|history| {
+        let old = history.commit(before).unwrap();
+        let new = history.commit(after).unwrap();
+        (old.tree, new.tree)
+    });
+    remove_object(&repo, before);
+
+    let added = store.with_cached_history(|history| history.added(Some(old_tree), new_tree));
+
+    assert_eq!(added.unwrap(), [(TASKS, entity, appended)]);
 }
 
 #[test]
@@ -110,7 +131,12 @@ fn a_newer_record_stops_store_reads_and_appends_without_reporting_damage() {
     for error in [
         snapshot.log(TASKS, entity).unwrap_err(),
         store
-            .with_cached_history(|history| history.added(Some(before), tip))
+            .with_cached_history(|history| {
+                history.added(
+                    Some(history.commit(before)?.tree),
+                    history.commit(tip)?.tree,
+                )
+            })
             .unwrap_err(),
         txn.append(TASKS, Some(entity), vec![body("new body")])
             .unwrap_err(),
@@ -136,13 +162,18 @@ fn a_merge_adds_to_each_parent_what_the_other_one_brought() {
     let merge = merge_commit(|| repo.open(), left, &[]);
 
     store.with_cached_history(|history| {
-        assert_eq!(history.parents(merge).unwrap(), [right, left]);
+        let tip = history.commit(merge).unwrap();
+        assert_eq!(tip.parents, [right, left]);
         assert_eq!(
-            history.added(Some(right), merge).unwrap(),
+            history
+                .added(Some(history.commit(right).unwrap().tree), tip.tree)
+                .unwrap(),
             [(TASKS, task, left_appended)]
         );
         assert_eq!(
-            history.added(Some(left), merge).unwrap(),
+            history
+                .added(Some(history.commit(left).unwrap().tree), tip.tree)
+                .unwrap(),
             [(TASKS, task, right_appended)]
         );
     });
@@ -175,17 +206,23 @@ fn a_commit_to_a_long_log_reads_only_the_history_parts_that_changed() {
     let unchanged = first_chunk(&backend, old, entity);
     assert_eq!(first_chunk(&backend, new, entity), unchanged);
     assert!(!backend.blob(unchanged).unwrap().is_empty());
-    let hex = unchanged.to_string();
-    std::fs::remove_file(repo.path().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();
+    remove_object(&repo, unchanged);
     let reopened = repo.open();
     assert!(reopened.blob(unchanged).is_err());
     let store = Store::open(reopened).unwrap();
 
     let added = store
-        .with_cached_history(|history| history.added(Some(old), new))
+        .with_cached_history(|history| {
+            history.added(Some(history.commit(old)?.tree), history.commit(new)?.tree)
+        })
         .unwrap();
 
     assert_eq!(added, [(TASKS, entity, appended)]);
+}
+
+fn remove_object(repo: &GixFixture, id: GitId) {
+    let hex = id.to_string();
+    std::fs::remove_file(repo.path().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();
 }
 
 fn first_chunk(backend: &Git, commit: GitId, entity: EntityId) -> GitId {

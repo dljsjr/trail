@@ -43,15 +43,12 @@ impl Graph {
         self.positions.get(&id).copied()
     }
 
-    /// Where each of `parents` is, or the last of them that the graph lacks.
-    pub fn positions(&self, parents: &[ObjectId]) -> Result<Vec<Position>, ObjectId> {
-        let mut positions = parents
+    /// Where each of `parents` is, if the graph holds them all.
+    pub fn positions(&self, parents: &[ObjectId]) -> Option<Vec<Position>> {
+        parents
             .iter()
-            .rev()
-            .map(|&parent| self.position(parent).ok_or(parent))
-            .collect::<Result<Vec<_>, _>>()?;
-        positions.reverse();
-        Ok(positions)
+            .map(|&parent| self.position(parent))
+            .collect()
     }
 
     /// Adds a commit with its parents where [`Self::positions`] found them,

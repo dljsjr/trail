@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_backend_gix::{BLOB_MODE, Git, TREE_MODE};
+use trail_backend_gix::{BLOB_MODE, Git, Objects, TREE_MODE};
 use trail_id::{EntityId, OpId};
 use trail_object_id::ObjectId;
 use trail_op::Record;
@@ -76,7 +76,7 @@ fn read_seeing(
     seen: &mut impl FnMut(ObjectId, &Entry, &[usize], usize),
 ) -> Result<(StoredLog, Vec<Entry>), Error> {
     let mut read = || -> Result<_, Error> {
-        let entries = read_entries(backend, tree, &mut Vec::new(), seen)?;
+        let entries = read_entries(&backend.objects(), tree, &mut Vec::new(), seen)?;
         let records = Log::read(&entries)?;
         Ok((StoredLog { entity, records }, entries))
     };
@@ -84,11 +84,11 @@ fn read_seeing(
 }
 
 /// The records of a changed log that its old tree doesn't hold.
-pub(crate) fn added(backend: &Git, log: &ChangedLog) -> Result<Vec<Record>, Error> {
+pub(crate) fn added(objects: &Objects<'_>, log: &ChangedLog) -> Result<Vec<Record>, Error> {
     let read = || -> Result<_, Error> {
-        let Differing { fresh, stale } = differing_chunks(backend, log.old, log.new)?;
-        let held: BTreeSet<OpId> = records(backend, &stale)?.iter().map(Record::id).collect();
-        let mut added = records(backend, &fresh)?;
+        let Differing { fresh, stale } = differing_chunks(objects, log.old, log.new)?;
+        let held: BTreeSet<OpId> = records(objects, &stale)?.iter().map(Record::id).collect();
+        let mut added = records(objects, &fresh)?;
         added.retain(|record| !held.contains(&record.id()));
         Ok(added)
     };
@@ -103,12 +103,12 @@ struct Differing {
 
 /// A subtree that both logs hold is not read, at whatever level it is.
 fn differing_chunks(
-    backend: &Git,
+    objects: &Objects<'_>,
     old: Option<ObjectId>,
     new: ObjectId,
 ) -> Result<Differing, Error> {
-    let new_height = height(backend, new)?;
-    let old_height = old.map(|tree| height(backend, tree)).transpose()?;
+    let new_height = height(objects, new)?;
+    let old_height = old.map(|tree| height(objects, tree)).transpose()?;
     let (mut fresh, mut stale) = (Vec::new(), Vec::new());
     for level in (1..=new_height.max(old_height.unwrap_or(0))).rev() {
         if level == new_height {
@@ -119,31 +119,31 @@ fn differing_chunks(
         }
         drop_shared(&mut fresh, &mut stale, |&tree| tree);
         if level > 1 {
-            fresh = ids(children(backend, &fresh)?);
-            stale = ids(children(backend, &stale)?);
+            fresh = ids(children(objects, &fresh)?);
+            stale = ids(children(objects, &stale)?);
         }
     }
-    let (mut fresh, mut stale) = (children(backend, &fresh)?, children(backend, &stale)?);
+    let (mut fresh, mut stale) = (children(objects, &fresh)?, children(objects, &stale)?);
     drop_shared(&mut fresh, &mut stale, |child| child.id);
     Ok(Differing { fresh, stale })
 }
 
 /// The number of tree levels of a log, down to its history parts.
-fn height(backend: &Git, tree: ObjectId) -> Result<usize, Error> {
-    let first = read_node(backend, tree)?
+fn height(objects: &Objects<'_>, tree: ObjectId) -> Result<usize, Error> {
+    let first = read_node(objects, tree)?
         .into_iter()
         .next()
         .ok_or_else(|| Error::EmptyTree(tree))?;
     Ok(match first.kind {
         Kind::Chunk => 1,
-        Kind::Index => 1 + height(backend, first.id)?,
+        Kind::Index => 1 + height(objects, first.id)?,
     })
 }
 
-fn children(backend: &Git, trees: &[ObjectId]) -> Result<Vec<Child>, Error> {
+fn children(objects: &Objects<'_>, trees: &[ObjectId]) -> Result<Vec<Child>, Error> {
     let mut children = Vec::new();
     for &tree in trees {
-        children.extend(read_node(backend, tree)?);
+        children.extend(read_node(objects, tree)?);
     }
     Ok(children)
 }
@@ -159,33 +159,33 @@ fn drop_shared<T>(left: &mut Vec<T>, right: &mut Vec<T>, id: impl Fn(&T) -> Obje
     right.retain(|item| !in_left.contains(&id(item)));
 }
 
-fn records(backend: &Git, chunks: &[Child]) -> Result<Vec<Record>, Error> {
+fn records(objects: &Objects<'_>, chunks: &[Child]) -> Result<Vec<Record>, Error> {
     let mut records = Vec::new();
     for chunk in chunks {
-        let bytes = backend.blob(chunk.id)?;
+        let bytes = objects.blob(chunk.id)?;
         records.extend(trail_prolly::read_chunk(&chunk.name, &bytes)?);
     }
     Ok(records)
 }
 
 fn read_entries(
-    backend: &Git,
+    objects: &Objects<'_>,
     tree: ObjectId,
     parents: &mut Vec<usize>,
     seen: &mut impl FnMut(ObjectId, &Entry, &[usize], usize),
 ) -> Result<Vec<Entry>, Error> {
-    read_node(backend, tree)?
+    read_node(objects, tree)?
         .into_iter()
         .enumerate()
         .map(|(offset, child)| {
             let entry = match child.kind {
                 Kind::Chunk => Entry::Chunk {
                     name: child.name,
-                    bytes: backend.blob(child.id)?,
+                    bytes: objects.blob(child.id)?,
                 },
                 Kind::Index => {
                     parents.push(offset);
-                    let entries = read_entries(backend, child.id, parents, seen)?;
+                    let entries = read_entries(objects, child.id, parents, seen)?;
                     parents.pop();
                     Entry::Index {
                         name: child.name,
@@ -204,7 +204,7 @@ pub(crate) fn tail(backend: &Git, entity: EntityId, root: ObjectId) -> Result<Ta
         let mut spine = Vec::new();
         let mut at = root;
         loop {
-            let children = read_node(backend, at)?;
+            let children = read_node(&backend.objects(), at)?;
             let last = children.last().ok_or_else(|| Error::EmptyTree(at))?;
             let (id, kind) = (last.id, last.kind);
             if children.iter().any(|child| child.kind != kind) {
@@ -232,8 +232,8 @@ fn log_error(entity: EntityId, tree: ObjectId, source: Error) -> Error {
     }
 }
 
-fn read_node(backend: &Git, tree: ObjectId) -> Result<Vec<Child>, Error> {
-    backend
+fn read_node(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Child>, Error> {
+    objects
         .tree(tree)?
         .into_iter()
         .map(|entry| {

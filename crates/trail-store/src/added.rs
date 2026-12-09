@@ -1,6 +1,6 @@
 //! What a commit holds that another one doesn't, for walks over history.
 
-use trail_backend_gix::Git;
+use trail_backend_gix::{Commit, Objects};
 use trail_id::EntityId;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
@@ -9,20 +9,33 @@ use crate::{Error, Store, snapshot::changed_logs, stored_log};
 
 /// Reads commits and what their logs added, without changing the store.
 pub struct HistoryReader<'a> {
-    backend: &'a Git,
+    objects: &'a Objects<'a>,
 }
+
+pub struct HistoryCommit {
+    pub tree: HistoryTree,
+    pub parents: Vec<ObjectId>,
+}
+
+/// The root tree named by a decoded commit.
+#[derive(Clone, Copy)]
+pub struct HistoryTree(ObjectId);
 
 impl Store {
     /// Reuses decoded Git objects for the duration of one history walk.
     pub fn with_cached_history<T>(&self, read: impl FnOnce(HistoryReader<'_>) -> T) -> T {
         self.backend
-            .with_cached_history(|backend| read(HistoryReader { backend }))
+            .with_cached_history(|objects| read(HistoryReader { objects }))
     }
 }
 
 impl HistoryReader<'_> {
-    pub fn parents(&self, commit: ObjectId) -> Result<Vec<ObjectId>, Error> {
-        Ok(self.backend.commit(commit)?.parents)
+    pub fn commit(&self, id: ObjectId) -> Result<HistoryCommit, Error> {
+        let Commit { tree, parents } = self.objects.commit(id)?;
+        Ok(HistoryCommit {
+            tree: HistoryTree(tree),
+            parents,
+        })
     }
 
     /// The records that the logs of `new` hold and those of `old` don't, or
@@ -30,19 +43,12 @@ impl HistoryReader<'_> {
     /// Only the trees and history parts that differ are read.
     pub fn added(
         &self,
-        old: Option<ObjectId>,
-        new: ObjectId,
+        old: Option<HistoryTree>,
+        new: HistoryTree,
     ) -> Result<Vec<(EntityType, EntityId, Vec<Record>)>, Error> {
-        let tree = |id| {
-            self.backend
-                .commit(id)
-                .map(|commit| commit.tree)
-                .map_err(Error::from)
-        };
-        let old = old.map(tree).transpose()?;
         let mut records = Vec::new();
-        for log in changed_logs(self.backend, old, tree(new)?)? {
-            let added = stored_log::added(self.backend, &log)?;
+        for log in changed_logs(self.objects, old.map(|tree| tree.0), new.0)? {
+            let added = stored_log::added(self.objects, &log)?;
             if !added.is_empty() {
                 records.push((log.ty, log.entity, added));
             }

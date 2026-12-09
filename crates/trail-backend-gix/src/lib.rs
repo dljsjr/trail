@@ -3,10 +3,12 @@
 mod durability_tests;
 #[cfg(test)]
 mod history_tests;
+mod objects;
 mod read_back;
 mod records;
 mod refs;
 
+pub use objects::Objects;
 pub use records::{BLOB_MODE, Commit, CommitMeta, Entry, Swap, TREE_MODE};
 
 use std::{
@@ -167,17 +169,15 @@ impl Git {
         &self.state_dir
     }
 
+    pub fn objects(&self) -> Objects<'_> {
+        Objects { repo: &self.repo }
+    }
+
     /// Reads history with a temporary cache for objects shared by nearby commits.
-    pub fn with_cached_history<T>(&self, read: impl FnOnce(&Self) -> T) -> T {
+    pub fn with_cached_history<T>(&self, read: impl FnOnce(&Objects<'_>) -> T) -> T {
         let mut repo = self.repo.clone();
         repo.object_cache_size(32 * 1024 * 1024);
-        read(&Self {
-            repo,
-            state_dir: self.state_dir.clone(),
-            durability: self.durability,
-            #[cfg(test)]
-            observe: None,
-        })
+        read(&Objects { repo: &repo })
     }
 
     fn syncer(&self) -> Syncer<'_> {
@@ -299,15 +299,7 @@ impl Git {
     }
 
     pub fn commit(&self, id: ObjectId) -> Result<Commit, Error> {
-        let commit = self
-            .repo
-            .find_commit(raw(id))
-            .map_err(|source| read_error(Kind::Commit, id, source))?;
-        decode_commit(&commit.data).map_err(|source| Error::ReadObject {
-            kind: Kind::Commit,
-            id,
-            source,
-        })
+        self.objects().commit(id)
     }
 
     /// The committer time of an immutable commit, in Unix seconds.
@@ -323,29 +315,11 @@ impl Git {
     }
 
     pub fn tree(&self, id: ObjectId) -> Result<Vec<Entry>, Error> {
-        let tree = self
-            .repo
-            .find_tree(raw(id))
-            .map_err(|source| read_error(Kind::Tree, id, source))?;
-        tree.iter()
-            .map(|entry| {
-                let entry = entry.map_err(|source| read_error(Kind::Tree, id, source))?;
-                Ok(Entry {
-                    name: entry.filename().to_vec(),
-                    mode: entry.mode().value(),
-                    id: object_id(entry.object_id())
-                        .map_err(|source| read_error(Kind::Tree, id, source))?,
-                })
-            })
-            .collect()
+        self.objects().tree(id)
     }
 
     pub fn blob(&self, id: ObjectId) -> Result<Vec<u8>, Error> {
-        let mut blob = self
-            .repo
-            .find_blob(raw(id))
-            .map_err(|source| read_error(Kind::Blob, id, source))?;
-        Ok(std::mem::take(&mut blob.data))
+        self.objects().blob(id)
     }
 
     pub fn write_blob(&self, guard: &Guard, bytes: impl Into<Vec<u8>>) -> Result<ObjectId, Error> {

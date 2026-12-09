@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use trail_backend_gix::{Entry, Git, TREE_MODE};
+use trail_backend_gix::{Entry, Git, Objects, TREE_MODE};
 use trail_config::{Config, FILE_NAME};
 use trail_id::EntityId;
 use trail_layout::{entity_path, parse_entity_directory, type_directory};
@@ -78,7 +78,7 @@ impl Store {
 impl<'a> Head<'a> {
     pub(crate) fn read(backend: &'a Git, tip: ObjectId) -> Result<Self, Error> {
         let root = backend.commit(tip)?.tree;
-        let entries = entries(backend, root)?;
+        let entries = entries(&backend.objects(), root)?;
         let config = shared::read_config(backend, tip, &entries)?;
         let directories = type_directories(root, &entries)?;
         Ok(Self {
@@ -115,7 +115,7 @@ impl<'a> Head<'a> {
 
     pub(crate) fn changed_from(&self, previous: &Self) -> Result<Vec<ChangedLog>, Error> {
         changed_types(
-            self.backend,
+            &self.backend.objects(),
             |ty| previous.directory(ty),
             &self.directories,
             |_, _| {},
@@ -131,7 +131,7 @@ impl<'a> Head<'a> {
             return Ok(None);
         };
         for name in entity_path(ty, entity).into_iter().skip(1) {
-            let Some(entry) = directories(self.backend, tree)?
+            let Some(entry) = directories(&self.backend.objects(), tree)?
                 .into_iter()
                 .find(|entry| entry.name == name.as_bytes())
             else {
@@ -150,7 +150,8 @@ impl<'a> Head<'a> {
     /// reference in an unchanged log. The base tree must have been validated.
     /// `None` includes walk errors; use the full snapshot for the diagnostic.
     pub fn changed_since(&self, base: ObjectId) -> Option<Vec<LogChange<'a>>> {
-        let before = entries(self.backend, base).ok()?;
+        let objects = self.backend.objects();
+        let before = entries(&objects, base).ok()?;
         if !before.iter().all(|entry| {
             if entry.name == FILE_NAME {
                 entry.id == self.config.id
@@ -164,7 +165,7 @@ impl<'a> Head<'a> {
         }
         let mut additions_and_changes_only = true;
         let logs = changed_types(
-            self.backend,
+            &objects,
             |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
             &self.directories,
             |before, after| {
@@ -189,7 +190,12 @@ impl<'a> Head<'a> {
 
     pub fn snapshot(&self) -> Result<Snapshot<'a>, Error> {
         let mut locations = Locations::new();
-        for log in changed_types(self.backend, |_| None, &self.directories, |_, _| {})? {
+        for log in changed_types(
+            &self.backend.objects(),
+            |_| None,
+            &self.directories,
+            |_, _| {},
+        )? {
             locations
                 .entry(log.ty)
                 .or_default()
@@ -261,20 +267,20 @@ pub(crate) struct ChangedLog {
 }
 
 pub(crate) fn changed_logs(
-    backend: &Git,
+    objects: &Objects<'_>,
     old: Option<ObjectId>,
     new: ObjectId,
 ) -> Result<Vec<ChangedLog>, Error> {
     if old == Some(new) {
         return Ok(Vec::new());
     }
-    let after = type_directories(new, &entries(backend, new)?)?;
+    let after = type_directories(new, &entries(objects, new)?)?;
     let before = old
-        .map(|tree| entries(backend, tree))
+        .map(|tree| entries(objects, tree))
         .transpose()?
         .unwrap_or_default();
     changed_types(
-        backend,
+        objects,
         |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
         &after,
         |_, _| {},
@@ -303,7 +309,7 @@ fn entry_type(tree: ObjectId, entry: &Entry) -> Result<EntityType, Error> {
 }
 
 fn changed_types(
-    backend: &Git,
+    objects: &Objects<'_>,
     previous: impl Fn(EntityType) -> Option<ObjectId>,
     directories: &[TypeDirectory],
     mut compare: impl FnMut(&[Entry], &[Entry]),
@@ -314,9 +320,9 @@ fn changed_types(
         if old == Some(tree) {
             continue;
         }
-        for c0 in changed_directories(backend, old, tree, &mut compare)? {
-            for c1 in changed_directories(backend, c0.old, c0.new, &mut compare)? {
-                for leaf in changed_directories(backend, c1.old, c1.new, &mut compare)? {
+        for c0 in changed_directories(objects, old, tree, &mut compare)? {
+            for c1 in changed_directories(objects, c0.old, c0.new, &mut compare)? {
+                for leaf in changed_directories(objects, c1.old, c1.new, &mut compare)? {
                     let entity = parse_entity_directory([&c0.name, &c1.name], &leaf.name).map_err(
                         |source| Error::Layout {
                             tree: c1.new,
@@ -365,16 +371,16 @@ fn difference(before: &[Entry], entry: &Entry) -> Option<ChangedDirectory> {
 }
 
 fn changed_directories(
-    backend: &Git,
+    objects: &Objects<'_>,
     old: Option<ObjectId>,
     new: ObjectId,
     compare: &mut impl FnMut(&[Entry], &[Entry]),
 ) -> Result<Vec<ChangedDirectory>, Error> {
     let before = old
-        .map(|tree| directories(backend, tree))
+        .map(|tree| directories(objects, tree))
         .transpose()?
         .unwrap_or_default();
-    let after = directories(backend, new)?;
+    let after = directories(objects, new)?;
     compare(&before, &after);
     Ok(after
         .iter()
@@ -394,8 +400,8 @@ fn require_directory(tree: ObjectId, entry: &Entry) -> Result<(), Error> {
     }
 }
 
-fn entries(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
-    let entries = backend.tree(tree)?;
+fn entries(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Entry>, Error> {
+    let entries = objects.tree(tree)?;
     if entries.is_empty() {
         return Err(Error::EmptyTree(tree));
     }
@@ -405,8 +411,8 @@ fn entries(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
     Ok(entries)
 }
 
-pub(crate) fn directories(backend: &Git, tree: ObjectId) -> Result<Vec<Entry>, Error> {
-    let entries = entries(backend, tree)?;
+fn directories(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Entry>, Error> {
+    let entries = entries(objects, tree)?;
     for entry in &entries {
         require_directory(tree, entry)?;
     }
