@@ -25,7 +25,8 @@ impl<const LONGEST: usize> Ident<LONGEST> {
         &self.0
     }
 
-    const fn valid(text: &str) -> bool {
+    /// Tests the grammar without making an owned name.
+    pub const fn is_valid(text: &str) -> bool {
         let [first, rest @ ..] = text.as_bytes() else {
             return false;
         };
@@ -49,7 +50,7 @@ pub struct LiteralIdent<const LONGEST: usize>(&'static str);
 
 impl<const LONGEST: usize> LiteralIdent<LONGEST> {
     pub const fn parse(text: &'static str) -> Option<Self> {
-        if Ident::<LONGEST>::valid(text) {
+        if Ident::<LONGEST>::is_valid(text) {
             Some(Self(text))
         } else {
             None
@@ -65,7 +66,7 @@ impl<const LONGEST: usize> FromStr for Ident<LONGEST> {
     type Err = InvalidName;
 
     fn from_str(text: &str) -> Result<Self, InvalidName> {
-        if Self::valid(text) {
+        if Self::is_valid(text) {
             Ok(Self(Cow::Owned(text.to_owned())))
         } else {
             Err(InvalidName)

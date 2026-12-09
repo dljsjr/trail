@@ -79,7 +79,7 @@ fn operation(tc: &TestCase) -> Operation {
 #[hegel::test]
 fn encode_then_parse_gives_back_the_operation_and_the_same_bytes(tc: TestCase) {
     let operation = tc.draw(operation());
-    let record = operation.encode().unwrap();
+    let record = operation.clone().encode().unwrap();
 
     assert_eq!(record.operation(), &operation);
     let parsed = Record::parse(record.as_bytes()).unwrap();
@@ -90,7 +90,7 @@ fn encode_then_parse_gives_back_the_operation_and_the_same_bytes(tc: TestCase) {
 #[hegel::test]
 fn the_id_is_the_hash_of_the_stored_bytes(tc: TestCase) {
     let operation = tc.draw(operation());
-    let record = operation.encode().unwrap();
+    let record = operation.clone().encode().unwrap();
 
     assert_eq!(record.id(), OpId::of(record.as_bytes()));
     assert_eq!(operation.encode().unwrap().id(), record.id());

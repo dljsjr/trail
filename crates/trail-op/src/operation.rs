@@ -232,11 +232,31 @@ impl Origin {
     }
 }
 
-pub struct OperationData {
+pub struct OperationData<R = BTreeSet<OpId>> {
     pub lamport: SpecInt,
-    pub resolves: BTreeSet<OpId>,
+    pub resolves: R,
     pub ts: Timestamp,
     pub payload: CanonicalObject,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ResolvedIds(Vec<OpId>);
+
+impl ResolvedIds {
+    pub(crate) fn present(ids: Vec<OpId>) -> Option<Self> {
+        (!ids.is_empty() && ids.windows(2).all(|pair| pair[0] < pair[1])).then_some(Self(ids))
+    }
+}
+
+impl From<OperationData> for OperationData<ResolvedIds> {
+    fn from(data: OperationData) -> Self {
+        Self {
+            lamport: data.lamport,
+            resolves: ResolvedIds(data.resolves.into_iter().collect()),
+            ts: data.ts,
+            payload: data.payload,
+        }
+    }
 }
 
 /// A change with a valid envelope. Its payload is decoded by the log reader.
@@ -247,7 +267,7 @@ pub struct Operation {
     subject: Subject,
     origin: Origin,
     lamport: SpecInt,
-    resolves: Vec<OpId>,
+    resolves: ResolvedIds,
     pub ts: Timestamp,
     pub payload: CanonicalObject,
 }
@@ -259,6 +279,16 @@ impl Operation {
         subject: Subject,
         origin: Origin,
         data: OperationData,
+    ) -> Result<Self, Error> {
+        Self::with_ordered_resolves(entity_type, kind, subject, origin, data.into())
+    }
+
+    pub(crate) fn with_ordered_resolves(
+        entity_type: EntityType,
+        kind: OpKind,
+        subject: Subject,
+        origin: Origin,
+        data: OperationData<ResolvedIds>,
     ) -> Result<Self, Error> {
         match (&kind, subject) {
             (OpKind::Create, Subject::Change(entity)) => {
@@ -297,7 +327,7 @@ impl Operation {
             kind.into(),
             Subject::Change(entity),
             Origin::Merge,
-            data,
+            data.into(),
         )
     }
 
@@ -306,7 +336,7 @@ impl Operation {
         kind: OpKind,
         subject: Subject,
         origin: Origin,
-        data: OperationData,
+        data: OperationData<ResolvedIds>,
     ) -> Self {
         Self {
             entity_type,
@@ -314,7 +344,7 @@ impl Operation {
             subject,
             origin,
             lamport: data.lamport,
-            resolves: data.resolves.into_iter().collect(),
+            resolves: data.resolves,
             ts: data.ts,
             payload: data.payload,
         }
@@ -336,6 +366,6 @@ impl Operation {
         self.lamport
     }
     pub fn resolves(&self) -> &[OpId] {
-        &self.resolves
+        &self.resolves.0
     }
 }

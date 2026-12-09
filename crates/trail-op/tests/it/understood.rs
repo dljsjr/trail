@@ -46,7 +46,7 @@ fn reads_an_imported_task_create_and_keeps_its_bytes_and_id() {
     assert_eq!(provenance.path(), crate::support::SOURCE_PATH);
     assert_eq!(record.as_bytes(), bytes);
     assert_eq!(record.id(), OpId::of(&bytes));
-    assert_eq!(record.operation().encode().unwrap(), record);
+    assert_eq!(record.operation().clone().encode().unwrap(), record);
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn reads_an_imported_project_with_a_directory_as_its_source_path() {
         operation.origin().provenance().unwrap().path(),
         ".trail/tasks/APP"
     );
-    assert_eq!(operation.encode().unwrap(), record);
+    assert_eq!(operation.clone().encode().unwrap(), record);
 }
 
 #[test]

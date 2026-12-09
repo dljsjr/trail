@@ -12,6 +12,8 @@ mod wire;
 pub use depth::MAX_DEPTH;
 pub use error::Error;
 pub use integer::{InvalidSpecInt, SpecInt};
-pub use parse::{parse, parse_canonical, present};
-pub use serialize::{canonical_string, canonical_text, canonicalize, canonicalize_object};
+pub use parse::{parse, present};
+pub use serialize::{
+    canonical_string, canonical_text, canonicalize, canonicalize_object, parse_canonical,
+};
 pub use value::{Number, Object, Value};

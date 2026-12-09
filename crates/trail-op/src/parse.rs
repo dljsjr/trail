@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, str::FromStr};
+use std::str::FromStr;
 
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::value::RawValue;
@@ -8,7 +8,8 @@ use trail_name_grammar::TypeName;
 
 use crate::{
     Author, CanonicalObject, EntityType, Error, ImportProvenance, NewerData, OpKind, Operation,
-    OperationData, Origin, Record, Source, SpecInt, Subject, Timestamp, operation::Revision,
+    OperationData, Origin, Record, Source, SpecInt, Subject, Timestamp,
+    operation::{ResolvedIds, Revision},
 };
 
 #[derive(Deserialize)]
@@ -73,15 +74,16 @@ fn header(object: &Object) -> Result<(Revision, EntityType, OpKind), Error> {
             expected: "a whole number from 1 to 2^53 - 1",
         });
     }
-    let name: TypeName = header_string(object, "type")?
-        .parse()
-        .map_err(|_| Error::WrongForm {
+    let name = header_string(object, "type")?;
+    if !TypeName::is_valid(name) {
+        return Err(Error::WrongForm {
             member: "type",
             expected: "a type name",
-        })?;
+        });
+    }
     let op = header_string(object, "op")?;
     let revision = Revision::from_number(version).ok_or(NewerData)?;
-    let entity_type = EntityType::from_name(name.as_str()).ok_or(NewerData)?;
+    let entity_type = EntityType::from_name(name).ok_or(NewerData)?;
     let kind = OpKind::from_name(op).ok_or(NewerData)?;
     Ok((revision, entity_type, kind))
 }
@@ -157,7 +159,7 @@ fn operation(
         })?,
         payload: CanonicalObject::from_member(envelope.payload)?,
     };
-    Operation::new(entity_type, kind, subject, origin, data)
+    Operation::with_ordered_resolves(entity_type, kind, subject, origin, data)
 }
 
 fn provenance(object: &Object) -> Result<ImportProvenance, Error> {
@@ -206,9 +208,9 @@ fn optional<T: FromStr>(
         .transpose()
 }
 
-fn resolves(value: Option<Vec<String>>) -> Result<BTreeSet<OpId>, Error> {
+fn resolves(value: Option<Vec<String>>) -> Result<ResolvedIds, Error> {
     let Some(items) = value else {
-        return Ok(BTreeSet::new());
+        return Ok(ResolvedIds::default());
     };
     let wrong = || Error::WrongForm {
         member: "resolves",
@@ -219,8 +221,5 @@ fn resolves(value: Option<Vec<String>>) -> Result<BTreeSet<OpId>, Error> {
         .map(|text| text.parse())
         .collect::<Result<_, _>>()
         .map_err(|_| wrong())?;
-    if ids.is_empty() || !ids.windows(2).all(|pair| pair[0] < pair[1]) {
-        return Err(wrong());
-    }
-    Ok(ids.into_iter().collect())
+    ResolvedIds::present(ids).ok_or_else(wrong)
 }

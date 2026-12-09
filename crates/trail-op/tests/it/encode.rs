@@ -49,7 +49,8 @@ fn encodes_the_canonical_bytes_of_the_envelope() {
     let expected = Members::task_create()
         .set("nonce", format!(r#""{nonce}""#))
         .bytes();
-    let record = operation.encode().unwrap();
+    let encode: fn(Operation) -> Result<Record, Error> = Operation::encode;
+    let record = encode(operation).unwrap();
     assert_eq!(record.as_bytes(), expected);
     assert_eq!(record.id(), OpId::of(&expected));
 }
@@ -103,7 +104,7 @@ fn an_encoded_record_parses_back_to_the_operation() {
         },
     )
     .unwrap();
-    let record = operation.encode().unwrap();
+    let record = operation.clone().encode().unwrap();
     assert_eq!(record.operation(), &operation);
     assert_eq!(Record::parse(record.as_bytes()).unwrap(), record);
 }

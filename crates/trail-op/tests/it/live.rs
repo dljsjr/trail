@@ -21,7 +21,7 @@ fn live_records_keep_their_bytes_and_ids() {
     for (line, &id) in LIVE.lines().zip(IDS) {
         let decoded = Record::parse(line.as_bytes()).unwrap();
         assert_eq!(decoded.id().to_string(), id);
-        let encoded = decoded.operation().encode().unwrap();
+        let encoded = decoded.operation().clone().encode().unwrap();
         assert_eq!(encoded.as_bytes(), line.as_bytes());
         assert_eq!(encoded.id(), decoded.id());
     }

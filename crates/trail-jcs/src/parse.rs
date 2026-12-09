@@ -3,17 +3,7 @@ use std::{cell::Cell, fmt};
 use serde::de::{Deserialize, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use crate::depth::enter;
-use crate::{Error, Number, Object, Value, canonicalize};
-
-/// Parses `input` like [`parse`] and requires it to be the canonical
-/// serialization of the value it holds.
-pub fn parse_canonical(input: &[u8]) -> Result<Value, Error> {
-    let value = parse(input)?;
-    if canonicalize(&value)? != input {
-        return Err(Error::NotCanonical);
-    }
-    Ok(value)
-}
+use crate::{Error, Number, Object, Value};
 
 /// Parses `input` as one JSON text (RFC 8259) that is also I-JSON (RFC 7493).
 pub fn parse(input: &[u8]) -> Result<Value, Error> {

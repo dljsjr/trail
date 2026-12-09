@@ -26,10 +26,10 @@ impl TryFrom<u64> for Timestamp {
     type Error = InvalidTimestamp;
 
     fn try_from(millis: u64) -> Result<Self, Self::Error> {
-        if millis > Self::MAX_MILLIS {
-            return Err(InvalidTimestamp);
-        }
-        jiff::Timestamp::from_millisecond(millis.cast_signed())
+        // The time library enforces the upper bound. Convert without wrapping
+        // first, because the library also accepts dates before the epoch.
+        let millis = i64::try_from(millis).map_err(|_| InvalidTimestamp)?;
+        jiff::Timestamp::from_millisecond(millis)
             .map(Self)
             .map_err(|_| InvalidTimestamp)
     }

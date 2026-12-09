@@ -61,7 +61,10 @@ pub fn resolving(operation: Operation, resolves: impl IntoIterator<Item = OpId>)
 }
 
 pub fn encode(operation: &Operation) -> Record {
-    operation.encode().expect("a test operation is valid")
+    operation
+        .clone()
+        .encode()
+        .expect("a test operation is valid")
 }
 
 pub fn create_payload(title: &str) -> String {
