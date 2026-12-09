@@ -5,7 +5,7 @@ use std::{
 
 use trail_id::EntityId;
 
-use crate::prefix::unique_prefixes;
+use crate::prefix::{unique_length, unique_prefixes};
 use crate::{MIN_KEY_LENGTH, ProjectKey, TaskRef};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -126,42 +126,60 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
         }
     }
 
-    pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
-        self.labeled_rows()
-            .into_iter()
-            .map(|(row, key)| (row.key_entry().id, key))
-            .collect()
+    /// The canonical key for one row, without labeling the other rows.
+    pub fn key_for(&self, row: &R) -> String {
+        let task = row.key_entry();
+        let encoded = task.id.to_string();
+        let others = self.tasks.iter().map(TaskKeyRow::key_entry);
+        let same_project = others
+            .clone()
+            .filter(|other| other.id != task.id && other.project_key == task.project_key)
+            .map(|other| other.id.to_string());
+        let shortest = unique_length(&encoded, same_project);
+        canonical_key(task.project_key.as_str(), &encoded, shortest, |key| {
+            others.clone().all(|other| {
+                other.id == task.id || !other.legacy_keys.iter().any(|legacy| legacy == key)
+            })
+        })
     }
 
-    /// Each row with the canonical key it displays.
-    pub fn labeled_rows(&self) -> Vec<(&'a R, String)> {
-        let mut keys = Vec::with_capacity(self.tasks.len());
-        let mut projects: BTreeMap<&str, BTreeMap<EntityId, &R>> = BTreeMap::new();
+    pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
+        let mut keys = BTreeMap::new();
+        let mut projects: BTreeMap<&str, BTreeMap<EntityId, ()>> = BTreeMap::new();
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
         for row in self.tasks {
             let task = row.key_entry();
             projects
                 .entry(task.project_key.as_str())
                 .or_default()
-                .insert(task.id, row);
+                .insert(task.id, ());
             for key in task.legacy_keys {
                 legacy_owners.entry(key).or_default().push(task.id);
             }
         }
         for (project, group) in projects {
-            for (id, shortest, row) in unique_prefixes(group) {
+            for (id, shortest, ()) in unique_prefixes(group) {
                 let encoded = id.to_string();
-                let key = (shortest.len()..encoded.len())
-                    .map(|length| format!("{project}-{}", &encoded[..length]))
-                    .find(|key| {
-                        legacy_owners
-                            .get(key.as_str())
-                            .is_none_or(|owners| owners.iter().all(|owner| *owner == id))
-                    })
-                    .unwrap_or_else(|| format!("{project}-{encoded}"));
-                keys.push((row, key));
+                let key = canonical_key(project, &encoded, shortest.len(), |key| {
+                    legacy_owners
+                        .get(key)
+                        .is_none_or(|owners| owners.iter().all(|owner| *owner == id))
+                });
+                keys.insert(id, key);
             }
         }
         keys
     }
+}
+
+fn canonical_key(
+    project: &str,
+    encoded: &str,
+    shortest: usize,
+    available: impl Fn(&str) -> bool,
+) -> String {
+    (shortest..encoded.len())
+        .map(|length| format!("{project}-{}", &encoded[..length]))
+        .find(|key| available(key))
+        .unwrap_or_else(|| format!("{project}-{encoded}"))
 }

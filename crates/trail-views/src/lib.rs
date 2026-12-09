@@ -14,5 +14,5 @@ pub use conflicts::{ConflictSides, ConflictView, field_value};
 pub use error::Error;
 pub use file::task_markdown;
 pub use rule_conflict::{RuleConflict, RuleTask};
-pub use state::{NamedTask, State, TaskNames};
+pub use state::{State, TaskRow};
 pub use view::{FieldValue, Label, ProjectView, StoreView, TaskView};

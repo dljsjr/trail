@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_entity::{Identity, Project, Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
-use trail_keys::{DisplayKeys, ProjectKey, ResolveError, TaskKeyEntry, TaskKeyRow, TaskRef};
+use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, TaskKeyRow, TaskRef};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, OrderedRecords};
 use trail_schema::{CheckedLog, Schema, UNASSIGNED, UNASSIGNED_NAME};
@@ -20,12 +20,8 @@ pub struct State {
     tip: ObjectId,
 }
 
-pub struct TaskNames<'a> {
-    rows: Vec<NamedTask<'a>>,
-}
-
 #[derive(Clone, Copy)]
-struct TaskRow<'a> {
+pub struct TaskRow<'a> {
     read: &'a Read<Task>,
     entry: TaskKeyEntry<'a>,
 }
@@ -36,31 +32,9 @@ impl TaskKeyRow for TaskRow<'_> {
     }
 }
 
-#[derive(Clone)]
-pub struct NamedTask<'a> {
-    row: TaskRow<'a>,
-    key: String,
-}
-
-impl TaskKeyRow for NamedTask<'_> {
-    fn key_entry(&self) -> TaskKeyEntry<'_> {
-        self.row.entry
-    }
-}
-
-impl<'a> NamedTask<'a> {
+impl<'a> TaskRow<'a> {
     pub fn read(&self) -> &'a Read<Task> {
-        self.row.read
-    }
-
-    pub fn key(&self) -> &str {
-        &self.key
-    }
-}
-
-impl<'a> TaskNames<'a> {
-    pub fn select(&self, reference: &TaskRef) -> Result<&NamedTask<'a>, ResolveError> {
-        DisplayKeys::new(&self.rows).resolve_row(reference)
+        self.read
     }
 }
 
@@ -136,9 +110,8 @@ impl State {
         Ok(DisplayKeys::new(&self.key_entries()?).display_keys())
     }
 
-    pub fn task_names(&self) -> Result<TaskNames<'_>, Error> {
-        let rows = self
-            .tasks
+    fn task_rows(&self) -> Result<Vec<TaskRow<'_>>, Error> {
+        self.tasks
             .values()
             .map(|read| {
                 Ok(TaskRow {
@@ -146,18 +119,13 @@ impl State {
                     entry: self.key_entry(&read.entity)?,
                 })
             })
-            .collect::<Result<Vec<_>, Error>>()?;
-        Ok(TaskNames {
-            rows: DisplayKeys::new(&rows)
-                .labeled_rows()
-                .into_iter()
-                .map(|(&row, key)| NamedTask { row, key })
-                .collect(),
-        })
+            .collect()
     }
 
-    pub fn select_task(&self, reference: &TaskRef) -> Result<NamedTask<'_>, Error> {
-        Ok(self.task_names()?.select(reference)?.clone())
+    pub fn select_task(&self, reference: &TaskRef) -> Result<TaskRow<'_>, Error> {
+        Ok(DisplayKeys::new(&self.task_rows()?)
+            .resolve_row(reference)
+            .copied()?)
     }
 
     fn require_project_key(&self, id: EntityId) -> Result<&ProjectKey, Error> {

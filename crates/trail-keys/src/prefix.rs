@@ -19,24 +19,28 @@ pub(crate) fn unique_prefixes<T>(
         let (id, encoded, value) = items.next()?;
         // The ids are in the order of their text, so only a neighbor can share
         // the most with an id.
-        let before = previous
-            .as_deref()
-            .map_or(0, |other| shared_prefix(&encoded, other));
-        let after = items
-            .peek()
-            .map_or(0, |(_, other, _)| shared_prefix(&encoded, other));
-        let length = MIN_KEY_LENGTH.max(before.max(after) + 1);
+        let before = previous.as_deref();
+        let after = items.peek().map(|(_, other, _)| other.as_str());
+        let length = unique_length(&encoded, before.into_iter().chain(after));
         let prefix = encoded[..length].to_owned();
         previous = Some(encoded);
         Some((id, prefix, value))
     })
 }
 
-fn shared_prefix(left: &str, right: &str) -> usize {
-    left.bytes()
-        .zip(right.bytes())
-        .take_while(|(a, b)| a == b)
-        .count()
+pub(crate) fn unique_length(encoded: &str, others: impl IntoIterator<Item: AsRef<str>>) -> usize {
+    let shared = others
+        .into_iter()
+        .map(|other| {
+            encoded
+                .bytes()
+                .zip(other.as_ref().bytes())
+                .take_while(|(a, b)| a == b)
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    MIN_KEY_LENGTH.max(shared + 1)
 }
 
 #[cfg(test)]
