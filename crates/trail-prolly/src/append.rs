@@ -83,8 +83,9 @@ pub struct Append {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ChunkWrite {
-    /// The blob's path relative to the entity directory.
-    pub path: Vec<ChunkName>,
+    /// The blob's parent directories relative to the entity directory.
+    pub parents: Vec<ChunkName>,
+    pub name: ChunkName,
     pub bytes: Vec<u8>,
 }
 
@@ -105,8 +106,15 @@ pub fn append(tail: Option<Tail>, records: &[Record]) -> Result<Append, Error> {
 
     let extending = tail.is_some();
     let (mut levels, root_first, mut open_chunk) = match tail {
-        Some(tail) => (tail.levels.into(), tail.root_first, tail.open_chunk),
-        None => (Vec::new(), name_of(first), None),
+        Some(tail) => (tail.levels, tail.root_first, tail.open_chunk),
+        None => {
+            let name = name_of(first);
+            let levels = NonEmpty::new(Level {
+                last: name.clone(),
+                count: 1,
+            });
+            (levels, name, Some(Vec::new()))
+        }
     };
     let mut graft_depth = 0;
     let mut remaining = records.iter().peekable();
@@ -116,20 +124,23 @@ pub fn append(tail: Option<Tail>, records: &[Record]) -> Result<Append, Error> {
             bytes
         } else {
             let name = name_of(first);
-            if let Some(level) = levels.last() {
-                check_distinct(&level.last, &name)?;
-            }
+            check_distinct(&levels.last().last, &name)?;
             if push_chunk(&mut levels, &name) {
                 graft_depth += 1;
                 for chunk in &mut chunks {
-                    chunk.path.insert(0, root_first.clone());
+                    chunk.parents.insert(0, root_first.clone());
                 }
             }
             Vec::new()
         };
         fill_chunk(&mut bytes, &mut remaining);
         chunks.push(ChunkWrite {
-            path: right_path(&levels),
+            parents: levels
+                .iter()
+                .take(levels.len() - 1)
+                .map(|level| level.last.clone())
+                .collect(),
+            name: levels.last().last.clone(),
             bytes,
         });
     }
@@ -140,11 +151,7 @@ pub fn append(tail: Option<Tail>, records: &[Record]) -> Result<Append, Error> {
     })
 }
 
-fn right_path(levels: &[Level]) -> Vec<ChunkName> {
-    levels.iter().map(|level| level.last.clone()).collect()
-}
-
-fn push_chunk(levels: &mut Vec<Level>, name: &ChunkName) -> bool {
+fn push_chunk(levels: &mut NonEmpty<Level>, name: &ChunkName) -> bool {
     // A new child propagates upward only through completed nodes.
     for (i, level) in levels.iter_mut().rev().enumerate() {
         let complete = index::ends_after((i + 1) as u32, &level.last, level.count);
@@ -155,15 +162,14 @@ fn push_chunk(levels: &mut Vec<Level>, name: &ChunkName) -> bool {
         }
         level.count = 1;
     }
-    let grew = !levels.is_empty();
     levels.insert(
         0,
         Level {
             last: name.clone(),
-            count: if grew { 2 } else { 1 },
+            count: 2,
         },
     );
-    grew
+    true
 }
 
 #[cfg(test)]

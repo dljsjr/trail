@@ -19,7 +19,7 @@ enum Base {
 enum Edit {
     Tree(TreeEdits),
     Blob(Vec<u8>),
-    BlobRef(ObjectId),
+    Reuse { mode: u16, id: ObjectId },
 }
 
 impl TreeEdits {
@@ -52,7 +52,7 @@ impl TreeEdits {
         self.base = Base::Empty;
     }
 
-    pub fn graft<'path>(
+    pub fn graft_under<'path>(
         &mut self,
         path: impl IntoIterator<Item = &'path [u8]>,
         tree: ObjectId,
@@ -62,24 +62,40 @@ impl TreeEdits {
         Ok(())
     }
 
-    pub fn blob_ref(&mut self, name: &[u8], id: ObjectId) {
-        self.children.insert(name.to_vec(), Edit::BlobRef(id));
+    pub fn keep_blob(&mut self, name: &[u8], id: ObjectId) {
+        self.children.insert(
+            name.to_vec(),
+            Edit::Reuse {
+                mode: BLOB_MODE,
+                id,
+            },
+        );
     }
 
-    pub fn blob<'path>(
-        &mut self,
-        path: impl IntoIterator<Item = &'path [u8]>,
-        bytes: Vec<u8>,
-    ) -> Result<(), Error> {
-        let path = path.into_iter().collect::<Vec<_>>();
-        let (name, parents) = path.split_last().ok_or(Error::TreePlan)?;
-        self.descend(parents.iter().copied())?
-            .children
-            .insert(name.to_vec(), Edit::Blob(bytes));
-        Ok(())
+    pub fn keep_tree(&mut self, name: &[u8], id: ObjectId) {
+        self.children.insert(
+            name.to_vec(),
+            Edit::Reuse {
+                mode: TREE_MODE,
+                id,
+            },
+        );
+    }
+
+    pub fn blob(&mut self, name: &[u8], bytes: Vec<u8>) {
+        self.children.insert(name.to_vec(), Edit::Blob(bytes));
     }
 
     pub fn write(
+        self,
+        backend: &Git,
+        guard: &Guard,
+        inherited: ObjectId,
+    ) -> Result<ObjectId, Error> {
+        self.write_directory(backend, guard, Some(inherited))
+    }
+
+    fn write_directory(
         self,
         backend: &Git,
         guard: &Guard,
@@ -102,10 +118,14 @@ impl TreeEdits {
         for (name, edit) in self.children {
             let (mode, id) = match edit {
                 Edit::Blob(bytes) => (BLOB_MODE, backend.write_blob(guard, bytes)?),
-                Edit::BlobRef(id) => (BLOB_MODE, id),
+                Edit::Reuse { mode, id } => (mode, id),
                 Edit::Tree(subtree) => (
                     TREE_MODE,
-                    subtree.write(backend, guard, entries.get(&name).map(|&(_, id)| id))?,
+                    subtree.write_directory(
+                        backend,
+                        guard,
+                        entries.get(&name).map(|&(_, id)| id),
+                    )?,
                 ),
             };
             entries.insert(name, (mode, id));
@@ -124,39 +144,34 @@ mod tests {
 
     use super::*;
 
-    fn path(names: &[&'static str]) -> impl Iterator<Item = &'static [u8]> {
-        names
-            .iter()
-            .map(|name| name.as_bytes())
-            .collect::<Vec<_>>()
-            .into_iter()
-    }
-
     #[test]
-    fn a_path_through_a_blob_is_refused() {
-        let mut edits = TreeEdits::new();
-        edits.blob(path(&["a"]), Vec::new()).unwrap();
-
-        let result = edits.blob(path(&["a", "b"]), Vec::new());
-
-        assert!(matches!(result, Err(Error::TreePlan)), "{result:?}");
-    }
-
-    #[test]
-    fn a_blob_without_a_name_is_refused() {
-        let result = TreeEdits::new().blob(path(&[]), Vec::new());
-
-        assert!(matches!(result, Err(Error::TreePlan)), "{result:?}");
-    }
-
-    #[test]
-    fn a_tree_with_nothing_to_hold_is_refused() {
+    fn a_grafted_directory_cannot_inherit_a_blob_as_a_tree() {
         let repo = GixFixture::new();
         let backend = repo.open();
         let guard = backend.lock(|_| {}).unwrap();
+        let blob = backend.write_blob(&guard, b"not a tree").unwrap();
+        let root = backend
+            .write_tree(
+                &guard,
+                vec![Entry {
+                    name: b"directory".to_vec(),
+                    mode: TREE_MODE,
+                    id: blob,
+                }],
+            )
+            .unwrap();
+        let mut edits = TreeEdits::new();
+        edits.graft_under([b"graft".as_slice()], root).unwrap();
+        edits
+            .descend([b"graft".as_slice(), b"directory".as_slice()])
+            .unwrap()
+            .blob(b"history", b"change".to_vec());
 
-        let result = TreeEdits::new().write(&backend, &guard, None);
+        let result = edits.write(&backend, &guard, root);
 
-        assert!(matches!(result, Err(Error::TreePlan)), "{result:?}");
+        assert!(
+            matches!(result, Err(Error::Backend(trail_backend_gix::Error::ReadObject { id, .. })) if id == blob),
+            "{result:?}"
+        );
     }
 }

@@ -18,7 +18,8 @@ fn the_first_append_writes_the_chunk_directly_under_the_root() {
         append_one(None, &first).unwrap(),
         Append {
             chunks: vec![ChunkWrite {
-                path: vec![ChunkName::new(first.lamport(), first.id())],
+                parents: Vec::new(),
+                name: ChunkName::new(first.lamport(), first.id()),
                 bytes: [first.as_bytes(), b"\n"].concat(),
             }],
             graft_root_under: None,
@@ -40,7 +41,8 @@ fn appending_to_an_open_chunk_replaces_only_that_chunk() {
         append_one(Some(tail), &second).unwrap(),
         Append {
             chunks: vec![ChunkWrite {
-                path: vec![name.clone()],
+                parents: Vec::new(),
+                name: name.clone(),
                 bytes: [first.as_bytes(), b"\n", second.as_bytes(), b"\n"].concat(),
             }],
             graft_root_under: None,
@@ -62,7 +64,8 @@ fn appending_after_a_closed_chunk_keeps_the_old_blob() {
         append_one(Some(tail), &second).unwrap(),
         Append {
             chunks: vec![ChunkWrite {
-                path: vec![ChunkName::new(second.lamport(), second.id())],
+                parents: Vec::new(),
+                name: ChunkName::new(second.lamport(), second.id()),
                 bytes: [second.as_bytes(), b"\n"].concat(),
             }],
             graft_root_under: None,
@@ -311,7 +314,7 @@ fn apply(entries: &mut Vec<Entry>, edit: Append) -> usize {
     }
     edit.chunks
         .into_iter()
-        .map(|chunk| write_one_blob(entries, &chunk.path, chunk.bytes))
+        .map(|chunk| write_one_blob(entries, &chunk.parents, chunk.name, chunk.bytes))
         .sum()
 }
 
@@ -328,22 +331,23 @@ fn right_spine(mut entries: &[Entry]) -> (Vec<Vec<ChunkName>>, &[u8]) {
     }
 }
 
-fn write_one_blob(entries: &mut Vec<Entry>, path: &[ChunkName], bytes: Vec<u8>) -> usize {
-    let (name, rest) = path.split_first().unwrap();
-    if rest.is_empty() {
-        if entries.last().is_some_and(|entry| entry.name() == name) {
+fn write_one_blob(
+    entries: &mut Vec<Entry>,
+    parents: &[ChunkName],
+    name: ChunkName,
+    bytes: Vec<u8>,
+) -> usize {
+    let Some((parent, rest)) = parents.split_first() else {
+        if entries.last().is_some_and(|entry| entry.name() == &name) {
             entries.pop();
         }
-        entries.push(Entry::Chunk {
-            name: name.clone(),
-            bytes,
-        });
+        entries.push(Entry::Chunk { name, bytes });
         return 1;
-    }
+    };
 
-    if entries.last().is_none_or(|entry| entry.name() != name) {
+    if entries.last().is_none_or(|entry| entry.name() != parent) {
         entries.push(Entry::Index {
-            name: name.clone(),
+            name: parent.clone(),
             entries: Vec::new(),
         });
     }
@@ -353,5 +357,5 @@ fn write_one_blob(entries: &mut Vec<Entry>, path: &[ChunkName], bytes: Vec<u8>) 
     else {
         panic!("edit inserted a directory over a chunk");
     };
-    1 + write_one_blob(children, rest, bytes)
+    1 + write_one_blob(children, rest, name, bytes)
 }

@@ -56,7 +56,7 @@ impl PendingMerge<'_> {
             seconds: author.seconds,
             message: "Merge Trail data",
         };
-        let tree = self.edits.write(backend, guard, Some(self.local_tree))?;
+        let tree = self.edits.write(backend, guard, self.local_tree)?;
         let new = backend.write_commit(
             guard,
             Commit {
@@ -198,11 +198,12 @@ fn union(
     for change in right.changed_from(left)? {
         let ty = change.ty;
         let path = entity_path(ty, change.entity);
-        let path = || path.each_ref().map(String::as_bytes);
+        let [kind, first, second, leaf] = path.each_ref().map(String::as_bytes);
+        let parents = [kind, first, second];
         let Some(old) = change.old else {
             let theirs = stored_log::read(backend, change.entity, change.new)?;
             judge(merge, remote, ty, &theirs)?;
-            edits.descend(path())?.graft([], change.new)?;
+            edits.descend(parents)?.keep_tree(leaf, change.new);
             continue;
         };
         let (local, local_parts) = stored_log::read_for_merge(backend, change.entity, old)?;
@@ -220,7 +221,7 @@ fn union(
         judge(merge, remote, ty, &brought)?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
-            edits.descend(path())?.graft([], change.new)?;
+            edits.descend(parents)?.keep_tree(leaf, change.new);
             continue;
         }
         ours.extend(
@@ -246,7 +247,7 @@ fn union(
             })?;
         ours.extend(appended);
         let united = Log::build(ours)?;
-        let target = edits.descend(path())?;
+        let target = edits.descend(parents.into_iter().chain([leaf]))?;
         target.replace();
         stage([&local_parts, &remote_parts], target, united.into_entries())?;
     }
@@ -261,10 +262,8 @@ fn stage(
     for entry in entries {
         let id = reusable.iter().find_map(|parts| parts.find(&entry));
         match (entry, id) {
-            (Entry::Index { name, .. }, Some(id)) => {
-                target.graft([name.as_str().as_bytes()], id)?
-            }
-            (Entry::Chunk { name, .. }, Some(id)) => target.blob_ref(name.as_str().as_bytes(), id),
+            (Entry::Index { name, .. }, Some(id)) => target.keep_tree(name.as_str().as_bytes(), id),
+            (Entry::Chunk { name, .. }, Some(id)) => target.keep_blob(name.as_str().as_bytes(), id),
             (Entry::Index { name, entries }, None) => {
                 stage(
                     reusable,
@@ -272,9 +271,7 @@ fn stage(
                     entries,
                 )?;
             }
-            (Entry::Chunk { name, bytes }, None) => {
-                target.blob([name.as_str().as_bytes()], bytes)?
-            }
+            (Entry::Chunk { name, bytes }, None) => target.blob(name.as_str().as_bytes(), bytes),
         }
     }
     Ok(())

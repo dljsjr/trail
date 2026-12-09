@@ -207,7 +207,7 @@ impl<'a, 'store> Txn<'a, 'store> {
         let Prepared { edits, appended } = self.staging.prepare()?;
         let lock = &self.locked.lock;
         let guard = &lock.guard;
-        let tree = edits.write(backend, guard, Some(root))?;
+        let tree = edits.write(backend, guard, root)?;
         let new = backend.write_commit(
             guard,
             Commit {
@@ -306,16 +306,16 @@ impl Staging<'_> {
                 Base::Existing { tree, tail } => {
                     let append = trail_prolly::append(Some(tail), records)?;
                     if let Some(graft) = &append.graft_root_under {
-                        target.graft(graft.iter().map(|name| name.as_str().as_bytes()), tree)?;
+                        target
+                            .graft_under(graft.iter().map(|name| name.as_str().as_bytes()), tree)?;
                     }
                     append
                 }
             };
             for chunk in append.chunks {
-                target.blob(
-                    chunk.path.iter().map(|name| name.as_str().as_bytes()),
-                    chunk.bytes,
-                )?;
+                target
+                    .descend(chunk.parents.iter().map(|name| name.as_str().as_bytes()))?
+                    .blob(chunk.name.as_str().as_bytes(), chunk.bytes);
             }
         }
         Ok(Prepared { edits, appended })
