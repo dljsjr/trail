@@ -27,8 +27,8 @@ Their body
 #[test]
 fn only_a_body_that_was_in_conflict_is_read_as_a_body_block() {
     let text = format!("---\n---\n\n{DIFF3_BODY}");
-    let ordinary = parse_task(&text, &Schema::format_1(), false).unwrap();
-    let conflicted = parse_task(&text, &Schema::format_1(), true).unwrap();
+    let ordinary = parse_task(&text, &Schema::format_1(), None).unwrap();
+    let conflicted = parse_task(&text, &Schema::format_1(), Some(7)).unwrap();
 
     assert_eq!(ordinary.body, DIFF3_BODY.trim_end_matches('\n'));
     assert!(ordinary.blocks.is_empty());
@@ -55,13 +55,13 @@ fn plain_text_beside_a_body_block_does_not_replace_the_block() {
     ] {
         let text = format!("---\n---\n\n{body}");
         assert!(matches!(
-            parse_task(&text, &Schema::format_1(), true),
+            parse_task(&text, &Schema::format_1(), Some(7)),
             Err(Error::MisplacedConflict { .. })
         ));
     }
     let text =
         "---\n---\n\nA plain replacement, even with literal markers\n<<<<<<<<< ordinary text\n";
-    let plain = parse_task(text, &Schema::format_1(), true).unwrap();
+    let plain = parse_task(text, &Schema::format_1(), Some(7)).unwrap();
     assert!(plain.blocks.is_empty());
     assert_eq!(
         plain.body,
@@ -95,7 +95,7 @@ fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
         let text = format!("---\n---\n\n{body}");
         assert!(
             matches!(
-                parse_task(&text, &Schema::format_1(), true),
+                parse_task(&text, &Schema::format_1(), Some(8)),
                 Err(Error::MalformedConflict { line: 4 })
             ),
             "{text}"
@@ -106,11 +106,11 @@ fn a_snapshot_block_requires_one_base_and_the_declared_sides_in_order() {
 #[test]
 fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
     let text = format!("---\n---\n\n{SNAPSHOT_BODY}");
-    let lf = parse_task(&text, &Schema::format_1(), true).unwrap();
+    let lf = parse_task(&text, &Schema::format_1(), Some(8)).unwrap();
     let crlf = parse_task(
         &text.trim_end_matches('\n').replace('\n', "\r\n"),
         &Schema::format_1(),
-        true,
+        Some(7),
     )
     .unwrap();
     assert_eq!(lf, crlf);

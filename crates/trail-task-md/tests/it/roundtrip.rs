@@ -258,8 +258,9 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
         sides: text.clone(),
     });
 
-    let bytes = file.write().unwrap();
-    let read = trail_task_md::parse_task(&bytes, &Schema::format_1(), true).unwrap();
+    let rendered = file.render().unwrap();
+    let read = trail_task_md::parse_task(&rendered.text, &Schema::format_1(), rendered.body_width)
+        .unwrap();
     assert_eq!(
         &read.blocks[0],
         &ParsedBlock {
@@ -268,8 +269,9 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
             sides: text.into_iter().map(BlockValue::Body).collect(),
         }
     );
-    let opening = bytes.split_once("\n---\n\n").unwrap().1;
+    let opening = rendered.text.split_once("\n---\n\n").unwrap().1;
     let width = opening.bytes().take_while(|&byte| byte == b'<').count();
+    assert_eq!(rendered.body_width, Some(width));
     assert!(
         width >= 7 && width > *run,
         "width {width} did not exceed the generated run of {run}"

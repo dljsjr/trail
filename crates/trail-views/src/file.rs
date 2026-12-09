@@ -1,12 +1,16 @@
 use trail_jcs::Value;
 use trail_payload::FieldName;
 use trail_schema::fields;
-use trail_task_md::{ConflictBlock, TaskFile};
+use trail_task_md::{ConflictBlock, Markdown, TaskFile};
 
 use crate::{ConflictView, FieldValue, Label, TaskView};
 
 pub fn task_markdown(task: &TaskView) -> Result<String, trail_task_md::Error> {
     task_file(task).write()
+}
+
+pub fn render_task(task: &TaskView) -> Result<Markdown, trail_task_md::Error> {
+    task_file(task).render()
 }
 
 fn task_file(task: &TaskView) -> TaskFile {

@@ -3,13 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_jcs::Value;
+use trail_keys::TaskRef;
 use trail_op::EntityType;
 use trail_payload::FieldName;
 use trail_schema::{Schema, fields};
 
 use crate::{
-    BlockPart, Error, ParsedBlock, ParsedFile, Placement, ProjectReference, TaskReference,
-    ValueError, model::Slot,
+    BlockPart, Error, ParsedBlock, ParsedFile, Placement, ProjectReference, ValueError, model::Slot,
 };
 
 /// Reads the entries of the frontmatter and the labels of its blocks into a
@@ -69,7 +69,7 @@ pub(crate) fn read(
                 placement.kind = Some(kind.map_err(invalid)?);
             }
             Slot::Parent => {
-                placement.parent = Some(task(value).map_err(invalid)?);
+                placement.parent = Some(task(text(value).map_err(invalid)?).map_err(invalid)?);
             }
             Slot::Created => created_at = Some(value),
             Slot::Updated => updated_at = Some(value),
@@ -102,15 +102,10 @@ fn text(value: Value) -> Result<String, ValueError> {
     }
 }
 
-fn task(value: Value) -> Result<TaskReference, ValueError> {
-    let reference = text(value)?;
-    if let Ok(id) = reference.parse() {
-        return Ok(TaskReference::Id(id));
-    }
-    match reference.parse() {
-        Ok(key) => Ok(TaskReference::Key(key)),
-        Err(source) => Err(ValueError::TaskReference { reference, source }),
-    }
+fn task(reference: String) -> Result<TaskRef, ValueError> {
+    reference
+        .parse()
+        .map_err(|source| ValueError::TaskReference { reference, source })
 }
 
 fn project(value: Value) -> Result<ProjectReference, ValueError> {
@@ -124,14 +119,14 @@ fn project(value: Value) -> Result<ProjectReference, ValueError> {
     }
 }
 
-fn references(value: Value) -> Result<Vec<TaskReference>, ValueError> {
+fn references(value: Value) -> Result<Vec<TaskRef>, ValueError> {
     let Value::Array(items) = value else {
         return Err(ValueError::NotAList);
     };
     items
         .into_iter()
         .map(|item| match item {
-            Value::String(_) => task(item),
+            Value::String(reference) => task(reference),
             _ => Err(ValueError::NotAList),
         })
         .collect()

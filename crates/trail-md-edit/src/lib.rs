@@ -9,7 +9,7 @@ use trail_keys::{DisplayKeys, ResolveError, TaskRef, label_or_id};
 use trail_op::EntityType;
 use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, fields};
-use trail_task_md::{BlockPart, ParsedFile, TaskReference};
+use trail_task_md::{BlockPart, ParsedFile};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EditRefusal {
@@ -311,23 +311,15 @@ fn relations<'k, const N: usize>(
 
 fn resolve_task<'a, 'k: 'a>(
     keys: impl IntoIterator<Item = &'a DisplayKeys<'k>>,
-    reference: &TaskReference,
+    reference: &TaskRef,
 ) -> Result<EntityId, EditRefusal> {
-    let full;
-    let key = match reference {
-        TaskReference::Id(id) => {
-            full = TaskRef::from(*id);
-            &full
-        }
-        TaskReference::Key(key) => key,
-    };
     for keys in keys {
-        match keys.resolve_task(key) {
+        match keys.resolve_task(reference) {
             Err(ResolveError::NotFound(_)) => continue,
             result => return Ok(result?),
         }
     }
-    Err(ResolveError::NotFound(key.to_string()).into())
+    Err(ResolveError::NotFound(reference.to_string()).into())
 }
 
 fn identity_id(

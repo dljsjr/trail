@@ -7,11 +7,11 @@ use crate::{
 };
 
 /// Reads a task file. The schema says which words are kinds and relation types.
-/// Read body conflict markers only if the body was in conflict when written.
+/// Only consider body markers as wide as the body block in the starting document.
 pub fn parse_task(
     text: &str,
     schema: &Schema,
-    body_in_conflict: bool,
+    body_width: Option<usize>,
 ) -> Result<ParsedFile, Error> {
     let mut lines = Lines::new(text);
     lines
@@ -20,13 +20,13 @@ pub fn parse_task(
         .ok_or(Error::NoOpeningRule)?;
     let (entries, blocks) = split_frontmatter(&mut lines)?;
     let mut file = frontmatter::read(schema, entries, blocks)?;
-    file.body = parse_body(lines, body_in_conflict, &mut file.blocks)?;
+    file.body = parse_body(lines, body_width, &mut file.blocks)?;
     Ok(file)
 }
 
 fn parse_body(
     mut lines: Lines<'_>,
-    body_in_conflict: bool,
+    body_width: Option<usize>,
     blocks: &mut Vec<ParsedBlock>,
 ) -> Result<String, Error> {
     if lines.remaining.is_empty() {
@@ -37,25 +37,30 @@ fn parse_body(
         .filter(|line| line.text.is_empty())
         .ok_or(Error::NoBlankLine)?;
     let raw = lines.remaining;
-    if body_in_conflict
-        && let Some(first) = lines
+    if let Some(minimum) = body_width
+        && let Some((first, boundary)) = lines
             .by_ref()
-            .find(|line| block::looks_like_boundary(line.text))
+            .find_map(|line| Some((line, block::boundary(line.text, minimum)?)))
     {
         let misplaced = || Error::MisplacedConflict { line: first.number };
         if first.number != blank.number + 1 {
             return Err(misplaced());
         }
-        let block = block::read(first, &mut lines)
-            .ok_or(Error::MalformedConflict { line: first.number })??;
+        let block::Boundary::Open(width) = boundary else {
+            return Err(Error::MalformedConflict { line: first.number });
+        };
+        let block = block::read_block(first, &mut lines, width)?;
         if block.part != BlockPart::Body || !lines.remaining.is_empty() {
             return Err(misplaced());
         }
         blocks.push(block);
         return Ok(String::new());
     }
-    let body = raw.replace("\r\n", "\n");
-    Ok(body.strip_suffix('\n').unwrap_or(&body).to_owned())
+    let mut body = raw.replace("\r\n", "\n");
+    if body.ends_with('\n') {
+        body.pop();
+    }
+    Ok(body)
 }
 
 /// Reads the lines up to the closing `---`. A conflict block stands for a key,

@@ -58,11 +58,11 @@ fn task(fields: &str, body: &str) -> ParsedFile {
 
 /// A task file whose body was in conflict when it was written.
 fn body_in_conflict(fields: &str, body: &str) -> ParsedFile {
-    parse_task(&task_text(fields, body), &Schema::format_1(), true).unwrap()
+    parse_task(&task_text(fields, body), &Schema::format_1(), Some(7)).unwrap()
 }
 
 fn read(text: &str) -> ParsedFile {
-    parse_task(text, &Schema::format_1(), false).unwrap()
+    parse_task(text, &Schema::format_1(), None).unwrap()
 }
 
 fn task_text(fields: &str, body: &str) -> String {

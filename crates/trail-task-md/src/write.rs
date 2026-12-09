@@ -31,8 +31,17 @@ pub struct TaskFile {
     pub rule_notes: Vec<String>,
 }
 
+pub struct Markdown {
+    pub text: String,
+    pub body_width: Option<usize>,
+}
+
 impl TaskFile {
     pub fn write(&self) -> Result<String, Error> {
+        Ok(self.render()?.text)
+    }
+
+    pub fn render(&self) -> Result<Markdown, Error> {
         let mut lines: Vec<_> = field_lines(&self.fields).collect();
         lines.extend(
             placement_fields(&self.project, &self.kind, self.parent.as_deref()).map(
@@ -111,7 +120,7 @@ fn write_file(
     body: &str,
     conflicts: &[ConflictBlock],
     rule_notes: &[String],
-) -> Result<String, Error> {
+) -> Result<Markdown, Error> {
     let mut items = BTreeMap::new();
     for (slot, key, value) in lines {
         if items.insert(slot, Item::Line(key, value)).is_some() {
@@ -146,7 +155,7 @@ fn write_file(
                     text.push_str(&format!("  - {item}\n"));
                 }
             }
-            Item::Block(block) => text.push_str(&write_block(block)?),
+            Item::Block(block) => text.push_str(&write_block(block)?.0),
         }
     }
     if !rule_notes.is_empty() {
@@ -162,15 +171,20 @@ fn write_file(
         }
     }
     text.push_str("---\n");
-    let body = body_block.map_or_else(|| Ok(body_lines(body)), write_block)?;
+    let (body, body_width) = if let Some(block) = body_block {
+        let (text, width) = write_block(block)?;
+        (text, Some(width))
+    } else {
+        (body_lines(body), None)
+    };
     if !body.is_empty() {
         text.push('\n');
         text.push_str(&body);
     }
-    Ok(text)
+    Ok(Markdown { text, body_width })
 }
 
-fn write_block(block: &ConflictBlock) -> Result<String, Error> {
+fn write_block(block: &ConflictBlock) -> Result<(String, usize), Error> {
     match block {
         ConflictBlock::Field { name, base, sides } => {
             let present = |value: &Option<Value>| match value {
@@ -201,22 +215,27 @@ fn field_line(key: &str, value: &Value) -> Result<String, Error> {
     Ok(format!("{key}: {value}\n"))
 }
 
-fn unwritable(key: &str) -> impl FnOnce(trail_jcs::Error) -> Error {
-    let key = key.to_owned();
-    |source| Error::UnwritableValue { key, source }
+fn unwritable(key: &str) -> impl FnOnce(trail_jcs::Error) -> Error + '_ {
+    move |source| Error::UnwritableValue {
+        key: key.to_owned(),
+        source,
+    }
 }
 
-fn write_sides(label: &BlockPart, base: &str, sides: &[String]) -> Result<String, Error> {
+fn write_sides(label: &BlockPart, base: &str, sides: &[String]) -> Result<(String, usize), Error> {
     let width = marker_width(sides.iter().map(String::as_str).chain([base]));
     let marker = |ch: &str| ch.repeat(width);
     match sides {
         [] | [_] => Err(Error::ConflictSideCount { count: sides.len() }),
-        [one, two] => Ok(format!(
-            "{} conflict {label}: side 1 of 2\n{one}{} base\n{base}{}\n{two}{} conflict {label}: side 2 of 2\n",
-            marker("<"),
-            marker("|"),
-            marker("="),
-            marker(">")
+        [one, two] => Ok((
+            format!(
+                "{} conflict {label}: side 1 of 2\n{one}{} base\n{base}{}\n{two}{} conflict {label}: side 2 of 2\n",
+                marker("<"),
+                marker("|"),
+                marker("="),
+                marker(">")
+            ),
+            width,
         )),
         _ => {
             let mut text = format!("{} conflict {label}\n", marker("<"));
@@ -229,7 +248,7 @@ fn write_sides(label: &BlockPart, base: &str, sides: &[String]) -> Result<String
                 }
             }
             text.push_str(&format!("{} conflict {label} ends\n", marker(">")));
-            Ok(text)
+            Ok((text, width))
         }
     }
 }

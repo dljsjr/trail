@@ -866,6 +866,34 @@ fn body_conflicts_are_written_after_frontmatter_and_listed_in_show() {
 }
 
 #[test]
+fn selecting_a_body_side_keeps_its_shorter_literal_conflict_markers() {
+    let trail = repo();
+    let task = Item::new(&trail, "Body conflict");
+    let quoted = "jj left a conflict:\n\n```text\n<<<<<<< conflict 1 of 1\n%%%%%%% diff from base\n+left\n+++++++ right\nright\n>>>>>>> conflict 1 of 1 ends\n```";
+    let [left, right] = [quoted, "Fix the rebase fallout."].map(|body| {
+        task.record(
+            OpKind::SetBody,
+            2,
+            &json!({"body": body}).to_string(),
+            vec![],
+        )
+    });
+    let conflict = task.conflict("body", &[&left, &right]);
+    append_records(|| trail.backend(), &[left, right, conflict]);
+
+    edit_markdown(&trail, &task.key, |draft| {
+        let (frontmatter, block) = draft.split_once("\n---\n\n").unwrap();
+        assert!(block.starts_with("<<<<<<<< conflict body"), "{block}");
+        assert!(block.contains(quoted), "{block}");
+        format!("{frontmatter}\n---\n\n{quoted}\n")
+    });
+
+    let shown = trail.json(&["task", "show", &task.key]);
+    assert_eq!(shown["body"], quoted);
+    assert_eq!(shown["conflicts"], json!([]));
+}
+
+#[test]
 fn editing_inside_a_body_conflict_keeps_the_draft_without_writing_a_change() {
     let trail = repo();
     let task = Item::new(&trail, "Body conflict");

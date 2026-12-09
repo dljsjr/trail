@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt};
+use std::collections::BTreeMap;
 
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -40,7 +40,7 @@ impl<'a> Slot<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedFile {
     pub placement: Placement,
-    pub relations: BTreeMap<RelationType, Vec<TaskReference>>,
+    pub relations: BTreeMap<RelationType, Vec<TaskRef>>,
     /// The fields with their values as read, none of which is null. The
     /// schema judges them.
     pub fields: BTreeMap<FieldName, Value>,
@@ -56,23 +56,7 @@ pub struct ParsedFile {
 pub struct Placement {
     pub project: Option<ProjectReference>,
     pub kind: Option<TaskKind>,
-    pub parent: Option<TaskReference>,
-}
-
-/// A task as a file names it: by its ID, or by a key that a reader resolves.
-#[derive(Debug, Clone, PartialEq)]
-pub enum TaskReference {
-    Id(EntityId),
-    Key(TaskRef),
-}
-
-impl fmt::Display for TaskReference {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Id(id) => id.fmt(f),
-            Self::Key(key) => key.fmt(f),
-        }
-    }
+    pub parent: Option<TaskRef>,
 }
 
 /// A project as a task file names it.

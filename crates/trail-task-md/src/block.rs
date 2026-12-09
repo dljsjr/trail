@@ -48,7 +48,11 @@ pub(crate) fn read(first: Line<'_>, lines: &mut Lines<'_>) -> Option<Result<Pars
     (width >= MIN_MARKER).then(|| read_block(first, lines, width))
 }
 
-fn read_block(first: Line<'_>, lines: &mut Lines<'_>, width: usize) -> Result<ParsedBlock, Error> {
+pub(crate) fn read_block(
+    first: Line<'_>,
+    lines: &mut Lines<'_>,
+    width: usize,
+) -> Result<ParsedBlock, Error> {
     let bad = || Error::MalformedConflict { line: first.number };
     let header = first.text[width..]
         .strip_prefix(" conflict ")
@@ -165,12 +169,21 @@ fn until<'a>(lines: &mut Lines<'a>, expected: &str, width: usize) -> Option<Vec<
     None
 }
 
-pub(crate) fn looks_like_boundary(line: &str) -> bool {
-    let Some(marker @ ('<' | '>')) = line.chars().next() else {
-        return false;
+pub(crate) enum Boundary {
+    Open(usize),
+    Close,
+}
+
+pub(crate) fn boundary(line: &str, minimum: usize) -> Option<Boundary> {
+    let marker @ ('<' | '>') = line.chars().next()? else {
+        return None;
     };
     let width = run(line, marker);
-    width >= MIN_MARKER && line[width..].starts_with(" conflict ")
+    (width >= minimum && line[width..].starts_with(" conflict ")).then_some(if marker == '<' {
+        Boundary::Open(width)
+    } else {
+        Boundary::Close
+    })
 }
 
 pub(crate) fn run(line: &str, marker: char) -> usize {

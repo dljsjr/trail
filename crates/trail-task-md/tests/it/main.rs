@@ -16,7 +16,7 @@ use trail_task_md::{Error, ParsedFile, parse_task};
 
 /// Reads a task file whose body wasn't in conflict.
 fn parse(text: &str) -> Result<ParsedFile, Error> {
-    parse_task(text, &Schema::format_1(), false)
+    parse_task(text, &Schema::format_1(), None)
 }
 
 /// The value of the field `name`, if the file gives it one.

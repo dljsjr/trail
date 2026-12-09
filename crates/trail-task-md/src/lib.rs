@@ -12,6 +12,6 @@ mod yaml;
 
 pub use block::{BlockPart, BlockValue, ParsedBlock};
 pub use error::{Error, ValueError};
-pub use model::{ParsedFile, Placement, ProjectReference, TaskReference};
+pub use model::{ParsedFile, Placement, ProjectReference};
 pub use parse::parse_task;
-pub use write::{ConflictBlock, TaskFile};
+pub use write::{ConflictBlock, Markdown, TaskFile};

@@ -82,8 +82,8 @@ fn generated_rule_notes_cannot_change_the_values_or_conflict_blocks() {
     );
     let schema = trail_schema::Schema::format_1();
     assert_eq!(
-        trail_task_md::parse_task(&annotated, &schema, false).unwrap(),
-        trail_task_md::parse_task(&plain, &schema, false).unwrap(),
+        trail_task_md::parse_task(&annotated, &schema, None).unwrap(),
+        trail_task_md::parse_task(&plain, &schema, None).unwrap(),
     );
 }
 

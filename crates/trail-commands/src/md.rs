@@ -7,8 +7,8 @@ use trail_payload::Assignment;
 use trail_recovery::Recover;
 use trail_schema::{Schema, TaskResolution, TaskStatus};
 use trail_store::NewOrigin;
-use trail_task_md::ParsedFile;
-use trail_views::{ConflictView, State, TaskView};
+use trail_task_md::{Markdown, ParsedFile};
+use trail_views::{State, TaskView};
 
 use crate::{
     Error, IdentityConfig, Session, now,
@@ -96,11 +96,11 @@ impl<C: IdentityConfig> Session<C> {
         let state = State::read_snapshot(txn.staging().snapshot(), schema)?;
         let read = state.task(draft.id).ok_or(FileRefusal::MissingTarget)?;
         let current = render(&state, schema, draft.id)?;
-        let edited = draft.document.parse(edited, schema)?;
+        let edited = parse_edited(&draft.document, edited, schema)?;
         let base_names = ComparisonNames::new(&draft.base)?;
         let tip_names = ComparisonNames::new(&state)?;
-        let base = base_names.written(draft.document.read_back(draft.id, schema)?);
-        let tip = tip_names.written(current.read_back(draft.id, schema)?);
+        let base = base_names.written(read_back(&draft.document, draft.id, schema)?);
+        let tip = tip_names.written(read_back(&current, draft.id, schema)?);
         let assignments = compare_assignments(draft.id, &edited, &base, &tip, schema)??;
         if assignments.is_empty() {
             return Ok(());
@@ -124,35 +124,29 @@ impl<C: IdentityConfig> Session<C> {
     }
 }
 
-struct Markdown {
-    text: String,
-    body_in_conflict: bool,
+fn parse_edited(
+    document: &Markdown,
+    bytes: &[u8],
+    schema: &Schema,
+) -> Result<ParsedFile, FileRefusal> {
+    let text = std::str::from_utf8(bytes)?;
+    Ok(trail_task_md::parse_task(
+        text,
+        schema,
+        document.body_width,
+    )?)
 }
 
-impl Markdown {
-    fn parse(&self, bytes: &[u8], schema: &Schema) -> Result<ParsedFile, FileRefusal> {
-        let text = std::str::from_utf8(bytes)?;
-        Ok(trail_task_md::parse_task(
-            text,
-            schema,
-            self.body_in_conflict,
-        )?)
-    }
-
-    fn read_back(&self, task: EntityId, schema: &Schema) -> Result<ParsedFile, Error> {
-        trail_task_md::parse_task(&self.text, schema, self.body_in_conflict)
-            .map_err(|source| Error::ReadMarkdown { task, source })
-    }
+fn read_back(document: &Markdown, task: EntityId, schema: &Schema) -> Result<ParsedFile, Error> {
+    trail_task_md::parse_task(&document.text, schema, document.body_width)
+        .map_err(|source| Error::ReadMarkdown { task, source })
 }
 
 fn render(state: &State, schema: &Schema, id: EntityId) -> Result<Markdown, Error> {
     let view = take_task(state.view(schema)?, id)?;
-    Ok(Markdown {
-        body_in_conflict: view
-            .conflicts
-            .iter()
-            .any(|block| matches!(block, ConflictView::Body(_))),
-        text: task_markdown(&view)?,
+    trail_views::render_task(&view).map_err(|source| Error::WriteMarkdown {
+        key: view.key,
+        source,
     })
 }
 
@@ -248,7 +242,7 @@ mod tests {
     fn a_written_identity_that_does_not_resolve_is_a_bug_not_a_refusal() {
         let schema = Schema::format_1();
         let parse = |reporter| {
-            trail_task_md::parse_task(&format!("---\nreporter: {reporter}\n---\n"), &schema, false)
+            trail_task_md::parse_task(&format!("---\nreporter: {reporter}\n---\n"), &schema, None)
                 .unwrap()
         };
         let names = ComparisonNames {
