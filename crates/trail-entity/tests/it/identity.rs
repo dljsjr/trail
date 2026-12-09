@@ -49,16 +49,18 @@ fn an_identity_is_read_with_its_aliases_and_without_an_email_that_it_unset() {
         ),
     );
 
-    let identity = trail_entity::identity(
+    let read = trail_entity::identity(
         &Schema::format_1(),
         create.entity(),
         ordered([create, aliases, unset]),
     )
-    .unwrap()
-    .entity;
+    .unwrap();
+    let checked = read.log.typed();
 
-    assert_eq!(identity.email, None);
-    assert_eq!(identity.aliases, ["S", "sam"]);
+    assert_eq!(checked.fields().email, None);
+    assert_eq!(checked.fields().aliases.as_deref().unwrap(), ["S", "sam"]);
+    assert_eq!(read.entity.email, None);
+    assert_eq!(read.entity.aliases, ["S", "sam"]);
 }
 
 #[test]

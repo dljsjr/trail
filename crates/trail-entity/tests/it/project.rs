@@ -17,7 +17,10 @@ fn a_new_project_is_read_with_each_value_as_its_type() {
     let entity = record.entity();
 
     let read = trail_entity::project(&schema, entity, ordered([record])).unwrap();
+    let checked = read.log.typed();
 
+    assert_eq!(checked.fields().key.as_str(), "APP");
+    assert_eq!(checked.fields().name.as_str(), "App");
     assert_eq!(
         read.entity,
         Project {
@@ -28,7 +31,6 @@ fn a_new_project_is_read_with_each_value_as_its_type() {
             when_to_read: None,
             status: None,
             body: String::new(),
-            conflicts: Vec::new(),
             created_at: 1000_u64.try_into().unwrap(),
             updated_at: 1000_u64.try_into().unwrap(),
         }

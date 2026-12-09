@@ -1,14 +1,10 @@
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
-use trail_log::{Log, OpenConflict};
 use trail_one_line::OneLine;
-use trail_op::Timestamp;
-use trail_schema::{ProjectStatus, Schema, fields};
+use trail_op::{EntityType, OrderedRecords, Timestamp};
+use trail_schema::{CheckedLog, LogError, ProjectStatus, Schema, TypedLog, fields::ProjectFields};
 
-use crate::{
-    Error,
-    values::{Values, parsed},
-};
+use crate::Entity;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Project {
@@ -19,28 +15,41 @@ pub struct Project {
     pub when_to_read: Option<OneLine>,
     pub status: Option<ProjectStatus>,
     pub body: String,
-    pub conflicts: Vec<OpenConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
+impl Entity for Project {
+    type Fields = ProjectFields;
+    const KIND: EntityType = EntityType::Project;
+
+    fn read_log(
+        schema: &Schema,
+        entity: EntityId,
+        records: OrderedRecords,
+    ) -> Result<CheckedLog<ProjectFields>, LogError> {
+        schema.read_project_log(entity, records)
+    }
+
+    fn project(log: TypedLog<'_, ProjectFields>) -> Self {
+        Self::from_log(log)
+    }
+}
+
 impl Project {
-    pub fn from_log(schema: &Schema, log: &Log) -> Result<Self, Error> {
-        let values = Values::from_log(log);
-        let (created_at, updated_at) = values.times();
-        Ok(Self {
-            id: values.entity(),
-            key: values.required(&fields::KEY, parsed::<ProjectKey>)?,
-            name: values.required(&fields::NAME, parsed::<OneLine>)?,
-            description: values.optional(&fields::DESCRIPTION, parsed::<OneLine>)?,
-            when_to_read: values.optional(&fields::WHEN_TO_READ, parsed::<OneLine>)?,
-            status: values.optional(&fields::STATUS, |value| {
-                schema.stored_project_status(value.as_str()?).cloned()
-            })?,
-            conflicts: values.projection.open_conflicts,
-            body: values.projection.body,
-            created_at,
-            updated_at,
-        })
+    pub fn from_log(checked: TypedLog<'_, ProjectFields>) -> Self {
+        let fields = checked.fields();
+        let log = checked.log();
+        Self {
+            id: log.entity(),
+            key: fields.key.clone(),
+            name: fields.name.clone(),
+            description: fields.description.clone(),
+            when_to_read: fields.when_to_read.clone(),
+            status: fields.status.clone(),
+            body: trail_projection::body(log),
+            created_at: log.created_at(),
+            updated_at: log.updated_at(),
+        }
     }
 }

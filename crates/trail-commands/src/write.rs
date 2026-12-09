@@ -1,4 +1,4 @@
-use trail_entity::{Read, Task};
+use trail_entity::{Entity, Identity, Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_identity_labels::IdentityNames;
 use trail_log::OpenConflict;
@@ -86,17 +86,16 @@ impl Change<'_> {
     }
 }
 
-pub(crate) fn stage_create(
+pub(crate) fn stage_create<E: Entity>(
     staging: &mut Staging<'_>,
     schema: &Schema,
-    ty: EntityType,
     create: Create,
     origin: NewOrigin,
     ts: Timestamp,
-) -> Result<History, Error> {
-    let staged = staging.append(ty, None, vec![create_operation(create, origin, ts)?])?;
+) -> Result<History<E::Fields>, Error> {
+    let staged = staging.append(E::KIND, None, vec![create_operation(create, origin, ts)?])?;
     let (entity, records) = ordered(staged)?;
-    check_staged(staging, entity, schema.read_log(ty, entity, records))
+    check_staged(staging, entity, E::read_log(schema, entity, records))
 }
 
 fn create_operation(
@@ -181,10 +180,9 @@ impl Author {
             });
         }
         let user = config.user().map_err(Error::IdentityConfig)?;
-        let id = stage_create(
+        let id = stage_create::<Identity>(
             staging,
             schema,
-            EntityType::Identity,
             user.create(),
             NewOrigin::CreateIdentity,
             ts,
@@ -372,10 +370,9 @@ mod tests {
                 .create();
         let author = OpId::of(b"missing author").into();
 
-        let result = stage_create(
+        let result = stage_create::<trail_entity::Project>(
             txn.staging(),
             &Schema::format_1(),
-            EntityType::Project,
             create,
             NewOrigin::Command(author),
             ts,
@@ -411,10 +408,9 @@ mod tests {
             placement: None,
         };
 
-        let result = stage_create(
+        let result = stage_create::<trail_entity::Project>(
             txn.staging(),
             &Schema::format_1(),
-            EntityType::Project,
             create,
             NewOrigin::Command(OpId::of(b"author").into()),
             ts,

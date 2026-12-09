@@ -1,6 +1,5 @@
 use trail_entity::{Project, Read};
 use trail_keys::ProjectKey;
-use trail_op::EntityType;
 use trail_store::NewOrigin;
 use trail_views::{ProjectView, State};
 
@@ -18,15 +17,14 @@ impl<C: IdentityConfig> Session<C> {
             }
             let schema = writer.schema;
             let author = Author::load(writer.config, schema, state, txn.staging(), ts)?;
-            let history = stage_create(
+            let history = stage_create::<Project>(
                 txn.staging(),
                 schema,
-                EntityType::Project,
                 draft.create(),
                 NewOrigin::Command(author.id),
                 ts,
             )?;
-            let project = Project::from_log(schema, history.log())?;
+            let project = Project::from_log(history.typed());
             writer.commit(
                 txn,
                 &author,

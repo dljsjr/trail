@@ -3,9 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_id::EntityId;
 use trail_log::OpenConflict;
 use trail_one_line::Title;
-use trail_op::Timestamp;
+use trail_op::{EntityType, OrderedRecords, Timestamp};
 use trail_payload::RelationType;
-use trail_schema::{TaskData, TaskPriority, TaskResolution, TaskStatus, TypedLog};
+use trail_schema::{
+    CheckedLog, LogError, Schema, TaskData, TaskPriority, TaskResolution, TaskStatus, TypedLog,
+};
+
+use crate::Entity;
 
 pub use trail_schema::TaskPlacement as Placement;
 
@@ -25,6 +29,23 @@ pub struct Task {
     pub conflicts: Vec<OpenConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl Entity for Task {
+    type Fields = TaskData;
+    const KIND: EntityType = EntityType::Task;
+
+    fn read_log(
+        schema: &Schema,
+        entity: EntityId,
+        records: OrderedRecords,
+    ) -> Result<CheckedLog<TaskData>, LogError> {
+        schema.read_task_log(entity, records)
+    }
+
+    fn project(log: TypedLog<'_, TaskData>) -> Self {
+        Self::from_log(log)
+    }
 }
 
 impl Task {

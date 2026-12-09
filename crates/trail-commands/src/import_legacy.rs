@@ -6,7 +6,7 @@ use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_legacy::{LegacyKey, Participant, Project, Snapshot, SourcePath, Task};
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, ImportPath, ImportProvenance, Timestamp};
+use trail_op::{ImportPath, ImportProvenance, Timestamp};
 use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
 use trail_schema::{History, Schema, TaskData, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
@@ -132,10 +132,9 @@ impl<C: IdentityConfig> Session<C> {
         let mut projects = Vec::new();
         for PreparedProject { project, families } in prepared {
             let (create, time) = project_payload(project, source)?;
-            let id = stage_create(
+            let id = stage_create::<trail_entity::Project>(
                 staging,
                 schema,
-                EntityType::Project,
                 create,
                 import_origin(source.commit(), &project.path, author.id),
                 time,
@@ -362,10 +361,9 @@ fn prepare_people<'source>(
                 body: String::new(),
                 placement: None,
             };
-            let id = stage_create(
+            let id = stage_create::<trail_entity::Identity>(
                 staging,
                 schema,
-                EntityType::Identity,
                 create,
                 NewOrigin::Command(author),
                 time,
