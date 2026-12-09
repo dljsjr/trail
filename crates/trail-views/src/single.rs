@@ -6,13 +6,7 @@ use crate::{Error, Label, TaskRow, TaskView, state::task_view_with_key};
 impl TaskRow<'_> {
     pub fn view(self, schema: &Schema) -> Result<TaskView, Error> {
         let task = &self.read().entity;
-        let entries = self
-            .state
-            .tasks()
-            .filter(|peer| peer.id != task.id)
-            .map(|peer| self.state.key_entry(peer))
-            .chain([Ok(self.entry)])
-            .collect::<Result<Vec<_>, Error>>()?;
+        let entries = self.state.key_entries()?;
         let display = DisplayKeys::new(&entries);
         let key = display.key_for(&self.entry);
         let keys = display.display_keys();

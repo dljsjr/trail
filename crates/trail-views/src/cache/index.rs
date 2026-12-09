@@ -11,7 +11,7 @@ use trail_schema::Schema;
 
 use crate::{
     Error, Label, State, TaskView, rule_conflict,
-    state::{identity_names, task_view},
+    state::{identity_names, task_view_with_key},
 };
 
 pub(super) fn build(state: &State, schema: &Schema) -> Index {
@@ -115,6 +115,7 @@ impl<'a> Lookup<'a> {
         &self,
         schema: &Schema,
         display: &DisplayKeys<'_>,
+        key: &str,
         task: &Task,
     ) -> Result<TaskView, Error> {
         let keys = display.display_keys();
@@ -145,8 +146,9 @@ impl<'a> Lookup<'a> {
             .projects
             .get(&project)
             .ok_or(Error::UnnamedProject(project))?;
-        task_view(
+        task_view_with_key(
             task,
+            key,
             Label {
                 id: project,
                 name: Some(label.to_string()),

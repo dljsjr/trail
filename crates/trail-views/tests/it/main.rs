@@ -103,6 +103,27 @@ fn validation_reads_the_same_tip_as_the_staged_commands() {
 }
 
 #[test]
+fn a_selected_task_retains_its_log_location_after_the_tip_changes() {
+    let (_repo, store) = initialized_store();
+    let schema = Schema::format_1();
+    let project = project(&store, "APP");
+    let id = task(&store, &schema, project);
+    let snapshot = store.snapshot().unwrap();
+    let original = snapshot.log_id(EntityType::Task, id).unwrap();
+    let state = State::read_snapshot(&snapshot, &schema).unwrap();
+    let selected = state.select_task(&id.to_string().parse().unwrap()).unwrap();
+    let body = trail_payload::encode_set_body("Changed after selection".into()).unwrap();
+    append(&store, EntityType::Task, Some(id), (OpKind::SetBody, body));
+
+    assert_ne!(
+        store.snapshot().unwrap().log_id(EntityType::Task, id),
+        Some(original)
+    );
+    assert_eq!(selected.object_id(), original);
+    assert_eq!(selected.view(&schema).unwrap().body, "");
+}
+
+#[test]
 fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
     let (_repo, store) = initialized_store();
     let schema = Schema::format_1();

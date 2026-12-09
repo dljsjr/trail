@@ -4,6 +4,7 @@ use trail_entity::{Identity, Project, Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, TaskKeyRow, TaskRef};
+use trail_object_id::ObjectId;
 use trail_op::{EntityType, OrderedRecords};
 use trail_schema::{CheckedLog, Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store, StoredLog};
@@ -15,13 +16,18 @@ use crate::{
 pub struct State {
     identities: BTreeMap<EntityId, Read<Identity>>,
     projects: BTreeMap<EntityId, Read<Project>>,
-    tasks: BTreeMap<EntityId, Read<Task>>,
+    tasks: BTreeMap<EntityId, StoredTask>,
+}
+
+struct StoredTask {
+    read: Read<Task>,
+    object_id: ObjectId,
 }
 
 #[derive(Clone, Copy)]
 pub struct TaskRow<'a> {
     pub(crate) state: &'a State,
-    read: &'a Read<Task>,
+    stored: &'a StoredTask,
     pub(crate) entry: TaskKeyEntry<'a>,
 }
 
@@ -33,7 +39,12 @@ impl TaskKeyRow for TaskRow<'_> {
 
 impl<'a> TaskRow<'a> {
     pub fn read(&self) -> &'a Read<Task> {
-        self.read
+        &self.stored.read
+    }
+
+    /// The tree that held this task's log in the row's snapshot.
+    pub fn object_id(&self) -> ObjectId {
+        self.stored.object_id
     }
 }
 
@@ -49,9 +60,22 @@ impl State {
                 snapshot,
                 EntityType::Identity,
                 trail_entity::identity,
+                |read, _| read,
             )?,
-            projects: load(schema, snapshot, EntityType::Project, trail_entity::project)?,
-            tasks: load(schema, snapshot, EntityType::Task, trail_entity::task)?,
+            projects: load(
+                schema,
+                snapshot,
+                EntityType::Project,
+                trail_entity::project,
+                |read, _| read,
+            )?,
+            tasks: load(
+                schema,
+                snapshot,
+                EntityType::Task,
+                trail_entity::task,
+                |read, object_id| StoredTask { read, object_id },
+            )?,
         })
     }
 
@@ -68,16 +92,11 @@ impl State {
     }
 
     pub fn task(&self, id: EntityId) -> Option<&Read<Task>> {
-        self.tasks.get(&id)
+        self.tasks.get(&id).map(|stored| &stored.read)
     }
 
     pub fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.tasks.values().map(|read| &read.entity)
-    }
-
-    /// The key of the project `id`, if this repository has the project.
-    pub fn project_key(&self, id: EntityId) -> Option<&ProjectKey> {
-        self.projects.get(&id).map(|read| &read.entity.key)
+        self.tasks.values().map(|stored| &stored.read.entity)
     }
 
     pub(crate) fn key_entry<'a>(&'a self, task: &'a Task) -> Result<TaskKeyEntry<'a>, Error> {
@@ -96,17 +115,16 @@ impl State {
         Ok(DisplayKeys::new(&self.key_entries()?).display_keys())
     }
 
+    fn row<'a>(&'a self, stored: &'a StoredTask) -> Result<TaskRow<'a>, Error> {
+        Ok(TaskRow {
+            state: self,
+            stored,
+            entry: self.key_entry(&stored.read.entity)?,
+        })
+    }
+
     fn task_rows(&self) -> Result<Vec<TaskRow<'_>>, Error> {
-        self.tasks
-            .values()
-            .map(|read| {
-                Ok(TaskRow {
-                    state: self,
-                    read,
-                    entry: self.key_entry(&read.entity)?,
-                })
-            })
-            .collect()
+        self.tasks.values().map(|stored| self.row(stored)).collect()
     }
 
     pub fn select_task(&self, reference: &TaskRef) -> Result<TaskRow<'_>, Error> {
@@ -116,7 +134,10 @@ impl State {
     }
 
     fn require_project_key(&self, id: EntityId) -> Result<&ProjectKey, Error> {
-        self.project_key(id).ok_or(Error::UnnamedProject(id))
+        self.projects
+            .get(&id)
+            .map(|read| &read.entity.key)
+            .ok_or(Error::UnnamedProject(id))
     }
 
     pub fn project_label(&self, id: EntityId) -> Result<Label, Error> {
@@ -146,7 +167,7 @@ impl State {
         named.sort_unstable_by_key(|(row, _)| row.entry.id);
         let selected: Vec<_> = named
             .iter()
-            .filter(|(row, _)| include(&row.read.entity, row.entry.project_key))
+            .filter(|(row, _)| include(&row.read().entity, row.entry.project_key))
             .collect();
         if selected.is_empty() {
             return Ok(Vec::new());
@@ -162,7 +183,7 @@ impl State {
         selected
             .into_iter()
             .map(|(row, key)| {
-                let task = &row.read.entity;
+                let task = &row.read().entity;
                 task_view_with_key(
                     task,
                     key,
@@ -227,17 +248,6 @@ pub(crate) fn identity_names<'a>(known: impl Iterator<Item = IdentityNames<'a>>)
     )
 }
 
-pub(crate) fn task_view(
-    task: &Task,
-    project: Label,
-    keys: &BTreeMap<EntityId, String>,
-    identities: &BTreeMap<EntityId, String>,
-    rule_conflicts: Vec<RuleConflict>,
-) -> Result<TaskView, Error> {
-    let key = keys.get(&task.id).ok_or(Error::Unnamed(task.id))?;
-    task_view_with_key(task, key, project, keys, identities, rule_conflicts)
-}
-
 pub(crate) fn task_view_with_key(
     task: &Task,
     key: &str,
@@ -283,21 +293,23 @@ fn labels_in_order(
     labels
 }
 
-fn load<T>(
+fn load<T, R>(
     schema: &Schema,
     snapshot: &Snapshot<'_>,
     ty: EntityType,
     read: impl Fn(&Schema, EntityId, OrderedRecords) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
-) -> Result<BTreeMap<EntityId, Read<T>>, Error> {
+    keep: impl Fn(Read<T>, ObjectId) -> R,
+) -> Result<BTreeMap<EntityId, R>, Error> {
     snapshot
         .logs(ty)?
         .into_iter()
         .map(|stored| {
             let entity = stored.entity;
+            let object_id = stored.object_id();
             let read = read_stored(schema, stored, &read, |kind, target| {
                 snapshot.contains(kind, target)
             })?;
-            Ok((entity, read))
+            Ok((entity, keep(read, object_id)))
         })
         .collect()
 }

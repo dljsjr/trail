@@ -66,8 +66,7 @@ pub fn show(
     let task = &selected.read().entity;
     let view = selected.view(schema)?;
     if try_write_lookup_index(&state, schema, &cache_dir, tree, &warn)
-        && let Some(log_id) = snapshot.log_id(EntityType::Task, task.id)
-        && let Err(warning) = trail_state_record::write(&cache_dir, log_id, task)
+        && let Err(warning) = trail_state_record::write(&cache_dir, selected.object_id(), task)
     {
         warn(&warning);
     }
@@ -133,7 +132,9 @@ fn prepare_cached_view(
         return Ok(None);
     };
     let display = DisplayKeys::new(&entries);
-    let id = display.resolve_task(reference)?;
+    let selected = display.resolve_row(reference)?;
+    let id = selected.id;
+    let key = display.key_for(selected);
     let (log_id, task) = if let Some(changed) = changed.remove(&id) {
         (changed.log_id, changed.task)
     } else {
@@ -143,7 +144,7 @@ fn prepare_cached_view(
         let log_id = location.object_id();
         if let Some(task) = trail_state_record::read(dir, id, log_id, schema) {
             return Ok(Some(CachedTask {
-                view: lookup.view(schema, &display, &task)?,
+                view: lookup.view(schema, &display, &key, &task)?,
                 record: None,
             }));
         }
@@ -154,7 +155,7 @@ fn prepare_cached_view(
         (log_id, task)
     };
     Ok(Some(CachedTask {
-        view: lookup.view(schema, &display, &task)?,
+        view: lookup.view(schema, &display, &key, &task)?,
         record: Some((log_id, task)),
     }))
 }
