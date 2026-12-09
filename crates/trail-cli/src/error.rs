@@ -94,15 +94,11 @@ fn chain<'a>(error: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'st
 }
 
 /// The report of a warning, in the form of an error's.
-pub fn warning(warning: &(dyn StdError + 'static)) -> String {
-    let errors = chain(warning);
-    let causes: Vec<_> = errors[1..].iter().map(ToString::to_string).collect();
-    labeled(
-        "Warning",
-        &warning.to_string(),
-        &causes,
-        warning_advice(warning),
-    )
+pub fn warning(headline: &str, warning: &(dyn StdError + 'static)) -> String {
+    let causes: Vec<_> = iter::successors(warning.source(), |&cause| cause.source())
+        .map(ToString::to_string)
+        .collect();
+    labeled("Warning", headline, &causes, warning_advice(warning))
 }
 
 /// The report of a failure. A bug is an internal error, as in jj.
