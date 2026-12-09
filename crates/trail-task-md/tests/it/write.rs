@@ -1,4 +1,5 @@
 use trail_jcs::Value;
+use trail_log::Sides;
 use trail_payload::{FieldName, RelationType};
 use trail_task_md::{ConflictBlock, Error, TaskFile};
 
@@ -42,7 +43,11 @@ fn a_field_conflict_is_written_in_field_order_even_if_the_projected_value_is_abs
         conflicts: vec![ConflictBlock::Field {
             name: field("priority"),
             base: Some(text("MEDIUM")),
-            sides: vec![Some(text("HIGH")), None],
+            sides: Sides {
+                first: Some(text("HIGH")),
+                second: None,
+                rest: vec![],
+            },
         }],
         ..task()
     };
@@ -66,7 +71,11 @@ fn generated_rule_notes_cannot_change_the_values_or_conflict_blocks() {
         conflicts: vec![ConflictBlock::Field {
             name: field("priority"),
             base: Some(text("MEDIUM")),
-            sides: vec![Some(text("HIGH")), Some(text("LOW"))],
+            sides: Sides {
+                first: Some(text("HIGH")),
+                second: Some(text("LOW")),
+                rest: vec![],
+            },
         }],
         ..task()
     };
@@ -93,7 +102,11 @@ fn a_diff3_body_block_replaces_the_body_and_writes_empty_and_trailing_lines() {
         body: "Projected body, not written".to_owned(),
         conflicts: vec![ConflictBlock::Body {
             base: String::new(),
-            sides: vec!["First\n".to_owned(), "Second".to_owned()],
+            sides: Sides {
+                first: "First\n".into(),
+                second: "Second".into(),
+                rest: vec![],
+            },
         }],
         ..task()
     };
@@ -115,11 +128,11 @@ fn a_three_sided_block_has_the_base_after_the_first_side() {
     let file = TaskFile {
         conflicts: vec![ConflictBlock::Body {
             base: "---\n".to_owned(),
-            sides: vec![
-                "<<<<<<<<< looks like a marker".to_owned(),
-                String::new(),
-                "Last".to_owned(),
-            ],
+            sides: Sides {
+                first: "<<<<<<<<< looks like a marker".into(),
+                second: String::new(),
+                rest: vec!["Last".into()],
+            },
         }],
         ..task()
     };

@@ -313,7 +313,7 @@ fn a_cached_record_preserves_body_conflicts_and_unset_field_sides() {
     let expected = view.tasks.into_iter().find(|view| view.id == id).unwrap();
     assert!(matches!(&expected.conflicts[..], [
         trail_views::ConflictView::Field { values, .. }, trail_views::ConflictView::Body(_),
-    ] if values.sides.contains(&None)));
+    ] if values.sides.iter().any(Option::is_none)));
     assert_eq!(session.task_show(&task).unwrap(), expected);
 
     assert_eq!(session.task_show(&task).unwrap(), expected);

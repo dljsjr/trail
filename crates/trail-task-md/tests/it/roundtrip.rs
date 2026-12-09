@@ -1,5 +1,6 @@
 use hegel::{Generator, Phase, PrintableGenerator, TestCase, generators as gs};
 use trail_jcs::{Number, Object, Value};
+use trail_log::Sides;
 use trail_payload::{FieldName, RelationType};
 use trail_schema::Schema;
 use trail_task_md::{BlockValues, Body, ConflictBlock, Error, ParsedFile, TaskFile, ValueError};
@@ -251,9 +252,14 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
     let base = format!("\n{long_line}\n");
     text.truncate(count);
     let mut file = task_file_with("Task", None, vec![]);
+    let mut sides = text.iter().cloned();
     file.conflicts.push(ConflictBlock::Body {
         base: base.clone(),
-        sides: text.clone(),
+        sides: Sides {
+            first: sides.next().unwrap(),
+            second: sides.next().unwrap(),
+            rest: sides.collect(),
+        },
     });
 
     let rendered = file.render().unwrap();

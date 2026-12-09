@@ -807,6 +807,39 @@ fn task_show_keeps_conflict_values_in_the_cache_without_merge_parents() {
 }
 
 #[test]
+fn task_show_rebuilds_a_cache_with_too_few_distinct_conflict_sides() {
+    let trail = repo();
+    let (task, _) = priority_conflict(&trail);
+    let cold = trail.json(&["task", "show", &task.key]);
+    let cache = trail
+        .dir
+        .join(".git/trail/cache/records")
+        .join(task.id.to_string());
+    let bytes = fs::read(&cache).unwrap();
+    let header_end = bytes
+        .iter()
+        .enumerate()
+        .filter(|&(_, byte)| *byte == b'\n')
+        .nth(1)
+        .unwrap()
+        .0
+        + 1;
+    let (header, hashed) = bytes.split_at(header_end);
+    let (_, keyed) = hashed.split_at(blake3::OUT_LEN);
+    let (key, json) = keyed.split_at(20);
+    let mut record: serde_json::Value = serde_json::from_slice(json).unwrap();
+    let sides = record["conflicts"][0]["values"]["field"]["sides"]
+        .as_array_mut()
+        .unwrap();
+    sides[1] = sides[0].clone();
+    let payload = [key, &serde_json::to_vec(&record).unwrap()].concat();
+    let rewritten = [header, blake3::hash(&payload).as_bytes(), &payload].concat();
+    fs::write(cache, rewritten).unwrap();
+
+    assert_eq!(trail.json(&["task", "show", &task.key]), cold);
+}
+
+#[test]
 fn a_resolve_removes_the_conflict_from_both_show_formats() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);

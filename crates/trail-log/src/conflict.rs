@@ -4,7 +4,7 @@ use trail_id::OpId;
 use trail_jcs::{Value, canonical_text};
 use trail_payload::{Conflict, ConflictPart, FieldName, Payload};
 
-use crate::{Entry, Error};
+use crate::{CanonicalSides, Entry, Error};
 
 // Positions are private and used only with the log where they were checked.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +35,7 @@ pub enum ConflictValues {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Values<T> {
     pub base: T,
-    pub sides: BTreeMap<Option<String>, T>,
+    pub sides: CanonicalSides<T>,
 }
 
 impl Evidence {
@@ -135,8 +135,6 @@ fn values<'a, T>(
             sides.insert(bytes, value);
         }
     }
-    if sides.len() < 2 {
-        return Err(Error::TooFewConflictSides(conflict));
-    }
+    let sides = CanonicalSides::from_map(sides).ok_or(Error::TooFewConflictSides(conflict))?;
     Ok(Values { base, sides })
 }

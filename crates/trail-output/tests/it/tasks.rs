@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use trail_jcs::Value as Stored;
+use trail_log::Sides;
 use trail_output::Format;
 use trail_schema::Schema;
 use trail_views::{ConflictSides, ConflictView, FieldValue, Label};
@@ -202,7 +203,11 @@ fn task_with_conflicts() -> trail_views::TaskView {
             values: ConflictSides {
                 ids: vec![id('a')],
                 base: None,
-                sides: vec![None, value("LOW")],
+                sides: Sides {
+                    first: None,
+                    second: value("LOW"),
+                    rest: vec![],
+                },
             },
         },
         ConflictView::Field {
@@ -210,16 +215,24 @@ fn task_with_conflicts() -> trail_views::TaskView {
             values: ConflictSides {
                 ids: vec![id('b'), id('c')],
                 base: value("x"),
-                sides: vec![Some(FieldValue::Identity(Label {
-                    id: crate::id(USER_ID),
-                    name: None,
-                }))],
+                sides: Sides {
+                    first: None,
+                    second: Some(FieldValue::Identity(Label {
+                        id: crate::id(USER_ID),
+                        name: None,
+                    })),
+                    rest: vec![],
+                },
             },
         },
         ConflictView::Body(ConflictSides {
             ids: vec![id('d')],
             base: "Base".into(),
-            sides: vec![String::new(), "Theirs".into()],
+            sides: Sides {
+                first: String::new(),
+                second: "Theirs".into(),
+                rest: vec![],
+            },
         }),
     ];
     task
@@ -248,7 +261,7 @@ fn a_task_in_json_shows_each_open_conflict_with_its_sides() {
                 "part": "field:assignee",
                 "ids": [id('b'), id('c')],
                 "base": "x",
-                "sides": [{"value": {"id": USER_ID}}],
+                "sides": [{}, {"value": {"id": USER_ID}}],
             },
             {
                 "kind": "concurrent",

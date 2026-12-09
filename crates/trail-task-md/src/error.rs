@@ -27,8 +27,6 @@ pub enum Error {
     MisplacedConflict { line: usize },
     #[error("The conflict block on line {line} has an invalid value")]
     InvalidConflictValue { line: usize },
-    #[error("A conflict block needs at least two sides, but has {count}")]
-    ConflictSideCount { count: usize },
     #[error("Couldn't write the value of field `{key}`")]
     UnwritableValue {
         key: String,

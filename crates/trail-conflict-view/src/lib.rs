@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use trail_id::OpId;
 use trail_jcs::Value;
-use trail_log::{ConflictValues, OpenConflict, Values};
+use trail_log::{ConflictValues, OpenConflict, Sides, Values};
 use trail_payload::FieldName;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -20,7 +20,7 @@ pub enum ConflictView {
 pub struct ConflictSides<T> {
     pub ids: Vec<OpId>,
     pub base: T,
-    pub sides: Vec<T>,
+    pub sides: Sides<T>,
 }
 
 impl<T> ConflictSides<T> {
@@ -31,7 +31,7 @@ impl<T> ConflictSides<T> {
         Ok(ConflictSides {
             ids: self.ids,
             base: show(self.base)?,
-            sides: self.sides.into_iter().map(show).collect::<Result<_, _>>()?,
+            sides: self.sides.try_map(show)?,
         })
     }
 }
@@ -84,19 +84,14 @@ impl<T: Clone> Group<T> {
             self.base_rank = conflict.base_rank;
             self.values.base = values.base.clone();
         }
-        self.values.sides.extend(
-            values
-                .sides
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone())),
-        );
+        self.values.sides.extend(&values.sides);
     }
 
     fn finish(self) -> ConflictSides<T> {
         ConflictSides {
             ids: self.ids.into_iter().collect(),
             base: self.values.base,
-            sides: self.values.sides.into_values().collect(),
+            sides: self.values.sides.into_values(),
         }
     }
 }

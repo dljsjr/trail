@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_jcs::Value;
+use trail_log::Sides;
 use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
 
@@ -70,11 +71,11 @@ pub enum ConflictBlock {
     Field {
         name: FieldName,
         base: Option<Value>,
-        sides: Vec<Option<Value>>,
+        sides: Sides<Option<Value>>,
     },
     Body {
         base: String,
-        sides: Vec<String>,
+        sides: Sides<String>,
     },
 }
 
@@ -192,12 +193,16 @@ fn write_block(block: &ConflictBlock) -> Result<(String, usize), Error> {
                 Some(value) => field_line(name.as_str(), value),
             };
             let base = present(base)?;
-            let sides = sides.iter().map(present).collect::<Result<Vec<_>, _>>()?;
-            write_sides(&BlockPart::Field(name.clone()), &base, &sides)
+            let sides = Sides {
+                first: present(&sides.first)?,
+                second: present(&sides.second)?,
+                rest: sides.rest.iter().map(present).collect::<Result<_, _>>()?,
+            };
+            Ok(write_sides(&BlockPart::Field(name.clone()), &base, &sides))
         }
         ConflictBlock::Body { base, sides } => {
-            let sides: Vec<_> = sides.iter().map(|text| body_lines(text)).collect();
-            write_sides(&BlockPart::Body, &body_lines(base), &sides)
+            let sides = sides.map_ref(|text| body_lines(text));
+            Ok(write_sides(&BlockPart::Body, &body_lines(base), &sides))
         }
     }
 }
@@ -222,12 +227,16 @@ fn unwritable(key: &str) -> impl FnOnce(trail_jcs::Error) -> Error + '_ {
     }
 }
 
-fn write_sides(label: &BlockPart, base: &str, sides: &[String]) -> Result<(String, usize), Error> {
+fn write_sides(label: &BlockPart, base: &str, sides: &Sides<String>) -> (String, usize) {
     let width = marker_width(sides.iter().map(String::as_str).chain([base]));
     let marker = |ch: &str| ch.repeat(width);
-    match sides {
-        [] | [_] => Err(Error::ConflictSideCount { count: sides.len() }),
-        [one, two] => Ok((
+    if sides.rest.is_empty() {
+        let Sides {
+            first: one,
+            second: two,
+            ..
+        } = sides;
+        return (
             format!(
                 "{} conflict {label}: side 1 of 2\n{one}{} base\n{base}{}\n{two}{} conflict {label}: side 2 of 2\n",
                 marker("<"),
@@ -236,21 +245,19 @@ fn write_sides(label: &BlockPart, base: &str, sides: &[String]) -> Result<(Strin
                 marker(">")
             ),
             width,
-        )),
-        _ => {
-            let mut text = format!("{} conflict {label}\n", marker("<"));
-            let plus = marker("+");
-            let count = sides.len();
-            for (index, side) in sides.iter().enumerate() {
-                text.push_str(&format!("{plus} side {} of {count}\n{side}", index + 1));
-                if index == 0 {
-                    text.push_str(&format!("{} base\n{base}", marker("-")));
-                }
-            }
-            text.push_str(&format!("{} conflict {label} ends\n", marker(">")));
-            Ok((text, width))
+        );
+    }
+    let mut text = format!("{} conflict {label}\n", marker("<"));
+    let plus = marker("+");
+    let count = sides.rest.len() + 2;
+    for (index, side) in sides.iter().enumerate() {
+        text.push_str(&format!("{plus} side {} of {count}\n{side}", index + 1));
+        if index == 0 {
+            text.push_str(&format!("{} base\n{base}", marker("-")));
         }
     }
+    text.push_str(&format!("{} conflict {label} ends\n", marker(">")));
+    (text, width)
 }
 
 fn marker_width<'a>(values: impl IntoIterator<Item = &'a str>) -> usize {

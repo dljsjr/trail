@@ -77,7 +77,7 @@ fn conflict_block(conflict: &ConflictView) -> ConflictBlock {
             ConflictBlock::Field {
                 name: name.clone(),
                 base: show(&values.base),
-                sides: values.sides.iter().map(show).collect(),
+                sides: values.sides.map_ref(show),
             }
         }
         ConflictView::Body(values) => ConflictBlock::Body {

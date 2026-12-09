@@ -1,6 +1,7 @@
 use trail_conflict_view::{ConflictSides, ConflictView, conflicts};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
+use trail_log::Sides;
 use trail_op::{OpKind, Record};
 use trail_projection::project;
 
@@ -76,7 +77,11 @@ fn one_block_unites_observations_against_their_own_bases_and_uses_the_newest_bas
         values: ConflictSides {
             ids: ids.to_vec(),
             base: Some(text("B")),
-            sides: ["B", "Y", "Z"].map(|value| Some(text(value))).to_vec(),
+            sides: Sides {
+                first: Some(text("B")),
+                second: Some(text("Y")),
+                rest: vec![Some(text("Z"))],
+            },
         },
     }];
     let records = [
@@ -122,7 +127,11 @@ fn a_conflict_reads_its_named_values_skipping_base_equal_and_duplicate_parents()
             values: ConflictSides {
                 ids: vec![id],
                 base: None,
-                sides: vec![Some(text("HIGH")), Some(text("LOW"))]
+                sides: Sides {
+                    first: Some(text("HIGH")),
+                    second: Some(text("LOW")),
+                    rest: vec![]
+                }
             },
         }]
     );

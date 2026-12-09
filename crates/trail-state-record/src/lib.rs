@@ -10,7 +10,7 @@ use trail_cache_file::{Text, Warning};
 use trail_entity::{Placement, Task};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
-use trail_log::{ConflictValues, OpenConflict, Values};
+use trail_log::{CanonicalSides, ConflictValues, OpenConflict, Values};
 use trail_object_id::ObjectId;
 use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
@@ -152,7 +152,7 @@ impl Image {
                 .conflicts
                 .into_iter()
                 .map(Conflict::into_open)
-                .collect(),
+                .collect::<Option<_>>()?,
             created_at: Timestamp::try_from(self.created_at).ok()?,
             updated_at: Timestamp::try_from(self.updated_at).ok()?,
         })
@@ -278,13 +278,13 @@ impl From<OpenConflict> for Conflict {
                 base: values.base.into(),
                 sides: values
                     .sides
-                    .into_iter()
+                    .into_entries()
                     .map(|(key, value)| Side::new((key, value.into())))
                     .collect(),
             },
             ConflictValues::Body(values) => Part::Body {
                 base: values.base,
-                sides: values.sides.into_iter().map(Side::new).collect(),
+                sides: values.sides.into_entries().map(Side::new).collect(),
             },
         };
         Self {
@@ -296,7 +296,7 @@ impl From<OpenConflict> for Conflict {
 }
 
 impl Conflict {
-    fn into_open(self) -> OpenConflict {
+    fn into_open(self) -> Option<OpenConflict> {
         let values = match self.values {
             Part::Field {
                 name: Text(name),
@@ -306,22 +306,24 @@ impl Conflict {
                 name,
                 values: Values {
                     base: base.value.map(|value| value.0),
-                    sides: sides
-                        .into_iter()
-                        .map(Side::into_pair)
-                        .map(|(key, field)| (key, field.value.map(|value| value.0)))
-                        .collect(),
+                    sides: CanonicalSides::from_map(
+                        sides
+                            .into_iter()
+                            .map(Side::into_pair)
+                            .map(|(key, field)| (key, field.value.map(|value| value.0)))
+                            .collect(),
+                    )?,
                 },
             },
             Part::Body { base, sides } => ConflictValues::Body(Values {
                 base,
-                sides: sides.into_iter().map(Side::into_pair).collect(),
+                sides: CanonicalSides::from_map(sides.into_iter().map(Side::into_pair).collect())?,
             }),
         };
-        OpenConflict {
+        Some(OpenConflict {
             id: self.id.0,
             base_rank: (self.base_rank.0, self.base_rank.1.0),
             values,
-        }
+        })
     }
 }
