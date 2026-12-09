@@ -63,7 +63,7 @@ pub enum Form {
 
 pub(crate) enum CheckedValue {
     Plain,
-    IdentityReference(EntityId),
+    Identity(EntityId),
 }
 
 impl Form {
@@ -74,19 +74,12 @@ impl Form {
             Self::Title => plain(text.is_some_and(|text| text.parse::<Title>().is_ok())),
             Self::Line => plain(text.is_some_and(|text| text.parse::<OneLine>().is_ok())),
             Self::ProjectKey => plain(text.is_some_and(|text| text.parse::<ProjectKey>().is_ok())),
-            Self::AssigneeId => {
-                let id = text?.parse().ok()?;
-                Some(if id == UNASSIGNED {
-                    CheckedValue::Plain
-                } else {
-                    CheckedValue::IdentityReference(id)
-                })
-            }
+            Self::AssigneeId => text?.parse().ok().map(CheckedValue::Identity),
             Self::ReporterId => text?
                 .parse()
                 .ok()
                 .filter(|&id| can_report_task(id))
-                .map(CheckedValue::IdentityReference),
+                .map(CheckedValue::Identity),
             Self::StringSet => plain(stored_strings(value).is_some()),
             Self::TaskStatus => plain(
                 text.and_then(|word| schema.stored_task_status(word))

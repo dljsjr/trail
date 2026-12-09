@@ -237,6 +237,35 @@ fn reference_checks_keep_an_assignee_that_a_later_edit_replaced() {
 }
 
 #[test]
+fn checked_history_keeps_identities_at_each_setter_including_unassigned() {
+    use trail_schema::fields::{ASSIGNEE, REPORTER, TITLE};
+
+    let task = task();
+    let initial = task.id();
+    let assigned = id(2);
+    let edit = change(
+        &task,
+        OpKind::SetField,
+        encode_set_field(ASSIGNEE, Value::String(assigned.to_string())).unwrap(),
+    );
+    let changed = edit.id();
+    let history = Schema::format_1()
+        .read_log(EntityType::Task, task.entity(), ordered([task, edit]))
+        .unwrap()
+        .check_references(|kind, target| {
+            (kind == EntityType::Identity && (target == assigned || target == id(0)))
+                || (kind == EntityType::Project && target == id(1))
+        })
+        .unwrap();
+
+    assert_eq!(history.identity_value(initial, &ASSIGNEE), Some(UNASSIGNED));
+    assert_eq!(history.identity_value(initial, &REPORTER), Some(id(0)));
+    assert_eq!(history.identity_value(changed, &ASSIGNEE), Some(assigned));
+    assert_eq!(history.identity_value(changed, &REPORTER), None);
+    assert_eq!(history.identity_value(initial, &TITLE), None);
+}
+
+#[test]
 fn missing_placement_is_reported_before_missing_field_identities_of_the_same_change() {
     let schema = Schema::format_1();
     let assignee = id(2);

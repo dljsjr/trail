@@ -3,7 +3,7 @@ use trail_id::{EntityId, OpId};
 use trail_log::{Log, OpenConflict};
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::{CheckedLog, LogError, Schema, UNASSIGNED};
+use trail_schema::{CheckedLog, History, LogError, Schema, UNASSIGNED};
 use trail_store::{Appended, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
@@ -11,7 +11,7 @@ use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, 
 
 /// What a change to a task or a project builds on.
 pub(crate) struct Previous<'a> {
-    pub log: &'a Log,
+    pub log: &'a History,
     pub conflicts: &'a [OpenConflict],
 }
 
@@ -45,7 +45,7 @@ impl Change<'_> {
         ty: EntityType,
         origin: NewOrigin,
         ts: Timestamp,
-    ) -> Result<Log, Error> {
+    ) -> Result<History, Error> {
         let mut ops = Vec::new();
         let (previous, assignments) = match self {
             Self::Create(create, initial) => {
@@ -65,7 +65,7 @@ impl Change<'_> {
             let (kind, payload) = trail_payload::encode_assignment(assignment)?;
             ops.push((kind, payload, resolves));
         }
-        let previous = previous.map(|previous| previous.log);
+        let previous = previous.map(|previous| previous.log.log());
         let ops = ops
             .into_iter()
             .map(|(kind, payload, resolves)| NewOperation {
@@ -156,6 +156,7 @@ impl Author {
                 NewOrigin::CreateIdentity,
                 ts,
             )?
+            .log()
             .entity();
         Ok(Self {
             id,
@@ -213,7 +214,7 @@ impl<C: IdentityConfig> Writer<'_, C> {
             .change
             .stage(txn.staging(), self.schema, command.ty, origin, ts)?;
         if command.ty == EntityType::Task {
-            let proposed = Task::from_log(self.schema, &log)?;
+            let proposed = Task::from_log(self.schema, log.log())?;
             if let Some(refusal) = rules::introduced(self.schema, state, &proposed)? {
                 return Err(refusal.into());
             }
@@ -226,7 +227,7 @@ impl<C: IdentityConfig> Writer<'_, C> {
             command.message,
             self.diagnostics,
         )?;
-        Ok((log.entity(), receipt))
+        Ok((log.log().entity(), receipt))
     }
 }
 
@@ -274,7 +275,7 @@ impl<C: IdentityConfig> Session<C> {
         if let Change::Edit(previous, assignments) = &command.change
             && assignments.is_empty()
         {
-            return Ok((previous.log.entity(), state.view(schema)?));
+            return Ok((previous.log.log().entity(), state.view(schema)?));
         }
         let author = load_author(txn.staging(), cached)?;
         let origin = NewOrigin::Command(author.id);

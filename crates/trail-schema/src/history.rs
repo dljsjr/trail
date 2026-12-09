@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Log;
@@ -60,23 +62,44 @@ struct Reference {
     target: EntityId,
 }
 
+/// A complete history with valid field values and references.
+#[derive(Debug)]
+pub struct History {
+    log: Log,
+    identities: BTreeMap<OpId, Vec<(FieldName, EntityId)>>,
+}
+
+impl History {
+    pub fn log(&self) -> &Log {
+        &self.log
+    }
+
+    /// The ID set by this operation's identity field, including `UNASSIGNED`.
+    pub fn identity_value(&self, operation: OpId, field: &FieldName) -> Option<EntityId> {
+        self.identities
+            .get(&operation)?
+            .iter()
+            .find_map(|(name, id)| (name == field).then_some(*id))
+    }
+}
+
 /// A history with valid field values. The named entities still need to exist
 /// in the tree from which the history was read.
 #[derive(Debug)]
 pub struct CheckedLog {
-    log: Log,
+    history: History,
     references: Vec<Reference>,
 }
 
 impl CheckedLog {
     pub fn log(&self) -> &Log {
-        &self.log
+        self.history.log()
     }
 
     pub fn check_references(
         self,
         mut contains: impl FnMut(EntityType, EntityId) -> bool,
-    ) -> Result<Log, LogError> {
+    ) -> Result<History, LogError> {
         for Reference {
             operation,
             kind,
@@ -91,7 +114,33 @@ impl CheckedLog {
                 });
             }
         }
-        Ok(self.log)
+        Ok(self.history)
+    }
+}
+
+struct EntryProof<'a> {
+    operation: OpId,
+    references: &'a mut Vec<Reference>,
+    identities: &'a mut BTreeMap<OpId, Vec<(FieldName, EntityId)>>,
+}
+
+impl EntryProof<'_> {
+    fn reference(&mut self, kind: EntityType, target: EntityId) {
+        self.references.push(Reference {
+            operation: self.operation,
+            kind,
+            target,
+        });
+    }
+
+    fn identity(&mut self, name: &FieldName, id: EntityId) {
+        self.identities
+            .entry(self.operation)
+            .or_default()
+            .push((name.clone(), id));
+        if id != UNASSIGNED {
+            self.reference(EntityType::Identity, id);
+        }
     }
 }
 
@@ -107,32 +156,34 @@ impl Schema {
         }
         let log = Log::at(entity_type, entity, records)?;
         let mut references = Vec::new();
+        let mut identities = BTreeMap::new();
         for entry in log.entries() {
             let operation = entry.record().id();
-            let mut reference = |kind, target| {
-                references.push(Reference {
-                    operation,
-                    kind,
-                    target,
-                })
+            let mut proof = EntryProof {
+                operation,
+                references: &mut references,
+                identities: &mut identities,
             };
             if let Some(author) = entry.record().operation().origin().author() {
                 if author == UNASSIGNED {
                     return Err(LogError::ReservedAuthor { operation });
                 }
-                reference(EntityType::Identity, author);
+                proof.reference(EntityType::Identity, author);
             }
-            self.check_payload(entity_type, entry.payload(), reference)
+            self.check_payload(entity_type, entry.payload(), &mut proof)
                 .map_err(|source| LogError::InvalidOperation { operation, source })?;
         }
-        Ok(CheckedLog { log, references })
+        Ok(CheckedLog {
+            history: History { log, identities },
+            references,
+        })
     }
 
     fn check_payload(
         &self,
         entity_type: EntityType,
         payload: &Payload,
-        mut reference: impl FnMut(EntityType, EntityId),
+        proof: &mut EntryProof<'_>,
     ) -> Result<(), FieldError> {
         match payload {
             Payload::Create(create) => {
@@ -140,13 +191,13 @@ impl Schema {
                     if self.stored_task_kind(&placement.kind).is_none() {
                         return Err(FieldError::UnknownKind(placement.kind.clone()));
                     }
-                    reference(EntityType::Project, placement.project);
+                    proof.reference(EntityType::Project, placement.project);
                     if let Some(parent) = placement.parent {
-                        reference(EntityType::Task, parent);
+                        proof.reference(EntityType::Task, parent);
                     }
                 }
                 for (field, value) in &create.fields {
-                    self.check_field(entity_type, field, value, &mut reference)?;
+                    self.check_field(entity_type, field, value, proof)?;
                 }
                 if let Some(field) = fields::for_type(entity_type)
                     .iter()
@@ -157,12 +208,12 @@ impl Schema {
                 Ok(())
             }
             Payload::SetField { field, value } => {
-                self.check_field(entity_type, field, value, reference)
+                self.check_field(entity_type, field, value, proof)
             }
             Payload::UnsetField { field } => check_unset(entity_type, field),
             Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
                 self.check_relation(&relation.relation)?;
-                reference(EntityType::Task, relation.peer);
+                proof.reference(EntityType::Task, relation.peer);
                 Ok(())
             }
             Payload::Conflict(conflict) => match &conflict.part {
@@ -196,7 +247,7 @@ impl Schema {
         entity_type: EntityType,
         field: &FieldName,
         value: &Value,
-        mut reference: impl FnMut(EntityType, EntityId),
+        proof: &mut EntryProof<'_>,
     ) -> Result<(), FieldError> {
         let entry = known_field(entity_type, field)?;
         let value = entry
@@ -206,8 +257,8 @@ impl Schema {
                 field: field.clone(),
                 expected: entry.form,
             })?;
-        if let fields::CheckedValue::IdentityReference(target) = value {
-            reference(EntityType::Identity, target);
+        if let fields::CheckedValue::Identity(id) = value {
+            proof.identity(field, id);
         }
         Ok(())
     }

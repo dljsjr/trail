@@ -20,4 +20,5 @@ trail-jcs = { path = "../trail-jcs" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
+trail-schema = { path = "../trail-schema" }
 trail-views = { path = "../trail-views" }

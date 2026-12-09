@@ -5,11 +5,10 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_legacy::{LegacyKey, Participant, Project, Snapshot, SourcePath, Task};
-use trail_log::Log;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, ImportPath, ImportProvenance, Timestamp};
 use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
-use trail_schema::{Schema, UNASSIGNED, fields};
+use trail_schema::{History, Schema, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
 use trail_views::State;
 
@@ -141,7 +140,7 @@ impl<C: IdentityConfig> Session<C> {
                 import_origin(source.commit(), &project.path, author.id),
                 time,
             )?;
-            projects.push((id.entity(), families));
+            projects.push((id.log().entity(), families));
         }
         stage_tasks(
             staging,
@@ -199,7 +198,7 @@ type TaskTargets<'source> = BTreeMap<&'source LegacyKey, EntityId>;
 
 struct StagedTask<'source> {
     source: &'source Task,
-    log: Log,
+    log: History,
     time: Timestamp,
 }
 
@@ -224,7 +223,7 @@ fn stage_tasks<'source>(
             import_origin(commit, &task.path, author),
             time,
         )?;
-        let id = log.entity();
+        let id = log.log().entity();
         targets.insert(&task.key, id);
         staged.push(StagedTask {
             source: task,
@@ -370,7 +369,7 @@ fn prepare_people<'source>(
                 NewOrigin::Command(author),
                 time,
             )?;
-            Ok(*entry.insert(id.entity()))
+            Ok(*entry.insert(id.log().entity()))
         }
     };
     let projects = source
@@ -470,7 +469,7 @@ fn stage_create(
     create: Create,
     origin: NewOrigin,
     time: Timestamp,
-) -> Result<Log, Error> {
+) -> Result<History, Error> {
     Change::Create(create, Vec::new()).stage(staging, schema, ty, origin, time)
 }
 

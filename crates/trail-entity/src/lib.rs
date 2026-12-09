@@ -11,7 +11,7 @@ use trail_jcs::Value;
 use trail_log::Log;
 use trail_op::{EntityType, OrderedRecords};
 use trail_payload::FieldName;
-use trail_schema::{CheckedLog, Schema};
+use trail_schema::{CheckedLog, History, Schema};
 
 use values::Values;
 
@@ -22,7 +22,7 @@ pub use task::{Placement, Task};
 
 /// An entity's log and what it currently holds.
 #[derive(Debug)]
-pub struct Read<T, L = Log> {
+pub struct Read<T, L = History> {
     pub log: L,
     pub entity: T,
 }

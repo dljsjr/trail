@@ -6,9 +6,10 @@ use trail_entity::{Placement, Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Entry;
-use trail_op::{EntityType, ImportProvenance, Source, Timestamp};
+use trail_op::{ImportProvenance, Source, Timestamp};
 use trail_payload::{Assignment, ConflictPart, Create, FieldName, Payload, RelationType};
-use trail_views::{Error, FieldValue, Label, State, field_value};
+use trail_schema::History;
+use trail_views::{Error, FieldValue, Label, State};
 
 /// One operation of a task's log.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,9 +74,11 @@ pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
         tasks: state.task_keys()?,
         identities: state.identity_labels(),
         placement: &task.entity.placement,
+        history: &task.log,
         state,
     };
     task.log
+        .log()
         .entries()
         .iter()
         .map(|entry| reader.change(entry))
@@ -86,6 +89,7 @@ pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
 struct Reader<'a> {
     state: &'a State,
     placement: &'a Placement,
+    history: &'a History,
     tasks: BTreeMap<EntityId, String>,
     identities: BTreeMap<EntityId, String>,
 }
@@ -107,13 +111,18 @@ impl Reader<'_> {
                 time: operation.ts,
                 provenance: operation.origin().provenance().cloned(),
             },
-            detail: self.detail(record.entity(), entry.payload())?,
+            detail: self.detail(record.id(), record.entity(), entry.payload())?,
         })
     }
 
-    fn detail(&self, entity: EntityId, payload: &Payload) -> Result<Detail, Error> {
+    fn detail(
+        &self,
+        operation: OpId,
+        entity: EntityId,
+        payload: &Payload,
+    ) -> Result<Detail, Error> {
         Ok(match payload {
-            Payload::Create(create) => Detail::Created(self.initial(entity, create)?),
+            Payload::Create(create) => Detail::Created(self.initial(operation, create)?),
             Payload::Conflict(conflict) => Detail::Conflict(ConflictTarget {
                 task: Label::of(entity, &self.tasks),
                 part: conflict.part.clone(),
@@ -121,30 +130,29 @@ impl Reader<'_> {
             _ => Detail::Sets(
                 payload
                     .assignment()
-                    .map(|assignment| self.set(entity, assignment))
-                    .transpose()?
+                    .map(|assignment| self.set(operation, assignment))
                     .into_iter()
                     .collect(),
             ),
         })
     }
 
-    fn initial(&self, entity: EntityId, create: &Create) -> Result<Vec<Set>, Error> {
+    fn initial(&self, operation: OpId, create: &Create) -> Result<Vec<Set>, Error> {
         let placement = self.placement()?;
         let fields = create
             .fields
             .iter()
-            .map(|(name, value)| self.field(entity, name.clone(), value.clone()));
+            .map(|(name, value)| self.field(operation, name.clone(), value.clone()));
         let body = (!create.body.is_empty()).then(|| Set::Body(create.body.clone()));
-        std::iter::once(Ok(placement))
+        Ok(std::iter::once(placement)
             .chain(fields)
-            .chain(body.map(Ok))
-            .collect()
+            .chain(body)
+            .collect())
     }
 
-    fn set(&self, entity: EntityId, assignment: Assignment) -> Result<Set, Error> {
-        Ok(match assignment {
-            Assignment::Field { field, value } => self.field(entity, field, value)?,
+    fn set(&self, operation: OpId, assignment: Assignment) -> Set {
+        match assignment {
+            Assignment::Field { field, value } => self.field(operation, field, value),
             Assignment::UnsetField(field) => Set::UnsetField(field),
             Assignment::Body(body) => Set::Body(body),
             Assignment::Relation { relation, present } => Set::Relation {
@@ -152,7 +160,7 @@ impl Reader<'_> {
                 relation: relation.relation,
                 present,
             },
-        })
+        }
     }
 
     fn placement(&self) -> Result<Set, Error> {
@@ -164,8 +172,11 @@ impl Reader<'_> {
         })
     }
 
-    fn field(&self, entity: EntityId, name: FieldName, value: Value) -> Result<Set, Error> {
-        let value = field_value(entity, EntityType::Task, &name, value, &self.identities)?;
-        Ok(Set::Field { name, value })
+    fn field(&self, operation: OpId, name: FieldName, value: Value) -> Set {
+        let value = match self.history.identity_value(operation, &name) {
+            Some(id) => FieldValue::Identity(Label::of(id, &self.identities)),
+            None => FieldValue::Value(value),
+        };
+        Set::Field { name, value }
     }
 }

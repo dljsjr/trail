@@ -2110,6 +2110,7 @@ dependencies = [
  "trail-log",
  "trail-op",
  "trail-payload",
+ "trail-schema",
  "trail-views",
 ]
 
