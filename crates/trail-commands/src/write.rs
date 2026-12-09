@@ -124,7 +124,9 @@ pub(crate) struct Author {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("Couldn't save the Git setting `trail.identity`.")]
+#[error(
+    "Couldn't save the Git setting `trail.identity`, so the next change can create another identity."
+)]
 struct IdentitySaveWarning(#[source] BoxError);
 
 impl Author {

@@ -119,12 +119,11 @@ fn a_failed_gc_confirmation_and_identity_save_report_both_failures() {
         run.stderr,
         format!(
             concat!(
-                "Warning: Couldn't save the Git setting `trail.identity`.\n",
+                "Warning: Couldn't save the Git setting `trail.identity`, so the next change can create another identity.\n",
                 "Caused by:\n",
                 "1: Couldn't write the Git config file: {config}\n",
                 "2: The lock for resource \"{config}\" could not be obtained immediately after 1 attempt(s). The lockfile at \"{lock}\" might need manual deletion.\n",
                 "3: File exists (os error 17) at path \"{lock}\"\n",
-                "4: File exists (os error 17) at path \"{lock}\"\n",
                 "Error: Couldn't read the `git gc` process file: {gc}\n",
                 "Caused by: Is a directory (os error 21)\n"
             ),

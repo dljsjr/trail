@@ -4,7 +4,10 @@ mod configured_remote;
 
 pub use configured_remote::ConfiguredRemote;
 
-use std::path::{Path, PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use trail_fsync::{Durability, Syncer};
 use trail_id::{EntityId, ParseIdError};
@@ -240,6 +243,23 @@ pub fn set_identity(
     })
 }
 
+#[derive(Debug)]
+struct ConfigLockError(gix::Error);
+
+impl fmt::Display for ConfigLockError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ConfigLockError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        // The lock's classification frame repeats the IO error's text.
+        // The diagnostic iterator skips that frame.
+        self.0.iter_errors().nth(1)
+    }
+}
+
 fn update_identity(
     dir: &Path,
     identity: &str,
@@ -251,7 +271,8 @@ fn update_identity(
         gix::lock::acquire::Fail::Immediately,
         None,
         Default::default(),
-    )?;
+    )
+    .map_err(ConfigLockError)?;
     let mut config =
         gix::config::File::from_path_no_includes(path.clone(), gix::config::Source::Local)?;
     config.set_raw_value("trail.identity", identity)?;
