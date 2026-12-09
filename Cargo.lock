@@ -2211,6 +2211,7 @@ dependencies = [
  "trail-keys",
  "trail-object-id",
  "trail-one-line",
+ "trail-op",
  "trail-repository",
  "trail-schema",
  "trail-task",

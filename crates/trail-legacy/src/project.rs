@@ -1,15 +1,16 @@
 use jiff::Timestamp;
 use trail_keys::ProjectKey;
 use trail_one_line::OneLine;
+use trail_op::ImportPath;
 use trail_schema::{ProjectStatus, Schema};
 use trail_task::Body;
 
-use crate::{DataError, SourcePath, task::sections};
+use crate::{DataError, task::sections};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Project {
     pub key: ProjectKey,
-    pub path: SourcePath,
+    pub path: ImportPath,
     pub metadata: Option<ProjectMetadata>,
 }
 

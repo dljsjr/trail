@@ -23,6 +23,7 @@ trail-backend-gix = { path = "../trail-backend-gix" }
 trail-keys = { path = "../trail-keys" }
 trail-object-id = { path = "../trail-object-id" }
 trail-one-line = { path = "../trail-one-line" }
+trail-op = { path = "../trail-op" }
 trail-repository = { path = "../trail-repository" }
 trail-schema = { path = "../trail-schema" }
 trail-task = { path = "../trail-task" }

@@ -7,7 +7,7 @@ use trail_jcs::Value;
 use trail_legacy::{Project, Snapshot, SourcePath, Task};
 use trail_log::Log;
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, ImportProvenance, Timestamp};
+use trail_op::{EntityType, ImportPath, ImportProvenance, Timestamp};
 use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
 use trail_schema::{Schema, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
@@ -35,18 +35,18 @@ pub enum ImportError {
     MissingMoveTarget {
         origin: String,
         target: String,
-        path: SourcePath,
+        path: ImportPath,
     },
     #[error("Legacy move `{origin}` reaches a cycle at `{at}`: {path}")]
     MoveCycle {
         origin: String,
         at: String,
-        path: SourcePath,
+        path: ImportPath,
     },
     #[error("The creation time is outside the range Trail supports: {0}")]
-    Timestamp(SourcePath),
+    Timestamp(ImportPath),
     #[error("Couldn't map the project, parent, or identities of this legacy task: {0}")]
-    Mapping(SourcePath),
+    Mapping(ImportPath),
     #[error("Legacy task `{task}` names missing task `{peer}` in `{relation}`")]
     MissingPeer {
         task: String,
@@ -135,7 +135,7 @@ impl<C: IdentityConfig> Session<C> {
                 schema,
                 EntityType::Project,
                 create,
-                import_origin(source.commit(), &project.path, author.id)?,
+                import_origin(source.commit(), &project.path, author.id),
                 time,
             )?;
             projects.insert(project.key.as_str(), id.entity());
@@ -211,7 +211,7 @@ fn stage_tasks(
                 schema,
                 EntityType::Task,
                 task_payload(task, project, parent, reporter, assignee, aliases),
-                import_origin(source.commit(), &task.path, author)?,
+                import_origin(source.commit(), &task.path, author),
                 time,
             )?;
             tasks.insert(task.key.as_str(), (log, time));
@@ -400,18 +400,14 @@ fn stage_create(
     Change::Create(create, Vec::new()).stage(staging, schema, ty, origin, time)
 }
 
-fn import_origin(
-    commit: ObjectId,
-    path: &SourcePath,
-    author: EntityId,
-) -> Result<NewOrigin, Error> {
-    Ok(NewOrigin::Import {
+fn import_origin(commit: ObjectId, path: &ImportPath, author: EntityId) -> NewOrigin {
+    NewOrigin::Import {
         author,
-        provenance: ImportProvenance::new(commit, path.as_str())?,
-    })
+        provenance: ImportProvenance::from_path(commit, path.clone()),
+    }
 }
 
-fn stored_time(millis: i64, path: &SourcePath) -> Result<Timestamp, Error> {
+fn stored_time(millis: i64, path: &ImportPath) -> Result<Timestamp, Error> {
     u64::try_from(millis)
         .ok()
         .and_then(|value| value.try_into().ok())

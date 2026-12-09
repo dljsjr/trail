@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use trail_backend_gix::{BLOB_MODE, Git, TREE_MODE};
 use trail_keys::ProjectKey;
 use trail_object_id::ObjectId;
+use trail_op::ImportPath;
 use trail_schema::Schema;
 
 use crate::{DataError, Error, LegacyKey, Project, SourcePath, Task, project, task};
@@ -11,7 +12,7 @@ use crate::{DataError, Error, LegacyKey, Project, SourcePath, Task, project, tas
 pub struct MovedKey {
     pub old: LegacyKey,
     pub target: LegacyKey,
-    pub path: SourcePath,
+    pub path: ImportPath,
 }
 
 #[derive(Default)]
@@ -28,15 +29,18 @@ pub(crate) fn scan(git: &Git, tree: ObjectId, root: &SourcePath) -> Result<Catal
         schema: Schema::format_1(),
     };
     for directory in git.tree(tree)? {
-        let name = child_name(root, &directory.name)?;
-        let path = root.join(name);
+        let child = child_name(&directory.name).ok_or_else(|| Error::Layout(root.clone()))?;
+        let name = child.as_str();
+        let path = root.join(&child);
         if root_artifact(name, directory.mode) {
             continue;
         }
         if directory.mode != TREE_MODE || !task::project_spelling(name) {
-            return Err(Error::Layout(path));
+            return Err(Error::Layout(SourcePath::item(path)));
         }
-        let key = name.parse().map_err(|_| Error::Layout(path.clone()))?;
+        let key = name
+            .parse()
+            .map_err(|_| Error::Layout(SourcePath::item(path.clone())))?;
         let mut project = Project {
             key,
             path: path.clone(),
@@ -59,14 +63,16 @@ impl Scanner<'_> {
     fn folder(
         &mut self,
         tree: ObjectId,
-        directory: &SourcePath,
+        directory: &ImportPath,
         project: &mut Project,
         parent: Option<&LegacyKey>,
         archived: bool,
     ) -> Result<(), Error> {
         for entry in self.git.tree(tree)? {
-            let name = child_name(directory, &entry.name)?;
-            let file = directory.join(name);
+            let child = child_name(&entry.name)
+                .ok_or_else(|| Error::Layout(SourcePath::item(directory.clone())))?;
+            let name = child.as_str();
+            let file = directory.join(&child);
             match (entry.mode, name) {
                 (TREE_MODE, "archive") if parent.is_none() && !archived => {
                     self.folder(entry.id, &file, project, None, true)?;
@@ -116,10 +122,10 @@ impl Scanner<'_> {
                         .map_err(|source| Error::Data { path: file, source })?;
                         self.catalog.tasks.push(task);
                     } else {
-                        return Err(Error::Layout(file));
+                        return Err(Error::Layout(SourcePath::item(file)));
                     }
                 }
-                _ => return Err(Error::Layout(file)),
+                _ => return Err(Error::Layout(SourcePath::item(file))),
             }
         }
         Ok(())
@@ -172,27 +178,22 @@ fn check_keys(catalog: &Catalog) -> Result<(), Error> {
     Ok(())
 }
 
-fn child_name<'a>(parent: &SourcePath, bytes: &'a [u8]) -> Result<&'a str, Error> {
+fn child_name(bytes: &[u8]) -> Option<ImportPath> {
     std::str::from_utf8(bytes)
         .ok()
-        .filter(|name| {
-            !matches!(*name, "" | "." | "..")
-                && !name.contains('/')
-                && !name.chars().any(char::is_control)
-        })
-        .ok_or_else(|| Error::Layout(parent.clone()))
+        .and_then(|name| ImportPath::component(name).ok())
 }
 
 fn project_task_key(
     name: &str,
     project: &ProjectKey,
-    path: &SourcePath,
+    path: &ImportPath,
 ) -> Result<LegacyKey, Error> {
     if !name
         .strip_prefix(project.as_str())
         .is_some_and(|tail| tail.starts_with('-'))
     {
-        return Err(Error::Layout(path.clone()));
+        return Err(Error::Layout(SourcePath::item(path.clone())));
     }
     LegacyKey::parse(name).map_err(|source| Error::Data {
         path: path.clone(),

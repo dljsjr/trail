@@ -7,15 +7,17 @@ mod error;
 mod operation;
 mod ordered;
 mod parse;
+mod provenance;
 mod record;
 mod timestamp;
 
 pub use canonical_object::CanonicalObject;
 pub use error::{Error, NewerData};
 pub use operation::{
-    Author, EntityType, ImportProvenance, OpKind, Operation, OperationData, Origin, Source, Subject,
+    Author, EntityType, OpKind, Operation, OperationData, Origin, Source, Subject,
 };
 pub use ordered::{OrderedRecords, RecordOrderError};
+pub use provenance::{ImportPath, ImportProvenance};
 pub use record::Record;
 pub use timestamp::{InvalidTimestamp, Timestamp};
 pub use trail_jcs::{InvalidSpecInt, SpecInt};

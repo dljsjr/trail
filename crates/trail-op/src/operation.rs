@@ -3,9 +3,8 @@ use std::collections::BTreeSet;
 use trail_id::{EntityId, OpId};
 use trail_jcs::SpecInt;
 use trail_nonce::Nonce;
-use trail_object_id::ObjectId;
 
-use crate::{CanonicalObject, Error, Timestamp};
+use crate::{CanonicalObject, Error, ImportProvenance, Timestamp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntityType {
@@ -123,38 +122,6 @@ impl Source {
             Source::Merge => "merge",
             Source::Import => "import",
         }
-    }
-}
-
-/// The Git snapshot and path that supplied a task or project.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImportProvenance {
-    commit: ObjectId,
-    path: String,
-}
-
-impl ImportProvenance {
-    pub fn new(commit: ObjectId, path: &str) -> Result<Self, Error> {
-        if path.split('/').any(|part| matches!(part, "" | "." | ".."))
-            || path.chars().any(char::is_control)
-        {
-            return Err(Error::WrongForm {
-                member: "provenance.path",
-                expected: "a path relative to the source commit's root, without control characters",
-            });
-        }
-        Ok(Self {
-            commit,
-            path: path.to_owned(),
-        })
-    }
-
-    pub fn commit(&self) -> ObjectId {
-        self.commit
-    }
-
-    pub fn path(&self) -> &str {
-        &self.path
     }
 }
 

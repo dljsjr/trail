@@ -75,6 +75,23 @@ fn an_unsafe_path_or_a_symlink_in_the_selected_tree_is_refused() {
 }
 
 #[test]
+fn a_git_child_with_a_control_character_has_no_source_path() {
+    let fixture = Fixture::new();
+    let repository = fixture.git_repo("legacy");
+    fs::create_dir(repository.join("APP")).unwrap();
+    fs::write(
+        repository.join("APP/APP-1\u{0085}.md"),
+        include_str!("task.md"),
+    )
+    .unwrap();
+    let commit = commit(&fixture, &repository, "task with an unsafe file name");
+
+    assert!(
+        matches!(read(&repository, commit, Path::new(".")), Err(Error::Layout(path)) if path.as_str() == "APP")
+    );
+}
+
+#[test]
 fn duplicate_keys_are_refused_across_the_archive_or_moved_records() {
     for (path, text) in [
         ("APP/archive/APP-1.md", include_str!("task.md")),

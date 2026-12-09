@@ -2,10 +2,9 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use trail_keys::ProjectKey;
 use trail_one_line::Title;
+use trail_op::ImportPath;
 use trail_schema::{Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus};
 use trail_task::Body;
-
-use crate::SourcePath;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LegacyKey(String);
@@ -35,7 +34,7 @@ pub(crate) fn project_spelling(text: &str) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Task {
-    pub path: SourcePath,
+    pub path: ImportPath,
     pub key: LegacyKey,
     pub project: ProjectKey,
     pub parent: Option<LegacyKey>,
@@ -160,7 +159,7 @@ pub(crate) fn sections(text: &str) -> Result<(&str, &str), DataError> {
 pub(crate) fn parse(
     schema: &Schema,
     bytes: &[u8],
-    path: SourcePath,
+    path: ImportPath,
     key: LegacyKey,
     project: ProjectKey,
     parent: Option<LegacyKey>,
@@ -365,7 +364,7 @@ mod tests {
         parse(
             &Schema::format_1(),
             text.as_bytes(),
-            SourcePath("APP/APP-1.md".into()),
+            "APP/APP-1.md".parse().unwrap(),
             LegacyKey::parse("APP-1").unwrap(),
             "APP".parse().unwrap(),
             None,

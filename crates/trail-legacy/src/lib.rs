@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use trail_backend_gix::{Git, TREE_MODE};
 use trail_object_id::ObjectId;
+use trail_op::ImportPath;
 
 mod failsafe;
 mod layout;
@@ -52,11 +53,11 @@ impl Snapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourcePath(String);
+pub struct SourcePath(Option<ImportPath>);
 
 impl SourcePath {
     pub fn as_str(&self) -> &str {
-        &self.0
+        self.0.as_ref().map_or(".", ImportPath::as_str)
     }
 }
 
@@ -86,12 +87,12 @@ pub enum Error {
     Layout(SourcePath),
     #[error("Two legacy task files use the same key: {first} and {second}")]
     Duplicate {
-        first: SourcePath,
-        second: SourcePath,
+        first: ImportPath,
+        second: ImportPath,
     },
     #[error("Couldn't read legacy task data: {path}")]
     Data {
-        path: SourcePath,
+        path: ImportPath,
         #[source]
         source: DataError,
     },
@@ -116,25 +117,23 @@ pub fn read(source: &Path, commit: ObjectId, path: &Path) -> Result<Snapshot, Er
 }
 
 impl SourcePath {
-    fn join(&self, name: &str) -> Self {
-        if self.as_str() == "." {
-            Self(name.to_owned())
-        } else {
-            Self(format!("{self}/{name}"))
-        }
+    fn item(path: ImportPath) -> Self {
+        Self(Some(path))
+    }
+
+    fn join(&self, name: &ImportPath) -> ImportPath {
+        self.0
+            .as_ref()
+            .map_or_else(|| name.clone(), |root| root.join(name))
     }
 
     fn new(path: &Path) -> Result<Self, Error> {
-        let text = path
-            .to_str()
-            .filter(|text| {
-                *text == "."
-                    || text.split('/').all(|part| {
-                        !matches!(part, "" | "." | "..") && !part.chars().any(char::is_control)
-                    })
-            })
-            .ok_or_else(|| Error::InvalidPath(path.to_owned()))?;
-        Ok(Self(text.to_owned()))
+        match path.to_str() {
+            Some(".") => Some(Self(None)),
+            Some(text) => text.parse().ok().map(Self::item),
+            None => None,
+        }
+        .ok_or_else(|| Error::InvalidPath(path.to_owned()))
     }
 }
 
