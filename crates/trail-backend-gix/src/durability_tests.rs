@@ -327,11 +327,20 @@ fn a_failed_object_sync_does_not_move_the_ref() {
     let commit_file = path.join(".git/objects").join(&hex[..2]).join(&hex[2..]);
     fs::remove_file(&commit_file).unwrap();
 
-    let result = backend.compare_and_swap(&guard, None, id);
+    let error = backend.compare_and_swap(&guard, None, id).unwrap_err();
 
-    assert!(
-        matches!(result, Err(Error::Durability(trail_fsync::Error::Sync { path, .. })) if path == commit_file)
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "Couldn't flush a Git object that `git gc` may have removed: {}",
+            commit_file.display()
+        )
     );
+    assert!(matches!(
+        error,
+        Error::MissingDuringFlush { path, source }
+            if path == commit_file && source.kind() == io::ErrorKind::NotFound
+    ));
     assert_eq!(backend.tip().unwrap(), None);
     assert!(
         observed

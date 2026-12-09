@@ -152,9 +152,10 @@ fn write_log(backend: &Git, guard: &Guard, entries: &[trail_prolly::Entry]) -> O
         .iter()
         .map(|entry| {
             let (mode, id) = match entry {
-                trail_prolly::Entry::Chunk { bytes, .. } => {
-                    (BLOB_MODE, backend.write_blob(guard, bytes).unwrap())
-                }
+                trail_prolly::Entry::Chunk { bytes, .. } => (
+                    BLOB_MODE,
+                    backend.write_blob(guard, bytes.as_slice()).unwrap(),
+                ),
                 trail_prolly::Entry::Index { entries, .. } => {
                     (TREE_MODE, write_log(backend, guard, entries))
                 }

@@ -76,7 +76,7 @@ pub(crate) fn create(
         store: Nonce::generate()?,
     };
     let guard = &lock.guard;
-    let id = backend.write_blob(guard, &config.encode())?;
+    let id = backend.write_blob(guard, config.encode())?;
     let tree = backend.write_tree(
         guard,
         vec![Entry {

@@ -140,9 +140,8 @@ fn wait(path: &Path, limit: Duration, waiting: &dyn Fn(&dyn Display)) -> Result<
 /// The running gc that holds `path`, if one does. Like Git, it takes a file
 /// that is too old, that it can't parse, or whose process is gone for stale.
 fn holder(path: &Path) -> Result<Option<Gc>, Error> {
-    match read(path) {
-        Ok((age, _)) if age > STALE_AFTER => Ok(None),
-        Ok((_, text)) => Ok(Gc::parse(&text).filter(Gc::is_running)),
+    match read_holder(path) {
+        Ok(gc) => Ok(gc),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(source) => Err(Error::GcPid {
             path: path.to_owned(),
@@ -153,13 +152,16 @@ fn holder(path: &Path) -> Result<Option<Gc>, Error> {
 
 /// The age and the text of one `gc.pid`: Git replaces the file, so both come
 /// from the same open file.
-fn read(path: &Path) -> io::Result<(Duration, String)> {
+fn read_holder(path: &Path) -> io::Result<Option<Gc>> {
     let mut file = File::open(path)?;
     // A time in the future has no age.
     let age = file.metadata()?.modified()?.elapsed().unwrap_or_default();
+    if age > STALE_AFTER {
+        return Ok(None);
+    }
     let mut text = String::new();
     file.read_to_string(&mut text)?;
-    Ok((age, text))
+    Ok(Gc::parse(&text).filter(Gc::is_running))
 }
 
 fn this_host() -> String {
@@ -208,6 +210,15 @@ mod tests {
         age(&file, Duration::from_hours(12) + Duration::from_secs(60));
 
         proceeds_without_waiting(&file);
+    }
+
+    #[test]
+    fn a_stale_gc_pid_is_ignored_even_when_its_bytes_are_not_text() {
+        let file = gc_pid("");
+        fs::write(&file.path, [0xff]).unwrap();
+        age(&file, STALE_AFTER + Duration::from_mins(1));
+
+        assert!(holder(&file.path).unwrap().is_none());
     }
 
     fn age(file: &GcPid, by: Duration) {

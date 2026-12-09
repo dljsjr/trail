@@ -65,6 +65,12 @@ pub enum Error {
     Lock(#[from] trail_lock::Error),
     #[error(transparent)]
     Durability(#[from] trail_fsync::Error),
+    #[error("Couldn't flush a Git object that `git gc` may have removed: {path}")]
+    MissingDuringFlush {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("Couldn't read the Git refs under `refs/trail-remotes/`")]
     TrackingRefs(#[source] gix::Error),
     #[error("Couldn't read Git ref `{}`", .name.escape_debug())]
@@ -122,6 +128,7 @@ impl Recover for Error {
             | Self::LockDirectory { .. }
             | Self::Lock(_)
             | Self::Durability(_)
+            | Self::MissingDuringFlush { .. }
             | Self::TrackingRefs(_)
             | Self::ReadRef { .. }
             | Self::SymbolicRef(_)
@@ -182,20 +189,20 @@ impl Git {
         syncer
     }
 
-    fn write(&self, guard: &Guard, kind: Kind, bytes: &[u8]) -> Result<ObjectId, Error> {
+    fn write(&self, guard: &Guard, kind: Kind, bytes: Vec<u8>) -> Result<ObjectId, Error> {
         let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha1);
         hasher.update(&gix::objs::encode::loose_header(kind, bytes.len() as u64));
-        hasher.update(bytes);
+        hasher.update(&bytes);
         let id = hasher
             .try_finalize()
             .map_err(|source| write_error(kind, source))?;
         let id = object_id(id).map_err(|source| write_error(kind, source))?;
-        self.write_known(kind, bytes, id)?;
+        self.write_known(kind, &bytes, id)?;
         guard.written.borrow_mut().insert(
             id,
             Written {
                 kind,
-                bytes: bytes.to_vec(),
+                bytes,
                 synced: false,
             },
         );
@@ -216,26 +223,38 @@ impl Git {
         value
             .write_to(&mut bytes)
             .map_err(|source| write_error(kind, source))?;
-        self.write(guard, kind, &bytes)
+        self.write(guard, kind, bytes)
     }
 
     fn sync_objects(&self, guard: &Guard, syncer: &Syncer<'_>) -> Result<(), Error> {
-        let mut written = guard.written.borrow_mut();
-        let unsynced: Vec<_> = written
-            .iter_mut()
-            .filter(|(_, object)| !object.synced)
-            .collect();
-        if unsynced.is_empty() {
+        if syncer.durability() == Durability::Off {
             return Ok(());
         }
         let objects = self.repo.objects.store_ref().path();
         let mut directories = BTreeSet::new();
-        for (id, object) in unsynced {
+        for (id, object) in guard
+            .written
+            .borrow_mut()
+            .iter_mut()
+            .filter(|(_, object)| !object.synced)
+        {
             let hex = id.to_string();
             let directory = objects.join(&hex[..2]);
-            syncer.write_out_file(&directory.join(&hex[2..]))?;
+            syncer
+                .write_out_file(&directory.join(&hex[2..]))
+                .map_err(|error| match error {
+                    trail_fsync::Error::Sync { path, source }
+                        if source.kind() == io::ErrorKind::NotFound =>
+                    {
+                        Error::MissingDuringFlush { path, source }
+                    }
+                    error => error.into(),
+                })?;
             object.synced = true;
             directories.insert(directory);
+        }
+        if directories.is_empty() {
+            return Ok(());
         }
         for directory in directories {
             syncer.write_out_directory(&directory)?;
@@ -329,8 +348,8 @@ impl Git {
         Ok(std::mem::take(&mut blob.data))
     }
 
-    pub fn write_blob(&self, guard: &Guard, bytes: &[u8]) -> Result<ObjectId, Error> {
-        self.write(guard, Kind::Blob, bytes)
+    pub fn write_blob(&self, guard: &Guard, bytes: impl Into<Vec<u8>>) -> Result<ObjectId, Error> {
+        self.write(guard, Kind::Blob, bytes.into())
     }
 
     pub fn write_tree(&self, guard: &Guard, entries: Vec<Entry>) -> Result<ObjectId, Error> {

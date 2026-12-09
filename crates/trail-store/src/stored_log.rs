@@ -261,7 +261,7 @@ mod tests {
         let [part @ Entry::Chunk { name, bytes }] = log.entries() else {
             panic!("a short log is one part");
         };
-        let blob = backend.write_blob(&guard, bytes).unwrap();
+        let blob = backend.write_blob(&guard, bytes.as_slice()).unwrap();
         let tree = backend
             .write_tree(
                 &guard,

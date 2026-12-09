@@ -100,6 +100,10 @@ impl<'a> Syncer<'a> {
         }
     }
 
+    pub fn durability(&self) -> Durability {
+        self.durability
+    }
+
     pub fn with_observer(mut self, observer: &'a dyn Fn(Event<'_>)) -> Self {
         self.observer = Some(observer);
         self

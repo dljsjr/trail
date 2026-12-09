@@ -1,4 +1,4 @@
-use std::{fs, io, thread, time::Duration};
+use std::{ffi::OsStr, fs, io, os::unix::ffi::OsStrExt, thread, time::Duration};
 
 use crate::Swap;
 use gix::{
@@ -9,7 +9,7 @@ use gix::{
         transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
-use trail_fsync::Syncer;
+use trail_fsync::{Durability, Syncer};
 use trail_layout::{DATA_REF, STORE_REF_PREFIX};
 use trail_object_id::ObjectId;
 
@@ -27,9 +27,7 @@ pub(crate) fn tip(repo: &gix::Repository, name: &str) -> Result<Option<ObjectId>
 }
 
 fn tip_of(repo: &gix::Repository, name: &FullNameRef) -> Result<Option<ObjectId>, Error> {
-    let relative =
-        gix::path::from_byte_slice(name.as_bstr()).map_err(|source| read_error(name, source))?;
-    let path = repo.common_dir().join(relative);
+    let path = repo.common_dir().join(OsStr::from_bytes(name.as_bstr()));
     match fs::read(path) {
         Ok(bytes) => {
             let reference =
@@ -95,15 +93,17 @@ pub(crate) fn swap(
     loop {
         attempt += 1;
         let mut new_parents = Vec::new();
-        for (dir, parent) in directory.ancestors().zip(directory.ancestors().skip(1)) {
-            if dir == common
-                || dir
-                    .try_exists()
-                    .map_err(|source| read_error(full_name, source))?
-            {
-                break;
+        if syncer.durability() == Durability::On {
+            for (dir, parent) in directory.ancestors().zip(directory.ancestors().skip(1)) {
+                if dir == common
+                    || dir
+                        .try_exists()
+                        .map_err(|source| read_error(full_name, source))?
+                {
+                    break;
+                }
+                new_parents.push(parent);
             }
-            new_parents.push(parent);
         }
         match repo
             .refs

@@ -101,7 +101,7 @@ impl TreeEdits {
         }
         for (name, edit) in self.children {
             let (mode, id) = match edit {
-                Edit::Blob(bytes) => (BLOB_MODE, backend.write_blob(guard, &bytes)?),
+                Edit::Blob(bytes) => (BLOB_MODE, backend.write_blob(guard, bytes)?),
                 Edit::BlobRef(id) => (BLOB_MODE, id),
                 Edit::Tree(subtree) => (
                     TREE_MODE,

@@ -17,7 +17,7 @@ fn stored(backend: Git, path: &[&str], mode: u16, chunk: Option<&Record>) -> Sto
         let entries = chunk.map(|record| {
             let mut bytes = record.as_bytes().to_vec();
             bytes.push(b'\n');
-            let id = backend.write_blob(&lock, &bytes).unwrap();
+            let id = backend.write_blob(&lock, bytes).unwrap();
             let name = ChunkName::new(record.lamport(), record.id())
                 .as_str()
                 .as_bytes()
