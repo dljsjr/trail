@@ -14,4 +14,4 @@ pub use block::BlockValues;
 pub use error::{Error, ValueError};
 pub use model::{Body, FieldLine, ParsedFile, Placement, ProjectReference};
 pub use parse::parse_task;
-pub use write::{ConflictBlock, Markdown, TaskFile};
+pub use write::{Markdown, SpelledId, TaskFile, WrittenValue};

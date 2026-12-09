@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
+
 use trail_jcs::Value;
-use trail_payload::FieldName;
 use trail_schema::fields;
-use trail_task_md::{ConflictBlock, Markdown, TaskFile};
+use trail_task_md::{BlockValues, FieldLine, Markdown, SpelledId, TaskFile, WrittenValue};
 
 use crate::{ConflictView, FieldValue, Label, TaskView};
 
@@ -14,7 +15,7 @@ pub fn render_task(task: &TaskView) -> Result<Markdown, trail_task_md::Error> {
 }
 
 fn task_file(task: &TaskView) -> TaskFile {
-    let fields = [
+    let mut fields: BTreeMap<_, _> = [
         (fields::TITLE, Some(text(task.title.as_str()))),
         (fields::STATUS, Some(text(task.status.as_str()))),
         (fields::PRIORITY, Some(text(task.priority.as_str()))),
@@ -22,29 +23,60 @@ fn task_file(task: &TaskView) -> TaskFile {
             fields::RESOLUTION,
             task.resolution.as_ref().map(|word| text(word.as_str())),
         ),
-        (fields::ASSIGNEE, Some(Value::String(task.assignee.full()))),
-        (fields::REPORTER, Some(Value::String(task.reporter.full()))),
+        (fields::ASSIGNEE, Some(identity(&task.assignee))),
+        (fields::REPORTER, Some(identity(&task.reporter))),
         (
             fields::LEGACY_KEYS,
-            task.legacy_keys
-                .clone()
-                .map(|keys| Value::Array(keys.into_iter().map(Value::String).collect())),
+            task.legacy_keys.as_ref().map(|keys| {
+                WrittenValue::Json(Value::Array(
+                    keys.iter().cloned().map(Value::String).collect(),
+                ))
+            }),
         ),
-    ];
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name, FieldLine::Plain(value?))))
+    .collect();
+    let mut body_block = None;
+    for conflict in &task.conflicts {
+        match conflict {
+            ConflictView::Field { name, values } => {
+                let show = |value: &Option<FieldValue>| {
+                    value.as_ref().map(|value| match value {
+                        FieldValue::Value(value) => WrittenValue::Json(value.clone()),
+                        FieldValue::Identity(label) => identity(label),
+                    })
+                };
+                fields.insert(
+                    name.clone(),
+                    FieldLine::Block(BlockValues {
+                        base: show(&values.base),
+                        sides: values.sides.map_ref(show),
+                    }),
+                );
+            }
+            ConflictView::Body(values) => {
+                body_block = Some(BlockValues {
+                    base: values.base.clone(),
+                    sides: values.sides.clone(),
+                });
+            }
+        }
+    }
     TaskFile {
         project: task.project.full(),
-        kind: task.kind.as_str().to_owned(),
-        parent: task.parent.as_ref().map(|parent| parent.full()),
-        fields: present(fields),
+        kind: task.kind.clone(),
+        parent: task.parent.as_ref().map(Label::full),
+        fields,
         created_at: task.created_at,
         updated_at: task.updated_at,
         relations: task
             .relations
             .iter()
-            .map(|(relation, peers)| (relation.clone(), peers.iter().map(Label::full).collect()))
+            .map(|(relation, peers)| (relation.clone(), peers.iter().map(spelled).collect()))
             .collect(),
         body: task.body.clone(),
-        conflicts: task.conflicts.iter().map(conflict_block).collect(),
+        body_block,
         rule_notes: task
             .rule_conflicts
             .iter()
@@ -53,36 +85,17 @@ fn task_file(task: &TaskView) -> TaskFile {
     }
 }
 
-fn text(value: &str) -> Value {
-    Value::String(value.to_owned())
+fn text(value: &str) -> WrittenValue {
+    WrittenValue::Json(Value::String(value.to_owned()))
 }
 
-/// The fields that have a value.
-fn present<const N: usize>(fields: [(FieldName, Option<Value>); N]) -> Vec<(FieldName, Value)> {
-    fields
-        .into_iter()
-        .filter_map(|(name, value)| Some((name, value?)))
-        .collect()
+fn identity(label: &Label) -> WrittenValue {
+    WrittenValue::Identity(spelled(label))
 }
 
-fn conflict_block(conflict: &ConflictView) -> ConflictBlock {
-    match conflict {
-        ConflictView::Field { name, values } => {
-            let show = |value: &Option<FieldValue>| {
-                value.as_ref().map(|value| match value {
-                    FieldValue::Value(value) => value.clone(),
-                    FieldValue::Identity(label) => Value::String(label.full()),
-                })
-            };
-            ConflictBlock::Field {
-                name: name.clone(),
-                base: show(&values.base),
-                sides: values.sides.map_ref(show),
-            }
-        }
-        ConflictView::Body(values) => ConflictBlock::Body {
-            base: values.base.clone(),
-            sides: values.sides.clone(),
-        },
+fn spelled(label: &Label) -> SpelledId {
+    SpelledId {
+        id: label.id,
+        spelling: label.full(),
     }
 }

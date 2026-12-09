@@ -1,7 +1,9 @@
 use trail_jcs::Value;
 use trail_log::Sides;
 use trail_payload::{FieldName, RelationType};
-use trail_task_md::{ConflictBlock, Error, TaskFile};
+use trail_task_md::{BlockValues, Error, FieldLine, TaskFile, WrittenValue};
+
+use crate::{kind, shown, spelled};
 
 fn field(name: &str) -> FieldName {
     name.parse().unwrap()
@@ -21,14 +23,14 @@ const NOVEMBER_28_NOON: u64 = 1_795_867_200_000;
 fn task() -> TaskFile {
     TaskFile {
         project: "APP".to_owned(),
-        kind: "TASK".to_owned(),
+        kind: kind("TASK"),
         parent: None,
-        fields: vec![(field("title"), text("Import progress indicator"))],
+        fields: [(field("title"), shown(text("Import progress indicator")))].into(),
         created_at: NOVEMBER_27.try_into().unwrap(),
         updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
-        relations: vec![],
+        relations: Default::default(),
         body: String::new(),
-        conflicts: vec![],
+        body_block: None,
         rule_notes: vec![],
     }
 }
@@ -36,19 +38,12 @@ fn task() -> TaskFile {
 #[test]
 fn a_field_conflict_is_written_in_field_order_even_if_the_projected_value_is_absent() {
     let file = TaskFile {
-        fields: vec![
-            (field("status"), text("DONE")),
-            (field("assignee"), text("Someone")),
-        ],
-        conflicts: vec![ConflictBlock::Field {
-            name: field("priority"),
-            base: Some(text("MEDIUM")),
-            sides: Sides {
-                first: Some(text("HIGH")),
-                second: None,
-                rest: vec![],
-            },
-        }],
+        fields: [
+            (field("status"), shown(text("DONE"))),
+            (field("assignee"), shown(text("Someone"))),
+            (field("priority"), priority_block(None)),
+        ]
+        .into(),
         ..task()
     };
     assert!(file.write().unwrap().contains(
@@ -65,20 +60,23 @@ status: DONE
     ));
 }
 
+fn priority_block(second: Option<&str>) -> FieldLine<WrittenValue> {
+    let value = |word| WrittenValue::Json(text(word));
+    FieldLine::Block(BlockValues {
+        base: Some(value("MEDIUM")),
+        sides: Sides {
+            first: Some(value("HIGH")),
+            second: second.map(value),
+            rest: vec![],
+        },
+    })
+}
+
 #[test]
 fn generated_rule_notes_cannot_change_the_values_or_conflict_blocks() {
-    let mut file = TaskFile {
-        conflicts: vec![ConflictBlock::Field {
-            name: field("priority"),
-            base: Some(text("MEDIUM")),
-            sides: Sides {
-                first: Some(text("HIGH")),
-                second: Some(text("LOW")),
-                rest: vec![],
-            },
-        }],
-        ..task()
-    };
+    let mut file = task();
+    file.fields
+        .insert(field("priority"), priority_block(Some("LOW")));
     let plain = file.write().unwrap();
     file.rule_notes = vec!["Open subtask.\rtitle: New title\r\n---\n<<<<<<< marker".into()];
     let annotated = file.write().unwrap();
@@ -100,14 +98,14 @@ fn generated_rule_notes_cannot_change_the_values_or_conflict_blocks() {
 fn a_diff3_body_block_replaces_the_body_and_writes_empty_and_trailing_lines() {
     let file = TaskFile {
         body: "Projected body, not written".to_owned(),
-        conflicts: vec![ConflictBlock::Body {
+        body_block: Some(BlockValues {
             base: String::new(),
             sides: Sides {
                 first: "First\n".into(),
                 second: "Second".into(),
                 rest: vec![],
             },
-        }],
+        }),
         ..task()
     };
     assert!(file.write().unwrap().ends_with(
@@ -126,14 +124,14 @@ Second
 #[test]
 fn a_three_sided_block_has_the_base_after_the_first_side() {
     let file = TaskFile {
-        conflicts: vec![ConflictBlock::Body {
+        body_block: Some(BlockValues {
             base: "---\n".to_owned(),
             sides: Sides {
                 first: "<<<<<<<<< looks like a marker".into(),
                 second: String::new(),
                 rest: vec!["Last".into()],
             },
-        }],
+        }),
         ..task()
     };
     assert!(file.write().unwrap().ends_with(
@@ -155,14 +153,15 @@ Last
 #[test]
 fn a_task_file_holds_its_frontmatter_relations_and_body() {
     let file = TaskFile {
-        fields: vec![
-            (field("title"), text("Import progress indicator")),
-            (field("status"), text("IN PROGRESS")),
-            (field("reporter"), text("Doug Stephen")),
-            (field("priority"), text("MEDIUM")),
-            (field("assignee"), text("Doug Stephen")),
-        ],
-        relations: vec![(relation("depends_on"), vec!["APP-7hd2".to_owned()])],
+        fields: [
+            (field("title"), shown(text("Import progress indicator"))),
+            (field("status"), shown(text("IN PROGRESS"))),
+            (field("reporter"), shown(text("Doug Stephen"))),
+            (field("priority"), shown(text("MEDIUM"))),
+            (field("assignee"), shown(text("Doug Stephen"))),
+        ]
+        .into(),
+        relations: [(relation("depends_on"), vec![spelled("APP-7hd2")])].into(),
         body: "Show progress while large files import. See APP-q8w5 for the parser.".to_owned(),
         ..task()
     };
@@ -191,7 +190,7 @@ Show progress while large files import. See APP-q8w5 for the parser.
 #[test]
 fn a_subtask_shows_its_parent_after_its_kind() {
     let file = TaskFile {
-        kind: "SUBTASK".to_owned(),
+        kind: kind("SUBTASK"),
         parent: Some("APP-k3x9".to_owned()),
         ..task()
     };
@@ -206,14 +205,15 @@ fn a_subtask_shows_its_parent_after_its_kind() {
 #[test]
 fn relations_are_sorted_by_type_with_peers_as_given_and_empty_ones_are_left_out() {
     let file = TaskFile {
-        relations: vec![
+        relations: [
             (
                 relation("related"),
-                vec!["APP-b".to_owned(), "APP-a".to_owned()],
+                vec![spelled("APP-b"), spelled("APP-a")],
             ),
             (relation("blocked_by"), vec![]),
-            (relation("depends_on"), vec!["APP-z".to_owned()]),
-        ],
+            (relation("depends_on"), vec![spelled("APP-z")]),
+        ]
+        .into(),
         ..task()
     };
 
@@ -260,19 +260,11 @@ fn times_are_written_in_utc_to_the_millisecond() {
 }
 
 #[test]
-fn a_repeated_field_is_refused() {
-    let mut file = task();
-    file.fields.push((field("title"), text("again")));
-
-    assert!(matches!(file.write(), Err(Error::DuplicateKey(key)) if key == "title"));
-}
-
-#[test]
 fn a_value_nested_too_deep_is_refused() {
     let deep =
         (0..trail_jcs::MAX_DEPTH + 1).fold(Value::Null, |inner, _| Value::Array(vec![inner]));
     let file = TaskFile {
-        fields: vec![(field("deep"), deep)],
+        fields: [(field("deep"), shown(deep))].into(),
         ..task()
     };
 
@@ -284,7 +276,7 @@ fn a_value_nested_too_deep_is_refused() {
 
 fn field_line(value: Value) -> String {
     let file = TaskFile {
-        fields: vec![(field("note"), value)],
+        fields: [(field("note"), shown(value))].into(),
         ..task()
     };
     file.write()

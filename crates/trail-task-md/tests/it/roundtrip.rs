@@ -3,9 +3,9 @@ use trail_jcs::{Number, Object, Value};
 use trail_log::Sides;
 use trail_payload::{FieldName, RelationType};
 use trail_schema::Schema;
-use trail_task_md::{BlockValues, Body, ConflictBlock, Error, ParsedFile, TaskFile, ValueError};
+use trail_task_md::{BlockValues, Body, Error, ParsedFile, TaskFile, ValueError};
 
-use crate::{field as field_of, parse, peers as peers_of, string};
+use crate::{field as field_of, kind, parse, peers as peers_of, shown, spelled, string};
 
 const AWKWARD: &[&str] = &[
     "",
@@ -111,18 +111,24 @@ fn number_like() -> impl PrintableGenerator<String> {
 }
 
 fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> TaskFile {
-    let mut fields = vec![(trail_schema::fields::TITLE, string(title))];
-    fields.extend(field.map(|value| (trail_schema::fields::LEGACY_KEYS, value)));
+    let mut fields = [(trail_schema::fields::TITLE, shown(string(title)))]
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    fields.extend(field.map(|value| (trail_schema::fields::LEGACY_KEYS, shown(value))));
     TaskFile {
         project: "APP".to_owned(),
-        kind: "TASK".to_owned(),
+        kind: kind("TASK"),
         parent: None,
         fields,
         created_at: 0_u64.try_into().unwrap(),
         updated_at: 0_u64.try_into().unwrap(),
-        relations: vec![("related".parse::<RelationType>().unwrap(), peers)],
+        relations: [(
+            "related".parse::<RelationType>().unwrap(),
+            peers.into_iter().map(spelled).collect(),
+        )]
+        .into(),
         body: String::new(),
-        conflicts: vec![],
+        body_block: None,
         rule_notes: vec![],
     }
 }
@@ -252,20 +258,21 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
     let base = format!("\n{long_line}\n");
     text.truncate(count);
     let mut file = task_file_with("Task", None, vec![]);
-    let mut sides = text.iter().cloned();
-    file.conflicts.push(ConflictBlock::Body {
-        base: base.clone(),
+    let mut sides = text.into_iter();
+    let block = BlockValues {
+        base,
         sides: Sides {
             first: sides.next().unwrap(),
             second: sides.next().unwrap(),
             rest: sides.collect(),
         },
-    });
+    };
+    file.body_block = Some(block.clone());
 
     let rendered = file.render().unwrap();
     let read = trail_task_md::parse_task(&rendered.text, &Schema::format_1(), rendered.body_width)
         .unwrap();
-    assert_eq!(read.body, Body::Block(BlockValues { base, sides: text }));
+    assert_eq!(read.body, Body::Block(block));
     let opening = rendered.text.split_once("\n---\n\n").unwrap().1;
     let width = opening.bytes().take_while(|&byte| byte == b'<').count();
     assert_eq!(rendered.body_width, Some(width));
@@ -281,7 +288,11 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
 fn invalid_peer_spellings_are_preserved_in_yaml_and_refused_as_references(tc: TestCase) {
     let peers = tc.draw(gs::vecs(gs::text()));
     let mut file = task_file_with("", None, vec![]);
-    file.relations = vec![("depends_on".parse().unwrap(), peers.clone())];
+    file.relations = [(
+        "depends_on".parse().unwrap(),
+        peers.iter().cloned().map(spelled).collect(),
+    )]
+    .into();
     let bytes = file.write().unwrap();
     let yaml = bytes
         .strip_prefix("---\n")
@@ -331,24 +342,25 @@ fn any_task_file_reads_back_unchanged(tc: TestCase) {
     let body = tc.draw(gs::text().exclude_characters("\r").max_size(32));
     let file = TaskFile {
         project: "APP".to_owned(),
-        kind: "TASK".to_owned(),
+        kind: kind("TASK"),
         parent: Some("APP-k3x9".to_owned()),
-        fields: [(trail_schema::fields::TITLE, string(&title))]
+        fields: [(trail_schema::fields::TITLE, shown(string(&title)))]
             .into_iter()
             .chain(
                 fields
                     .iter()
-                    .map(|(k, v)| (k.parse::<FieldName>().unwrap(), v.clone())),
+                    .map(|(k, v)| (k.parse::<FieldName>().unwrap(), shown(v.clone()))),
             )
             .collect(),
         created_at: 1_u64.try_into().unwrap(),
         updated_at: 2_u64.try_into().unwrap(),
-        relations: vec![(
+        relations: [(
             "depends_on".parse::<RelationType>().unwrap(),
-            peers.iter().cloned().collect(),
-        )],
+            peers.iter().cloned().map(spelled).collect(),
+        )]
+        .into(),
         body: body.clone(),
-        conflicts: vec![],
+        body_block: None,
         rule_notes: vec![],
     };
 

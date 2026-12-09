@@ -1,34 +1,44 @@
 use std::collections::BTreeMap;
 
+use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_log::Sides;
 use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
+use trail_schema::{TaskKind, fields};
 
 use crate::{
-    Error,
+    BlockValues, Error, FieldLine,
     block::{BlockPart, MARKERS, MIN_MARKER, run},
-    model::Slot,
     scalar,
 };
 
-/// What a task file shows. The caller writes references as display keys or ids,
-/// and identities as labels that resolve to them.
+/// A reference and the exact spelling the file shows for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpelledId {
+    pub id: EntityId,
+    pub spelling: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WrittenValue {
+    Json(Value),
+    Identity(SpelledId),
+}
+
+/// The parts that Trail shows for a task. A conflict stands in its part's slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskFile {
     pub project: String,
-    pub kind: String,
+    pub kind: TaskKind,
     pub parent: Option<String>,
-    pub fields: Vec<(FieldName, Value)>,
+    pub fields: BTreeMap<FieldName, FieldLine<WrittenValue>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// The peers of each relation type are written in the order given.
-    /// `TaskView` gives the same order for the same state, so that the same
-    /// state always writes the same bytes.
-    pub relations: Vec<(RelationType, Vec<String>)>,
+    /// The writer keeps the order of peers supplied by the view.
+    pub relations: BTreeMap<RelationType, Vec<SpelledId>>,
     pub body: String,
-    pub conflicts: Vec<ConflictBlock>,
-    /// Generated descriptions of active rules, not editable frontmatter values.
+    pub body_block: Option<BlockValues<String>>,
     pub rule_notes: Vec<String>,
 }
 
@@ -43,166 +53,86 @@ impl TaskFile {
     }
 
     pub fn render(&self) -> Result<Markdown, Error> {
-        let mut lines: Vec<_> = field_lines(&self.fields).collect();
-        lines.extend(
-            placement_fields(&self.project, &self.kind, self.parent.as_deref()).map(
-                |(key, text)| {
-                    let value = Written::Value(Value::String(text.to_owned()));
-                    (Slot::of(key), key, value)
-                },
-            ),
-        );
-        lines.extend(times(self.created_at, self.updated_at));
-        lines.extend(
-            self.relations
-                .iter()
-                .filter(|(_, peers)| !peers.is_empty())
-                .map(|(relation, peers)| {
-                    let key = relation.as_str();
-                    (Slot::Relation(key), key, Written::List(peers.clone()))
-                }),
-        );
-        write_file(lines, &self.body, &self.conflicts, &self.rule_notes)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum ConflictBlock {
-    Field {
-        name: FieldName,
-        base: Option<Value>,
-        sides: Sides<Option<Value>>,
-    },
-    Body {
-        base: String,
-        sides: Sides<String>,
-    },
-}
-
-fn placement_fields<'a>(
-    project: &'a str,
-    kind: &'a str,
-    parent: Option<&'a str>,
-) -> impl Iterator<Item = (&'static str, &'a str)> {
-    [("project", project), ("kind", kind)]
-        .into_iter()
-        .chain(parent.map(|value| ("parent", value)))
-}
-
-/// What stands after a key.
-enum Written {
-    Value(Value),
-    List(Vec<String>),
-}
-
-type Keyed<'a> = (Slot<'a>, &'a str, Written);
-
-fn field_lines(fields: &[(FieldName, Value)]) -> impl Iterator<Item = Keyed<'_>> {
-    fields.iter().map(|(name, value)| {
-        let key = name.as_str();
-        (Slot::of(key), key, Written::Value(value.clone()))
-    })
-}
-
-fn times<'a>(created_at: Timestamp, updated_at: Timestamp) -> [Keyed<'a>; 2] {
-    [("created_at", created_at), ("updated_at", updated_at)].map(|(key, instant)| {
-        let value = Written::Value(Value::String(instant.to_string()));
-        (Slot::of(key), key, value)
-    })
-}
-
-enum Item<'a> {
-    Line(&'a str, Written),
-    Block(&'a ConflictBlock),
-}
-
-fn write_file(
-    lines: Vec<Keyed<'_>>,
-    body: &str,
-    conflicts: &[ConflictBlock],
-    rule_notes: &[String],
-) -> Result<Markdown, Error> {
-    let mut items = BTreeMap::new();
-    for (slot, key, value) in lines {
-        if items.insert(slot, Item::Line(key, value)).is_some() {
-            return Err(Error::DuplicateKey(key.to_owned()));
+        let mut text = String::from("---\n");
+        if let Some(title) = self.fields.get(&fields::TITLE) {
+            text.push_str(&write_field(&fields::TITLE, title)?);
         }
-    }
-    let mut body_block = None;
-    for block in conflicts {
-        let key = match block {
-            ConflictBlock::Field { name, .. } => name.as_str(),
-            ConflictBlock::Body { .. } => {
-                if body_block.replace(block).is_some() {
-                    return Err(Error::DuplicateKey("body".to_owned()));
-                }
-                continue;
-            }
-        };
-        let old = items.insert(Slot::of(key), Item::Block(block));
-        if matches!(old, Some(Item::Block(_))) {
-            return Err(Error::DuplicateKey(key.to_owned()));
+        text.push_str(&text_line("project", &self.project)?);
+        text.push_str(&text_line("kind", self.kind.as_str())?);
+        if let Some(parent) = &self.parent {
+            text.push_str(&text_line("parent", parent)?);
         }
-    }
-
-    let mut text = String::from("---\n");
-    for item in items.into_values() {
-        match item {
-            Item::Line(key, Written::Value(value)) => text.push_str(&field_line(key, &value)?),
-            Item::Line(key, Written::List(items)) => {
-                text.push_str(&format!("{key}:\n"));
-                for item in items {
-                    let item = scalar::write_string(&item).map_err(unwritable(key))?;
-                    text.push_str(&format!("  - {item}\n"));
-                }
-            }
-            Item::Block(block) => text.push_str(&write_block(block)?.0),
-        }
-    }
-    if !rule_notes.is_empty() {
-        text.push_str("# Rule conflicts (generated):\n");
-        for line in rule_notes
+        for (name, line) in self
+            .fields
             .iter()
-            .flat_map(|note| note.split_terminator(['\r', '\n']))
-            .filter(|line| !line.is_empty())
+            .filter(|(name, _)| *name != &fields::TITLE)
         {
-            text.push_str("# ");
-            text.push_str(line);
-            text.push('\n');
+            text.push_str(&write_field(name, line)?);
         }
+        text.push_str(&text_line("created_at", &self.created_at.to_string())?);
+        text.push_str(&text_line("updated_at", &self.updated_at.to_string())?);
+        for (relation, peers) in self.relations.iter().filter(|(_, peers)| !peers.is_empty()) {
+            let key = relation.as_str();
+            text.push_str(&format!("{key}:\n"));
+            for peer in peers {
+                let item = scalar::write_string(&peer.spelling).map_err(unwritable(key))?;
+                text.push_str(&format!("  - {item}\n"));
+            }
+        }
+        write_rule_notes(&mut text, &self.rule_notes);
+        text.push_str("---\n");
+        let (body, body_width) = if let Some(block) = &self.body_block {
+            let sides = block.sides.map_ref(|side| body_lines(side));
+            let (text, width) = write_sides(&BlockPart::Body, &body_lines(&block.base), &sides);
+            (text, Some(width))
+        } else {
+            (body_lines(&self.body), None)
+        };
+        if !body.is_empty() {
+            text.push('\n');
+            text.push_str(&body);
+        }
+        Ok(Markdown { text, body_width })
     }
-    text.push_str("---\n");
-    let (body, body_width) = if let Some(block) = body_block {
-        let (text, width) = write_block(block)?;
-        (text, Some(width))
-    } else {
-        (body_lines(body), None)
-    };
-    if !body.is_empty() {
-        text.push('\n');
-        text.push_str(&body);
-    }
-    Ok(Markdown { text, body_width })
 }
 
-fn write_block(block: &ConflictBlock) -> Result<(String, usize), Error> {
-    match block {
-        ConflictBlock::Field { name, base, sides } => {
-            let present = |value: &Option<Value>| match value {
+fn write_rule_notes(text: &mut String, notes: &[String]) {
+    if notes.is_empty() {
+        return;
+    }
+    text.push_str("# Rule conflicts (generated):\n");
+    for line in notes
+        .iter()
+        .flat_map(|note| note.split_terminator(['\r', '\n']))
+        .filter(|line| !line.is_empty())
+    {
+        text.push_str("# ");
+        text.push_str(line);
+        text.push('\n');
+    }
+}
+
+fn write_field(name: &FieldName, line: &FieldLine<WrittenValue>) -> Result<String, Error> {
+    let key = name.as_str();
+    match line {
+        FieldLine::Plain(value) => field_line(key, value),
+        FieldLine::Block(block) => {
+            let present = |value: &Option<WrittenValue>| match value {
                 None => Ok(String::new()),
-                Some(value) => field_line(name.as_str(), value),
+                Some(value) => field_line(key, value),
             };
-            let base = present(base)?;
+            let base = present(&block.base)?;
             let sides = Sides {
-                first: present(&sides.first)?,
-                second: present(&sides.second)?,
-                rest: sides.rest.iter().map(present).collect::<Result<_, _>>()?,
+                first: present(&block.sides.first)?,
+                second: present(&block.sides.second)?,
+                rest: block
+                    .sides
+                    .rest
+                    .iter()
+                    .map(present)
+                    .collect::<Result<_, _>>()?,
             };
-            Ok(write_sides(&BlockPart::Field(name.clone()), &base, &sides))
-        }
-        ConflictBlock::Body { base, sides } => {
-            let sides = sides.map_ref(|text| body_lines(text));
-            Ok(write_sides(&BlockPart::Body, &body_lines(base), &sides))
+            Ok(write_sides(&BlockPart::Field(name.clone()), &base, &sides).0)
         }
     }
 }
@@ -215,9 +145,19 @@ fn body_lines(body: &str) -> String {
     }
 }
 
-fn field_line(key: &str, value: &Value) -> Result<String, Error> {
-    let value = scalar::write_value(value).map_err(unwritable(key))?;
+fn text_line(key: &str, value: &str) -> Result<String, Error> {
+    let value = scalar::write_string(value).map_err(unwritable(key))?;
     Ok(format!("{key}: {value}\n"))
+}
+
+fn field_line(key: &str, value: &WrittenValue) -> Result<String, Error> {
+    match value {
+        WrittenValue::Json(value) => {
+            let value = scalar::write_value(value).map_err(unwritable(key))?;
+            Ok(format!("{key}: {value}\n"))
+        }
+        WrittenValue::Identity(reference) => text_line(key, &reference.spelling),
+    }
 }
 
 fn unwritable(key: &str) -> impl FnOnce(trail_jcs::Error) -> Error + '_ {

@@ -1,6 +1,7 @@
 use std::fmt;
 
 use trail_jcs::Value;
+use trail_log::Sides;
 use trail_payload::FieldName;
 use trail_schema::fields;
 
@@ -32,7 +33,7 @@ impl fmt::Display for BlockPart {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockValues<T> {
     pub base: T,
-    pub sides: Vec<T>,
+    pub sides: Sides<T>,
 }
 
 pub(crate) type FieldBlock = (FieldName, BlockValues<Option<Value>>);
@@ -72,7 +73,11 @@ pub(crate) fn read_block(
         }
         BlockPart::Body => Ok(ParsedBlock::Body(BlockValues {
             base: read_body(lines.base),
-            sides: lines.sides.into_iter().map(read_body).collect(),
+            sides: Sides {
+                first: read_body(lines.sides.first),
+                second: read_body(lines.sides.second),
+                rest: lines.sides.rest.into_iter().map(read_body).collect(),
+            },
         })),
     }
 }
@@ -83,7 +88,7 @@ impl<T> BlockValues<T> {
     fn try_map<U, E>(self, mut read: impl FnMut(T) -> Result<U, E>) -> Result<BlockValues<U>, E> {
         Ok(BlockValues {
             base: read(self.base)?,
-            sides: self.sides.into_iter().map(read).collect::<Result<_, _>>()?,
+            sides: self.sides.try_map(read)?,
         })
     }
 }
@@ -95,7 +100,11 @@ fn read_diff3<'a>(lines: &mut Lines<'a>, width: usize, title: &str) -> Option<Si
     let two = until(lines, &end, width)?;
     Some(SideLines {
         base,
-        sides: vec![one, two],
+        sides: Sides {
+            first: one,
+            second: two,
+            rest: vec![],
+        },
     })
 }
 
@@ -112,13 +121,21 @@ fn read_snapshot<'a>(lines: &mut Lines<'a>, width: usize, title: &str) -> Option
     let side = |index| format!("{plus} side {index} of {total}");
     let first = until(lines, &format!("{} base", "-".repeat(width)), width)?;
     let base = until(lines, &side(2), width)?;
-    let mut sides = vec![first];
-    for index in 3..=total {
-        sides.push(until(lines, &side(index), width)?);
+    let second = until(lines, &side(3), width)?;
+    let mut rest = Vec::new();
+    for index in 4..=total {
+        rest.push(until(lines, &side(index), width)?);
     }
     let end = format!("{} conflict {title} ends", ">".repeat(width));
-    sides.push(until(lines, &end, width)?);
-    Some(SideLines { base, sides })
+    rest.push(until(lines, &end, width)?);
+    Some(SideLines {
+        base,
+        sides: Sides {
+            first,
+            second,
+            rest,
+        },
+    })
 }
 
 fn read_part(title: &str) -> Option<BlockPart> {

@@ -10,7 +10,6 @@ use trail_schema::{Schema, fields};
 
 use crate::{
     Body, Error, FieldLine, ParsedFile, Placement, ProjectReference, ValueError, block::FieldBlock,
-    model::Slot,
 };
 
 /// Reads the entries of the frontmatter and the labels of its blocks into a
@@ -58,20 +57,20 @@ pub(crate) fn read(
             relations.insert(relation.clone(), references(value).map_err(invalid)?);
             continue;
         }
-        match Slot::of(&key) {
-            Slot::Project => {
+        match key.as_str() {
+            "project" => {
                 placement.project = Some(project(value).map_err(invalid)?);
             }
-            Slot::Kind => {
+            "kind" => {
                 let word = text(value).map_err(invalid)?;
                 let kind = schema.parse_task_kind(&word).map_err(ValueError::from);
                 placement.kind = Some(kind.map_err(invalid)?);
             }
-            Slot::Parent => {
+            "parent" => {
                 placement.parent = Some(task(text(value).map_err(invalid)?).map_err(invalid)?);
             }
-            Slot::Created => created_at = Some(value),
-            Slot::Updated => updated_at = Some(value),
+            "created_at" => created_at = Some(value),
+            "updated_at" => updated_at = Some(value),
             _ => {
                 let Ok(name) = key.parse::<FieldName>() else {
                     return Err(Error::InvalidKey(key));

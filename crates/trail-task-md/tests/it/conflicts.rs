@@ -1,3 +1,4 @@
+use trail_log::Sides;
 use trail_schema::Schema;
 use trail_task_md::{BlockValues, Body, Error, FieldLine, parse_task};
 
@@ -38,7 +39,11 @@ fn only_a_body_that_was_in_conflict_is_read_as_a_body_block() {
         conflicted.body,
         Body::Block(BlockValues {
             base: String::new(),
-            sides: vec!["Our body\n".into(), "Their body".into()],
+            sides: Sides {
+                first: "Our body\n".into(),
+                second: "Their body".into(),
+                rest: vec![]
+            },
         })
     );
 }
@@ -115,11 +120,11 @@ fn a_snapshot_block_reads_its_base_and_three_sides_in_file_order() {
         lf.body,
         Body::Block(BlockValues {
             base: "---".into(),
-            sides: vec![
-                "<<<<<<< ordinary marker text".into(),
-                String::new(),
-                "Third body".into()
-            ],
+            sides: Sides {
+                first: "<<<<<<< ordinary marker text".into(),
+                second: String::new(),
+                rest: vec!["Third body".into()]
+            },
         })
     );
 }
@@ -168,7 +173,11 @@ fn title_is_the_label_for_a_conflict_on_the_title_field() {
         file.fields.get(&"title".parse().unwrap()),
         Some(&FieldLine::Block(BlockValues {
             base: Some(string("MEDIUM")),
-            sides: vec![Some(string("HIGH")), Some(string("LOW"))],
+            sides: Sides {
+                first: Some(string("HIGH")),
+                second: Some(string("LOW")),
+                rest: vec![]
+            },
         }))
     );
 }
