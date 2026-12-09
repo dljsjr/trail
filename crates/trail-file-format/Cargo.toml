@@ -25,4 +25,4 @@ trail-schema = { path = "../trail-schema" }
 trail-yaml = { path = "../trail-yaml" }
 
 [dev-dependencies]
-proptest.workspace = true
+hegeltest.workspace = true

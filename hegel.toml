@@ -1,5 +1,9 @@
-[profiles.development]
+[profiles.standard]
+extends = "base"
 test_cases = 256
 
+[profiles.development]
+extends = "standard"
+
 [profiles.ci]
-test_cases = 256
+extends = "standard"

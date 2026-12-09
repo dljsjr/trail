@@ -1,5 +1,7 @@
-use proptest::prelude::*;
-use trail_file_format::{BlockPart, BlockValue, ConflictBlock, ParsedBlock, ParsedFile, TaskFile};
+use hegel::{Generator, Phase, PrintableGenerator, TestCase, generators as gs};
+use trail_file_format::{
+    BlockPart, BlockValue, ConflictBlock, Error, ParsedBlock, ParsedFile, TaskFile, ValueError,
+};
 use trail_jcs::{Number, Object, Value};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::Schema;
@@ -100,13 +102,13 @@ const AWKWARD: &[&str] = &[
 
 /// A task as a file may name it, a key of digits and letters that a YAML
 /// reader might take for a number included.
-fn reference() -> impl Strategy<Value = String> {
-    "([A-Z]{2,4}-)?[0-9a-fbx]{1,6}"
+fn reference() -> impl PrintableGenerator<String> {
+    gs::from_regex("([A-Z]{2,4}-)?[0-9a-fbx]{1,6}")
 }
 
 /// Text that a YAML reader might take for a number.
-fn number_like() -> impl Strategy<Value = String> {
-    "[+-]?(0[bBoOxX])?[0-9a-fA-F_.:eE+-]{0,6}"
+fn number_like() -> impl PrintableGenerator<String> {
+    gs::from_regex("[+-]?(0[bBoOxX])?[0-9a-fA-F_.:eE+-]{0,6}")
 }
 
 fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> TaskFile {
@@ -200,85 +202,164 @@ fn writing_a_task_file_twice_produces_the_same_bytes() {
     assert_eq!(file.write().unwrap(), file.write().unwrap());
 }
 
-fn value() -> impl Strategy<Value = Value> {
-    let leaf = prop_oneof![
-        Just(Value::Null),
-        any::<bool>().prop_map(Value::Bool),
-        any::<f64>()
-            .prop_filter_map("finite", Number::new)
-            .prop_map(Value::Number),
-        any::<String>().prop_map(Value::String),
-        "[ -~]{0,6}".prop_map(Value::String),
-        number_like().prop_map(Value::String),
-    ];
-    leaf.prop_recursive(3, 24, 4, |inner| {
-        prop_oneof![
-            prop::collection::vec(inner.clone(), 0..4).prop_map(Value::Array),
-            prop::collection::btree_map(any::<String>(), inner, 0..4)
-                .prop_map(|members| Value::Object(Object::new(members).unwrap())),
-        ]
-    })
+fn text() -> impl PrintableGenerator<String> {
+    gs::text().exclude_categories(&["C"]).max_size(32)
 }
 
-proptest! {
-    #[test]
-    fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(
-        prefixes in prop::collection::vec((0..=14usize, "[^\r\n]{0,8}"), 6),
-        base_marker in 0..6usize,
-        count in 2..=6usize,
-        mut text in prop::collection::vec("[^\r]{0,24}", 6),
-    ) {
-        let markers = ['<', '|', '=', '>', '+', '-'];
-        let (run, tail) = &prefixes[base_marker];
-        let long_line = format!("{}{}", markers[base_marker].to_string().repeat(*run), tail);
-        let base = format!("\n{long_line}\n");
-        text.truncate(count);
-        let mut file = task_file_with("Task", None, vec![]);
-        file.conflicts.push(ConflictBlock::Body { base: base.clone(), sides: text.clone() });
+fn value() -> impl PrintableGenerator<Value> {
+    let leaf = hegel::one_of!(
+        gs::just(Value::Null),
+        gs::booleans().map(Value::Bool),
+        gs::floats::<f64>()
+            .allow_nan(false)
+            .allow_infinity(false)
+            .map(|n| Value::Number(Number::new(n).unwrap())),
+        text().map(Value::String),
+        gs::text()
+            .min_codepoint(32)
+            .max_codepoint(126)
+            .max_size(6)
+            .map(Value::String),
+        number_like().map(Value::String),
+    );
+    gs::recursive(leaf, |inner| {
+        hegel::one_of!(
+            gs::vecs(inner.clone()).max_size(3).map(Value::Array),
+            gs::btree_maps(text(), inner)
+                .max_size(3)
+                .map(|members| Value::Object(Object::from(members))),
+        )
+    })
+    .max_depth(3)
+    .max_leaves(3usize.pow(3))
+}
 
-        let bytes = file.write().unwrap();
-        let read = trail_file_format::parse_task(&bytes, &Schema::format_1(), true).unwrap();
-        prop_assert_eq!(&read.blocks[0], &ParsedBlock {
+#[hegel::test]
+fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCase) {
+    let prefixes: [_; 6] = tc.draw(gs::arrays(hegel::tuples!(
+        gs::integers::<usize>().max_value(14),
+        gs::text().exclude_characters("\r\n").max_size(8)
+    )));
+    let base_marker = tc.draw(gs::integers::<usize>().max_value(5));
+    let count = tc.draw(gs::integers::<usize>().min_value(2).max_value(6));
+    let mut text: Vec<_> = tc.draw(
+        gs::vecs(gs::text().exclude_characters("\r").max_size(24))
+            .min_size(6)
+            .max_size(6),
+    );
+    let markers = ['<', '|', '=', '>', '+', '-'];
+    let (run, tail) = &prefixes[base_marker];
+    let long_line = format!("{}{}", markers[base_marker].to_string().repeat(*run), tail);
+    let base = format!("\n{long_line}\n");
+    text.truncate(count);
+    let mut file = task_file_with("Task", None, vec![]);
+    file.conflicts.push(ConflictBlock::Body {
+        base: base.clone(),
+        sides: text.clone(),
+    });
+
+    let bytes = file.write().unwrap();
+    let read = trail_file_format::parse_task(&bytes, &Schema::format_1(), true).unwrap();
+    assert_eq!(
+        &read.blocks[0],
+        &ParsedBlock {
             part: BlockPart::Body,
             base: BlockValue::Body(base),
             sides: text.into_iter().map(BlockValue::Body).collect(),
-        });
-        let opening = bytes.split_once("\n---\n\n").unwrap().1;
-        let width = opening.bytes().take_while(|&byte| byte == b'<').count();
-        prop_assert!(width >= 7 && width > *run, "width {width} did not exceed the generated run of {run}");
-    }
-
-    #[test]
-    fn any_task_file_reads_back_unchanged(
-        title in prop_oneof![any::<String>(), number_like()],
-        fields in prop::collection::btree_map(prop::sample::select(vec!["priority", "status", "legacy_keys", "reporter", "assignee", "resolution"]), value().prop_filter("a present field cannot be null", |v| v != &Value::Null), 0..5),
-        peers in prop::collection::btree_set(reference(), 0..4),
-        body in "[^\r]*",
-    ) {
-        let file = TaskFile {
-            project: "APP".to_owned(),
-            kind: "TASK".to_owned(),
-            parent: Some("APP-k3x9".to_owned()),
-            fields: [(trail_schema::fields::TITLE, string(&title))]
-                .into_iter()
-                .chain(fields.iter().map(|(k, v)| (k.parse::<FieldName>().unwrap(), v.clone())))
-                .collect(),
-            created_at: 1_u64.try_into().unwrap(),
-            updated_at: 2_u64.try_into().unwrap(),
-            relations: vec![("depends_on".parse::<RelationType>().unwrap(), peers.iter().cloned().collect())],
-            body: body.clone(),
-            conflicts: vec![],
-            rule_notes: vec![],
-        };
-
-        let read = read_back(&file);
-
-        prop_assert_eq!(&read.body, &body);
-        prop_assert_eq!(field_of(&read, "title"), Some(&Value::String(title)));
-        for (name, value) in &fields {
-            prop_assert_eq!(field_of(&read, name), Some(value));
         }
-        let written = (!peers.is_empty()).then(|| peers.into_iter().collect::<Vec<_>>());
-        prop_assert_eq!(peers_of(&read, "depends_on"), written);
+    );
+    let opening = bytes.split_once("\n---\n\n").unwrap().1;
+    let width = opening.bytes().take_while(|&byte| byte == b'<').count();
+    assert!(
+        width >= 7 && width > *run,
+        "width {width} did not exceed the generated run of {run}"
+    );
+}
+
+#[hegel::test(phases = [Phase::Explicit])]
+#[hegel::explicit_test_case(peers = vec![String::from("a"), String::new()])]
+#[hegel::explicit_test_case(peers = vec![String::from("0 ")])]
+fn invalid_peer_spellings_are_preserved_in_yaml_and_refused_as_references(tc: TestCase) {
+    let peers = tc.draw(gs::vecs(gs::text()));
+    let mut file = task_file_with("", None, vec![]);
+    file.relations = vec![("depends_on".parse().unwrap(), peers.clone())];
+    let bytes = file.write().unwrap();
+    let yaml = bytes
+        .strip_prefix("---\n")
+        .unwrap()
+        .strip_suffix("---\n")
+        .unwrap();
+    let entries = trail_yaml::read_mapping(yaml).unwrap();
+    let list = entries
+        .iter()
+        .find(|entry| entry.key == "depends_on")
+        .unwrap();
+
+    assert_eq!(
+        list.value,
+        Value::Array(peers.iter().cloned().map(Value::String).collect())
+    );
+    assert!(matches!(
+        parse(&bytes),
+        Err(Error::InvalidValue {
+            key,
+            source: ValueError::TaskReference { reference, .. },
+            ..
+        }) if key == "depends_on" && Some(&reference) == peers.last()
+    ));
+}
+
+#[hegel::test]
+fn any_task_file_reads_back_unchanged(tc: TestCase) {
+    let title = tc.draw(hegel::one_of!(text(), number_like()));
+    let fields = tc.draw(
+        gs::btree_maps(
+            gs::sampled_from(
+                &[
+                    "priority",
+                    "status",
+                    "legacy_keys",
+                    "reporter",
+                    "assignee",
+                    "resolution",
+                ][..],
+            ),
+            value().filter(|v| v != &Value::Null),
+        )
+        .max_size(4),
+    );
+    let peers = tc.draw(gs::btree_sets(reference()).max_size(3));
+    let body = tc.draw(gs::text().exclude_characters("\r").max_size(32));
+    let file = TaskFile {
+        project: "APP".to_owned(),
+        kind: "TASK".to_owned(),
+        parent: Some("APP-k3x9".to_owned()),
+        fields: [(trail_schema::fields::TITLE, string(&title))]
+            .into_iter()
+            .chain(
+                fields
+                    .iter()
+                    .map(|(k, v)| (k.parse::<FieldName>().unwrap(), v.clone())),
+            )
+            .collect(),
+        created_at: 1_u64.try_into().unwrap(),
+        updated_at: 2_u64.try_into().unwrap(),
+        relations: vec![(
+            "depends_on".parse::<RelationType>().unwrap(),
+            peers.iter().cloned().collect(),
+        )],
+        body: body.clone(),
+        conflicts: vec![],
+        rule_notes: vec![],
+    };
+
+    let read = read_back(&file);
+
+    assert_eq!(&read.body, &body);
+    assert_eq!(field_of(&read, "title"), Some(&Value::String(title)));
+    for (name, value) in &fields {
+        assert_eq!(field_of(&read, name), Some(value));
     }
+    let written = (!peers.is_empty()).then(|| peers.into_iter().collect::<Vec<_>>());
+    assert_eq!(peers_of(&read, "depends_on"), written);
 }

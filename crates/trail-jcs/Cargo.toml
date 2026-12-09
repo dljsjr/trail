@@ -20,4 +20,4 @@ serde_json = { workspace = true, features = ["float_roundtrip", "unbounded_depth
 thiserror.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
+hegeltest.workspace = true

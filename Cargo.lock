@@ -2205,7 +2205,7 @@ dependencies = [
 name = "trail-file-format"
 version = "0.0.0"
 dependencies = [
- "proptest",
+ "hegeltest",
  "thiserror",
  "trail-id",
  "trail-jcs",
@@ -2348,7 +2348,7 @@ dependencies = [
 name = "trail-jcs"
 version = "0.0.0"
 dependencies = [
- "proptest",
+ "hegeltest",
  "ryu-js",
  "serde",
  "serde_json",
@@ -2461,11 +2461,12 @@ dependencies = [
 name = "trail-op"
 version = "0.0.0"
 dependencies = [
+ "hegeltest",
  "jiff",
- "proptest",
  "serde",
  "serde_json",
  "thiserror",
+ "trail-base32",
  "trail-id",
  "trail-jcs",
  "trail-name-grammar",
