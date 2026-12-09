@@ -4,7 +4,6 @@ use trail_entity::{Identity, Project, Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, TaskKeyRow, TaskRef};
-use trail_object_id::ObjectId;
 use trail_op::{EntityType, OrderedRecords};
 use trail_schema::{CheckedLog, Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store, StoredLog};
@@ -17,7 +16,6 @@ pub struct State {
     identities: BTreeMap<EntityId, Read<Identity>>,
     projects: BTreeMap<EntityId, Read<Project>>,
     tasks: BTreeMap<EntityId, Read<Task>>,
-    tip: ObjectId,
 }
 
 #[derive(Clone, Copy)]
@@ -40,11 +38,7 @@ impl<'a> TaskRow<'a> {
 
 impl State {
     pub fn read(store: &Store, schema: &Schema) -> Result<Self, Error> {
-        Self::read_at(store, schema, store.tip()?)
-    }
-
-    pub fn read_at(store: &Store, schema: &Schema, tip: ObjectId) -> Result<Self, Error> {
-        Self::read_snapshot(&store.snapshot_at(tip)?, schema)
+        Self::read_snapshot(&store.snapshot()?, schema)
     }
 
     pub fn read_snapshot(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<Self, Error> {
@@ -57,7 +51,6 @@ impl State {
             )?,
             projects: load(schema, snapshot, EntityType::Project, trail_entity::project)?,
             tasks: load(schema, snapshot, EntityType::Task, trail_entity::task)?,
-            tip: snapshot.tip(),
         })
     }
 
@@ -67,10 +60,6 @@ impl State {
 
     pub fn identity(&self, id: EntityId) -> Option<&Read<Identity>> {
         self.identities.get(&id)
-    }
-
-    pub fn project(&self, id: EntityId) -> Option<&Read<Project>> {
-        self.projects.get(&id)
     }
 
     pub fn projects(&self) -> impl Iterator<Item = &Read<Project>> {
@@ -83,10 +72,6 @@ impl State {
 
     pub fn tasks(&self) -> impl Iterator<Item = &Task> {
         self.tasks.values().map(|read| &read.entity)
-    }
-
-    pub fn tip(&self) -> ObjectId {
-        self.tip
     }
 
     /// The key of the project `id`, if this repository has the project.
@@ -162,15 +147,10 @@ impl State {
             })
             .collect::<Result<_, _>>()?;
         let projects = self
-            .projects
-            .values()
-            .map(|read| project_view(&read.entity, &identities))
-            .collect::<Result<_, _>>()?;
-        Ok(StoreView {
-            tasks,
-            projects,
-            tip: self.tip,
-        })
+            .projects()
+            .map(|read| ProjectView::from(&read.entity))
+            .collect();
+        Ok(StoreView { tasks, projects })
     }
 
     /// What each identity can be called, for reading and writing references.
@@ -235,29 +215,6 @@ pub(crate) fn task_view(
         rule_conflicts,
         created_at: task.created_at,
         updated_at: task.updated_at,
-    })
-}
-
-fn project_view(
-    project: &Project,
-    identities: &BTreeMap<EntityId, String>,
-) -> Result<ProjectView, Error> {
-    Ok(ProjectView {
-        id: project.id,
-        key: project.key.clone(),
-        name: project.name.clone(),
-        description: project.description.clone(),
-        when_to_read: project.when_to_read.clone(),
-        status: project.status.clone(),
-        body: project.body.clone(),
-        conflicts: labeled(
-            project.id,
-            &project.conflicts,
-            EntityType::Project,
-            identities,
-        )?,
-        created_at: project.created_at,
-        updated_at: project.updated_at,
     })
 }
 

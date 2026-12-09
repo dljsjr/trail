@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
+use trail_entity::Project;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{ProjectKey, label_or_id};
-use trail_object_id::ObjectId;
 use trail_one_line::{OneLine, Title};
 use trail_op::Timestamp;
 use trail_payload::RelationType;
@@ -70,14 +70,28 @@ pub struct ProjectView {
     pub when_to_read: Option<OneLine>,
     pub status: Option<ProjectStatus>,
     pub body: String,
-    pub conflicts: Vec<ConflictView>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl From<&Project> for ProjectView {
+    fn from(project: &Project) -> Self {
+        Self {
+            id: project.id,
+            key: project.key.clone(),
+            name: project.name.clone(),
+            description: project.description.clone(),
+            when_to_read: project.when_to_read.clone(),
+            status: project.status.clone(),
+            body: project.body.clone(),
+            created_at: project.created_at,
+            updated_at: project.updated_at,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoreView {
     pub tasks: Vec<TaskView>,
     pub projects: Vec<ProjectView>,
-    pub tip: ObjectId,
 }

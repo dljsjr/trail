@@ -1,3 +1,4 @@
+use trail_entity::{Project, Read};
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 
@@ -21,17 +22,19 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn project_list(&self) -> Result<Vec<ProjectView>, Error> {
-        let mut projects = State::read(&self.store, &self.schema)?
-            .view(&self.schema)?
-            .projects;
+        let state = State::read(&self.store, &self.schema)?;
+        let mut projects: Vec<_> = state
+            .projects()
+            .map(|read| ProjectView::from(&read.entity))
+            .collect();
         projects.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
         Ok(projects)
     }
 
     pub fn project_show(&self, key: &ProjectKey) -> Result<ProjectView, Error> {
         let state = State::read(&self.store, &self.schema)?;
-        let id = resolve_project(&state, key)?;
-        take_project(state.view(&self.schema)?, id)
+        let project = resolve_project(&state, key)?;
+        Ok(ProjectView::from(&project.entity))
     }
 }
 
@@ -42,15 +45,16 @@ fn take_project(view: StoreView, id: EntityId) -> Result<ProjectView, Error> {
         .ok_or(Error::Unlisted(id))
 }
 
-pub(crate) fn resolve_project(state: &State, key: &ProjectKey) -> Result<EntityId, Error> {
-    let mut matches = state
-        .projects()
-        .filter_map(|read| (read.entity.key == *key).then_some(read.entity.id));
-    let id = matches
+pub(crate) fn resolve_project<'a>(
+    state: &'a State,
+    key: &ProjectKey,
+) -> Result<&'a Read<Project>, Error> {
+    let mut matches = state.projects().filter(|read| read.entity.key == *key);
+    let project = matches
         .next()
         .ok_or_else(|| Error::ProjectNotFound(key.clone()))?;
     if matches.next().is_some() {
         return Err(Error::AmbiguousProject(key.clone()));
     }
-    Ok(id)
+    Ok(project)
 }

@@ -59,7 +59,6 @@ pub fn project() -> ProjectView {
         when_to_read: Some("Tests".parse().unwrap()),
         status: None,
         body: String::new(),
-        conflicts: vec![],
         created_at: 1_796_000_000_123_u64.try_into().unwrap(),
         updated_at: 1_796_000_000_123_u64.try_into().unwrap(),
     }

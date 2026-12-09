@@ -36,7 +36,7 @@ impl<C: IdentityConfig> Session<C> {
         relations: TaskRelations,
     ) -> Result<TaskView, Error> {
         let (id, view) = self.write(|state, schema, author| {
-            let project = resolve_project(state, project)?;
+            let project = resolve_project(state, project)?.entity.id;
             let parent = parent
                 .map(|reference| {
                     let task = &state.select_task(reference)?.read().entity;
