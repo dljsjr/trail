@@ -54,6 +54,34 @@ fn skips_every_prefix_another_tasks_legacy_keys_reserve() {
     );
 }
 
+#[test]
+fn batch_and_one_row_keys_agree_when_a_neighbor_prefix_is_reserved() {
+    let app = "APP".parse().unwrap();
+    let other = "OTHER".parse().unwrap();
+    let first = task("abcdx1", &app);
+    let second = task("abcdx2", &app);
+    let reserved = TaskKeyEntry {
+        legacy_keys: &["APP-abcdx1".to_owned()],
+        ..task("b", &other)
+    };
+    let tasks = [reserved, second, first];
+    let display = DisplayKeys::new(&tasks);
+    let mut visited = Vec::new();
+    display.for_each_key(|row, key| {
+        assert_eq!(key, display.key_for(row));
+        visited.push((row.id, key));
+    });
+
+    assert_eq!(
+        visited,
+        [
+            (first.id, "APP-abcdx10".to_owned()),
+            (second.id, "APP-abcdx2".to_owned()),
+            (reserved.id, "OTHER-b000".to_owned()),
+        ]
+    );
+}
+
 fn task<'a>(prefix: &str, project: &'a ProjectKey) -> TaskKeyEntry<'a> {
     TaskKeyEntry {
         id: id(prefix),

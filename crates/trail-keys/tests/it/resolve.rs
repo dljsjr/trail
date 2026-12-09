@@ -35,32 +35,44 @@ fn a_unique_legacy_key_wins_over_id_prefixes() {
 }
 
 #[test]
-fn a_task_matching_via_prefix_and_legacy_key_is_only_one_candidate() {
+fn multiple_legacy_owners_and_prefixes_give_one_sorted_list_of_candidates() {
     let app = "APP".parse().unwrap();
-    let tasks = [
-        TaskKeyEntry {
-            id: id("a"),
-            project_key: &app,
-            legacy_keys: &["APP-a".to_owned()],
-        },
-        TaskKeyEntry {
-            id: id("b"),
-            project_key: &app,
-            legacy_keys: &["APP-a".to_owned()],
-        },
-    ];
+    let other = "OTHER".parse().unwrap();
+    let reference = "APP-abcd";
+    let legacy = &[reference.to_owned()];
+    let sole_legacy = TaskKeyEntry {
+        id: id("abcd2"),
+        project_key: &app,
+        legacy_keys: legacy,
+    };
+    let prefix = TaskKeyEntry {
+        id: id("abcd1"),
+        project_key: &app,
+        legacy_keys: &[],
+    };
+    let second_legacy = TaskKeyEntry {
+        id: id("beef"),
+        project_key: &other,
+        legacy_keys: legacy,
+    };
 
-    let reference = "APP-a";
+    let tasks = [sole_legacy, prefix];
     assert_eq!(
-        DisplayKeys::new(&tasks[..1]).resolve_task(&reference.parse().unwrap()),
-        Ok(tasks[0].id)
+        DisplayKeys::new(&tasks).resolve_mention(reference),
+        Ok(sole_legacy.id)
     );
+
+    let tasks = [second_legacy, sole_legacy, prefix];
+    let error = DisplayKeys::new(&tasks)
+        .resolve_mention(reference)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "More than one task matches `APP-abcd`");
     assert_eq!(
-        DisplayKeys::new(&tasks).resolve_task(&reference.parse().unwrap()),
-        Err(ResolveError::Ambiguous {
+        error,
+        ResolveError::Ambiguous {
             reference: reference.into(),
-            candidates: vec![tasks[0].id, tasks[1].id],
-        })
+            candidates: vec![prefix.id, sole_legacy.id, second_legacy.id],
+        }
     );
 }
 

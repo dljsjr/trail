@@ -4,28 +4,26 @@ use trail_id::EntityId;
 
 use crate::MIN_KEY_LENGTH;
 
-/// Each id of `items` with its shortest prefix that has at least
-/// `MIN_KEY_LENGTH` symbols and is the prefix of no other of them, and with its
-/// value. They come in the order of the ids.
-pub(crate) fn unique_prefixes<T>(
+/// Visit the rows in ID order with the length of each one's shortest unique
+/// prefix. The visitor borrows the same encoding that sets the length.
+pub(crate) fn for_each_unique_prefix<T>(
     items: BTreeMap<EntityId, T>,
-) -> impl Iterator<Item = (EntityId, String, T)> {
+    mut visit: impl FnMut(EntityId, &str, usize, T),
+) {
     let mut items = items
         .into_iter()
         .map(|(id, value)| (id, id.to_string(), value))
         .peekable();
     let mut previous: Option<String> = None;
-    std::iter::from_fn(move || {
-        let (id, encoded, value) = items.next()?;
+    while let Some((id, encoded, value)) = items.next() {
         // The ids are in the order of their text, so only a neighbor can share
         // the most with an id.
         let before = previous.as_deref();
         let after = items.peek().map(|(_, other, _)| other.as_str());
         let length = unique_length(&encoded, before.into_iter().chain(after));
-        let prefix = encoded[..length].to_owned();
+        visit(id, &encoded, length, value);
         previous = Some(encoded);
-        Some((id, prefix, value))
-    })
+    }
 }
 
 pub(crate) fn unique_length(encoded: &str, others: impl IntoIterator<Item: AsRef<str>>) -> usize {
@@ -47,16 +45,25 @@ pub(crate) fn unique_length(encoded: &str, others: impl IntoIterator<Item: AsRef
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{BTreeMap, EntityId, unique_prefixes};
+    use super::{BTreeMap, EntityId, for_each_unique_prefix};
 
     fn id(prefix: &str) -> EntityId {
         format!("{prefix:0<52}").parse().unwrap()
     }
 
-    /// The prefix of each of `ids`, in the order of the ids.
+    fn named<T>(ids: BTreeMap<EntityId, T>) -> Vec<(EntityId, String, T)> {
+        let mut named = Vec::new();
+        for_each_unique_prefix(ids, |id, encoded, length, value| {
+            named.push((id, encoded[..length].to_owned(), value));
+        });
+        named
+    }
+
     fn prefixes(ids: &[&str]) -> Vec<String> {
-        let ids: BTreeMap<_, _> = ids.iter().map(|prefix| (id(prefix), ())).collect();
-        unique_prefixes(ids).map(|(_, prefix, ())| prefix).collect()
+        named(ids.iter().map(|prefix| (id(prefix), ())).collect())
+            .into_iter()
+            .map(|(_, prefix, ())| prefix)
+            .collect()
     }
 
     #[test]
@@ -77,17 +84,15 @@ mod tests {
 
     #[test]
     fn no_ids_have_no_prefixes() {
-        assert_eq!(unique_prefixes(BTreeMap::<_, ()>::new()).count(), 0);
+        assert!(prefixes(&[]).is_empty());
     }
 
     #[test]
     fn each_prefix_comes_with_the_id_and_the_value_that_it_names() {
         let ids = BTreeMap::from([(id("b2"), "second"), (id("a1"), "first")]);
 
-        let named: Vec<_> = unique_prefixes(ids).collect();
-
         assert_eq!(
-            named,
+            named(ids),
             [
                 (id("a1"), "a100".to_owned(), "first"),
                 (id("b2"), "b200".to_owned(), "second"),

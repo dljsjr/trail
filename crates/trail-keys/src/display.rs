@@ -5,7 +5,7 @@ use std::{
 
 use trail_id::EntityId;
 
-use crate::prefix::{unique_length, unique_prefixes};
+use crate::prefix::{for_each_unique_prefix, unique_length};
 use crate::{MIN_KEY_LENGTH, ProjectKey, TaskRef};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +60,7 @@ pub struct DisplayKeys<'a, R = TaskKeyEntry<'a>> {
 }
 
 impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
+    /// Create a lookup over one row per task.
     pub fn new(tasks: &'a [R]) -> Self {
         Self { tasks }
     }
@@ -90,39 +91,62 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
         prefix: &str,
         minimum: usize,
     ) -> Result<&'a R, ResolveError> {
-        let mut candidates = BTreeMap::new();
-        let mut legacy_matches = Vec::new();
-        for row in self.tasks {
-            let task = row.key_entry();
-            if project.is_none_or(|key| task.project_key.as_str() == key) {
-                let encoded = task.id.to_string();
-                // A full id must resolve even if every shorter spelling is reserved.
-                if encoded == prefix {
-                    return Ok(row);
-                }
-                if prefix.len() >= minimum && encoded.starts_with(prefix) {
-                    candidates.insert(task.id, row);
-                }
-            }
-            if project.is_some() && task.legacy_keys.iter().any(|key| key == reference) {
-                legacy_matches.push((task.id, row));
-            }
-        }
-        if let [(_, row)] = legacy_matches.as_slice() {
+        let in_project =
+            |task: TaskKeyEntry<'_>| project.is_none_or(|key| task.project_key.as_str() == key);
+        let full_id = prefix.parse::<EntityId>().ok();
+        if let Some(id) = full_id
+            && let Some(row) = self.tasks.iter().find(|row| {
+                let task = row.key_entry();
+                task.id == id && in_project(task)
+            })
+        {
             return Ok(row);
         }
-        candidates.extend(legacy_matches);
-        let mut matches = candidates.into_iter();
+
+        let qualified = if project.is_some() { self.tasks } else { &[] };
+        let mut legacy = qualified.iter().filter_map(|row| {
+            let task = row.key_entry();
+            task.legacy_keys
+                .iter()
+                .any(|key| key == reference)
+                .then_some((task.id, row))
+        });
+        let legacy_head = [legacy.next(), legacy.next()];
+        if let [Some((_, row)), None] = legacy_head {
+            return Ok(row);
+        }
+
+        let prefix_rows = if full_id.is_none() && prefix.len() >= minimum {
+            self.tasks
+        } else {
+            &[]
+        };
+        let mut matches = prefix_rows
+            .iter()
+            .filter_map(|row| {
+                let task = row.key_entry();
+                (in_project(task) && task.id.to_string().starts_with(prefix))
+                    .then_some((task.id, row))
+            })
+            .chain(legacy_head.into_iter().flatten())
+            .chain(legacy);
         match (matches.next(), matches.next()) {
             (None, _) => Err(ResolveError::NotFound(reference.to_owned())),
             (Some((_, row)), None) => Ok(row),
-            (Some((first, _)), Some((second, _))) => Err(ResolveError::Ambiguous {
-                reference: reference.to_owned(),
-                candidates: [first, second]
+            (Some((first, _)), Some((second, _))) => {
+                // Two legacy owners already mean ambiguity. List each task once,
+                // even if its prefix also matches.
+                let mut candidates: Vec<_> = [first, second]
                     .into_iter()
                     .chain(matches.map(|(id, _)| id))
-                    .collect(),
-            }),
+                    .collect();
+                candidates.sort_unstable();
+                candidates.dedup();
+                Err(ResolveError::Ambiguous {
+                    reference: reference.to_owned(),
+                    candidates,
+                })
+            }
         }
     }
 
@@ -165,15 +189,14 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
             }
         }
         for (project, group) in projects {
-            for (id, shortest, row) in unique_prefixes(group) {
-                let encoded = id.to_string();
-                let key = canonical_key(project, &encoded, shortest.len(), |key| {
+            for_each_unique_prefix(group, |id, encoded, shortest, row| {
+                let key = canonical_key(project, encoded, shortest, |key| {
                     legacy_owners
                         .get(key)
                         .is_none_or(|owners| owners.iter().all(|owner| *owner == id))
                 });
                 visit(row, key);
-            }
+            });
         }
     }
 }
