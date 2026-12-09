@@ -38,6 +38,21 @@ Updated:      2026-11-30T00:53:20.123Z"
 }
 
 #[test]
+fn a_project_without_optional_facts_still_aligns_the_same_columns() {
+    let mut project = project();
+    project.description = None;
+    project.when_to_read = None;
+
+    assert_eq!(
+        Format::Text.project(&project).unwrap(),
+        "\
+APP: App
+Created:      2026-11-30T00:53:20.123Z
+Updated:      2026-11-30T00:53:20.123Z"
+    );
+}
+
+#[test]
 fn a_project_list_has_one_row_or_object_per_project() {
     let mut other = project();
     other.key = "BUG".parse().unwrap();

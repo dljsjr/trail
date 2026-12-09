@@ -3,7 +3,6 @@ use trail_history::{Change, ConflictTarget, Detail, Envelope, Set};
 use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
-use trail_payload::RelationType;
 use trail_schema::Schema;
 use trail_views::{ConflictSides, ConflictView, FieldValue, Label, ProjectView, TaskView};
 
@@ -42,15 +41,14 @@ fn remotes(first: &RemoteName, rest: &[RemoteName]) -> String {
 }
 
 pub fn task(task: &TaskView, schema: &Schema) -> String {
-    let relations: Vec<_> = relations(task, schema)
+    let (relation_labels, peer_lines): (Vec<_>, Vec<_>) = relations(task, schema)
         .into_iter()
         .map(|(relation, peers)| {
             let line = (!peers.is_empty()).then(|| peers.join(", "));
-            (relation_label(&relation), line)
+            (relation.label(), line)
         })
-        .collect();
-    let mut facts = vec![
-        ("Status", Some(task.status.as_str().to_owned())),
+        .unzip();
+    let placement = [
         ("Priority", Some(task.priority.as_str().to_owned())),
         (
             "Resolution",
@@ -62,31 +60,22 @@ pub fn task(task: &TaskView, schema: &Schema) -> String {
         ("Project", Some(task.project.full())),
         ("Parent", task.parent.as_ref().map(Label::full)),
     ];
-    facts.extend(
-        relations
-            .iter()
-            .map(|(label, line)| (label.as_str(), line.clone())),
-    );
-    facts.extend([
+    let people_and_times = [
         ("Assignee", Some(task.assignee.full())),
         ("Reporter", Some(task.reporter.full())),
         ("Created", Some(task.created_at.to_string())),
         ("Updated", Some(task.updated_at.to_string())),
-    ]);
+    ];
+    let facts = placement
+        .into_iter()
+        .chain(relation_labels.iter().map(String::as_str).zip(peer_lines))
+        .chain(people_and_times);
     page(
         format!("{}: {}", task.key, task.title.as_str()),
+        ("Status", Some(task.status.as_str().to_owned())),
         facts,
         &task.body,
     )
-}
-
-/// `blocked_by` as `Blocked by`.
-fn relation_label(relation: &RelationType) -> String {
-    let mut label = relation.as_str().replace('_', " ");
-    if let Some(first) = label.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    label
 }
 
 pub fn task_show(view: &TaskView, schema: &Schema) -> String {
@@ -254,14 +243,14 @@ fn member(name: &str, value: Option<&str>) -> Vec<String> {
 pub fn project(project: &ProjectView) -> String {
     page(
         format!("{}: {}", project.key.as_str(), project.name.as_str()),
+        (
+            "Description",
+            project
+                .description
+                .as_ref()
+                .map(|line| line.as_str().to_owned()),
+        ),
         [
-            (
-                "Description",
-                project
-                    .description
-                    .as_ref()
-                    .map(|line| line.as_str().to_owned()),
-            ),
             (
                 "When to read",
                 project
@@ -299,18 +288,17 @@ pub fn projects(projects: &[ProjectView]) -> String {
 /// A heading, the facts that have a value (labels line up across all of them), and the body after a blank line.
 fn page<'a>(
     heading: String,
-    facts: impl IntoIterator<Item = (&'a str, Option<String>)>,
+    first: (&'a str, Option<String>),
+    rest: impl IntoIterator<Item = (&'a str, Option<String>)>,
     body: &str,
 ) -> String {
-    let facts: Vec<_> = facts.into_iter().collect();
-    let width = facts
+    let rest: Vec<_> = rest.into_iter().collect();
+    let width = rest
         .iter()
-        .map(|(label, _)| label.len())
-        .max()
-        .unwrap_or(0)
+        .fold(first.0.len(), |width, (label, _)| width.max(label.len()))
         + ": ".len();
     let mut lines = vec![heading];
-    for (label, value) in facts {
+    for (label, value) in std::iter::once(first).chain(rest) {
         if let Some(value) = value {
             lines.push(format!("{:<width$}{value}", format!("{label}:")));
         }

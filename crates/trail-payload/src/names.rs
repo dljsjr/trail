@@ -74,6 +74,14 @@ impl RelationType {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
+
+    /// The relation's name as a label, such as `Blocked by`.
+    pub fn label(&self) -> String {
+        let mut label = self.as_str().replace('_', " ");
+        // A checked relation always starts with an ASCII letter.
+        label[..1].make_ascii_uppercase();
+        label
+    }
 }
 
 impl AsRef<Name> for RelationType {
