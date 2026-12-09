@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt::Display, rc::Rc};
+use std::{collections::BTreeMap, fmt::Display};
 
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
@@ -207,10 +207,6 @@ pub(crate) struct LockedSession<'a, C> {
 }
 
 impl<C: IdentityConfig> Session<C> {
-    pub(crate) fn lock(&mut self) -> Result<LockedSession<'_, C>, Error> {
-        self.lock_with(|_, _| Ok(())).map(|(session, ())| session)
-    }
-
     /// Takes the lock and runs `check` before reading the current state.
     pub(crate) fn lock_with<T>(
         &mut self,
@@ -243,18 +239,20 @@ impl<C: IdentityConfig> Session<C> {
             &mut AuthorId<'_>,
         ) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, StoreView), Error> {
-        let diagnostics = Rc::clone(&self.diagnostics);
-        let mut session = self.lock()?;
+        let diagnostics = self.diagnostics.as_ref();
+        let schema = &self.schema;
+        let mut lock = self.store.lock(|message| diagnostics.progress(message))?;
+        let mut txn = lock.txn()?;
+        let state = State::read_snapshot(txn.staging().snapshot(), schema)?;
         let ts = now()?;
-        let mut txn = session.lock.txn()?;
         let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
             cached.map_or_else(
-                || Author::load(session.config, session.schema, &session.state, staging, ts),
+                || Author::load(&self.clone_config, schema, &state, staging, ts),
                 Ok,
             )
         };
         let mut cached = None;
-        let command = prepare(&session.state, session.schema, &mut || {
+        let command = prepare(&state, schema, &mut || {
             let author = load_author(txn.staging(), cached.take())?;
             let id = author.id;
             cached = Some(author);
@@ -263,12 +261,12 @@ impl<C: IdentityConfig> Session<C> {
         if let Change::Edit(previous, assignments) = &command.change
             && assignments.is_empty()
         {
-            return Ok((previous.log.entity(), session.state.view(session.schema)?));
+            return Ok((previous.log.entity(), state.view(schema)?));
         }
         let author = load_author(txn.staging(), cached)?;
         let log = command.change.stage(
             txn.staging(),
-            session.schema,
+            schema,
             command.ty,
             NewOrigin::Command(author.id),
             ts,
@@ -276,8 +274,8 @@ impl<C: IdentityConfig> Session<C> {
 
         let id = log.entity();
         if command.ty == EntityType::Task {
-            let after = BTreeMap::from([(id, Task::from_log(session.schema, &log)?)]);
-            if let Some((_, refusal)) = rules::introduced(session.schema, &session.state, &after)?
+            let after = BTreeMap::from([(id, Task::from_log(schema, &log)?)]);
+            if let Some((_, refusal)) = rules::introduced(schema, &state, &after)?
                 .into_iter()
                 .next()
             {
@@ -287,13 +285,13 @@ impl<C: IdentityConfig> Session<C> {
 
         author.commit(
             txn,
-            session.config,
-            session.observer,
+            &self.clone_config,
+            self.observer.as_mut(),
             ts,
             command.message,
-            diagnostics.as_ref(),
+            diagnostics,
         )?;
-        let view = State::read(session.store, session.schema)?.view(session.schema)?;
+        let view = State::read(&self.store, schema)?.view(schema)?;
         Ok((id, view))
     }
 }

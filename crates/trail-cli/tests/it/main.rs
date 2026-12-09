@@ -25,6 +25,7 @@ mod skill;
 mod sync;
 mod task_files;
 mod tasks;
+mod write_pin;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
