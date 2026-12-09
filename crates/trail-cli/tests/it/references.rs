@@ -34,7 +34,8 @@ impl Task {
             .unwrap()
             .unwrap()
             .records
-            .remove(0);
+            .into_parts()
+            .0;
         Self { id, author, create }
     }
 

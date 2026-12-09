@@ -9,7 +9,7 @@ pub use append::{Append, ChunkWrite, Tail, append};
 
 pub use chunk::{ChunkName, NameError};
 use trail_id::OpId;
-use trail_op::Record;
+use trail_op::{OrderedRecords, Record, RecordOrderError};
 use trail_recovery::{Recover, Recovery};
 
 /// A log tree entry. A Git reader must map only `100644` blobs to chunks and
@@ -92,12 +92,12 @@ impl Log {
         }
         records.sort_unstable_by_key(Record::log_order);
         records.dedup_by_key(|record| record.log_order());
-        let entries = index::arrange(chunks(&records))?;
+        let entries = index::arrange(chunks(records.iter()))?;
         Ok(Self { entries, records })
     }
 
     /// Reads a tree in entry order and rejects any non-canonical arrangement.
-    pub fn read(entries: &[Entry]) -> Result<Self, Error> {
+    pub fn read(entries: &[Entry]) -> Result<OrderedRecords, Error> {
         let mut records = Vec::new();
         let mut pending: Vec<_> = entries.iter().rev().collect();
         while let Some(entry) = pending.pop() {
@@ -106,11 +106,14 @@ impl Log {
                 Entry::Chunk { name, bytes } => records.extend(read_chunk(name, bytes)?),
             }
         }
-        let canonical = Self::build(records)?;
-        if canonical.entries != entries {
+        let records = OrderedRecords::new(records).map_err(|error| match error {
+            RecordOrderError::Empty => Error::EmptyLog,
+            RecordOrderError::Duplicate(_) => Error::NonCanonical,
+        })?;
+        if index::arrange(chunks(records.iter()))? != entries {
             return Err(Error::NonCanonical);
         }
-        Ok(canonical)
+        Ok(records)
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -122,9 +125,9 @@ impl Log {
     }
 }
 
-fn chunks(records: &[Record]) -> Vec<Entry> {
+fn chunks<'a>(records: impl Iterator<Item = &'a Record>) -> Vec<Entry> {
     let mut chunks = Vec::new();
-    let mut remaining = records.iter().peekable();
+    let mut remaining = records.peekable();
     while let Some(first) = remaining.peek() {
         let name = name_of(first);
         let mut bytes = Vec::new();

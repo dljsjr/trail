@@ -5,7 +5,7 @@ use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, Record};
+use trail_op::{EntityType, OrderedRecords};
 use trail_schema::{CheckedLog, Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store, StoredLog};
 
@@ -237,7 +237,7 @@ fn load<T>(
     schema: &Schema,
     snapshot: &Snapshot<'_>,
     ty: EntityType,
-    read: impl Fn(&Schema, EntityId, Vec<Record>) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
+    read: impl Fn(&Schema, EntityId, OrderedRecords) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
 ) -> Result<BTreeMap<EntityId, Read<T>>, Error> {
     snapshot
         .logs(ty)?
@@ -258,7 +258,7 @@ pub(crate) fn read_stored<T>(
     read: impl FnOnce(
         &Schema,
         EntityId,
-        Vec<Record>,
+        OrderedRecords,
     ) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
     contains: impl Fn(EntityType, EntityId) -> bool,
 ) -> Result<Read<T>, Error> {

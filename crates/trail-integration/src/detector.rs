@@ -68,7 +68,7 @@ impl<F: Fn(&SaveError) + Clone + 'static> MergeObserver for Detector<'_, F> {
     ) -> Result<(), DetectorError> {
         let log = self
             .schema
-            .read_log(ty, log.entity, log.records.iter().cloned())?;
+            .read_ordered_log(ty, log.entity, log.records.clone())?;
         log.check_references(|kind, id| candidate.contains(kind, id))?;
         Ok(())
     }

@@ -5,7 +5,7 @@ use trail_config::FILE_NAME;
 use trail_id::EntityId;
 use trail_layout::{entity_path, parse_entity_directory, type_directory};
 use trail_object_id::ObjectId;
-use trail_op::{EntityType, Record};
+use trail_op::{EntityType, OrderedRecords};
 
 use crate::{Error, Store, shared, stored_log};
 
@@ -52,7 +52,7 @@ impl LogLocation<'_> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct StoredLog {
     pub entity: EntityId,
-    pub records: Vec<Record>,
+    pub records: OrderedRecords,
 }
 
 impl Store {

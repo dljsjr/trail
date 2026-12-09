@@ -166,7 +166,7 @@ fn the_delta_lists_only_added_and_changed_locations() {
             );
             let log = change.location.read().unwrap();
             assert_eq!(log.entity, change.entity);
-            (log.entity, log.records.len())
+            (log.entity, log.records.iter().len())
         })
         .collect();
     shown.sort();

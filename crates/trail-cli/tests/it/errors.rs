@@ -575,8 +575,13 @@ fn a_complete_history_in_the_wrong_directory_is_damaged() {
         .unwrap()
         .unwrap()
         .records;
-    let create = records[0].id();
-    trail_testkit::replace_log(&trail.backend(), EntityType::Task, wrong, records);
+    let create = records.first().id();
+    trail_testkit::replace_log(
+        &trail.backend(),
+        EntityType::Task,
+        wrong,
+        records.into_vec(),
+    );
 
     let run = trail.run(&["task", "show", &key]);
 

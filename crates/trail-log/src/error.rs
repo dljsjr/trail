@@ -1,10 +1,11 @@
 use trail_id::OpId;
+use trail_op::RecordOrderError;
 
 /// Why a reader must reject a log.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    #[error("The history is empty")]
-    Empty,
+    #[error(transparent)]
+    RecordOrder(#[from] RecordOrderError),
     #[error("The first change, {0}, doesn't create the item")]
     FirstNotCreate(OpId),
     #[error("Change {0} creates the item a second time")]
@@ -13,8 +14,6 @@ pub enum Error {
     OtherEntity(OpId),
     #[error("Change {0} is for another kind of item")]
     OtherType(OpId),
-    #[error("Change {0} appears twice")]
-    Duplicate(OpId),
     #[error("Change {operation} has invalid data")]
     InvalidPayload {
         operation: OpId,

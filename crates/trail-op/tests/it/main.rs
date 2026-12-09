@@ -9,6 +9,7 @@
 mod encode;
 mod live;
 mod not_understood;
+mod order;
 mod placement;
 mod properties;
 mod rejections;

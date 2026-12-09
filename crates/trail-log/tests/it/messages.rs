@@ -1,5 +1,6 @@
 use trail_id::OpId;
 use trail_log::Error;
+use trail_op::RecordOrderError;
 
 fn id(digit: char) -> OpId {
     digit.to_string().repeat(52).parse().unwrap()
@@ -9,7 +10,10 @@ fn id(digit: char) -> OpId {
 fn every_error_names_the_change_that_breaks_the_history() {
     let (a, b) = (id('0'), id('g'));
     let cases = [
-        (Error::Empty, "The history is empty".to_owned()),
+        (
+            RecordOrderError::Empty.into(),
+            "The history is empty".to_owned(),
+        ),
         (
             Error::FirstNotCreate(a),
             format!("The first change, {a}, doesn't create the item"),
@@ -26,7 +30,10 @@ fn every_error_names_the_change_that_breaks_the_history() {
             Error::OtherType(a),
             format!("Change {a} is for another kind of item"),
         ),
-        (Error::Duplicate(a), format!("Change {a} appears twice")),
+        (
+            RecordOrderError::Duplicate(a).into(),
+            format!("Change {a} appears twice"),
+        ),
         (
             Error::ResolvesNoConflict {
                 operation: a,

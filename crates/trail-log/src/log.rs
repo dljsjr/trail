@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_id::{EntityId, OpId};
-use trail_op::{EntityType, OpKind, Record};
+use trail_op::{EntityType, OpKind, OrderedRecords, Record};
 use trail_payload::{Payload, decode};
 
 use crate::{Entry, Error, ObservedConflict};
@@ -24,14 +24,14 @@ impl Log {
         entity_type: EntityType,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
-        Self::build(entity_type, None, records)
+        Self::build(entity_type, None, OrderedRecords::new(records)?)
     }
 
     /// Reads a complete history from the directory for `entity`.
     pub fn at(
         entity_type: EntityType,
         entity: EntityId,
-        records: impl IntoIterator<Item = Record>,
+        records: OrderedRecords,
     ) -> Result<Self, Error> {
         Self::build(entity_type, Some(entity), records)
     }
@@ -39,26 +39,25 @@ impl Log {
     fn build(
         entity_type: EntityType,
         location: Option<EntityId>,
-        records: impl IntoIterator<Item = Record>,
+        records: OrderedRecords,
     ) -> Result<Self, Error> {
-        let mut records: Vec<Record> = records.into_iter().collect();
-        records.sort_by_key(Record::log_order);
-        if let Some(pair) = records.windows(2).find(|pair| pair[0].id() == pair[1].id()) {
-            return Err(Error::Duplicate(pair[0].id()));
-        }
-        let first = records.first().ok_or(Error::Empty)?;
+        let (first, changes) = records.into_parts();
         if *first.operation().kind() != OpKind::Create {
             return Err(Error::FirstNotCreate(first.id()));
         }
         let entity = location.unwrap_or_else(|| EntityId::from(first.id()));
+        let checked_entry = |record| {
+            check_record_location(entity_type, entity, &record)?;
+            entry(record)
+        };
 
-        let mut entries = Vec::with_capacity(records.len());
-        for (position, record) in records.into_iter().enumerate() {
-            if position > 0 && *record.operation().kind() == OpKind::Create {
+        let mut entries = Vec::with_capacity(1 + changes.len());
+        entries.push(checked_entry(first)?);
+        for record in changes {
+            if *record.operation().kind() == OpKind::Create {
                 return Err(Error::SecondCreate(record.id()));
             }
-            check_record_location(entity_type, entity, &record)?;
-            entries.push(entry(record)?);
+            entries.push(checked_entry(record)?);
         }
         let conflicts = check_references(&entries)?;
         Ok(Log {

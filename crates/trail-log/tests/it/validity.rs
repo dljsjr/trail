@@ -1,5 +1,5 @@
 use trail_log::{Error, Log};
-use trail_op::{EntityType, OpKind};
+use trail_op::{EntityType, OpKind, RecordOrderError};
 
 use crate::support::{
     create, create_payload, encode, entity_id, entity_of, id, operation, set_body,
@@ -7,7 +7,10 @@ use crate::support::{
 
 #[test]
 fn an_empty_log_is_rejected() {
-    assert_eq!(Log::new(EntityType::Task, []), Err(Error::Empty));
+    assert_eq!(
+        Log::new(EntityType::Task, []),
+        Err(RecordOrderError::Empty.into())
+    );
 }
 
 #[test]
@@ -69,7 +72,7 @@ fn a_duplicate_operation_is_rejected() {
     let body = set_body(entity_of(&create), 2, "a");
     assert_eq!(
         Log::new(EntityType::Task, [create, body.clone(), body.clone()]),
-        Err(Error::Duplicate(body.id()))
+        Err(RecordOrderError::Duplicate(body.id()).into())
     );
 }
 

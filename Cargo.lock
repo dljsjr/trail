@@ -2328,6 +2328,7 @@ version = "0.0.0"
 dependencies = [
  "hegeltest",
  "jiff",
+ "nonempty",
  "serde",
  "serde_json",
  "thiserror",

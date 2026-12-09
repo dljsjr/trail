@@ -1,7 +1,7 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Log;
-use trail_op::{EntityType, Record};
+use trail_op::{EntityType, OrderedRecords, Record, RecordOrderError};
 use trail_payload::{ConflictPart, FieldName, Part, Payload, RelationType};
 
 use crate::{Schema, UNASSIGNED, fields};
@@ -113,10 +113,32 @@ impl Schema {
         entity: EntityId,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<CheckedLog, LogError> {
+        self.read(entity_type, entity, || OrderedRecords::new(records))
+    }
+
+    pub fn read_ordered_log(
+        &self,
+        entity_type: EntityType,
+        entity: EntityId,
+        records: OrderedRecords,
+    ) -> Result<CheckedLog, LogError> {
+        self.read(entity_type, entity, || Ok(records))
+    }
+
+    fn read(
+        &self,
+        entity_type: EntityType,
+        entity: EntityId,
+        order: impl FnOnce() -> Result<OrderedRecords, RecordOrderError>,
+    ) -> Result<CheckedLog, LogError> {
         if entity == UNASSIGNED {
             return Err(LogError::ReservedEntity);
         }
-        let log = Log::at(entity_type, entity, records)?;
+        let log = Log::at(
+            entity_type,
+            entity,
+            order().map_err(trail_log::Error::from)?,
+        )?;
         let mut identity_fields = Vec::new();
         for entry in log.entries() {
             let operation = entry.record().id();

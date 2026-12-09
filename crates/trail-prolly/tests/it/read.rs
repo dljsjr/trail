@@ -11,19 +11,32 @@ fn reading_a_canonical_log_preserves_future_records_verbatim() {
 
     let read = Log::read(built.entries()).unwrap();
 
-    assert_eq!(read.records(), [first, second]);
-    assert_eq!(read.entries(), built.entries());
+    assert_eq!(read.into_vec(), [first, second]);
 }
 
 #[test]
-fn reading_a_canonical_indexed_log_returns_its_records_and_tree() {
+fn reading_a_canonical_indexed_log_returns_its_ordered_records() {
     let built = Log::build(indexed_records().to_vec()).unwrap();
     assert!(matches!(built.entries()[0], Entry::Index { .. }));
 
     let read = Log::read(built.entries()).unwrap();
 
-    assert!(read.records() == built.records());
-    assert!(read.entries() == built.entries());
+    assert!(read.iter().eq(built.records()));
+}
+
+#[test]
+fn a_chunk_does_not_prove_order_when_its_records_are_reversed_or_repeated() {
+    let mut records = [record(3, 1, 0), record(3, 2, 0)];
+    records.sort_by_key(trail_op::Record::log_order);
+    let [first, second] = &records;
+    for [a, b] in [[second, first], [first, first]] {
+        let entries = [Entry::Chunk {
+            name: ChunkName::new(a.lamport(), a.id()),
+            bytes: [a.as_bytes(), b"\n", b.as_bytes(), b"\n"].concat(),
+        }];
+
+        assert!(matches!(Log::read(&entries), Err(Error::NonCanonical)));
+    }
 }
 
 #[test]

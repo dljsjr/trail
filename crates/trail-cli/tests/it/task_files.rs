@@ -334,13 +334,8 @@ fn markdown_uses_the_current_key_of_a_relation_peer() {
     let template = template["id"].as_str().unwrap().parse().unwrap();
     let store = trail_store::Store::open(trail.backend()).unwrap();
     let tasks = store.snapshot().unwrap();
-    let [peer, twin] = colliding(
-        &tasks
-            .log(EntityType::Task, template)
-            .unwrap()
-            .unwrap()
-            .records[0],
-    );
+    let log = tasks.log(EntityType::Task, template).unwrap().unwrap();
+    let [peer, twin] = colliding(log.records.first());
     append_records(|| trail.backend(), std::slice::from_ref(&peer));
     let peer = peer.entity().to_string();
     let short = trail.json(&["task", "show", &peer])["key"]

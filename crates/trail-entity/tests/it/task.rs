@@ -6,7 +6,7 @@ use trail_recovery::Recover;
 use trail_schema::{LogError, Schema, UNASSIGNED, fields};
 use trail_task::{Draft, Parent};
 
-use crate::support::{add, changed, created, id, merged, remove, set};
+use crate::support::{add, changed, created, id, merged, ordered, remove, set};
 
 fn draft() -> Draft {
     Draft {
@@ -24,7 +24,7 @@ fn a_new_task_is_read_with_each_value_as_its_type() {
     let record = created(EntityType::Task, create);
     let entity = record.entity();
 
-    let read = trail_entity::task(&schema, entity, [record]).unwrap();
+    let read = trail_entity::task(&schema, entity, ordered([record])).unwrap();
 
     assert_eq!(
         read.entity,
@@ -81,9 +81,13 @@ fn a_task_is_read_with_the_values_that_it_may_have() {
         ),
     );
 
-    let task = trail_entity::task(&schema, create.entity(), [create, resolution, legacy])
-        .unwrap()
-        .entity;
+    let task = trail_entity::task(
+        &schema,
+        create.entity(),
+        ordered([create, resolution, legacy]),
+    )
+    .unwrap()
+    .entity;
 
     assert_eq!(task.placement.parent, Some(id(3)));
     assert_eq!(
@@ -142,7 +146,9 @@ fn a_task_holds_its_relations_by_type_and_its_open_conflicts() {
         .chain(records)
         .chain([ours, theirs, conflict]);
 
-    let task = trail_entity::task(&schema, entity, log).unwrap().entity;
+    let task = trail_entity::task(&schema, entity, ordered(log))
+        .unwrap()
+        .entity;
 
     assert_eq!(
         task.relations,
@@ -170,7 +176,7 @@ fn a_history_that_the_schema_refuses_isnt_read() {
     );
     let (entity, operation) = (create.entity(), wrong.id());
 
-    let error = trail_entity::task(&schema, entity, [create, wrong]).unwrap_err();
+    let error = trail_entity::task(&schema, entity, ordered([create, wrong])).unwrap_err();
 
     assert_eq!(
         error.to_string(),

@@ -110,14 +110,16 @@ fn append(backend: Git) {
             .log(EntityType::Task, first.entity())
             .unwrap()
             .unwrap()
-            .records,
+            .records
+            .into_vec(),
         records
     );
     assert_eq!(
         old.log(EntityType::Task, first.entity())
             .unwrap()
             .unwrap()
-            .records,
+            .records
+            .into_vec(),
         [first]
     );
     assert_eq!(
@@ -125,7 +127,8 @@ fn append(backend: Git) {
             .log(EntityType::Task, second.entity())
             .unwrap()
             .unwrap()
-            .records,
+            .records
+            .into_vec(),
         [second]
     );
 }
@@ -150,7 +153,7 @@ fn grows_an_index(backend: Git) {
     txn.commit(&META, &mut ()).unwrap();
     let snap = store.snapshot().unwrap();
     let log = snap.log(EntityType::Task, entity).unwrap().unwrap();
-    assert_eq!(log.records, expected);
+    assert_eq!(log.records.into_vec(), expected);
 }
 
 #[test]

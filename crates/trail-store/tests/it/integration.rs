@@ -305,7 +305,15 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     let snapshot = store.snapshot().unwrap();
     let mut records = [task, ours, theirs];
     records.sort_by_key(|record| (record.lamport(), record.id()));
-    assert_eq!(snapshot.log(TY, id).unwrap().unwrap().records, records);
+    assert!(
+        snapshot
+            .log(TY, id)
+            .unwrap()
+            .unwrap()
+            .records
+            .iter()
+            .eq(&records)
+    );
     for (tip, only) in [(remote, remote_only), (local, local_only)] {
         let entity = only.entity();
         assert_eq!(
@@ -434,10 +442,8 @@ fn independent_histories_keep_both_sides_without_a_common_parent() {
     );
     let snapshot = store.snapshot().unwrap();
     for task in [ours, theirs] {
-        assert_eq!(
-            snapshot.log(TY, task.entity()).unwrap().unwrap().records,
-            [task]
-        );
+        let log = snapshot.log(TY, task.entity()).unwrap().unwrap();
+        assert!(log.records.iter().eq([&task]));
     }
 }
 
@@ -471,7 +477,7 @@ fn a_merge_passes_the_two_sides_to_the_observer_and_keeps_its_records() {
         .pop()
         .unwrap()
         .records;
-    assert_eq!(records.last(), Some(&conflict));
+    assert_eq!(records.last(), &conflict);
 }
 
 #[test]
@@ -592,7 +598,7 @@ impl MergeObserver for ObserveOne {
         assert_eq!(log.entity_type, TY);
         assert_eq!(log.tips, self.tips);
         assert_eq!(log.entity, self.conflict.entity());
-        assert_eq!(log.records.len(), 3);
+        assert_eq!(log.records.iter().len(), 3);
         for (actual, expected) in log.added.into_iter().zip(self.added) {
             assert_eq!(actual.iter().copied().collect::<Vec<_>>(), [expected]);
         }

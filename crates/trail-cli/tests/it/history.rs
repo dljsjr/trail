@@ -41,7 +41,7 @@ fn append_import_with(
         .log(EntityType::Task, entity)
         .unwrap()
         .unwrap();
-    let create = original.records.first().unwrap().operation();
+    let create = original.records.first().operation();
     let lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let staged = txn
@@ -142,6 +142,7 @@ fn stored_records(trail: &Trail, entity: EntityId) -> Vec<Record> {
         .unwrap()
         .unwrap()
         .records
+        .into_vec()
 }
 
 #[test]

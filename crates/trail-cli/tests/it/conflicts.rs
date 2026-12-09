@@ -371,7 +371,7 @@ fn resolve_priority(task: &Item, id: OpId, value: &str) -> Record {
 fn records(trail: &Trail, ty: EntityType, id: EntityId) -> Vec<Record> {
     let store = trail_store::Store::open(trail.backend()).unwrap();
     let snapshot = store.snapshot().unwrap();
-    snapshot.log(ty, id).unwrap().unwrap().records
+    snapshot.log(ty, id).unwrap().unwrap().records.into_vec()
 }
 
 fn replace_block(text: &str, label: &str, plain: &str) -> String {

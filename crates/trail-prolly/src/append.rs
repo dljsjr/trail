@@ -28,11 +28,11 @@ impl Tail {
     pub fn read(spine: Vec<Vec<ChunkName>>, bytes: Vec<u8>) -> Result<Self, Error> {
         let (levels, root_first) = read_spine(spine)?;
         let name = levels.last().ok_or(Error::InvalidSpine)?.last.clone();
-        let log = Log::read(&[Entry::Chunk {
+        let records = Log::read(&[Entry::Chunk {
             name,
             bytes: bytes.clone(),
         }])?;
-        let tip = log.records().last().ok_or(Error::EmptyLog)?;
+        let tip = records.last();
         let complete = ends_after(tip.id(), bytes.len());
         Ok(Self {
             levels,

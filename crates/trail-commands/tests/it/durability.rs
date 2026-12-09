@@ -46,7 +46,7 @@ impl IdentityConfig for RecordingConfig<'_> {
             panic!("expected one committed identity");
         };
         assert_eq!(entity.entity, id);
-        let operation = entity.records[0].operation();
+        let operation = entity.records.first().operation();
         assert_eq!(operation.origin().author(), None);
 
         if self.fail {
@@ -90,7 +90,7 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
         .into_iter()
         .find(|log| log.entity == project_id)
         .unwrap();
-    let operation = first.records[0].operation();
+    let operation = first.records.first().operation();
     assert_eq!(operation.origin().author(), Some(identity));
 }
 
@@ -163,7 +163,7 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
         .pop()
         .unwrap()
         .records;
-    assert_eq!(records.len(), 3);
+    assert_eq!(records.iter().len(), 3);
     assert_eq!(
         records
             .iter()

@@ -5,7 +5,8 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_nonce::Nonce;
 use trail_op::{
-    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, OrderedRecords, Origin,
+    Record, Subject,
 };
 use trail_payload::{
     Create, FieldName, Relation, encode_create, encode_relation, encode_set_field,
@@ -62,6 +63,10 @@ pub fn merged(create: &Record, lamport: u64, payload: CanonicalObject) -> Record
         lamport,
         payload,
     )
+}
+
+pub fn ordered(records: impl IntoIterator<Item = Record>) -> OrderedRecords {
+    OrderedRecords::new(records).unwrap()
 }
 
 fn command() -> Origin {

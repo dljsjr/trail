@@ -215,7 +215,10 @@ fn union(
             continue;
         };
         let mut reusable = stored_log::Reusable::default();
-        let mut ours = reusable.read(backend, change.entity, old)?.records;
+        let mut ours = reusable
+            .read(backend, change.entity, old)?
+            .records
+            .into_vec();
         let brought = reusable.read(backend, change.entity, change.new)?;
         let our_ids: BTreeSet<_> = ours.iter().map(Record::id).collect();
         let their_ids: BTreeSet<_> = brought.records.iter().map(Record::id).collect();

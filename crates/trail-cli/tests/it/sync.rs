@@ -980,8 +980,13 @@ fn a_fast_forward_cant_bring_a_history_of_the_wrong_type() {
     let store = trail_store::Store::open(theirs.backend()).unwrap();
     let mut logs = store.snapshot().unwrap().logs(EntityType::Project).unwrap();
     let log = logs.pop().unwrap();
-    let create = log.records[0].id();
-    trail_testkit::replace_log(&theirs.backend(), EntityType::Task, log.entity, log.records);
+    let create = log.records.first().id();
+    trail_testkit::replace_log(
+        &theirs.backend(),
+        EntityType::Task,
+        log.entity,
+        log.records.into_vec(),
+    );
     theirs.git(&[
         "push",
         "--quiet",
