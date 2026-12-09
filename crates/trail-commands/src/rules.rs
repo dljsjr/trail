@@ -127,45 +127,45 @@ impl Violation {
     }
 }
 
-/// The new violations, by task whose change introduced one.
+/// The first rule refusal introduced by this one proposed change.
 pub(crate) fn introduced(
     schema: &Schema,
     before: &State,
-    staged: &BTreeMap<EntityId, Task>,
-) -> Result<BTreeMap<EntityId, RuleRefusal>, Error> {
+    changed: &Task,
+) -> Result<Option<RuleRefusal>, Error> {
     let proposal = Proposal {
         schema,
         before,
-        staged,
+        changed,
     };
-    let mut violations = BTreeMap::new();
-    for task in proposal.tasks() {
-        proposal.check_parent(task, &mut violations)?;
-        proposal.check_blockers(task, &mut violations)?;
-    }
-    proposal.check_cycles(&mut violations)?;
-    if violations.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let keys = before.task_keys()?;
-    violations
-        .into_iter()
-        .map(|(id, violation)| Ok((id, violation.refusal(schema, &keys)?)))
-        .collect()
+    proposal
+        .first_violation()?
+        .map(|violation| violation.refusal(schema, &before.task_keys()?))
+        .transpose()
 }
 
 struct Proposal<'a> {
     schema: &'a Schema,
     before: &'a State,
-    staged: &'a BTreeMap<EntityId, Task>,
+    changed: &'a Task,
 }
 
 impl Proposal<'_> {
-    fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.before
+    fn first_violation(&self) -> Result<Option<Violation>, Error> {
+        let tasks = self
+            .before
             .tasks()
-            .filter(|task| !self.staged.contains_key(&task.id))
-            .chain(self.staged.values())
+            .filter(|task| task.id != self.changed.id)
+            .chain(std::iter::once(self.changed));
+        for task in tasks {
+            if let Some(violation) = self.check_parent(task)? {
+                return Ok(Some(violation));
+            }
+            if let Some(violation) = self.check_blockers(task)? {
+                return Ok(Some(violation));
+            }
+        }
+        self.check_cycles()
     }
 
     fn previous(&self, id: EntityId) -> Option<&Task> {
@@ -173,99 +173,90 @@ impl Proposal<'_> {
     }
 
     fn task(&self, id: EntityId) -> Result<&Task, Error> {
-        self.staged
-            .get(&id)
-            .or_else(|| self.previous(id))
-            .ok_or(Error::Unlisted(id))
+        if id == self.changed.id {
+            Ok(self.changed)
+        } else {
+            self.previous(id).ok_or(Error::Unlisted(id))
+        }
     }
 
     fn closed(&self, task: &Task) -> bool {
         self.schema.is_closed(&task.status)
     }
 
-    fn check_parent(
-        &self,
-        child: &Task,
-        violations: &mut BTreeMap<EntityId, Violation>,
-    ) -> Result<(), Error> {
+    fn check_parent(&self, child: &Task) -> Result<Option<Violation>, Error> {
         let Some(parent) = child.placement.parent else {
-            return Ok(());
+            return Ok(None);
         };
-        if !trail_rules::open_subtask(self.schema, self.task(parent)?, child) {
-            return Ok(());
-        }
         let subtask = child.id;
-        if !self.previous(parent).is_some_and(|task| self.closed(task)) {
-            violations
-                .entry(parent)
-                .or_insert(Violation::OpenSubtask { parent, subtask });
+        if parent != self.changed.id && subtask != self.changed.id {
+            return Ok(None);
         }
-        match self.previous(subtask) {
-            None => {
-                violations
-                    .entry(subtask)
-                    .or_insert(Violation::NewSubtask { parent });
-            }
+        if !trail_rules::open_subtask(self.schema, &self.task(parent)?.status, &child.status) {
+            return Ok(None);
+        }
+        if parent == self.changed.id && !self.previous(parent).is_some_and(|task| self.closed(task))
+        {
+            return Ok(Some(Violation::OpenSubtask { parent, subtask }));
+        }
+        Ok(match self.previous(subtask) {
+            None => Some(Violation::NewSubtask { parent }),
             Some(previous_child) if self.closed(previous_child) => {
-                violations
-                    .entry(subtask)
-                    .or_insert(Violation::ClosedParent { parent, subtask });
+                Some(Violation::ClosedParent { parent, subtask })
             }
-            Some(_) => {}
-        }
-        Ok(())
+            Some(_) => None,
+        })
     }
 
-    fn check_blockers(
-        &self,
-        blocked: &Task,
-        violations: &mut BTreeMap<EntityId, Violation>,
-    ) -> Result<(), Error> {
+    fn check_blockers(&self, blocked: &Task) -> Result<Option<Violation>, Error> {
         let task = blocked.id;
-        let old_blockers = self
-            .previous(task)
-            .and_then(|old| trail_rules::required_blockers(self.schema, old));
-        for blocker in trail_rules::open_blockers(self.schema, blocked, |id| self.task(id))? {
+        let changed = self.changed.id;
+        let previous = self.previous(changed);
+        let reopened = previous.is_some_and(|old| self.closed(old)) && !self.closed(self.changed);
+        if task != changed {
+            return Ok((reopened
+                && trail_rules::required_blockers(self.schema, blocked)
+                    .is_some_and(|peers| peers.contains(&changed)))
+            .then_some(Violation::ReopenedBlocker {
+                task,
+                blocker: changed,
+            }));
+        }
+        let old_blockers =
+            previous.and_then(|old| trail_rules::required_blockers(self.schema, old));
+        for blocker in trail_rules::open_blockers(self.schema, blocked, |id| {
+            self.task(id).map(|peer| &peer.status)
+        })? {
             if !old_blockers.is_some_and(|peers| peers.contains(&blocker)) {
-                violations
-                    .entry(task)
-                    .or_insert(Violation::OpenBlocker { task, blocker });
+                return Ok(Some(Violation::OpenBlocker { task, blocker }));
             }
-            if self.previous(blocker).is_some_and(|peer| self.closed(peer)) {
-                violations
-                    .entry(blocker)
-                    .or_insert(Violation::ReopenedBlocker { task, blocker });
+            if blocker == changed && reopened {
+                return Ok(Some(Violation::ReopenedBlocker { task, blocker }));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
-    fn check_cycles(&self, violations: &mut BTreeMap<EntityId, Violation>) -> Result<(), Error> {
-        for task in self.staged.values() {
-            let std::collections::btree_map::Entry::Vacant(entry) = violations.entry(task.id)
-            else {
-                continue;
-            };
-            'graphs: for relation in trail_rules::acyclic_relations(self.schema) {
-                let previous = self
-                    .previous(task.id)
-                    .and_then(|old| old.relations.get(relation));
-                for &peer in task.relations.get(relation).into_iter().flatten() {
-                    if previous.is_some_and(|peers| peers.contains(&peer)) {
-                        continue;
-                    }
-                    if self.reaches(peer, task.id, relation)? {
-                        entry.insert(Violation::Cycle {
-                            task: task.id,
-                            peer,
-                            relation: relation.clone(),
-                        });
-                        break 'graphs;
-                    }
+    fn check_cycles(&self) -> Result<Option<Violation>, Error> {
+        let changed = self.changed.id;
+        for relation in trail_rules::acyclic_relations(self.schema) {
+            let previous = self
+                .previous(changed)
+                .and_then(|old| old.relations.get(relation));
+            for &peer in self.changed.relations.get(relation).into_iter().flatten() {
+                if previous.is_some_and(|peers| peers.contains(&peer)) {
+                    continue;
+                }
+                if self.reaches(peer, changed, relation)? {
+                    return Ok(Some(Violation::Cycle {
+                        task: changed,
+                        peer,
+                        relation: relation.clone(),
+                    }));
                 }
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     fn reaches(

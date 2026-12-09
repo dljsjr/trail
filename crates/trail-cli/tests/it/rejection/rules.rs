@@ -75,6 +75,33 @@ fn closing_a_parent_with_an_open_subtask_saves_neither_the_change_nor_a_new_iden
 }
 
 #[test]
+fn completing_a_parent_reports_the_open_child_before_the_open_blocker() {
+    let trail = repository();
+    let (parent, child) = family(&trail);
+    let blocker = trail.json(&["task", "create", "-p", "APP", "-t", "Blocker"]);
+    trail.ok(&[
+        "task",
+        "update",
+        &parent,
+        "--blocked-by",
+        blocker["id"].as_str().unwrap(),
+    ]);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+
+    let refused = trail.run(&["task", "complete", &parent, "--resolution", "DONE"]);
+
+    assert_eq!(refused.code, 1);
+    assert!(refused.stdout.is_empty());
+    assert_eq!(
+        refused.stderr,
+        format!(
+            "Error: Task `{parent}` can't be complete while subtask `{child}` is open\nHint: Complete `{child}` first.\n"
+        )
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
 fn reopening_a_subtask_under_a_complete_parent_is_refused() {
     let trail = repository();
     let (parent, child) = family(&trail);

@@ -1,6 +1,3 @@
-use std::collections::BTreeMap;
-
-use trail_entity::Task;
 use trail_id::EntityId;
 use trail_identity_labels::Identities;
 use trail_keys::{DisplayKeys, TaskKeyEntry, TaskRef};
@@ -14,9 +11,9 @@ use trail_task_md::ParsedFile;
 use trail_views::{ConflictView, State, TaskView};
 
 use crate::{
-    Error, IdentityConfig, Session, now, rules,
+    Error, IdentityConfig, Session, now,
     task::{resolve_task, take_task},
-    write::{Author, Change},
+    write::{Author, Change, Command},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -91,10 +88,10 @@ impl<C: IdentityConfig> Session<C> {
         if draft.text().as_bytes() == edited {
             return Ok(());
         }
-        let schema = &self.schema;
-        let mut lock = self
-            .store
-            .lock(|message| self.diagnostics.progress(message))?;
+        let (store, writer) = self.writer();
+        let schema = writer.schema;
+        let diagnostics = writer.diagnostics;
+        let mut lock = store.lock(|message| diagnostics.progress(message))?;
         let mut txn = lock.txn()?;
         let state = State::read_snapshot(txn.staging().snapshot(), schema)?;
         let read = state.task(draft.id).ok_or(FileRefusal::MissingTarget)?;
@@ -115,29 +112,14 @@ impl<C: IdentityConfig> Session<C> {
             assignments,
         )??;
         let ts = now()?;
-        let author = Author::load(&self.clone_config, schema, &state, txn.staging(), ts)?;
-        let log = Change::Edit(read.into(), assignments).stage(
-            txn.staging(),
-            schema,
-            EntityType::Task,
-            NewOrigin::ManualEdit(author.id),
-            ts,
-        )?;
-        let staged = BTreeMap::from([(draft.id, Task::from_log(schema, &log)?)]);
-        if let Some((_, refusal)) = rules::introduced(schema, &state, &staged)?
-            .into_iter()
-            .next()
-        {
-            return Err(refusal.into());
-        }
-        author.commit(
-            txn,
-            &self.clone_config,
-            self.observer.as_mut(),
-            ts,
-            "Edit task Markdown",
-            self.diagnostics.as_ref(),
-        )?;
+        let author = Author::load(writer.config, schema, &state, txn.staging(), ts)?;
+        let origin = NewOrigin::ManualEdit(author.id);
+        let command = Command {
+            ty: EntityType::Task,
+            change: Change::Edit(read.into(), assignments),
+            message: "Edit task Markdown",
+        };
+        writer.apply(txn, &state, command, author, origin, ts)?;
         Ok(())
     }
 }

@@ -48,11 +48,11 @@ impl Graph {
         let mut order = Vec::new();
         let mut visited = BTreeSet::new();
         let mut path = Vec::new();
-        for &start in self.outgoing.keys() {
+        for (&start, peers) in &self.outgoing {
             if !visited.insert(start) {
                 continue;
             }
-            path.push((start, neighbors(&self.outgoing, start).iter()));
+            path.push((start, peers.iter()));
             while let Some((id, peers)) = path.last_mut() {
                 match peers.next() {
                     Some(&peer) if visited.insert(peer) => {

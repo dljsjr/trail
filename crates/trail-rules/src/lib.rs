@@ -51,32 +51,39 @@ impl<'a> TaskFacts<'a> {
     }
 
     fn required_blockers(self, schema: &Schema) -> Option<&'a BTreeSet<EntityId>> {
-        self.blockers
-            .filter(|_| schema.needs_resolved_blockers(self.status, self.resolution))
+        needing_closed(schema, self.status, self.resolution, self.blockers)
     }
 }
 
-pub fn open_subtask(schema: &Schema, parent: &Task, child: &Task) -> bool {
-    subtask_open(schema, &parent.status, &child.status)
-}
-
-fn subtask_open(schema: &Schema, parent: &TaskStatus, child: &TaskStatus) -> bool {
+pub fn open_subtask(schema: &Schema, parent: &TaskStatus, child: &TaskStatus) -> bool {
     schema.is_closed(parent) && !schema.is_closed(child)
 }
 
 /// The blockers that must be closed for a task in this state.
 pub fn required_blockers<'a>(schema: &Schema, task: &'a Task) -> Option<&'a BTreeSet<EntityId>> {
-    TaskFacts::of(schema, task).required_blockers(schema)
+    needing_closed(
+        schema,
+        &task.status,
+        task.resolution.as_ref(),
+        task.relations.get(schema.blocker_relation()),
+    )
+}
+
+fn needing_closed<'a>(
+    schema: &Schema,
+    status: &TaskStatus,
+    resolution: Option<&TaskResolution>,
+    blockers: Option<&'a BTreeSet<EntityId>>,
+) -> Option<&'a BTreeSet<EntityId>> {
+    blockers.filter(|_| schema.needs_resolved_blockers(status, resolution))
 }
 
 pub fn open_blockers<'a, E>(
     schema: &Schema,
     task: &Task,
-    mut task_at: impl FnMut(EntityId) -> Result<&'a Task, E>,
+    status_at: impl FnMut(EntityId) -> Result<&'a TaskStatus, E>,
 ) -> Result<Vec<EntityId>, E> {
-    blockers_open(schema, required_blockers(schema, task), |id| {
-        task_at(id).map(|task| &task.status)
-    })
+    blockers_open(schema, required_blockers(schema, task), status_at)
 }
 
 fn blockers_open<'a, E>(
@@ -93,49 +100,50 @@ fn blockers_open<'a, E>(
     Ok(open)
 }
 
+type RelationPeers = for<'a> fn(TaskFacts<'a>) -> Option<&'a BTreeSet<EntityId>>;
+
+fn acyclic_roles(schema: &Schema) -> [(&RelationType, RelationPeers); 2] {
+    [
+        (schema.blocker_relation(), |task| task.blockers),
+        (schema.dependency_relation(), |task| task.dependencies),
+    ]
+}
+
 pub fn acyclic_relations(schema: &Schema) -> [&RelationType; 2] {
-    [schema.blocker_relation(), schema.dependency_relation()]
+    acyclic_roles(schema).map(|(relation, _)| relation)
 }
 
 /// Reports current violations without attributing them to any change.
 pub fn active<'a, E>(
     schema: &Schema,
     tasks: impl IntoIterator<Item = TaskFacts<'a>>,
-    mut task_at: impl FnMut(EntityId) -> Result<TaskFacts<'a>, E>,
+    mut status_at: impl FnMut(EntityId) -> Result<&'a TaskStatus, E>,
 ) -> Result<Vec<Violation>, E> {
     let mut violations = Vec::new();
-    let mut blockers = Graph::default();
-    let mut dependencies = Graph::default();
+    let mut graphs =
+        acyclic_roles(schema).map(|(relation, peers)| (relation, peers, Graph::default()));
     for task in tasks {
         if let Some(parent) = task.parent
-            && subtask_open(schema, task_at(parent)?.status, task.status)
+            && open_subtask(schema, status_at(parent)?, task.status)
         {
             violations.push(Violation::OpenSubtask {
                 parent,
                 subtask: task.id,
             });
         }
-        for blocker in blockers_open(schema, task.required_blockers(schema), |id| {
-            task_at(id).map(|facts| facts.status)
-        })? {
+        for blocker in blockers_open(schema, task.required_blockers(schema), &mut status_at)? {
             violations.push(Violation::OpenBlocker {
                 task: task.id,
                 blocker,
             });
         }
-        for (graph, peers) in [
-            (&mut blockers, task.blockers),
-            (&mut dependencies, task.dependencies),
-        ] {
-            for &peer in peers.into_iter().flatten() {
+        for (_, peers, graph) in &mut graphs {
+            for &peer in peers(task).into_iter().flatten() {
                 graph.add_edge(task.id, peer);
             }
         }
     }
-    for (relation, graph) in [
-        (schema.blocker_relation(), blockers),
-        (schema.dependency_relation(), dependencies),
-    ] {
+    for (relation, _, graph) in graphs {
         violations.extend(
             graph
                 .cyclic_components()

@@ -187,7 +187,7 @@ impl State {
         let facts = |task| trail_rules::TaskFacts::of(schema, task);
         let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
             self.task(id)
-                .map(|read| facts(&read.entity))
+                .map(|read| &read.entity.status)
                 .ok_or(Error::Unnamed(id))
         })?;
         let relevant = violations

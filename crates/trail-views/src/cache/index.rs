@@ -132,7 +132,10 @@ impl<'a> Lookup<'a> {
             .labels()
             .collect();
         let violations = trail_rules::active(schema, self.facts.values().copied(), |id| {
-            self.facts.get(&id).copied().ok_or(Error::Unnamed(id))
+            self.facts
+                .get(&id)
+                .map(|facts| facts.status)
+                .ok_or(Error::Unnamed(id))
         })?;
         let conflicts = rule_conflict::labeled(violations, &keys)?
             .remove(&task.id)

@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_log::{Log, OpenConflict};
@@ -194,7 +192,57 @@ impl Author {
     }
 }
 
+pub(crate) struct Writer<'a, C> {
+    pub schema: &'a Schema,
+    pub config: &'a C,
+    pub diagnostics: &'a dyn Diagnostics,
+    observer: &'a mut dyn RefObserver,
+}
+
+impl<C: IdentityConfig> Writer<'_, C> {
+    pub(crate) fn apply(
+        self,
+        mut txn: Txn<'_, '_>,
+        state: &State,
+        command: Command<'_>,
+        author: Author,
+        origin: NewOrigin,
+        ts: Timestamp,
+    ) -> Result<(EntityId, Receipt), Error> {
+        let log = command
+            .change
+            .stage(txn.staging(), self.schema, command.ty, origin, ts)?;
+        if command.ty == EntityType::Task {
+            let proposed = Task::from_log(self.schema, &log)?;
+            if let Some(refusal) = rules::introduced(self.schema, state, &proposed)? {
+                return Err(refusal.into());
+            }
+        }
+        let receipt = author.commit(
+            txn,
+            self.config,
+            self.observer,
+            ts,
+            command.message,
+            self.diagnostics,
+        )?;
+        Ok((log.entity(), receipt))
+    }
+}
+
 impl<C: IdentityConfig> Session<C> {
+    pub(crate) fn writer(&mut self) -> (&trail_store::Store, Writer<'_, C>) {
+        (
+            &self.store,
+            Writer {
+                schema: &self.schema,
+                config: &self.clone_config,
+                diagnostics: self.diagnostics.as_ref(),
+                observer: self.observer.as_mut(),
+            },
+        )
+    }
+
     pub(crate) fn write(
         &mut self,
         prepare: impl for<'a> FnOnce(
@@ -203,15 +251,16 @@ impl<C: IdentityConfig> Session<C> {
             &mut AuthorId<'_>,
         ) -> Result<Command<'a>, Error>,
     ) -> Result<(EntityId, StoreView), Error> {
-        let diagnostics = self.diagnostics.as_ref();
-        let schema = &self.schema;
-        let mut lock = self.store.lock(|message| diagnostics.progress(message))?;
+        let (store, writer) = self.writer();
+        let schema = writer.schema;
+        let diagnostics = writer.diagnostics;
+        let mut lock = store.lock(|message| diagnostics.progress(message))?;
         let mut txn = lock.txn()?;
         let state = State::read_snapshot(txn.staging().snapshot(), schema)?;
         let ts = now()?;
         let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
             cached.map_or_else(
-                || Author::load(&self.clone_config, schema, &state, staging, ts),
+                || Author::load(writer.config, schema, &state, staging, ts),
                 Ok,
             )
         };
@@ -228,34 +277,9 @@ impl<C: IdentityConfig> Session<C> {
             return Ok((previous.log.entity(), state.view(schema)?));
         }
         let author = load_author(txn.staging(), cached)?;
-        let log = command.change.stage(
-            txn.staging(),
-            schema,
-            command.ty,
-            NewOrigin::Command(author.id),
-            ts,
-        )?;
-
-        let id = log.entity();
-        if command.ty == EntityType::Task {
-            let after = BTreeMap::from([(id, Task::from_log(schema, &log)?)]);
-            if let Some((_, refusal)) = rules::introduced(schema, &state, &after)?
-                .into_iter()
-                .next()
-            {
-                return Err(refusal.into());
-            }
-        }
-
-        let receipt = author.commit(
-            txn,
-            &self.clone_config,
-            self.observer.as_mut(),
-            ts,
-            command.message,
-            diagnostics,
-        )?;
-        let committed = self.store.snapshot_at(receipt.new)?;
+        let origin = NewOrigin::Command(author.id);
+        let (id, receipt) = writer.apply(txn, &state, command, author, origin, ts)?;
+        let committed = store.snapshot_at(receipt.new)?;
         let view = State::read_snapshot(&committed, schema)?.view(schema)?;
         Ok((id, view))
     }
