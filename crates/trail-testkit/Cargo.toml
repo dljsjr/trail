@@ -1,6 +1,6 @@
 [package]
 name = "trail-testkit"
-description = "Real Git and jj repository fixtures, and unchecked log records, for Trail tests"
+description = "Git and jj fixtures, unchecked records, and an untyped history projection for Trail tests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

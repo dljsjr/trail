@@ -1,4 +1,4 @@
-//! Log order, validity, and Lamport times.
+//! Log order, validity, and the body and relations a history leaves.
 
 mod conflict;
 mod content;
