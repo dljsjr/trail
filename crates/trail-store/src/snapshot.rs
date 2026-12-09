@@ -59,6 +59,13 @@ impl LogLocation<'_> {
 pub struct StoredLog {
     pub entity: EntityId,
     pub records: OrderedRecords,
+    pub(crate) tree: ObjectId,
+}
+
+impl StoredLog {
+    pub fn object_id(&self) -> ObjectId {
+        self.tree
+    }
 }
 
 impl Store {

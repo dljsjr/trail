@@ -3,7 +3,7 @@ mod refresh;
 
 use std::{collections::BTreeMap, error::Error as StdError, path::Path};
 
-use trail_entity::{Read, Task};
+use trail_entity::Task;
 use trail_id::EntityId;
 use trail_keys::{DisplayKeys, TaskRef};
 use trail_list_index::Index;
@@ -129,7 +129,7 @@ fn prepare_cached_view(
     schema: &Schema,
     reference: &TaskRef,
     index: &Index,
-    changed: &mut BTreeMap<EntityId, Read<Task>>,
+    changed: &mut BTreeMap<EntityId, refresh::ChangedTask>,
 ) -> Result<Option<CachedTask>, Error> {
     let Some(lookup) = index::Lookup::new(index, schema) else {
         return Ok(None);
@@ -139,23 +139,24 @@ fn prepare_cached_view(
     };
     let display = DisplayKeys::new(&entries);
     let id = display.resolve_task(reference)?;
-    let location = head
-        .log_location(EntityType::Task, id)?
-        .ok_or(Error::MissingIndexedTask(id))?;
-    let log_id = location.object_id();
-    let task = if let Some(read) = changed.remove(&id) {
-        read.entity
+    let (log_id, task) = if let Some(changed) = changed.remove(&id) {
+        (changed.log_id, changed.task)
     } else {
+        let location = head
+            .log_location(EntityType::Task, id)?
+            .ok_or(Error::MissingIndexedTask(id))?;
+        let log_id = location.object_id();
         if let Some(task) = trail_state_record::read(dir, id, log_id, schema) {
             return Ok(Some(CachedTask {
                 view: lookup.view(schema, &display, &task)?,
                 record: None,
             }));
         }
-        read_stored(schema, location.read()?, trail_entity::task, |kind, id| {
+        let task = read_stored(schema, location.read()?, trail_entity::task, |kind, id| {
             index::contains(index, kind, id)
         })?
-        .entity
+        .entity;
+        (log_id, task)
     };
     Ok(Some(CachedTask {
         view: lookup.view(schema, &display, &task)?,

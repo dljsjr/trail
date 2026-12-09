@@ -78,7 +78,14 @@ fn read_seeing(
     let mut read = || -> Result<_, Error> {
         let entries = read_entries(&backend.objects(), tree, &mut Vec::new(), seen)?;
         let records = Log::read(&entries)?;
-        Ok((StoredLog { entity, records }, entries))
+        Ok((
+            StoredLog {
+                entity,
+                records,
+                tree,
+            },
+            entries,
+        ))
     };
     read().map_err(|source| log_error(entity, tree, source))
 }

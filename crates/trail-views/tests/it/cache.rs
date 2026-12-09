@@ -67,6 +67,41 @@ fn an_old_index_cannot_hide_a_new_cycle() {
 }
 
 #[test]
+fn refreshing_a_selected_task_saves_the_record_under_its_current_log() {
+    let (_repo, store) = initialized_store();
+    let schema = Schema::format_1();
+    let project = project(&store, "APP");
+    let id = task(&store, &schema, project);
+    let reference = id.to_string().parse().unwrap();
+    show(&store, &schema, &reference, |_| {}).unwrap();
+    let before = store
+        .snapshot()
+        .unwrap()
+        .log_id(EntityType::Task, id)
+        .unwrap();
+    set(
+        &store,
+        id,
+        "title",
+        trail_jcs::Value::String("Updated".into()),
+    );
+    let head = store.head().unwrap();
+    let current = head
+        .log_location(EntityType::Task, id)
+        .unwrap()
+        .unwrap()
+        .object_id();
+    assert_ne!(before, current);
+
+    let view = show(&store, &schema, &reference, |_| {}).unwrap();
+
+    assert_eq!(view.title.as_str(), "Updated");
+    let dir = head.cache_dir();
+    assert!(trail_state_record::read(&dir, id, current, &schema).is_some());
+    assert!(trail_state_record::read(&dir, id, before, &schema).is_none());
+}
+
+#[test]
 fn warm_show_includes_the_same_open_subtask_and_blocker_as_the_store() {
     let (_repo, store) = initialized_store();
     let schema = Schema::format_1();
