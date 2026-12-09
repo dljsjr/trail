@@ -196,14 +196,13 @@ fn a_proposed_task_view_includes_its_new_author_and_disambiguates_its_peers() {
         .insert(schema.blocker_relation().clone(), [blocker].into());
     let author = EntityId::from_bytes([1; 32]);
     let author_names = trail_identity_labels::IdentityNames {
-        id: author,
-        name: Some("Staged Author"),
+        name: "Staged Author",
         aliases: Vec::new(),
     };
     proposed.reporter = author;
 
     let view = state
-        .proposed_task_view(&schema, &proposed, Some(author_names))
+        .proposed_task_view(&schema, &proposed, Some((author, author_names)))
         .unwrap();
 
     assert_eq!(view.reporter.name.as_deref(), Some("Staged Author"));

@@ -119,19 +119,17 @@ impl<'a> Lookup<'a> {
         task: &Task,
     ) -> Result<TaskView, Error> {
         let keys = display.display_keys();
-        let identities =
-            identity_names(
-                self.index
-                    .identities
-                    .iter()
-                    .map(|(&id, row)| IdentityNames {
-                        id,
-                        name: Some(&row.name),
-                        aliases: row.aliases.iter().map(String::as_str).collect(),
-                    }),
+        let identities = identity_names(self.index.identities.iter().map(|(&id, row)| {
+            (
+                id,
+                IdentityNames {
+                    name: &row.name,
+                    aliases: row.aliases.iter().map(String::as_str).collect(),
+                },
             )
-            .labels()
-            .collect();
+        }))
+        .labels()
+        .collect();
         let violations = trail_rules::active(schema, self.facts.values().copied(), |id| {
             self.facts
                 .get(&id)

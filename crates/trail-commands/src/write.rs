@@ -171,11 +171,15 @@ impl Author {
         })
     }
 
-    fn new_name(&self) -> Option<IdentityNames<'_>> {
-        self.created.then(|| IdentityNames {
-            id: self.id,
-            name: Some(&self.name),
-            aliases: Vec::new(),
+    fn new_name(&self) -> Option<(EntityId, IdentityNames<'_>)> {
+        self.created.then(|| {
+            (
+                self.id,
+                IdentityNames {
+                    name: &self.name,
+                    aliases: Vec::new(),
+                },
+            )
         })
     }
 

@@ -85,21 +85,27 @@ assignee: Bob
         "",
     );
     let identities = known(vec![
-        IdentityNames {
-            id: id("aaaa"),
-            name: Some("Alice"),
-            aliases: vec!["Al"],
-        },
-        IdentityNames {
-            id: id("bbbb"),
-            name: Some("Bob"),
-            aliases: vec![],
-        },
-        IdentityNames {
-            id: id("cccc"),
-            name: Some("Bob"),
-            aliases: vec![],
-        },
+        (
+            id("aaaa"),
+            IdentityNames {
+                name: "Alice",
+                aliases: vec!["Al"],
+            },
+        ),
+        (
+            id("bbbb"),
+            IdentityNames {
+                name: "Bob",
+                aliases: vec![],
+            },
+        ),
+        (
+            id("cccc"),
+            IdentityNames {
+                name: "Bob",
+                aliases: vec![],
+            },
+        ),
     ]);
     for (text, expected) in [
         ("Alice", id("aaaa")),

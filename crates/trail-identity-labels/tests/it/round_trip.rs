@@ -7,6 +7,7 @@ use crate::id;
 /// Names that collide with one another, with ids, and with prefixed spellings.
 fn spelling() -> impl PrintableGenerator<String> {
     gs::sampled_from(vec![
+        String::new(),
         "Sam".to_owned(),
         "Pat".to_owned(),
         "Sam (abcd)".to_owned(),
@@ -20,20 +21,23 @@ fn spelling() -> impl PrintableGenerator<String> {
 #[hegel::test]
 fn every_written_reference_reads_back_as_its_identity(tc: TestCase) {
     let names: [_; 4] = tc.draw(gs::arrays(hegel::tuples!(
-        gs::optional(spelling()),
+        spelling(),
         gs::vecs(spelling()).max_size(2)
     )));
     let ids = ["abcdab", "abcdac", "beef", "cafe"].map(id);
-    let known = ids
+    let identities: Identities<'_> = ids
         .iter()
         .zip(&names)
-        .map(|(&id, (name, aliases))| IdentityNames {
-            id,
-            name: name.as_deref(),
-            aliases: aliases.iter().map(String::as_str).collect(),
+        .map(|(&id, (name, aliases))| {
+            (
+                id,
+                IdentityNames {
+                    name,
+                    aliases: aliases.iter().map(String::as_str).collect(),
+                },
+            )
         })
         .collect();
-    let identities = Identities::new(known);
 
     for id in ids {
         let written: String = identities.label(id).unwrap_or_else(|| id.to_string());

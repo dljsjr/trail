@@ -12,8 +12,8 @@ use trail_payload::{Assignment, Relation};
 use trail_schema::Schema;
 use trail_task_md::{ParsedFile, parse_task};
 
-pub fn known(identities: Vec<IdentityNames<'_>>) -> Identities<'_> {
-    Identities::new(identities)
+pub fn known(identities: Vec<(EntityId, IdentityNames<'_>)>) -> Identities<'_> {
+    identities.into_iter().collect()
 }
 
 /// `file` as written from a state that has the tasks `tasks` and knows
@@ -307,26 +307,34 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
     let carol = id("ca00");
     let everyone = || {
         vec![
-            IdentityNames {
-                id: alice,
-                name: Some("Alice"),
-                aliases: vec!["Ali"],
-            },
-            IdentityNames {
-                id: bob,
-                name: Some("Bob"),
-                aliases: vec![],
-            },
-            IdentityNames {
-                id: carol,
-                name: Some("Carol"),
-                aliases: vec![],
-            },
-            IdentityNames {
-                id: id("abce"),
-                name: Some("Alice"),
-                aliases: vec![],
-            },
+            (
+                alice,
+                IdentityNames {
+                    name: "Alice",
+                    aliases: vec!["Ali"],
+                },
+            ),
+            (
+                bob,
+                IdentityNames {
+                    name: "Bob",
+                    aliases: vec![],
+                },
+            ),
+            (
+                carol,
+                IdentityNames {
+                    name: "Carol",
+                    aliases: vec![],
+                },
+            ),
+            (
+                id("abce"),
+                IdentityNames {
+                    name: "Alice",
+                    aliases: vec![],
+                },
+            ),
         ]
     };
     let [then, now] = [3, 4].map(|count| known(everyone().into_iter().take(count).collect()));
@@ -381,10 +389,14 @@ fn changed_values_must_match_the_schema_and_are_stored_in_their_standard_form() 
 fn only_an_unambiguous_identity_can_replace_a_reference() {
     let identities = known(
         ["abcd", "abce"]
-            .map(|prefix| IdentityNames {
-                id: id(prefix),
-                name: Some("Alice"),
-                aliases: vec![],
+            .map(|prefix| {
+                (
+                    id(prefix),
+                    IdentityNames {
+                        name: "Alice",
+                        aliases: vec![],
+                    },
+                )
             })
             .into(),
     );
@@ -534,11 +546,13 @@ fn an_unreadable_identity_label_in_the_written_base_or_tip_is_not_an_edit_refusa
     let clear_label = task("title: First\nassignee: Sam", "");
     let identity = id("abcd");
     let edited = task(&format!("title: First\nassignee: \"{identity}\""), "");
-    let known = known(vec![IdentityNames {
-        id: identity,
-        name: Some("Sam"),
-        aliases: vec![],
-    }]);
+    let known = known(vec![(
+        identity,
+        IdentityNames {
+            name: "Sam",
+            aliases: vec![],
+        },
+    )]);
     let [bad_label, clear_label] =
         [&bad_label, &clear_label].map(|file| written(file, &[], &known));
 

@@ -10,16 +10,20 @@ pub fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
 }
 
-fn named<'a>(prefix: &str, name: &'a str, aliases: &[&'a str]) -> IdentityNames<'a> {
-    IdentityNames {
-        id: id(prefix),
-        name: Some(name),
-        aliases: aliases.to_vec(),
-    }
+fn named<'a>(prefix: &str, name: &'a str, aliases: &[&'a str]) -> (EntityId, IdentityNames<'a>) {
+    (
+        id(prefix),
+        IdentityNames {
+            name,
+            aliases: aliases.to_vec(),
+        },
+    )
 }
 
-fn identities(known: Vec<IdentityNames<'_>>) -> Identities<'_> {
-    Identities::new(known)
+fn identities<'a>(
+    known: impl IntoIterator<Item = (EntityId, IdentityNames<'a>)>,
+) -> Identities<'a> {
+    known.into_iter().collect()
 }
 
 #[test]
@@ -44,13 +48,44 @@ fn an_identity_is_found_by_its_name_an_alias_or_its_name_with_an_id_prefix() {
 }
 
 #[test]
+fn a_qualified_name_can_also_be_a_literal_alias() {
+    let spelling = "Sam (night) (ab)";
+    let sam = named("abcd", "Sam (night)", &[spelling]);
+    assert_eq!(identities(vec![sam]).resolve(spelling), Ok(id("abcd")));
+
+    let all = identities(vec![
+        named("abcd", "Sam (night)", &[]),
+        named("0000", "Pat", &[spelling]),
+    ]);
+    assert_eq!(
+        all.resolve(spelling),
+        Err(Unresolved::Ambiguous(vec![id("0000"), id("abcd")]))
+    );
+}
+
+#[test]
+fn an_empty_name_is_a_name() {
+    let all = identities(vec![named("abcd", "", &[])]);
+    assert_eq!(all.resolve(""), Ok(id("abcd")));
+    assert_eq!(all.label(id("abcd")), Some(String::new()));
+    assert_eq!(
+        all.labels().collect::<Vec<_>>(),
+        [(id("abcd"), String::new())]
+    );
+}
+
+#[test]
 fn a_value_in_the_form_of_an_id_is_that_id_whatever_names_exist() {
     let other = id("beef").to_string();
-    let identities = identities(vec![named("abcd", &other, &[]), named("beef", "Pat", &[])]);
+    let missing = id("cafe").to_string();
+    let identities = identities(vec![
+        named("abcd", &other, &[&missing]),
+        named("beef", "Pat", &[]),
+    ]);
 
     assert_eq!(identities.resolve(&other), Ok(id("beef")));
     assert_eq!(
-        identities.resolve(&id("cafe").to_string()),
+        identities.resolve(&missing),
         Err(Unresolved::UnknownId(id("cafe")))
     );
 }
@@ -105,27 +140,33 @@ fn a_prefix_grows_past_an_identity_that_is_literally_named_like_it() {
 }
 
 #[test]
-fn an_identity_without_a_name_or_that_no_spelling_singles_out_is_written_as_its_id() {
-    let unnamed = IdentityNames {
-        id: id("abcd"),
-        name: None,
-        aliases: vec!["anon"],
-    };
+fn an_identity_that_no_spelling_singles_out_is_written_as_its_id() {
     let sam = id("beef").to_string();
     let mut taken: Vec<String> = (4..=sam.len())
         .map(|length| format!("Sam ({})", &sam[..length]))
         .collect();
     taken.push("Sam".to_owned());
-    let squatter = IdentityNames {
-        id: id("cafe"),
-        name: Some("Pat"),
-        aliases: taken.iter().map(String::as_str).collect(),
-    };
-    let identities = identities(vec![unnamed, named("beef", "Sam", &[]), squatter]);
+    let taken: Vec<_> = taken.iter().map(String::as_str).collect();
+    let identities = identities([named("beef", "Sam", &[]), named("cafe", "Pat", &taken)]);
 
-    assert_eq!(identities.label(id("abcd")), None);
     assert_eq!(identities.label(id("beef")), None);
     assert_eq!(identities.label(id("dead")), None);
+    assert_eq!(
+        identities.labels().collect::<Vec<_>>(),
+        [(id("cafe"), "Pat".to_owned())]
+    );
+}
+
+#[test]
+fn a_later_row_for_the_same_id_replaces_its_names() {
+    let all = identities([named("abcd", "Sam", &[]), named("abcd", "Pat", &["P"])]);
+
+    assert_eq!(all.resolve("Sam"), Err(Unresolved::Unknown));
+    assert_eq!(all.resolve("P"), Ok(id("abcd")));
+    assert_eq!(
+        all.labels().collect::<Vec<_>>(),
+        [(id("abcd"), "Pat".to_owned())]
+    );
 }
 
 /// The reserved identity has no rule of its own here.

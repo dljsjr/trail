@@ -242,11 +242,15 @@ mod tests {
         };
         let names = ComparisonNames {
             task_keys: Vec::new(),
-            identities: Identities::new(vec![IdentityNames {
-                id: OpId::of(b"known reporter").into(),
-                name: Some("Known"),
-                aliases: Vec::new(),
-            }]),
+            identities: [(
+                OpId::of(b"known reporter").into(),
+                IdentityNames {
+                    name: "Known",
+                    aliases: Vec::new(),
+                },
+            )]
+            .into_iter()
+            .collect(),
         };
         let id = OpId::of(b"task").into();
         let written = names.written(parse("Not written by a valid writer"));

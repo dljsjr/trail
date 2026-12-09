@@ -1,4 +1,5 @@
 use trail_entity::Task;
+use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_schema::Schema;
@@ -9,7 +10,7 @@ enum Focus<'a> {
     Stored(TaskRow<'a>),
     Proposed {
         task: &'a Task,
-        new_author: Option<IdentityNames<'a>>,
+        new_author: Option<(EntityId, IdentityNames<'a>)>,
     },
 }
 
@@ -24,7 +25,7 @@ impl State {
         &self,
         schema: &Schema,
         task: &Task,
-        new_author: Option<IdentityNames<'_>>,
+        new_author: Option<(EntityId, IdentityNames<'_>)>,
     ) -> Result<TaskView, Error> {
         self.focused_view(schema, Focus::Proposed { task, new_author })
     }

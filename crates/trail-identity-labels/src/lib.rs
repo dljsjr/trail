@@ -1,21 +1,26 @@
 //! How a reference to an identity is spelled: one rule reads a spelling, and a
 //! writer only writes what that rule gives back.
 
-use std::iter;
+use std::collections::BTreeMap;
 
 use trail_id::EntityId;
 use trail_keys::MIN_KEY_LENGTH;
 
 /// What an identity can be called.
 pub struct IdentityNames<'a> {
-    pub id: EntityId,
-    pub name: Option<&'a str>,
+    pub name: &'a str,
     pub aliases: Vec<&'a str>,
 }
 
-/// The identities that a spelling can refer to.
+/// The identities that a spelling can refer to. When collected, a later row
+/// for the same ID replaces the earlier row.
 pub struct Identities<'a> {
-    known: Vec<IdentityNames<'a>>,
+    known: BTreeMap<EntityId, NamedIdentity<'a>>,
+}
+
+struct NamedIdentity<'a> {
+    encoded: String,
+    names: IdentityNames<'a>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -25,70 +30,111 @@ pub enum Unresolved {
     Ambiguous(Vec<EntityId>),
 }
 
-impl<'a> Identities<'a> {
-    pub fn new(known: Vec<IdentityNames<'a>>) -> Self {
+impl<'a> FromIterator<(EntityId, IdentityNames<'a>)> for Identities<'a> {
+    fn from_iter<T: IntoIterator<Item = (EntityId, IdentityNames<'a>)>>(rows: T) -> Self {
+        let known = rows
+            .into_iter()
+            .map(|(id, names)| {
+                let encoded = id.to_string();
+                (id, NamedIdentity { encoded, names })
+            })
+            .collect();
         Self { known }
     }
+}
 
+impl Identities<'_> {
     /// A full ID names only itself, even if another identity uses it as a name.
     pub fn resolve(&self, spelling: &str) -> Result<EntityId, Unresolved> {
-        if let Ok(id) = spelling.parse() {
-            return self
-                .known
-                .iter()
-                .any(|identity| identity.id == id)
-                .then_some(id)
-                .ok_or(Unresolved::UnknownId(id));
-        }
-        let mut called: Vec<_> = self
-            .known
-            .iter()
-            .filter(|identity| identity.is_called(spelling))
-            .map(|identity| identity.id)
-            .collect();
-        match called.as_slice() {
-            [] => Err(Unresolved::Unknown),
-            [id] => Ok(*id),
-            _ => {
-                called.sort_unstable();
-                Err(Unresolved::Ambiguous(called))
+        let query = match Lookup::parse(spelling) {
+            Lookup::Id(id) => {
+                return self
+                    .known
+                    .contains_key(&id)
+                    .then_some(id)
+                    .ok_or(Unresolved::UnknownId(id));
             }
+            Lookup::Name(query) => query,
+        };
+        let mut matches = self.called(query);
+        match (matches.next(), matches.next()) {
+            (None, _) => Err(Unresolved::Unknown),
+            (Some(id), None) => Ok(id),
+            (Some(first), Some(second)) => Err(Unresolved::Ambiguous(
+                [first, second].into_iter().chain(matches).collect(),
+            )),
         }
     }
 
     pub fn labels(&self) -> impl Iterator<Item = (EntityId, String)> + '_ {
         self.known
             .iter()
-            .filter_map(|identity| Some((identity.id, self.label(identity.id)?)))
+            .filter_map(|(&id, row)| self.label_for(id, row).map(|label| (id, label)))
     }
 
     /// How a writer spells a reference to `id`: the first of its name and its
     /// name with an id prefix, shortest first, that [`Self::resolve`] gives
     /// back as `id`. `None` if neither does, so that only the full id will.
     pub fn label(&self, id: EntityId) -> Option<String> {
-        let name = self.known.iter().find(|identity| identity.id == id)?.name?;
-        let encoded = id.to_string();
-        let prefixed = (MIN_KEY_LENGTH..=encoded.len())
-            .map(|length| format!("{name} ({})", &encoded[..length]));
-        iter::once(name.to_owned())
-            .chain(prefixed)
-            .find(|label| self.resolve(label) == Ok(id))
+        self.label_for(id, self.known.get(&id)?)
+    }
+
+    fn label_for(&self, id: EntityId, row: &NamedIdentity<'_>) -> Option<String> {
+        let name = row.names.name;
+        if self.calls_only(name, id) {
+            return Some(name.to_owned());
+        }
+        (MIN_KEY_LENGTH..=row.encoded.len())
+            .map(|length| format!("{name} ({})", &row.encoded[..length]))
+            .find(|label| self.calls_only(label, id))
+    }
+
+    fn calls_only(&self, spelling: &str, id: EntityId) -> bool {
+        match Lookup::parse(spelling) {
+            Lookup::Id(exact) => exact == id,
+            Lookup::Name(query) => {
+                let mut matches = self.called(query);
+                matches.next() == Some(id) && matches.next().is_none()
+            }
+        }
+    }
+
+    fn called(&self, query: NameLookup<'_>) -> impl Iterator<Item = EntityId> {
+        self.known
+            .iter()
+            .filter_map(move |(&id, row)| query.matches(row).then_some(id))
     }
 }
 
-impl IdentityNames<'_> {
-    /// Whether `spelling` is this identity's name, one of its aliases, or its
-    /// name followed by a prefix of its id, as in `Sam (k3x9)`.
-    fn is_called(&self, spelling: &str) -> bool {
-        self.name == Some(spelling)
-            || self.aliases.contains(&spelling)
-            || spelling
-                .strip_suffix(')')
-                .and_then(|text| text.rsplit_once(" ("))
-                .is_some_and(|(name, prefix)| {
-                    !prefix.is_empty()
-                        && self.name == Some(name)
-                        && self.id.to_string().starts_with(prefix)
-                })
+enum Lookup<'a> {
+    Id(EntityId),
+    Name(NameLookup<'a>),
+}
+
+impl<'a> Lookup<'a> {
+    fn parse(literal: &'a str) -> Self {
+        if let Ok(id) = literal.parse() {
+            return Self::Id(id);
+        }
+        let qualified = literal
+            .strip_suffix(')')
+            .and_then(|text| text.rsplit_once(" ("))
+            .filter(|(_, prefix)| !prefix.is_empty());
+        Self::Name(NameLookup { literal, qualified })
+    }
+}
+
+struct NameLookup<'a> {
+    literal: &'a str,
+    qualified: Option<(&'a str, &'a str)>,
+}
+
+impl NameLookup<'_> {
+    fn matches(&self, row: &NamedIdentity<'_>) -> bool {
+        row.names.name == self.literal
+            || row.names.aliases.contains(&self.literal)
+            || self.qualified.is_some_and(|(name, prefix)| {
+                row.names.name == name && row.encoded.starts_with(prefix)
+            })
     }
 }

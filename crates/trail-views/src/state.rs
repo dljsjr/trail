@@ -231,14 +231,18 @@ impl State {
 
     pub(crate) fn identity_names_including<'a>(
         &'a self,
-        new_author: Option<IdentityNames<'a>>,
+        new_author: Option<(EntityId, IdentityNames<'a>)>,
     ) -> Identities<'a> {
         identity_names(
             self.identities()
-                .map(|(id, identity)| IdentityNames {
-                    id,
-                    name: Some(identity.name.as_str()),
-                    aliases: identity.aliases.iter().map(String::as_str).collect(),
+                .map(|(id, identity)| {
+                    (
+                        id,
+                        IdentityNames {
+                            name: identity.name.as_str(),
+                            aliases: identity.aliases.iter().map(String::as_str).collect(),
+                        },
+                    )
                 })
                 .chain(new_author),
         )
@@ -254,16 +258,18 @@ impl State {
     }
 }
 
-pub(crate) fn identity_names<'a>(known: impl Iterator<Item = IdentityNames<'a>>) -> Identities<'a> {
-    Identities::new(
-        known
-            .chain([IdentityNames {
-                id: UNASSIGNED,
-                name: Some(UNASSIGNED_NAME),
+pub(crate) fn identity_names<'a>(
+    known: impl Iterator<Item = (EntityId, IdentityNames<'a>)>,
+) -> Identities<'a> {
+    known
+        .chain([(
+            UNASSIGNED,
+            IdentityNames {
+                name: UNASSIGNED_NAME,
                 aliases: Vec::new(),
-            }])
-            .collect(),
-    )
+            },
+        )])
+        .collect()
 }
 
 pub(crate) fn task_view_with_key(
