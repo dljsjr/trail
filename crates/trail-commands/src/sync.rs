@@ -3,7 +3,9 @@ use std::{path::PathBuf, rc::Rc};
 use trail_config::PushPermit;
 use trail_integration::SyncSource;
 use trail_layout::RemoteName;
-use trail_store::MergeAuthor;
+use trail_op::EntityType;
+use trail_schema::Schema;
+use trail_store::{MergeAuthor, Snapshot, StoredLog};
 use trail_views::PinnedState;
 
 use crate::{Error, IdentityConfig, Session, now};
@@ -36,44 +38,60 @@ impl<C: IdentityConfig> Session<C> {
         index_path: PathBuf,
         joined: bool,
     ) -> Result<Integrated, Error> {
-        let diagnostics = Rc::clone(&self.diagnostics);
-        let (session, permit) = self.lock_with(|store, _| {
-            for source in sources {
-                store.compare_config(&source.remote, source.tracking)?;
-            }
-            destination
-                .map(|destination| {
-                    let permit = store.compare_config(&destination.remote, destination.tracking)?;
-                    Ok::<_, Error>((destination.tracking, permit))
-                })
-                .transpose()
-        })?;
+        let diagnostics = &self.diagnostics;
+        let store = &self.store;
+        let schema = &self.schema;
+        let lock = store.lock(|message| diagnostics.progress(message))?;
+        for source in sources {
+            store.compare_config(&source.remote, source.tracking)?;
+        }
+        let permit = destination
+            .map(|destination| {
+                let permit = store.compare_config(&destination.remote, destination.tracking)?;
+                Ok::<_, Error>((destination.tracking, permit))
+            })
+            .transpose()?;
+        check_local_history(&store.snapshot()?, schema)?;
         let changed_refs = trail_integration::integrate(
-            &session.lock,
+            &lock,
             sources,
-            session.schema,
+            schema,
             index_path,
             {
-                let diagnostics = Rc::clone(&diagnostics);
+                let diagnostics = Rc::clone(diagnostics);
                 move |error| diagnostics.warn(error)
             },
-            session.observer,
-            || merge_author(session.config),
+            self.observer.as_mut(),
+            || merge_author(&self.clone_config),
         )?;
-        let store = session.store;
-        drop(session.state);
         let push = match permit {
             Some((tracking, permit)) => (Some(store.tip()?) != tracking).then_some(permit),
             None => None,
         };
         if joined || changed_refs != 0 {
-            let pinned = PinnedState::read(store.head()?, session.schema)?;
-            pinned.save_lookup_index(session.schema, |warning| {
+            let pinned = PinnedState::read(store.head()?, schema)?;
+            pinned.save_lookup_index(schema, |warning| {
                 diagnostics.warn(warning);
             });
         }
         Ok(Integrated { changed_refs, push })
     }
+}
+
+/// A no-op or push-only sync still refuses damage already present locally.
+fn check_local_history(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<(), Error> {
+    for ty in [EntityType::Identity, EntityType::Project, EntityType::Task] {
+        for StoredLog {
+            entity, records, ..
+        } in snapshot.logs(ty)?
+        {
+            schema
+                .read_log(ty, entity, records)
+                .and_then(|log| log.check_references(|kind, id| snapshot.contains(kind, id)))
+                .map_err(|source| trail_entity::Error::Log { entity, source })?;
+        }
+    }
+    Ok(())
 }
 
 /// Who signs the commits that combine changes.

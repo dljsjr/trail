@@ -1206,3 +1206,36 @@ fn a_sync_that_only_moves_forward_needs_no_git_name_or_email() {
 
     assert_eq!(behind.json(&["task", "show", &task])["priority"], "HIGH");
 }
+
+#[test]
+fn equal_tip_sync_refuses_preexisting_local_history_damage() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "First");
+    let bad = append_unknown_task_field(&local, &task);
+    local.git(&["push", "origin", "refs/trail/data:refs/trail/data"]);
+    let before = store_refs(&local, &local.dir);
+    let read = local.run(&["task", "list"]);
+    assert_eq!(read.code, 1);
+    assert!(
+        read.stderr.starts_with(&format!(
+            "Error: Trail data is damaged: the history of item {} isn't valid\n",
+            bad.entity()
+        )),
+        "{}",
+        read.stderr
+    );
+    assert!(
+        read.stderr.contains(&bad.id().to_string()),
+        "{}",
+        read.stderr
+    );
+
+    let sync = local.run(&["sync", "--push"]);
+
+    assert_eq!(sync.code, 1);
+    assert!(sync.stdout.is_empty());
+    assert_eq!(sync.stderr, read.stderr);
+    assert_eq!(store_refs(&local, &local.dir), before);
+    assert_eq!(store_refs(&local, &upstream), before);
+}

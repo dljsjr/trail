@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt::Display};
+use std::collections::BTreeMap;
 
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
@@ -6,7 +6,7 @@ use trail_log::{Log, OpenConflict};
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, LogError, Schema, UNASSIGNED};
-use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
+use trail_store::{Appended, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
@@ -194,40 +194,7 @@ impl Author {
     }
 }
 
-pub(crate) struct LockedSession<'a, C> {
-    pub store: &'a trail_store::Store,
-    pub lock: Locked<'a>,
-    pub observer: &'a mut dyn RefObserver,
-    pub config: &'a C,
-    pub schema: &'a Schema,
-    pub state: State,
-}
-
 impl<C: IdentityConfig> Session<C> {
-    /// Takes the lock and runs `check` before reading the current state.
-    pub(crate) fn lock_with<T>(
-        &mut self,
-        check: impl FnOnce(&trail_store::Store, &Locked<'_>) -> Result<T, Error>,
-    ) -> Result<(LockedSession<'_, C>, T), Error> {
-        let diagnostics = &self.diagnostics;
-        let lock = self
-            .store
-            .lock(|message: &dyn Display| diagnostics.progress(message))?;
-        let checked = check(&self.store, &lock)?;
-        let state = State::read(&self.store, &self.schema)?;
-        Ok((
-            LockedSession {
-                store: &self.store,
-                lock,
-                observer: self.observer.as_mut(),
-                config: &self.clone_config,
-                schema: &self.schema,
-                state,
-            },
-            checked,
-        ))
-    }
-
     pub(crate) fn write(
         &mut self,
         prepare: impl for<'a> FnOnce(
