@@ -1,5 +1,7 @@
 use std::{
     env,
+    error::Error as StdError,
+    fmt,
     fs::{self, File, OpenOptions, Permissions},
     io::{self, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -62,42 +64,71 @@ pub struct ExportError {
     source: io::Error,
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("Couldn't finish editing task `{task}`")]
+#[derive(Debug)]
 pub struct DraftError {
     task: TaskRef,
-    #[source]
-    source: DraftFailure,
-    retained: Option<PathBuf>,
+    failure: DraftFailure,
+}
+
+#[derive(Debug)]
+enum DraftFailure {
+    Retained {
+        path: PathBuf,
+        source: RetainedFailure,
+    },
+    Read(ReadFailure),
 }
 
 #[derive(Debug, thiserror::Error)]
-enum DraftFailure {
+enum RetainedFailure {
     #[error(transparent)]
     Editor(#[from] trail_editor::Error),
-    #[error("Couldn't read the Markdown draft: {path}")]
-    Read {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
     #[error(transparent)]
     Apply(Box<trail_commands::Error>),
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("Couldn't read the Markdown draft: {path}")]
+struct ReadFailure {
+    path: PathBuf,
+    #[source]
+    source: io::Error,
+}
+
+impl fmt::Display for DraftError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Couldn't finish editing task `{}`", self.task)
+    }
+}
+
+impl StdError for DraftError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match &self.failure {
+            DraftFailure::Read(source) => Some(source),
+            DraftFailure::Retained { source, .. } => Some(source),
+        }
+    }
+}
+
 impl DraftError {
     fn apply_error(&self) -> Option<&trail_commands::Error> {
-        match &self.source {
-            DraftFailure::Apply(error) => Some(error),
+        match &self.failure {
+            DraftFailure::Retained {
+                source: RetainedFailure::Apply(error),
+                ..
+            } => Some(error),
             _ => None,
         }
     }
 
     pub(crate) fn advice(&self) -> (Option<Advice>, Option<String>) {
-        (
-            self.apply_error().and_then(command_advice),
-            self.retained.as_deref().map(retained_draft),
-        )
+        match &self.failure {
+            DraftFailure::Retained { path, .. } => (
+                self.apply_error().and_then(command_advice),
+                Some(retained_draft(path)),
+            ),
+            DraftFailure::Read(_) => (None, None),
+        }
     }
 }
 
@@ -157,8 +188,10 @@ fn edit(
     let retained = |source| {
         Error::Draft(DraftError {
             task: task.clone(),
-            source,
-            retained: Some(path.clone()),
+            failure: DraftFailure::Retained {
+                path: path.clone(),
+                source,
+            },
         })
     };
     editor
@@ -167,16 +200,15 @@ fn edit(
     let edited = fs::read(&path).map_err(|source| {
         Error::Draft(DraftError {
             task: task.clone(),
-            source: DraftFailure::Read {
+            failure: DraftFailure::Read(ReadFailure {
                 path: path.clone(),
                 source,
-            },
-            retained: None,
+            }),
         })
     })?;
     session
         .md_apply(draft, &edited)
-        .map_err(|error| retained(DraftFailure::Apply(Box::new(error))))?;
+        .map_err(|error| retained(RetainedFailure::Apply(Box::new(error))))?;
     temporary.disable_cleanup(false);
     Ok(Output::Silent)
 }

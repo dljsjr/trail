@@ -28,7 +28,14 @@ fn hint(text: impl Into<String>) -> Option<Advice> {
 }
 
 /// The advice for a failure.
-pub fn advice(error: &Error) -> Option<Advice> {
+pub(crate) fn report_advice(error: &Error) -> (Option<Advice>, Option<String>) {
+    match error {
+        Error::Markdown(crate::md::Error::Draft(draft)) => draft.advice(),
+        _ => (advice(error), None),
+    }
+}
+
+fn advice(error: &Error) -> Option<Advice> {
     recovery(error.recovery()).or_else(|| suggestion(error))
 }
 

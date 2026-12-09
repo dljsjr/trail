@@ -187,6 +187,49 @@ fn a_reference_made_stale_while_editing_refuses_and_keeps_the_draft() {
 }
 
 #[test]
+fn an_identity_made_stale_while_editing_has_an_identity_refusal() {
+    let (trail, key) = task_board();
+    let rewind = data_tip(&trail);
+    let author = trail.git(&["config", "trail.identity"]);
+    trail.git(&["config", "user.name", "Late Author"]);
+    trail.git(&["config", "user.email", "late@example.com"]);
+    trail.git(&["config", "--unset", "trail.identity"]);
+    trail.ok(&["task", "update", &key, "--title", "New title"]);
+    trail.git(&["config", "trail.identity", &author]);
+    let location = trail.fixture.root().join("opened draft path");
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        printf '%s' "$1" >"$DRAFT_LOCATION"
+        sed 's/^assignee: UNASSIGNED$/assignee: Late Author/' "$1" >"$1.new"
+        mv "$1.new" "$1"
+        git update-ref refs/trail/data "$REWIND"
+    "#,
+    );
+    command
+        .env("DRAFT_LOCATION", &location)
+        .env("REWIND", &rewind);
+
+    let run = Run::of(command);
+    let draft_path = fs::read_to_string(location).unwrap();
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Couldn't finish editing task `{key}`\nCaused by: The draft refers to an identity that no longer exists\nHint: Find the draft at {draft_path}.\n"
+        )
+    );
+    assert!(
+        fs::read_to_string(draft_path)
+            .unwrap()
+            .contains("assignee: Late Author\n")
+    );
+    assert_eq!(data_tip(&trail), rewind);
+}
+
+#[test]
 fn an_editor_that_removes_the_draft_leaves_only_its_attempted_read_path() {
     let (trail, key) = task_board();
     let location = trail.fixture.root().join("opened draft path");

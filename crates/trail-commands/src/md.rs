@@ -26,8 +26,15 @@ pub enum FileRefusal {
     Edit(#[from] trail_md_edit::EditRefusal),
     #[error("The task no longer exists")]
     MissingTarget,
-    #[error("The draft refers to a {kind} that no longer exists", kind = .kind.as_str())]
-    StaleReference { kind: EntityType, target: EntityId },
+    #[error("The draft refers to {article} {kind} that no longer exists", article = article(.0), kind = .0.as_str())]
+    StaleReference(EntityType),
+}
+
+fn article(kind: &EntityType) -> &'static str {
+    match kind {
+        EntityType::Identity => "an",
+        EntityType::Project | EntityType::Task => "a",
+    }
 }
 
 pub struct MdDraft {
@@ -120,9 +127,9 @@ impl<C: IdentityConfig> Session<C> {
                 .commit_task(txn, state, command, &author, origin, ts)
                 .map_err(|error| match error {
                     Error::StagedLog {
-                        source: trail_schema::LogError::MissingReference { kind, target, .. },
+                        source: trail_schema::LogError::MissingReference { kind, .. },
                         ..
-                    } => FileRefusal::StaleReference { kind, target }.into(),
+                    } => FileRefusal::StaleReference(kind).into(),
                     error => error,
                 })?;
             Ok(())

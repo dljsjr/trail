@@ -4,7 +4,7 @@ use trail_layout::DATA_REF;
 use trail_recovery::{Recover, Recovery};
 use trail_transport::GitExit;
 
-use crate::advice::{Advice, advice, warning_advice};
+use crate::advice::{Advice, report_advice, warning_advice};
 
 const BUG: &str = "This is a bug in Trail. Please report it.";
 
@@ -52,10 +52,7 @@ impl Error {
             .map(ToString::to_string)
             .chain(git_causes)
             .collect::<Vec<_>>();
-        let (advice, continuation) = match self {
-            Self::Markdown(crate::md::Error::Draft(error)) => error.advice(),
-            _ => (advice(self), None),
-        };
+        let (advice, continuation) = report_advice(self);
         let label = if advice == Some(Advice::Bug) {
             "Internal error"
         } else {
