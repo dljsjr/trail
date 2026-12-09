@@ -40,7 +40,11 @@ pub struct Scene {
 impl Scene {
     /// A task with the title `T` and the status `todo`.
     pub fn new() -> Self {
-        let create = record(
+        Self::with_nonce(Nonce::generate().unwrap())
+    }
+
+    pub fn with_nonce(nonce: Nonce) -> Self {
+        let create = operation(
             None,
             OpKind::Create,
             1,
@@ -48,7 +52,11 @@ impl Scene {
                 r#"{{"fields":{{"title":"T","status":"todo"}},"placement":{{"kind":"TASK","project":"{}"}}}}"#,
                 id(1)
             ),
-        );
+            nonce,
+            BTreeSet::new(),
+        )
+        .encode()
+        .unwrap();
         let mut scene = Scene {
             past: Past::default(),
             records: Vec::new(),
@@ -106,7 +114,8 @@ pub fn operation(
     kind: OpKind,
     lamport: u64,
     payload: &str,
-    resolves: std::collections::BTreeSet<OpId>,
+    nonce: Nonce,
+    resolves: BTreeSet<OpId>,
 ) -> Operation {
     let bytes = canonicalize(&parse(payload.as_bytes()).unwrap()).unwrap();
     Operation::new(
@@ -114,7 +123,7 @@ pub fn operation(
         kind,
         entity.map_or(Subject::Create, Subject::Change),
         Origin::Command {
-            nonce: Nonce::generate().unwrap(),
+            nonce,
             author: Author::Identity(id(2).parse().unwrap()),
         },
         OperationData {
@@ -128,9 +137,16 @@ pub fn operation(
 }
 
 pub fn record(entity: Option<EntityId>, kind: OpKind, lamport: u64, payload: &str) -> Record {
-    operation(entity, kind, lamport, payload, Default::default())
-        .encode()
-        .unwrap()
+    operation(
+        entity,
+        kind,
+        lamport,
+        payload,
+        Nonce::generate().unwrap(),
+        BTreeSet::new(),
+    )
+    .encode()
+    .unwrap()
 }
 
 /// The parents and the base of the one concurrent conflict in `appended`.

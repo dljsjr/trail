@@ -2,9 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use proptest::prelude::*;
-use proptest::strategy::ValueTree;
-use proptest::test_runner::TestRunner;
+use hegel::{Database, Phase, PrintableGenerator, TestCase, generators as gs};
 use trail_id::OpId;
 use trail_log::ObservedConflict;
 use trail_payload::{Part, PartValue};
@@ -15,20 +13,20 @@ use crate::sim::{Judged, Seen, Sim, Step, history, setting_history, syncs};
 /// conflict over the whole history has an open observation of its heads,
 /// unless a writer closed it, and every other part shows the merge rule's
 /// value with no conflict open on it.
-fn check(sim: &Sim) -> Result<(), TestCaseError> {
+fn check(sim: &Sim) {
     let projection = sim.converged();
     for (part, judged) in sim.judged() {
         let open = sim.open_on(&part);
         match judged {
             Judged::Clean { value } => {
-                prop_assert_eq!(projection.value_for(&part), value, "{}", part);
-                prop_assert_eq!(open, [], "{}", part);
+                assert_eq!(projection.value_for(&part), value, "{part}");
+                assert_eq!(open, [], "{part}");
             }
             Judged::Conflicted { heads, base } => {
                 if sim.closed_by_a_writer(&heads) {
                     continue;
                 }
-                prop_assert!(
+                assert!(
                     open.iter().any(|open| base_of(open) == base
                         && open.parents.iter().copied().collect::<BTreeSet<_>>() == heads),
                     "{part}: {open:?}"
@@ -36,7 +34,6 @@ fn check(sim: &Sim) -> Result<(), TestCaseError> {
             }
         }
     }
-    Ok(())
 }
 
 fn base_of(open: &ObservedConflict) -> OpId {
@@ -95,70 +92,64 @@ fn shown(sim: &Sim) -> BTreeMap<Part, Result<PartValue, BTreeSet<Option<String>>
         .collect()
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+#[hegel::test]
+fn random_histories_converge_on_the_conflicts_that_the_rules_give(tc: TestCase) {
+    let steps = tc.draw(history(47));
+    let nonce_seed = tc.draw(gs::integers::<u128>());
+    let mut sim = Sim::new(nonce_seed);
+    sim.run(&steps);
+    sim.converge();
 
-    #[test]
-    fn random_histories_converge_on_the_conflicts_that_the_rules_give(steps in history(48)) {
-        let mut sim = Sim::new();
-        sim.run(&steps);
+    check(&sim);
+}
+
+fn sync_orders() -> impl PrintableGenerator<[Vec<Step>; 3]> {
+    gs::arrays(gs::vecs(syncs()).max_size(9))
+}
+
+/// The same writes merged in any order show the same conflicted parts,
+/// sides, and values.
+#[hegel::test]
+fn the_same_writes_merged_in_any_order_give_the_same_conflicts(tc: TestCase) {
+    let shared = tc.draw(history(31));
+    let orders = tc.draw(sync_orders());
+    let nonce_seed = tc.draw(gs::integers::<u128>());
+    let mut written = Sim::new(nonce_seed);
+    written.run(&shared);
+
+    let [first, second, third] = orders.map(|order| {
+        let mut sim = written.clone();
+        sim.run(&order);
         sim.converge();
+        check(&sim);
+        conflicted_sides(&sim)
+    });
 
-        check(&sim)?;
-    }
+    assert_eq!(second, first);
+    assert_eq!(third, first);
+}
 
-    /// The same writes merged in any order show the same conflicted parts,
-    /// sides, and values.
-    #[test]
-    fn the_same_writes_merged_in_any_order_give_the_same_conflicts(
-        shared in history(32),
-        orders in proptest::collection::vec(proptest::collection::vec(syncs(), 0..10), 3),
-    ) {
-        let mut written = Sim::new();
-        written.run(&shared);
+/// The clones show the same state in any order, as read from the logs alone
+/// with no merge rule applied to compare them. A writer's close without a
+/// value can leave an older observation open in one order only, so these
+/// histories have none.
+#[hegel::test]
+fn the_same_values_merged_in_any_order_show_the_same_state(tc: TestCase) {
+    let shared = tc.draw(setting_history(31));
+    let orders = tc.draw(sync_orders());
+    let nonce_seed = tc.draw(gs::integers::<u128>());
+    let mut written = Sim::new(nonce_seed);
+    written.run(&shared);
 
-        let sides: Vec<_> = orders
-            .iter()
-            .map(|order| {
-                let mut sim = written.clone();
-                sim.run(order);
-                sim.converge();
-                check(&sim)?;
-                Ok(conflicted_sides(&sim))
-            })
-            .collect::<Result<_, TestCaseError>>()?;
+    let [first, second, third] = orders.map(|order| {
+        let mut sim = written.clone();
+        sim.run(&order);
+        sim.converge();
+        shown(&sim)
+    });
 
-        for other in &sides[1..] {
-            prop_assert_eq!(other, &sides[0]);
-        }
-    }
-
-    /// The clones show the same state in any order, as read from the logs alone
-    /// with no merge rule applied to compare them. A writer's close without a
-    /// value can leave an older observation open in one order only, so these
-    /// histories have none.
-    #[test]
-    fn the_same_values_merged_in_any_order_show_the_same_state(
-        shared in setting_history(32),
-        orders in proptest::collection::vec(proptest::collection::vec(syncs(), 0..10), 3),
-    ) {
-        let mut written = Sim::new();
-        written.run(&shared);
-
-        let ends: Vec<_> = orders
-            .iter()
-            .map(|order| {
-                let mut sim = written.clone();
-                sim.run(order);
-                sim.converge();
-                shown(&sim)
-            })
-            .collect();
-
-        for other in &ends[1..] {
-            prop_assert_eq!(other, &ends[0]);
-        }
-    }
+    assert_eq!(second, first);
+    assert_eq!(third, first);
 }
 
 const A: usize = 0;
@@ -182,7 +173,7 @@ fn ends_clean(mut sim: Sim, value: &str) {
 /// TRAIL-qfs1, S1: a conflict seen before a side went back to the base.
 #[test]
 fn a_return_to_the_base_gives_the_same_state_in_either_order_of_merges() {
-    let mut written = Sim::new();
+    let mut written = Sim::new(0);
     written.set_status(A, "done");
     written.share(A);
     written.share(B);
@@ -205,7 +196,7 @@ fn a_return_to_the_base_gives_the_same_state_in_either_order_of_merges() {
 /// that went back to the base, would be heads that disagree.
 #[test]
 fn merge_made_values_never_conflict_with_each_other() {
-    let mut written = Sim::new();
+    let mut written = Sim::new(0);
     written.set_status(B, "done");
     written.share(B);
     for _ in 0..3 {
@@ -226,26 +217,30 @@ fn merge_made_values_never_conflict_with_each_other() {
 }
 
 /// What the merges of the histories that the properties draw appended.
-fn seen_in_random_histories() -> Seen {
-    let mut runner = TestRunner::deterministic();
-    let mut total = Seen::default();
-    for _ in 0..256 {
-        let steps = history(48).new_tree(&mut runner).unwrap().current();
-        let mut sim = Sim::new();
-        sim.run(&steps);
-        sim.converge();
-        total.conflicts += sim.seen.conflicts;
-        total.with_three_sides_or_more += sim.seen.with_three_sides_or_more;
-        total.set_fields += sim.seen.set_fields;
-        total.unset_fields += sim.seen.unset_fields;
-        total.stale_closings += sim.seen.stale_closings;
-    }
-    total
+#[hegel::standalone_function(
+    test_cases = 256,
+    seed = Some(4),
+    derandomize = false,
+    database = Database::Disabled,
+    phases = [Phase::Generate],
+)]
+fn collect_seen(tc: TestCase, total: &mut Seen) {
+    let steps = tc.draw(history(47));
+    let mut sim = Sim::new(0);
+    sim.run(&steps);
+    sim.converge();
+
+    total.conflicts += sim.seen.conflicts;
+    total.with_three_sides_or_more += sim.seen.with_three_sides_or_more;
+    total.set_fields += sim.seen.set_fields;
+    total.unset_fields += sim.seen.unset_fields;
+    total.stale_closings += sim.seen.stale_closings;
 }
 
 #[test]
 fn the_random_histories_exercise_every_operation_that_a_merge_appends() {
-    let seen = seen_in_random_histories();
+    let mut seen = Seen::default();
+    collect_seen(&mut seen);
 
     assert!(
         seen.conflicts > 200

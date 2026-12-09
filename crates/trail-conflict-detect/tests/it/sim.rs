@@ -3,12 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use proptest::prelude::*;
+use hegel::{Generator, PrintableGenerator, TestCase, generators as gs};
 use trail_conflict_detect::detect;
 use trail_conflict_detect::{Causality, NotIntroduced};
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Value, canonicalize};
 use trail_log::{ConflictValues, Log, ObservedConflict};
+use trail_nonce::Nonce;
 use trail_op::{EntityType, OpKind, Record, Source};
 use trail_payload::{Part, PartValue, Payload, Target};
 use trail_projection::{Projection, project};
@@ -26,13 +27,36 @@ pub enum Step {
     Sync { host: usize, hub: usize },
 }
 
-pub fn writes() -> impl Strategy<Value = Step> {
-    (0..HOSTS, any::<u8>()).prop_map(|(host, choice)| Step::Write { host, choice })
+#[hegel::composite]
+fn step(tc: &TestCase) -> Step {
+    if tc.draw(gs::weighted_booleans(2.0 / 3.0)) {
+        Step::Write {
+            host: tc.draw(gs::integers::<usize>().max_value(HOSTS - 1)),
+            choice: tc.draw(gs::integers::<u8>()),
+        }
+    } else {
+        tc.draw(syncs())
+    }
+}
+
+pub fn syncs() -> impl PrintableGenerator<Step> {
+    hegel::tuples!(
+        gs::integers::<usize>().max_value(HOSTS - 1),
+        gs::integers::<usize>().max_value(HUBS - 1),
+    )
+    .map(|(host, hub)| Step::Sync { host, hub })
+}
+
+#[hegel::composite]
+pub fn history(tc: &TestCase, max_steps: usize) -> Vec<Step> {
+    // Draw length independently so long histories have a chance to exercise rare merges.
+    let length = tc.draw(gs::integers::<usize>().max_value(max_steps));
+    tc.draw(gs::vecs(step()).min_size(length).max_size(length))
 }
 
 /// A history in which no writer closes a conflict without setting the part.
-pub fn setting_history(steps: usize) -> impl Strategy<Value = Vec<Step>> {
-    history(steps).prop_map(|steps| {
+pub fn setting_history(max_steps: usize) -> impl PrintableGenerator<Vec<Step>> {
+    history(max_steps).map(|steps| {
         steps
             .into_iter()
             .map(|step| match step {
@@ -49,14 +73,6 @@ pub fn setting_history(steps: usize) -> impl Strategy<Value = Vec<Step>> {
 /// The kind of write that closes a conflict without a value.
 const CLOSES: u8 = 7;
 
-pub fn syncs() -> impl Strategy<Value = Step> {
-    (0..HOSTS, 0..HUBS).prop_map(|(host, hub)| Step::Sync { host, hub })
-}
-
-pub fn history(steps: usize) -> impl Strategy<Value = Vec<Step>> {
-    proptest::collection::vec(prop_oneof![2 => writes(), 1 => syncs()], 0..steps)
-}
-
 #[derive(Clone)]
 struct Commit {
     parents: Vec<usize>,
@@ -68,6 +84,7 @@ struct Commit {
 #[derive(Clone)]
 pub struct Sim {
     entity: EntityId,
+    nonce_seed: u128,
     records: HashMap<OpId, Record>,
     commits: Vec<Commit>,
     /// The tips of the hosts, then of the hubs.
@@ -125,9 +142,16 @@ impl Causality for Order<'_> {
     }
 }
 
+// A unique nonce per commit, without OS randomness that would change IDs on replay.
+fn nonce(seed: u128, commit: usize) -> Nonce {
+    trail_base32::encode(&(seed ^ commit as u128).to_be_bytes())
+        .parse()
+        .unwrap()
+}
+
 impl Sim {
-    pub fn new() -> Self {
-        let scene = Scene::new();
+    pub fn new(nonce_seed: u128) -> Self {
+        let scene = Scene::with_nonce(nonce(nonce_seed, 0));
         let create = scene.records[0].clone();
         let first = Commit {
             parents: Vec::new(),
@@ -136,6 +160,7 @@ impl Sim {
         };
         Sim {
             entity: scene.entity(),
+            nonce_seed,
             records: HashMap::from([(create.id(), create)]),
             commits: vec![first],
             tips: [0; CLONES],
@@ -281,7 +306,8 @@ impl Sim {
             .filter(|open| open.targets(&target.part))
             .map(|open| open.id)
             .collect();
-        let operation = operation(Some(self.entity), kind, lamport, json, resolves);
+        let nonce = nonce(self.nonce_seed, self.commits.len());
+        let operation = operation(Some(self.entity), kind, lamport, json, nonce, resolves);
         let record = operation.encode().unwrap();
         let mut ops = self.commits[tip].ops.clone();
         ops.insert(record.id());

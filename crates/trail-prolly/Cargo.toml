@@ -22,4 +22,4 @@ trail-op = { path = "../trail-op" }
 trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
-proptest.workspace = true
+hegeltest.workspace = true

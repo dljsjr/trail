@@ -1,4 +1,4 @@
-use proptest::prelude::*;
+use hegel::{TestCase, generators as gs};
 use trail_prolly::{ChunkName, Entry, Error, Log};
 
 use super::{indexed_records, record};
@@ -40,46 +40,50 @@ fn a_chunk_requires_a_line_feed_after_its_last_record() {
     ));
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(16))]
+#[hegel::test(test_cases = 16)]
+fn rejects_noncanonical_chunks_and_index_arrangements(tc: TestCase) {
+    let salt = tc.draw(gs::integers::<u16>());
+    let first = record(1, salt, 65_536);
+    let second = record(2, salt, 0);
+    let built = Log::build(vec![first.clone(), second.clone()]).unwrap();
+    let entries = built.entries();
+    let extra_name = ChunkName::new(3, first.id());
 
-    #[test]
-    fn rejects_noncanonical_chunks_and_index_arrangements(salt in any::<u16>()) {
-        let first = record(1, salt, 65_536);
-        let second = record(2, salt, 0);
-        let built = Log::build(vec![first.clone(), second.clone()]).unwrap();
-        let entries = built.entries();
-        let extra_name = ChunkName::new(3, first.id());
+    let joined = vec![Entry::Chunk {
+        name: entries[0].name().clone(),
+        bytes: [first.as_bytes(), b"\n", second.as_bytes(), b"\n"].concat(),
+    }];
+    let mut renamed = entries.to_vec();
+    let Entry::Chunk { name, .. } = &mut renamed[1] else {
+        unreachable!();
+    };
+    *name = extra_name.clone();
+    let reversed = entries.iter().rev().cloned().collect();
+    let repeated = [entries, &entries[1..]].concat();
+    let too_deep = vec![Entry::Index {
+        name: entries[0].name().clone(),
+        entries: entries.to_vec(),
+    }];
+    let mixed = [
+        entries,
+        &[Entry::Index {
+            name: extra_name,
+            entries: vec![],
+        }],
+    ]
+    .concat();
 
-        let joined = vec![Entry::Chunk {
-            name: entries[0].name().clone(),
-            bytes: [first.as_bytes(), b"\n", second.as_bytes(), b"\n"].concat(),
-        }];
-        let mut renamed = entries.to_vec();
-        let Entry::Chunk { name, .. } = &mut renamed[1] else {
-            unreachable!();
-        };
-        *name = extra_name.clone();
-        let reversed = entries.iter().rev().cloned().collect();
-        let repeated = [entries, &entries[1..]].concat();
-        let too_deep = vec![Entry::Index {
-            name: entries[0].name().clone(),
-            entries: entries.to_vec(),
-        }];
-        let mixed = [entries, &[Entry::Index { name: extra_name, entries: vec![] }]].concat();
-
-        for (variant, altered) in [
-            ("joined", joined),
-            ("renamed", renamed),
-            ("reversed", reversed),
-            ("repeated", repeated),
-            ("extra depth", too_deep),
-            ("extra empty directory", mixed),
-        ] {
-            prop_assert!(
-                matches!(Log::read(&altered), Err(Error::NonCanonical)),
-                "accepted {variant}"
-            );
-        }
+    for (variant, altered) in [
+        ("joined", joined),
+        ("renamed", renamed),
+        ("reversed", reversed),
+        ("repeated", repeated),
+        ("extra depth", too_deep),
+        ("extra empty directory", mixed),
+    ] {
+        assert!(
+            matches!(Log::read(&altered), Err(Error::NonCanonical)),
+            "accepted {variant}"
+        );
     }
 }

@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use proptest::prelude::*;
+use hegel::{TestCase, generators as gs};
 use trail_op::Record;
 use trail_prolly::{Append, ChunkName, ChunkWrite, Entry, Error, Log, Tail, append};
 
@@ -251,38 +251,40 @@ fn an_append_batch_must_be_strictly_ordered() {
     }
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(12))]
+#[hegel::test(test_cases = 12)]
+fn append_edits_write_one_blob_and_one_tree_per_level(tc: TestCase) {
+    let count = tc.draw(gs::integers::<usize>().min_value(1).max_value(129));
+    let salt = tc.draw(gs::integers::<u16>());
+    let finish_last_chunk = tc.draw(gs::booleans());
+    let (first_end, second_end) = *GROUP_ENDS;
 
-    #[test]
-    fn append_edits_write_one_blob_and_one_tree_per_level(
-        count in 1..130usize,
-        salt in any::<u16>(),
-        finish_last_chunk in any::<bool>(),
-    ) {
-        let (first_end, second_end) = *GROUP_ENDS;
-
-        for (count, closed) in [(first_end, true), (second_end, true), (count, finish_last_chunk)] {
-            let mut before = LARGE_RECORDS[..count].to_vec();
-            if !closed {
-                before.push(record(count as u64 + 1, salt, 0));
-            }
-            let next = record(before.len() as u64 + 1, salt, 0);
-            let old = Log::build(before.clone()).unwrap();
-            before.push(next.clone());
-            let expected = Log::build(before).unwrap();
-            let (spine, last) = right_spine(old.entries());
-            let tail = Tail::read(spine, last.to_owned()).unwrap();
-
-            let edit = append_one(Some(&tail), &next).unwrap();
-            prop_assert_eq!(edit.chunks.len(), 1);
-
-            let mut actual = old.entries().to_vec();
-            let written = apply(&mut actual, edit);
-            let (expected_spine, _) = right_spine(expected.entries());
-            prop_assert_eq!(written, expected_spine.len());
-            prop_assert!(actual == expected.entries(), "append differs from rebuild at chunk {count}");
+    for (count, closed) in [
+        (first_end, true),
+        (second_end, true),
+        (count, finish_last_chunk),
+    ] {
+        let mut before = LARGE_RECORDS[..count].to_vec();
+        if !closed {
+            before.push(record(count as u64 + 1, salt, 0));
         }
+        let next = record(before.len() as u64 + 1, salt, 0);
+        let old = Log::build(before.clone()).unwrap();
+        before.push(next.clone());
+        let expected = Log::build(before).unwrap();
+        let (spine, last) = right_spine(old.entries());
+        let tail = Tail::read(spine, last.to_owned()).unwrap();
+
+        let edit = append_one(Some(&tail), &next).unwrap();
+        assert_eq!(edit.chunks.len(), 1);
+
+        let mut actual = old.entries().to_vec();
+        let written = apply(&mut actual, edit);
+        let (expected_spine, _) = right_spine(expected.entries());
+        assert_eq!(written, expected_spine.len());
+        assert!(
+            actual == expected.entries(),
+            "append differs from rebuild at chunk {count}"
+        );
     }
 }
 

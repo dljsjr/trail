@@ -8,7 +8,7 @@ mod read;
 
 use std::sync::LazyLock;
 
-use proptest::prelude::*;
+use hegel::{TestCase, generators as gs};
 use trail_op::Record;
 use trail_prolly::{ChunkName, Entry, Log};
 
@@ -71,35 +71,42 @@ fn indexed_records() -> &'static [Record] {
     &RECORDS
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(12))]
+#[hegel::test(test_cases = 12)]
+fn input_order_and_duplicates_do_not_change_blobs_or_index_nodes(tc: TestCase) {
+    let count = usize::from(WIDE_COUNT);
+    let order = tc.draw(
+        gs::vecs(gs::integers::<u32>())
+            .min_size(count)
+            .max_size(count),
+    );
+    let records = indexed_records();
+    let mut permuted: Vec<_> = records.iter().cloned().zip(order).collect();
+    permuted.sort_unstable_by_key(|(_, key)| *key);
+    let mut permuted: Vec<_> = permuted.into_iter().map(|(record, _)| record).collect();
+    permuted.push(records[0].clone());
 
-    #[test]
-    fn input_order_and_duplicates_do_not_change_blobs_or_index_nodes(
-        order in prop::collection::vec(any::<u32>(), usize::from(WIDE_COUNT)),
-    ) {
-        let records = indexed_records();
-        let mut permuted: Vec<_> = records.iter().cloned().zip(order).collect();
-        permuted.sort_unstable_by_key(|(_, key)| *key);
-        let mut permuted: Vec<_> = permuted.into_iter().map(|(record, _)| record).collect();
-        permuted.push(records[0].clone());
+    let first = Log::build(records.to_vec()).unwrap();
+    let second = Log::build(permuted).unwrap();
 
-        let first = Log::build(records.to_vec()).unwrap();
-        let second = Log::build(permuted).unwrap();
-
-        let Entry::Index { entries: children, .. } = &first.entries()[0] else {
-            panic!("fixture did not build index nodes");
-        };
-        let Entry::Chunk { bytes, .. } = &children[0] else {
-            panic!("fixture has more than one index level");
-        };
-        prop_assert!((8_192..65_536).contains(&bytes.len()), "fixture did not use the draw to cut a chunk");
-        prop_assert!(first.entries() == second.entries());
-        let in_order = first.records().windows(2).all(|pair| {
-            (pair[0].lamport(), pair[0].id()) < (pair[1].lamport(), pair[1].id())
-        });
-        prop_assert!(in_order);
-    }
+    let Entry::Index {
+        entries: children, ..
+    } = &first.entries()[0]
+    else {
+        panic!("fixture did not build index nodes");
+    };
+    let Entry::Chunk { bytes, .. } = &children[0] else {
+        panic!("fixture has more than one index level");
+    };
+    assert!(
+        (8_192..65_536).contains(&bytes.len()),
+        "fixture did not use the draw to cut a chunk"
+    );
+    assert!(first.entries() == second.entries());
+    let in_order = first
+        .records()
+        .windows(2)
+        .all(|pair| (pair[0].lamport(), pair[0].id()) < (pair[1].lamport(), pair[1].id()));
+    assert!(in_order);
 }
 
 #[test]
