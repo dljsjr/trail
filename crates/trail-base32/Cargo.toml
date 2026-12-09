@@ -19,4 +19,4 @@ data-encoding-macro.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
+hegeltest.workspace = true

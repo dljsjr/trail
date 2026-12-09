@@ -18,4 +18,4 @@ trail-keys = { path = "../trail-keys" }
 trail-id = { path = "../trail-id" }
 
 [dev-dependencies]
-proptest.workspace = true
+hegeltest.workspace = true

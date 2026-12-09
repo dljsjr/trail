@@ -19,4 +19,4 @@ thiserror.workspace = true
 trail-base32 = { path = "../trail-base32" }
 
 [dev-dependencies]
-proptest.workspace = true
+hegeltest.workspace = true
