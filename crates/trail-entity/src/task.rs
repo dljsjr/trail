@@ -63,7 +63,7 @@ fn build(schema: &Schema, values: Values) -> Result<Task, Error> {
             })
         })
         .ok_or_else(|| values.unreadable(Unreadable::Placement))?;
-    let (created_at, updated_at) = values.times()?;
+    let (created_at, updated_at) = values.times();
     Ok(Task {
         id: values.entity(),
         placement,
@@ -139,8 +139,8 @@ mod tests {
                 project: id(3),
             }),
             open_conflicts: Vec::new(),
-            created_at: Some(Timestamp::EPOCH),
-            updated_at: Some(Timestamp::EPOCH),
+            created_at: Timestamp::EPOCH,
+            updated_at: Timestamp::EPOCH,
         }
     }
 
@@ -205,9 +205,5 @@ mod tests {
             project: id(3),
         });
         assert_eq!(refusal(unknown_kind), Unreadable::Placement);
-
-        let mut untimed = projection();
-        untimed.updated_at = None;
-        assert_eq!(refusal(untimed), Unreadable::Times);
     }
 }

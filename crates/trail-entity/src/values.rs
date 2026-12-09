@@ -43,11 +43,8 @@ impl Values {
             .ok_or_else(|| self.unreadable(Unreadable::Field(field.clone())))
     }
 
-    pub fn times(&self) -> Result<(Timestamp, Timestamp), Error> {
-        self.projection
-            .created_at
-            .zip(self.projection.updated_at)
-            .ok_or_else(|| self.unreadable(Unreadable::Times))
+    pub fn times(&self) -> (Timestamp, Timestamp) {
+        (self.projection.created_at, self.projection.updated_at)
     }
 
     pub fn unreadable(&self, value: Unreadable) -> Error {

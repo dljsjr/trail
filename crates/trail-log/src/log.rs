@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
-use trail_op::{EntityType, OpKind, OrderedRecords, Record};
+use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
 use trail_payload::{Payload, decode};
 
 use crate::{Entry, Error, ObservedConflict};
@@ -15,6 +15,8 @@ pub struct Log {
     entity_type: EntityType,
     entries: Vec<Entry>,
     conflicts: Vec<ObservedConflict>,
+    created_at: Timestamp,
+    updated_at: Timestamp,
 }
 
 impl Log {
@@ -51,12 +53,15 @@ impl Log {
             entry(record)
         };
 
+        let created_at = first.operation().ts;
+        let mut updated_at = created_at;
         let mut entries = Vec::with_capacity(1 + changes.len());
         entries.push(checked_entry(first)?);
         for record in changes {
             if *record.operation().kind() == OpKind::Create {
                 return Err(Error::SecondCreate(record.id()));
             }
+            updated_at = updated_at.max(record.operation().ts);
             entries.push(checked_entry(record)?);
         }
         let conflicts = check_references(&entries)?;
@@ -65,6 +70,8 @@ impl Log {
             entity_type,
             entries,
             conflicts,
+            created_at,
+            updated_at,
         })
     }
 
@@ -79,6 +86,14 @@ impl Log {
     /// The entries in log order.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    pub fn created_at(&self) -> Timestamp {
+        self.created_at
+    }
+
+    pub fn updated_at(&self) -> Timestamp {
+        self.updated_at
     }
 
     pub fn open_conflicts(&self) -> &[ObservedConflict] {

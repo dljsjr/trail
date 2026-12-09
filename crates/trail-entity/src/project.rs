@@ -25,7 +25,7 @@ pub struct Project {
 }
 
 pub(crate) fn build(schema: &Schema, values: Values) -> Result<Project, Error> {
-    let (created_at, updated_at) = values.times()?;
+    let (created_at, updated_at) = values.times();
     Ok(Project {
         id: values.entity(),
         key: values.required(&fields::KEY, parsed::<ProjectKey>)?,

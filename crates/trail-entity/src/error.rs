@@ -22,7 +22,6 @@ pub enum Error {
 pub enum Unreadable {
     Field(FieldName),
     Placement,
-    Times,
 }
 
 impl fmt::Display for Unreadable {
@@ -30,7 +29,6 @@ impl fmt::Display for Unreadable {
         match self {
             Self::Field(field) => write!(f, "field `{field}`"),
             Self::Placement => f.write_str("placement"),
-            Self::Times => f.write_str("times"),
         }
     }
 }

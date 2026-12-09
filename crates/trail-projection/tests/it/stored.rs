@@ -66,12 +66,6 @@ fn a_log_of_stored_records_projects_to_the_state_the_last_operation_leaves() {
         Some(&Value::String("COMPLETE".to_owned()))
     );
     assert!(projection.open_conflicts.is_empty());
-    assert_eq!(
-        projection.created_at.map(|time| time.millis()),
-        Some(1795824000000)
-    );
-    assert_eq!(
-        projection.updated_at.map(|time| time.millis()),
-        Some(1795910400000)
-    );
+    assert_eq!(projection.created_at.millis(), 1795824000000);
+    assert_eq!(projection.updated_at.millis(), 1795910400000);
 }

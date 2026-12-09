@@ -99,7 +99,7 @@ fn a_command_failure_has_the_class_of_the_cause_below_it() {
         Error::Unlisted(id('0')),
         Error::from(trail_entity::Error::Unreadable {
             entity: id('0'),
-            value: trail_entity::Unreadable::Times,
+            value: trail_entity::Unreadable::Placement,
         }),
         Error::from(trail_task::Error::UnreadableChange(
             "status".parse().unwrap(),
@@ -120,7 +120,7 @@ fn a_failure_to_read_the_state_is_the_command_s_own_failure_of_its_kind() {
     let entity = Error::from(trail_views::Error::Entity(
         trail_entity::Error::Unreadable {
             entity: id('0'),
-            value: trail_entity::Unreadable::Times,
+            value: trail_entity::Unreadable::Placement,
         },
     ));
     let unnamed = Error::from(trail_views::Error::Unnamed(id('0')));

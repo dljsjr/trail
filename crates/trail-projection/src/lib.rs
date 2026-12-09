@@ -18,8 +18,8 @@ pub struct Projection {
     pub relations: BTreeSet<Relation>,
     pub placement: Option<Placement>,
     pub open_conflicts: Vec<OpenConflict>,
-    pub created_at: Option<Timestamp>,
-    pub updated_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// Applies the entries of `log` in log order.
@@ -36,15 +36,12 @@ pub fn project(log: &Log) -> Projection {
             .iter()
             .map(|conflict| conflict.display.clone())
             .collect(),
-        created_at: None,
-        updated_at: None,
+        created_at: log.created_at(),
+        updated_at: log.updated_at(),
     };
     for entry in log.entries() {
-        let operation = entry.record().operation();
-        projection.updated_at = projection.updated_at.max(Some(operation.ts));
         match entry.payload() {
             Payload::Create(create) => {
-                projection.created_at = Some(operation.ts);
                 projection.fields = create.fields.clone();
                 projection.body = create.body.clone();
                 projection.placement = create.placement.clone();
