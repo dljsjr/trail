@@ -29,14 +29,17 @@ impl Draft {
         parent: Option<Parent<'_>>,
         reporter: EntityId,
     ) -> Result<Create, Error> {
-        let kind = self
-            .kind
-            .unwrap_or_else(|| schema.default_task_kind(parent.is_some()).clone());
-        match (schema.is_subtask(&kind), parent.is_some()) {
-            (true, false) => return Err(Error::ParentRequired),
-            (false, true) => return Err(Error::ParentForbidden),
-            _ => {}
-        }
+        let kind = match self.kind {
+            None => schema.default_task_kind(parent.is_some()).clone(),
+            Some(kind) => {
+                match (schema.is_subtask(&kind), parent.is_some()) {
+                    (true, false) => return Err(Error::ParentRequired),
+                    (false, true) => return Err(Error::ParentForbidden),
+                    _ => {}
+                }
+                kind
+            }
+        };
         if let Some(parent) = &parent {
             if parent.project != project {
                 return Err(Error::ParentProject);

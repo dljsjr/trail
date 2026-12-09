@@ -23,18 +23,6 @@ pub struct UnknownValue {
     accepted: String,
 }
 
-impl UnknownValue {
-    fn new<'a>(earlier: impl Iterator<Item = &'a str>, last: &str) -> Self {
-        let words: Vec<_> = earlier.collect();
-        let accepted = match words.as_slice() {
-            [] => last.to_owned(),
-            [first] => format!("{first} or {last}"),
-            words => format!("{}, or {last}", words.join(", ")),
-        };
-        Self { accepted }
-    }
-}
-
 macro_rules! schema {
     ($($value:ident, $parse:ident, $stored:ident, $values:ident: $len:literal;)*) => {
         #[derive(Debug)]
@@ -53,8 +41,8 @@ macro_rules! schema {
 
         impl Schema {
             $(pub fn $parse(&self, input: &str) -> Result<$value, UnknownValue> {
-                let [earlier @ .., last] = &self.$values;
-                parse_word(input, earlier, last, $value::as_str)
+                let [first, middle @ .., last] = &self.$values;
+                parse_word(input, first, middle, last, $value::as_str)
             }
 
             pub fn $stored(&self, word: &str) -> Option<&$value> {
@@ -89,17 +77,28 @@ schema! {
 
 fn parse_word<T: Clone>(
     input: &str,
-    earlier: &[T],
+    first: &T,
+    middle: &[T],
     last: &T,
     as_str: fn(&T) -> &str,
 ) -> Result<T, UnknownValue> {
     let spelling = input.to_uppercase().replace('_', " ");
-    earlier
-        .iter()
+    let leading = std::iter::once(first).chain(middle);
+    leading
+        .clone()
         .chain([last])
         .find(|word| normalized(as_str(word)).eq(spelling.bytes()))
         .cloned()
-        .ok_or_else(|| UnknownValue::new(earlier.iter().map(as_str), as_str(last)))
+        .ok_or_else(|| {
+            let last = as_str(last);
+            let accepted = if middle.is_empty() {
+                format!("{} or {last}", as_str(first))
+            } else {
+                let leading: Vec<_> = leading.map(as_str).collect();
+                format!("{}, or {last}", leading.join(", "))
+            };
+            UnknownValue { accepted }
+        })
 }
 
 fn normalized(word: &str) -> impl Iterator<Item = u8> + '_ {
@@ -111,8 +110,8 @@ fn normalized(word: &str) -> impl Iterator<Item = u8> + '_ {
 
 impl Schema {
     pub fn parse_relation_type(&self, input: &str) -> Result<RelationType, UnknownValue> {
-        let [earlier @ .., last] = &self.relation_types;
-        parse_word(input, earlier, last, RelationType::as_str)
+        let [first, middle @ .., last] = &self.relation_types;
+        parse_word(input, first, middle, last, RelationType::as_str)
     }
 
     pub fn relation_types(&self) -> &[RelationType] {
