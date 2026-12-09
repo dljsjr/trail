@@ -241,6 +241,25 @@ fn task_history_prints_text_by_default() {
 }
 
 #[test]
+fn create_history_names_a_subtasks_placement_in_text_and_json() {
+    let (trail, parent) = task();
+    let child = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", &parent,
+    ]);
+    let key = child["key"].as_str().unwrap();
+
+    let history = trail.json(&["task", "history", key]);
+    let created = &history[0]["set"];
+    assert_eq!(created["project"], "APP");
+    assert_eq!(created["kind"], "SUBTASK");
+    assert_eq!(created["parent"], parent);
+    assert_eq!(created.get("body"), None);
+    assert!(trail.ok(&["task", "history", key]).contains(&format!(
+        "  Created the task\n  project: APP\n  kind: SUBTASK\n  parent: {parent}\n"
+    )));
+}
+
+#[test]
 fn task_history_of_a_task_that_does_not_exist_fails() {
     let (trail, _) = task();
 

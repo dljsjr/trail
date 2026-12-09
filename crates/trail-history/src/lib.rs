@@ -2,14 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use trail_entity::{Read, Task};
+use trail_entity::{Placement, Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Entry;
 use trail_op::{EntityType, ImportProvenance, Source, Timestamp};
-use trail_payload::{
-    Assignment, ConflictPart, Create, FieldName, Payload, Placement, RelationType,
-};
+use trail_payload::{Assignment, ConflictPart, Create, FieldName, Payload, RelationType};
 use trail_views::{Error, FieldValue, Label, State, field_value};
 
 /// One operation of a task's log.
@@ -74,6 +72,7 @@ pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
     let reader = Reader {
         tasks: state.task_keys()?,
         identities: state.identity_labels(),
+        placement: &task.entity.placement,
         state,
     };
     task.log
@@ -86,6 +85,7 @@ pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
 /// Turns operations into changes that name things by their current labels.
 struct Reader<'a> {
     state: &'a State,
+    placement: &'a Placement,
     tasks: BTreeMap<EntityId, String>,
     identities: BTreeMap<EntityId, String>,
 }
@@ -130,19 +130,13 @@ impl Reader<'_> {
     }
 
     fn initial(&self, entity: EntityId, create: &Create) -> Result<Vec<Set>, Error> {
-        let placement = create
-            .placement
-            .as_ref()
-            .map(|placement| self.placement(placement))
-            .transpose()?;
+        let placement = self.placement()?;
         let fields = create
             .fields
             .iter()
             .map(|(name, value)| self.field(entity, name.clone(), value.clone()));
         let body = (!create.body.is_empty()).then(|| Set::Body(create.body.clone()));
-        placement
-            .into_iter()
-            .map(Ok)
+        std::iter::once(Ok(placement))
             .chain(fields)
             .chain(body.map(Ok))
             .collect()
@@ -161,10 +155,11 @@ impl Reader<'_> {
         })
     }
 
-    fn placement(&self, placement: &Placement) -> Result<Set, Error> {
+    fn placement(&self) -> Result<Set, Error> {
+        let placement = self.placement;
         Ok(Set::Placement {
             project: self.state.project_label(placement.project)?,
-            kind: placement.kind.clone(),
+            kind: placement.kind.as_str().to_owned(),
             parent: placement.parent.map(|id| Label::of(id, &self.tasks)),
         })
     }
