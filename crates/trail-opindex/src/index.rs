@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry as MapEntry},
+    iter,
     path::PathBuf,
 };
 
@@ -155,7 +156,10 @@ impl OpIndex {
         self.graph = Graph::new();
         self.tip = None;
         self.unsaved.clear();
-        self.advance(store, store.tip()?)?;
+        let tip = store.tip()?;
+        let position = self.walk(store, tip)?;
+        self.tip = Some((tip, position));
+        self.unsaved.push(Entry::Tip(tip));
         self.file.replace(&std::mem::take(&mut self.unsaved));
         Ok(())
     }
@@ -274,27 +278,27 @@ fn introduced(
 }
 
 impl History<'_> {
-    fn introducers(&self, record: &Record) -> Result<Vec<Position>, NotIntroduced> {
-        let introducers: Vec<_> = self
+    fn introducers(
+        &self,
+        record: &Record,
+    ) -> Result<impl Iterator<Item = Position> + Clone + '_, NotIntroduced> {
+        let mut introducers = self
             .graph
             .introducers(record.id())
             .iter()
             .copied()
-            .filter(|&commit| self.within.contains(commit))
-            .collect();
-        if introducers.is_empty() {
-            return Err(NotIntroduced(record.id()));
-        }
-        Ok(introducers)
+            .filter(|&commit| self.within.contains(commit));
+        let first = introducers.next().ok_or(NotIntroduced(record.id()))?;
+        Ok(iter::once(first).chain(introducers))
     }
 }
 
 impl Causality for History<'_> {
     fn precedes(&self, a: &Record, b: &Record) -> Result<bool, NotIntroduced> {
-        let (of_a, of_b) = (self.introducers(a)?, self.introducers(b)?);
+        let (of_a, mut of_b) = (self.introducers(a)?, self.introducers(b)?);
         let first_in_log_order = a.log_order() < b.log_order();
-        Ok(of_b.iter().all(|&later| {
-            of_a.iter().any(|&earlier| {
+        Ok(of_b.all(|later| {
+            of_a.clone().any(|earlier| {
                 if earlier == later {
                     first_in_log_order
                 } else {

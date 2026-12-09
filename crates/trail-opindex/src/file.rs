@@ -131,41 +131,53 @@ fn end_of(lines: &str) -> String {
 
 /// The records of every block, if each block is whole.
 fn parse(text: &str) -> Option<Vec<Entry>> {
+    let text = text.strip_prefix(HEADER)?;
     let mut entries = Vec::new();
-    let mut lines = String::new();
-    for line in text.strip_prefix(HEADER)?.split_inclusive('\n') {
+    let mut start = 0;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let next = at + line.len();
         if line.starts_with("E ") {
-            if line != end_of(&lines) {
+            if line != end_of(&text[start..at]) {
                 return None;
             }
-            lines.clear();
+            start = next;
         } else {
             entries.push(entry(line.strip_suffix('\n')?)?);
-            lines.push_str(line);
         }
+        at = next;
     }
-    lines.is_empty().then_some(entries)
+    (start == text.len()).then_some(entries)
 }
 
 fn entry(line: &str) -> Option<Entry> {
-    let mut words = line.split(' ');
-    let kind = words.next()?;
-    let first = words.next()?;
-    let entry = match kind {
-        "C" => Entry::Commit {
-            id: first.parse().ok()?,
-            parents: words
-                .by_ref()
-                .map(str::parse)
-                .collect::<Result<_, _>>()
-                .ok()?,
-        },
-        "I" => Entry::Introduced {
-            operation: first.parse().ok()?,
-            commit: words.next()?.parse().ok()?,
-        },
-        "T" => Entry::Tip(first.parse().ok()?),
-        _ => return None,
-    };
-    words.next().is_none().then_some(entry)
+    let (kind, fields) = line.split_once(' ')?;
+    match kind {
+        "C" => {
+            let (id, parents) = match fields.split_once(' ') {
+                Some((id, parents)) => (
+                    id,
+                    parents
+                        .split(' ')
+                        .map(str::parse)
+                        .collect::<Result<_, _>>()
+                        .ok()?,
+                ),
+                None => (fields, Vec::new()),
+            };
+            Some(Entry::Commit {
+                id: id.parse().ok()?,
+                parents,
+            })
+        }
+        "I" => {
+            let (operation, commit) = fields.split_once(' ')?;
+            Some(Entry::Introduced {
+                operation: operation.parse().ok()?,
+                commit: commit.parse().ok()?,
+            })
+        }
+        "T" => Some(Entry::Tip(fields.parse().ok()?)),
+        _ => None,
+    }
 }

@@ -101,6 +101,41 @@ fn a_file_that_cannot_be_read_as_this_index_is_rebuilt() {
 }
 
 #[test]
+fn a_signed_index_with_extra_words_in_fixed_rows_is_rebuilt() {
+    let history = History::new();
+    history.create();
+    history.index();
+    let saved = read(&history);
+    let (header, block) = saved.split_once('\n').unwrap();
+    let (rows, _) = block.rsplit_once("E ").unwrap();
+    let tip = history.tip();
+
+    for kind in ['I', 'T'] {
+        let mut bad = String::new();
+        let mut changed = false;
+        for row in rows.lines() {
+            bad.push_str(row);
+            if row.starts_with(kind) && !changed {
+                bad.push_str(&format!(" {tip}"));
+                changed = true;
+            }
+            bad.push('\n');
+        }
+        assert!(changed);
+        let hash = blake3::hash(bad.as_bytes()).to_hex();
+        fs::write(history.index_path(), format!("{header}\n{bad}E {hash}\n")).unwrap();
+
+        history.index();
+
+        assert_eq!(
+            read(&history),
+            saved,
+            "after signed {kind} row with an extra word"
+        );
+    }
+}
+
+#[test]
 fn a_movement_of_a_ref_is_walked_and_saved_as_it_happens() {
     let history = History::new();
     // Adopted: the index has never seen the ref.
