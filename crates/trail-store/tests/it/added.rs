@@ -232,7 +232,7 @@ fn remove_object(repo: &GixFixture, id: GitId) {
 
 fn first_chunk(backend: &Git, commit: GitId, entity: EntityId) -> GitId {
     let mut tree = backend.commit(commit).unwrap().tree;
-    for name in entity_path(EntityType::Task, entity) {
+    for name in entity_path(EntityType::Task, entity).components() {
         tree = backend
             .tree(tree)
             .unwrap()

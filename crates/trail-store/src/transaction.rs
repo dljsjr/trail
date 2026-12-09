@@ -300,7 +300,7 @@ impl Staging<'_> {
             appended.extend(batch.rest);
             let records = &appended[start..];
             let entity_path = entity_path(ty, entity);
-            let target = edits.descend(entity_path.each_ref().map(String::as_bytes))?;
+            let target = edits.descend(entity_path.components().map(str::as_bytes))?;
             let append = match base {
                 Base::New => trail_prolly::append(None, records)?,
                 Base::Existing { tree, tail } => {

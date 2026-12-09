@@ -10,7 +10,7 @@ use trail_recovery::Classified;
 
 use crate::{
     Error, Head, Locked, Movement, Receipt, RefObserver, Snapshot, Store, StoredLog, move_ref,
-    stored_log, tree_edits::TreeEdits,
+    snapshot::ChangedLog, stored_log, tree_edits::TreeEdits,
 };
 
 #[derive(Debug)]
@@ -120,14 +120,15 @@ impl Locked<'_> {
         if base == Some(tracking) {
             return Ok(Integration::Unchanged);
         }
-        let remote = right.snapshot()?;
         if base == Some(local) {
+            let remote = right.snapshot()?;
             check_brought(&remote, Some(&left.snapshot()?), merge)?;
             return self
                 .advance(local, tracking, moved)
                 .map(Integration::FastForwarded);
         }
-        let edits = union(self.store, &left, &right, &remote, merge)?;
+        let (remote, changes) = right.snapshot_and_changes_from(&left)?;
+        let edits = union(self.store, &left, &remote, changes, merge)?;
         Ok(Integration::Diverged(PendingMerge {
             locked: self,
             local,
@@ -189,16 +190,16 @@ fn judge(
 fn union(
     store: &Store,
     left: &Head<'_>,
-    right: &Head<'_>,
     remote: &Snapshot<'_>,
+    changes: Vec<ChangedLog>,
     merge: &mut impl MergeObserver,
 ) -> Result<TreeEdits, Error> {
     let backend = &store.backend;
     let mut edits = TreeEdits::new();
-    for change in right.changed_from(left)? {
+    for change in changes {
         let ty = change.ty;
         let path = entity_path(ty, change.entity);
-        let [kind, first, second, leaf] = path.each_ref().map(String::as_bytes);
+        let [kind, first, second, leaf] = path.components().map(str::as_bytes);
         let parents = [kind, first, second];
         let Some(old) = change.old else {
             let theirs = stored_log::read(backend, change.entity, change.new)?;

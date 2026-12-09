@@ -63,14 +63,27 @@ impl fmt::Display for RemoteName {
 )]
 pub struct RemoteNameError;
 
-pub fn entity_path(entity_type: EntityType, id: EntityId) -> [String; 4] {
-    let id = id.to_string();
-    [
-        entity_type.as_str().to_owned(),
-        id[..1].to_owned(),
-        id[1..2].to_owned(),
-        id,
-    ]
+pub struct EntityPath {
+    entity_type: EntityType,
+    id: String,
+}
+
+impl EntityPath {
+    pub fn components(&self) -> [&str; 4] {
+        [
+            self.entity_type.as_str(),
+            &self.id[..1],
+            &self.id[1..2],
+            &self.id,
+        ]
+    }
+}
+
+pub fn entity_path(entity_type: EntityType, id: EntityId) -> EntityPath {
+    EntityPath {
+        entity_type,
+        id: id.to_string(),
+    }
 }
 
 pub fn type_directory(name: &[u8]) -> Result<EntityType, Error> {

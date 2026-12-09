@@ -64,10 +64,12 @@ fn refuses_an_id_in_the_wrong_shard() {
 #[test]
 fn the_first_two_id_symbols_name_its_shards() {
     let id = "k3x9000000000000000000000000000000000000000000000000";
-    assert_eq!(
-        entity_path(EntityType::Task, id.parse().unwrap()),
-        ["task", "k", "3", id]
-    );
+    let path = entity_path(EntityType::Task, id.parse().unwrap());
+    let [kind, first, second, leaf] = path.components();
+
+    assert_eq!([kind, first, second, leaf], ["task", "k", "3", id]);
+    assert!(std::ptr::eq(first, &leaf[..1]));
+    assert!(std::ptr::eq(second, &leaf[1..2]));
 }
 
 #[test]

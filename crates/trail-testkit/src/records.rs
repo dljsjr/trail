@@ -54,7 +54,7 @@ pub fn append_unchecked_record(
     }];
     let leaf = write_log(&backend, &guard, &entries);
     let path = entity_path(ty, entity);
-    let path = path.each_ref().map(String::as_bytes);
+    let path = path.components().map(str::as_bytes);
     let tip = snapshot.tip();
     let root = backend.commit(tip).unwrap().tree;
     let tree = graft(&backend, &guard, Some(root), &path, leaf);
@@ -126,7 +126,7 @@ fn move_to_commit(
         let log = trail_prolly::Log::build(records.clone()).unwrap();
         let log_tree = write_log(backend, guard, log.entries());
         let path = entity_path(ty, entity);
-        let path = path.each_ref().map(String::as_bytes);
+        let path = path.components().map(str::as_bytes);
         root = graft(backend, guard, Some(root), &path, log_tree);
     }
     commit_tree(backend, guard, old, root, parents)

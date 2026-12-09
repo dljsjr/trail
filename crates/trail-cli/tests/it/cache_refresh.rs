@@ -495,7 +495,9 @@ fn removing_a_task_also_rechecks_inactive_references_in_unchanged_logs() {
     );
     trail.ok(&["task", "show", key]);
     let tip = trail.git(&["rev-parse", DATA]);
-    let path = entity_path(EntityType::Task, former.parse().unwrap()).join("/");
+    let path = entity_path(EntityType::Task, former.parse().unwrap())
+        .components()
+        .join("/");
     let index = trail.fixture.root().join("private-index");
     let edit_tree = |args: &[&str]| {
         let mut command = trail.fixture.command("git", &trail.dir);

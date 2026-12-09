@@ -186,7 +186,8 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
     let original = project();
-    let path = entity_path(EntityType::Project, original.entity());
+    let entity_path = entity_path(EntityType::Project, original.entity());
+    let path = entity_path.components();
     append_records(|| repo.open(), &[original]);
     // Each retained sibling keeps one parent nonempty after its child is removed.
     for prefix in [2, 1, 0] {
@@ -259,7 +260,7 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
     }
 }
 
-fn without_entry(backend: &Git, guard: &Guard, tree: ObjectId, path: &[String]) -> ObjectId {
+fn without_entry(backend: &Git, guard: &Guard, tree: ObjectId, path: &[&str]) -> ObjectId {
     let mut entries = backend.tree(tree).unwrap();
     let (name, rest) = path.split_first().unwrap();
     let index = entries

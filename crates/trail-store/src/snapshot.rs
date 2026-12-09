@@ -113,13 +113,20 @@ impl<'a> Head<'a> {
             .map(|directory| directory.tree)
     }
 
-    pub(crate) fn changed_from(&self, previous: &Self) -> Result<Vec<ChangedLog>, Error> {
-        changed_types(
+    pub(crate) fn snapshot_and_changes_from(
+        &self,
+        previous: &Self,
+    ) -> Result<(Snapshot<'a>, Vec<ChangedLog>), Error> {
+        let mut logs = scan_logs(
             &self.backend.objects(),
             |ty| previous.directory(ty),
             &self.directories,
+            Scan::All,
             |_, _| {},
-        )
+        )?;
+        let snapshot = self.with_locations(&logs);
+        logs.retain(|log| log.old != Some(log.new));
+        Ok((snapshot, logs))
     }
 
     pub fn log_location(
@@ -130,8 +137,11 @@ impl<'a> Head<'a> {
         let Some(mut tree) = self.directory(ty) else {
             return Ok(None);
         };
-        for name in entity_path(ty, entity).into_iter().skip(1) {
-            let Some(entry) = directories(&self.backend.objects(), tree)?
+        let path = entity_path(ty, entity);
+        let [_, first, second, leaf] = path.components();
+        let objects = self.backend.objects();
+        for name in [first, second, leaf] {
+            let Some(entry) = directories(&objects, tree)?
                 .into_iter()
                 .find(|entry| entry.name == name.as_bytes())
             else {
@@ -164,10 +174,11 @@ impl<'a> Head<'a> {
             return None;
         }
         let mut additions_and_changes_only = true;
-        let logs = changed_types(
+        let logs = scan_logs(
             &objects,
             |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
             &self.directories,
+            Scan::Changes,
             |before, after| {
                 additions_and_changes_only &= keeps_entries(before, after);
             },
@@ -189,24 +200,30 @@ impl<'a> Head<'a> {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot<'a>, Error> {
-        let mut locations = Locations::new();
-        for log in changed_types(
+        let logs = scan_logs(
             &self.backend.objects(),
             |_| None,
             &self.directories,
+            Scan::All,
             |_, _| {},
-        )? {
+        )?;
+        Ok(self.with_locations(&logs))
+    }
+
+    fn with_locations(&self, logs: &[ChangedLog]) -> Snapshot<'a> {
+        let mut locations = Locations::new();
+        for log in logs {
             locations
                 .entry(log.ty)
                 .or_default()
                 .insert(log.entity, log.new);
         }
-        Ok(Snapshot {
+        Snapshot {
             backend: self.backend,
             tip: self.tip,
             root: self.root,
             locations,
-        })
+        }
     }
 }
 
@@ -279,10 +296,11 @@ pub(crate) fn changed_logs(
         .map(|tree| entries(objects, tree))
         .transpose()?
         .unwrap_or_default();
-    changed_types(
+    scan_logs(
         objects,
         |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
         &after,
+        Scan::Changes,
         |_, _| {},
     )
 }
@@ -308,21 +326,25 @@ fn entry_type(tree: ObjectId, entry: &Entry) -> Result<EntityType, Error> {
     })
 }
 
-fn changed_types(
+#[derive(Clone, Copy)]
+enum Scan {
+    All,
+    Changes,
+}
+
+fn scan_logs(
     objects: &Objects<'_>,
     previous: impl Fn(EntityType) -> Option<ObjectId>,
     directories: &[TypeDirectory],
+    scan: Scan,
     mut compare: impl FnMut(&[Entry], &[Entry]),
 ) -> Result<Vec<ChangedLog>, Error> {
     let mut logs = Vec::new();
     for &TypeDirectory { ty, tree } in directories {
         let old = previous(ty);
-        if old == Some(tree) {
-            continue;
-        }
-        for c0 in changed_directories(objects, old, tree, &mut compare)? {
-            for c1 in changed_directories(objects, c0.old, c0.new, &mut compare)? {
-                for leaf in changed_directories(objects, c1.old, c1.new, &mut compare)? {
+        for c0 in scan_directories(objects, old, tree, scan, &mut compare)? {
+            for c1 in scan_directories(objects, c0.old, c0.new, scan, &mut compare)? {
+                for leaf in scan_directories(objects, c1.old, c1.new, scan, &mut compare)? {
                     let entity = parse_entity_directory([&c0.name, &c1.name], &leaf.name).map_err(
                         |source| Error::Layout {
                             tree: c1.new,
@@ -361,21 +383,26 @@ fn keeps_entries(before: &[Entry], after: &[Entry]) -> bool {
         .all(|entry| named(after, &entry.name).is_some())
 }
 
-fn difference(before: &[Entry], entry: &Entry) -> Option<ChangedDirectory> {
-    let old = named(before, &entry.name).map(|entry| entry.id);
-    (old != Some(entry.id)).then(|| ChangedDirectory {
-        name: entry.name.clone(),
-        old,
-        new: entry.id,
-    })
-}
-
-fn changed_directories(
+fn scan_directories(
     objects: &Objects<'_>,
     old: Option<ObjectId>,
     new: ObjectId,
+    scan: Scan,
     compare: &mut impl FnMut(&[Entry], &[Entry]),
 ) -> Result<Vec<ChangedDirectory>, Error> {
+    if old == Some(new) {
+        return match scan {
+            Scan::Changes => Ok(Vec::new()),
+            Scan::All => Ok(directories(objects, new)?
+                .into_iter()
+                .map(|entry| ChangedDirectory {
+                    name: entry.name,
+                    old: Some(entry.id),
+                    new: entry.id,
+                })
+                .collect()),
+        };
+    }
     let before = old
         .map(|tree| directories(objects, tree))
         .transpose()?
@@ -383,8 +410,15 @@ fn changed_directories(
     let after = directories(objects, new)?;
     compare(&before, &after);
     Ok(after
-        .iter()
-        .filter_map(|entry| difference(&before, entry))
+        .into_iter()
+        .filter_map(|entry| {
+            let old = named(&before, &entry.name).map(|entry| entry.id);
+            (matches!(scan, Scan::All) || old != Some(entry.id)).then_some(ChangedDirectory {
+                name: entry.name,
+                old,
+                new: entry.id,
+            })
+        })
         .collect())
 }
 

@@ -164,6 +164,58 @@ fn a_merge_does_not_bring_in_a_damaged_log_that_only_the_remote_holds() {
 }
 
 #[test]
+fn a_merge_checks_shard_layout_even_where_the_two_trees_agree() {
+    use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, TREE_MODE};
+
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
+    let base = store.tip().unwrap();
+    let guard = backend.lock(|_| {}).unwrap();
+    let blob = backend.write_blob(&guard, b"not a shard").unwrap();
+    let malformed = backend
+        .write_tree(
+            &guard,
+            vec![Entry {
+                name: b"0".to_vec(),
+                mode: BLOB_MODE,
+                id: blob,
+            }],
+        )
+        .unwrap();
+    let mut entries = backend.tree(backend.commit(base).unwrap().tree).unwrap();
+    entries.push(Entry {
+        name: b"identity".to_vec(),
+        mode: TREE_MODE,
+        id: malformed,
+    });
+    let tree = backend.write_tree(&guard, entries).unwrap();
+    let [local, remote] = ["local", "remote"].map(|message| {
+        backend
+            .write_commit(
+                &guard,
+                Commit {
+                    tree,
+                    parents: vec![base],
+                },
+                &CommitMeta { message, ..META },
+            )
+            .unwrap()
+    });
+    drop(guard);
+    reset(&backend, base, local);
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = lock.integrate(remote, &mut UncheckedMerge, &mut ());
+
+    assert!(
+        matches!(result, Err(trail_store::Error::TreeMode { tree, .. }) if tree == malformed),
+        "{result:?}"
+    );
+    assert_eq!(store.tip().unwrap(), local);
+}
+
+#[test]
 fn equal_or_older_tracking_tips_leave_the_local_ref_alone() {
     let repo = GixFixture::new();
     let store = initialized(repo.open());
@@ -724,9 +776,12 @@ fn write(store: &Store, entity: Option<EntityId>, op: NewOperation) -> (ObjectId
 /// The tree that holds the log of `entity` in `commit`.
 fn log_tree(backend: &Git, commit: ObjectId, entity: EntityId) -> ObjectId {
     let root = backend.commit(commit).unwrap().tree;
-    entity_path(TY, entity).iter().fold(root, |tree, name| {
-        let entries = backend.tree(tree).unwrap();
-        let found = entries.iter().find(|entry| entry.name == name.as_bytes());
-        found.unwrap().id
-    })
+    entity_path(TY, entity)
+        .components()
+        .into_iter()
+        .fold(root, |tree, name| {
+            let entries = backend.tree(tree).unwrap();
+            let found = entries.iter().find(|entry| entry.name == name.as_bytes());
+            found.unwrap().id
+        })
 }
