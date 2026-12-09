@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
-use trail_jcs::Value;
+use trail_jcs::{Value, canonical_string};
 use trail_log::{ConflictValues, ObservedConflict, OpenConflict, Values};
 use trail_one_line::Title;
 use trail_op::{EntityType, OrderedRecords, Timestamp};
@@ -97,11 +97,10 @@ fn checked_conflict(checked: &TypedLog<'_, TaskData>, open: ObservedConflict<'_>
         ConflictValues::Field { name, values } => {
             let base = checked.identity_value(open.base().record().id(), name);
             let mut ids = BTreeMap::new();
-            if base.is_some() {
+            if trail_schema::fields::is_identity_reference(EntityType::Task, name) {
                 for parent in open.parents() {
                     if let Some(id) = checked.identity_value(parent.record().id(), name) {
-                        // Identity IDs have exactly one JSON string spelling.
-                        ids.insert(Some(format!("\"{id}\"")), id);
+                        ids.insert(Some(canonical_string(&id.to_string())), id);
                     }
                 }
             }
