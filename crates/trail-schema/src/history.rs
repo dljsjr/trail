@@ -1,7 +1,7 @@
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::Log;
-use trail_op::{EntityType, OrderedRecords, Record, RecordOrderError};
+use trail_op::{EntityType, OrderedRecords, RecordOrderError};
 use trail_payload::{ConflictPart, FieldName, Part, Payload, RelationType};
 
 use crate::{Schema, UNASSIGNED, fields};
@@ -28,6 +28,12 @@ pub enum LogError {
     },
 }
 
+impl From<RecordOrderError> for LogError {
+    fn from(error: RecordOrderError) -> Self {
+        Self::Structure(error.into())
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FieldError {
     #[error("Unknown field `{0}`")]
@@ -47,12 +53,19 @@ pub enum FieldError {
     UnknownRelation(RelationType),
 }
 
+#[derive(Debug)]
+struct Reference {
+    operation: OpId,
+    kind: EntityType,
+    target: EntityId,
+}
+
 /// A history with valid field values. The named entities still need to exist
 /// in the tree from which the history was read.
 #[derive(Debug)]
 pub struct CheckedLog {
     log: Log,
-    identity_fields: Vec<(OpId, EntityId)>,
+    references: Vec<Reference>,
 }
 
 impl CheckedLog {
@@ -62,44 +75,20 @@ impl CheckedLog {
 
     pub fn check_references(
         self,
-        contains: impl Fn(EntityType, EntityId) -> bool,
+        mut contains: impl FnMut(EntityType, EntityId) -> bool,
     ) -> Result<Log, LogError> {
-        let mut identity_fields = self.identity_fields.into_iter().peekable();
-        for entry in self.log.entries() {
-            let operation = entry.record().id();
-            let check = |kind, target| {
-                contains(kind, target)
-                    .then_some(())
-                    .ok_or(LogError::MissingReference {
-                        operation,
-                        kind,
-                        target,
-                    })
-            };
-            if let Some(author) = entry.record().operation().origin().author() {
-                check(EntityType::Identity, author)?;
-            }
-            match entry.payload() {
-                Payload::Create(create) => {
-                    if let Some(placement) = &create.placement {
-                        check(EntityType::Project, placement.project)?;
-                        if let Some(parent) = placement.parent {
-                            check(EntityType::Task, parent)?;
-                        }
-                    }
-                }
-                Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
-                    check(EntityType::Task, relation.peer)?;
-                }
-                Payload::SetField { .. }
-                | Payload::UnsetField { .. }
-                | Payload::SetBody(_)
-                | Payload::Conflict(_)
-                | Payload::Resolve(_) => {}
-            }
-            // The references are in history order, after the operation's author and placement.
-            while let Some((_, id)) = identity_fields.next_if(|(op, _)| *op == operation) {
-                check(EntityType::Identity, id)?;
+        for Reference {
+            operation,
+            kind,
+            target,
+        } in self.references
+        {
+            if !contains(kind, target) {
+                return Err(LogError::MissingReference {
+                    operation,
+                    kind,
+                    target,
+                });
             }
         }
         Ok(self.log)
@@ -111,72 +100,53 @@ impl Schema {
         &self,
         entity_type: EntityType,
         entity: EntityId,
-        records: impl IntoIterator<Item = Record>,
-    ) -> Result<CheckedLog, LogError> {
-        self.read(entity_type, entity, || OrderedRecords::new(records))
-    }
-
-    pub fn read_ordered_log(
-        &self,
-        entity_type: EntityType,
-        entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog, LogError> {
-        self.read(entity_type, entity, || Ok(records))
-    }
-
-    fn read(
-        &self,
-        entity_type: EntityType,
-        entity: EntityId,
-        order: impl FnOnce() -> Result<OrderedRecords, RecordOrderError>,
     ) -> Result<CheckedLog, LogError> {
         if entity == UNASSIGNED {
             return Err(LogError::ReservedEntity);
         }
-        let log = Log::at(
-            entity_type,
-            entity,
-            order().map_err(trail_log::Error::from)?,
-        )?;
-        let mut identity_fields = Vec::new();
+        let log = Log::at(entity_type, entity, records)?;
+        let mut references = Vec::new();
         for entry in log.entries() {
             let operation = entry.record().id();
-            if entry.record().operation().origin().author() == Some(UNASSIGNED) {
-                return Err(LogError::ReservedAuthor { operation });
-            }
-            let check_field = |field: &FieldName, value: &Value| {
-                if let fields::CheckedValue::IdentityReference(id) =
-                    self.check_field_value(entity_type, field, value)?
-                {
-                    identity_fields.push((operation, id));
-                }
-                Ok(())
+            let mut reference = |kind, target| {
+                references.push(Reference {
+                    operation,
+                    kind,
+                    target,
+                })
             };
-            self.check_payload(entity_type, entry.payload(), check_field)
+            if let Some(author) = entry.record().operation().origin().author() {
+                if author == UNASSIGNED {
+                    return Err(LogError::ReservedAuthor { operation });
+                }
+                reference(EntityType::Identity, author);
+            }
+            self.check_payload(entity_type, entry.payload(), reference)
                 .map_err(|source| LogError::InvalidOperation { operation, source })?;
         }
-        Ok(CheckedLog {
-            log,
-            identity_fields,
-        })
+        Ok(CheckedLog { log, references })
     }
 
     fn check_payload(
         &self,
         entity_type: EntityType,
         payload: &Payload,
-        mut check_field: impl FnMut(&FieldName, &Value) -> Result<(), FieldError>,
+        mut reference: impl FnMut(EntityType, EntityId),
     ) -> Result<(), FieldError> {
         match payload {
             Payload::Create(create) => {
-                if let Some(placement) = &create.placement
-                    && self.stored_task_kind(&placement.kind).is_none()
-                {
-                    return Err(FieldError::UnknownKind(placement.kind.clone()));
+                if let Some(placement) = &create.placement {
+                    if self.stored_task_kind(&placement.kind).is_none() {
+                        return Err(FieldError::UnknownKind(placement.kind.clone()));
+                    }
+                    reference(EntityType::Project, placement.project);
+                    if let Some(parent) = placement.parent {
+                        reference(EntityType::Task, parent);
+                    }
                 }
                 for (field, value) in &create.fields {
-                    check_field(field, value)?;
+                    self.check_field(entity_type, field, value, &mut reference)?;
                 }
                 if let Some(field) = fields::for_type(entity_type)
                     .iter()
@@ -186,10 +156,14 @@ impl Schema {
                 }
                 Ok(())
             }
-            Payload::SetField { field, value } => check_field(field, value),
+            Payload::SetField { field, value } => {
+                self.check_field(entity_type, field, value, reference)
+            }
             Payload::UnsetField { field } => check_unset(entity_type, field),
             Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
-                self.check_relation(&relation.relation)
+                self.check_relation(&relation.relation)?;
+                reference(EntityType::Task, relation.peer);
+                Ok(())
             }
             Payload::Conflict(conflict) => match &conflict.part {
                 ConflictPart::Body => Ok(()),
@@ -217,20 +191,25 @@ impl Schema {
         }
     }
 
-    fn check_field_value(
+    fn check_field(
         &self,
         entity_type: EntityType,
         field: &FieldName,
         value: &Value,
-    ) -> Result<fields::CheckedValue, FieldError> {
+        mut reference: impl FnMut(EntityType, EntityId),
+    ) -> Result<(), FieldError> {
         let entry = known_field(entity_type, field)?;
-        entry
+        let value = entry
             .form
             .check(self, value)
             .ok_or_else(|| FieldError::WrongForm {
                 field: field.clone(),
                 expected: entry.form,
-            })
+            })?;
+        if let fields::CheckedValue::IdentityReference(target) = value {
+            reference(EntityType::Identity, target);
+        }
+        Ok(())
     }
 }
 

@@ -65,7 +65,7 @@ fn read<T>(
     build: impl FnOnce(&Log) -> Result<T, Error>,
 ) -> Result<Read<T, CheckedLog>, Error> {
     let log = schema
-        .read_ordered_log(ty, entity, records)
+        .read_log(ty, entity, records)
         .map_err(|source| Error::Log { entity, source })?;
     let entity = build(log.log())?;
     Ok(Read { log, entity })

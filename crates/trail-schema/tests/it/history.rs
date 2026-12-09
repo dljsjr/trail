@@ -2,7 +2,8 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_nonce::Nonce;
 use trail_op::{
-    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject,
+    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, OrderedRecords, Origin,
+    Record, Subject,
 };
 use trail_payload::{
     Conflict, ConflictPart, Create, Part, Placement, Relation, Resolve, Target,
@@ -15,6 +16,10 @@ use trail_schema::{FieldError, LogError, Schema, UNASSIGNED, fields::Form};
 fn the_reserved_identity_is_the_specified_blake3_digest() {
     let bytes = blake3::hash(b"trail-reserved/1\nunassigned");
     assert_eq!(UNASSIGNED, EntityId::from_bytes(*bytes.as_bytes()));
+}
+
+fn ordered(records: impl IntoIterator<Item = Record>) -> OrderedRecords {
+    OrderedRecords::new(records).unwrap()
 }
 
 fn id(seed: u8) -> EntityId {
@@ -114,7 +119,7 @@ fn create_rejects_fields_outside_its_entity_type() {
         ));
         let operation = record.id();
         assert!(matches!(
-            schema.read_log(EntityType::Task, operation.into(), [record]),
+            schema.read_log(EntityType::Task, operation.into(), ordered([record])),
             Err(LogError::InvalidOperation { operation: actual, source: FieldError::Unknown(name) })
                 if actual == operation && name.as_str() == field
         ));
@@ -134,7 +139,7 @@ fn the_reserved_identity_cannot_have_stored_changes() {
     );
 
     let error = Schema::format_1()
-        .read_log(EntityType::Identity, UNASSIGNED, [record])
+        .read_log(EntityType::Identity, UNASSIGNED, ordered([record]))
         .unwrap_err();
     assert!(matches!(error, LogError::ReservedEntity));
     assert_eq!(
@@ -172,7 +177,7 @@ fn a_stored_author_cannot_be_unassigned() {
 
     let id = edit.id();
     assert!(
-        matches!(Schema::format_1().read_log(EntityType::Task, task.entity(), [task, edit]), Err(LogError::ReservedAuthor { operation }) if operation == id)
+        matches!(Schema::format_1().read_log(EntityType::Task, task.entity(), ordered([task, edit])), Err(LogError::ReservedAuthor { operation }) if operation == id)
     );
 }
 
@@ -183,7 +188,7 @@ fn a_stored_reporter_cannot_be_unassigned() {
         r#"{{"assignee":"{UNASSIGNED}","title":"A task","priority":"HIGH","reporter":"{UNASSIGNED}","status":"NOT STARTED"}}"#
     ));
     assert!(
-        matches!(schema.read_log(EntityType::Task, initial.entity(), [initial]), Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. }) if field.as_str() == "reporter")
+        matches!(schema.read_log(EntityType::Task, initial.entity(), ordered([initial])), Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. }) if field.as_str() == "reporter")
     );
 
     let task = task();
@@ -194,7 +199,7 @@ fn a_stored_reporter_cannot_be_unassigned() {
     .unwrap();
     let changed = change(&task, OpKind::SetField, payload);
     assert!(
-        matches!(schema.read_log(EntityType::Task, task.entity(), [task, changed]), Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. }) if field.as_str() == "reporter")
+        matches!(schema.read_log(EntityType::Task, task.entity(), ordered([task, changed])), Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. }) if field.as_str() == "reporter")
     );
 }
 
@@ -217,7 +222,7 @@ fn reference_checks_keep_an_assignee_that_a_later_edit_replaced() {
     );
     let operation = old.id();
     let log = schema
-        .read_log(EntityType::Task, entity, [task, old, current])
+        .read_log(EntityType::Task, entity, ordered([task, old, current]))
         .unwrap();
     let contains = |kind, target| {
         matches!(kind, EntityType::Identity) && target == id(0)
@@ -241,7 +246,7 @@ fn missing_placement_is_reported_before_missing_field_identities_of_the_same_cha
     ));
     let operation = task.id();
     let log = schema
-        .read_log(EntityType::Task, task.entity(), [task])
+        .read_log(EntityType::Task, task.entity(), ordered([task]))
         .unwrap();
 
     assert!(matches!(
@@ -252,13 +257,65 @@ fn missing_placement_is_reported_before_missing_field_identities_of_the_same_cha
 }
 
 #[test]
+fn membership_checks_authors_placement_and_historical_values_in_order() {
+    let task = task();
+    let entity = task.entity();
+    let assignee = id(2);
+    let peer = id(3);
+    let assign = change(
+        &task,
+        OpKind::SetField,
+        encode_set_field(
+            "assignee".parse().unwrap(),
+            Value::String(assignee.to_string()),
+        )
+        .unwrap(),
+    );
+    let remove = operation(
+        EntityType::Task,
+        Subject::Change(entity),
+        OpKind::RemoveRelation,
+        3,
+        encode_relation(Relation {
+            relation: "related".parse().unwrap(),
+            peer,
+        })
+        .unwrap(),
+    );
+    let log = Schema::format_1()
+        .read_log(EntityType::Task, entity, ordered([remove, task, assign]))
+        .unwrap();
+    let mut seen = Vec::new();
+
+    log.check_references(|kind, target| {
+        seen.push((kind, target));
+        true
+    })
+    .unwrap();
+
+    use EntityType::{Identity, Project, Task};
+    assert_eq!(
+        seen,
+        [
+            (Identity, id(0)),
+            (Project, id(1)),
+            (Identity, id(0)),
+            (Identity, id(0)),
+            (Identity, assignee),
+            (Identity, id(0)),
+            (Task, peer),
+        ]
+    );
+}
+
+#[test]
 fn a_stored_task_create_needs_an_assignee() {
     let reporter = id(0);
     let task = task_create(&format!(
         r#"{{"title":"A task","priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
     ));
     assert!(
-        matches!(Schema::format_1().read_log(EntityType::Task, task.entity(), [task]),
+        matches!(Schema::format_1().read_log(EntityType::Task, task.entity(), ordered([task])),
         Err(LogError::InvalidOperation { source: FieldError::Missing(field), .. }) if field.as_str() == "assignee")
     );
 }
@@ -316,7 +373,7 @@ fn creates_require_each_field_designated_for_the_entity_type() {
         let operation = record.id();
         assert!(
             matches!(
-                schema.read_log(ty, operation.into(), [record]),
+                schema.read_log(ty, operation.into(), ordered([record])),
                 Err(LogError::InvalidOperation { operation: failed, source: FieldError::Missing(ref name) })
                     if failed == operation && name.as_str() == field
             ),
@@ -339,7 +396,7 @@ fn a_task_can_store_more_than_one_legacy_key() {
     let edit = change(&initial, OpKind::SetField, payload);
 
     Schema::format_1()
-        .read_log(EntityType::Task, initial.entity(), [initial, edit])
+        .read_log(EntityType::Task, initial.entity(), ordered([initial, edit]))
         .unwrap();
 }
 
@@ -351,7 +408,7 @@ fn a_stored_string_set_is_in_canonical_byte_order() {
         r#"{"name":"Agent","aliases":["\n","A"]}"#,
     );
     let error = schema
-        .read_log(EntityType::Identity, unsorted.entity(), [unsorted])
+        .read_log(EntityType::Identity, unsorted.entity(), ordered([unsorted]))
         .unwrap_err();
     assert!(
         matches!(error, LogError::InvalidOperation { source: FieldError::WrongForm { field, .. }, .. } if field.as_str() == "aliases")
@@ -362,7 +419,7 @@ fn a_stored_string_set_is_in_canonical_byte_order() {
         r#"{"name":"Agent","aliases":["A","\n"]}"#,
     );
     schema
-        .read_log(EntityType::Identity, sorted.entity(), [sorted])
+        .read_log(EntityType::Identity, sorted.entity(), ordered([sorted]))
         .unwrap();
 }
 
@@ -382,7 +439,7 @@ fn an_empty_set_field_is_corruption() {
     ] {
         let ty = initial.entity_type();
         let entity = initial.entity();
-        let result = schema.read_log(ty, entity, std::iter::once(initial).chain(edits));
+        let result = schema.read_log(ty, entity, ordered(std::iter::once(initial).chain(edits)));
         assert!(
             matches!(result, Err(LogError::InvalidOperation { source: FieldError::WrongForm { field: failed, .. }, .. }) if failed.as_str() == field)
         );
@@ -430,7 +487,7 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
         let result = schema.read_log(
             initial.entity_type(),
             initial.entity(),
-            [initial.clone(), change],
+            ordered([initial.clone(), change]),
         );
         assert!(
             matches!(result, Err(LogError::InvalidOperation { operation: failed, source: FieldError::WrongForm { field: name, .. } }) if failed == operation && name.as_str() == field),
@@ -441,7 +498,7 @@ fn supported_fields_reject_stored_values_of_the_wrong_form() {
         r#"{{"assignee":"{UNASSIGNED}","title":false,"priority":"HIGH","reporter":"{reporter}","status":"NOT STARTED"}}"#
     ));
     assert!(matches!(
-        schema.read_log(EntityType::Task, create.entity(), [create]),
+        schema.read_log(EntityType::Task, create.entity(), ordered([create])),
         Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, expected: trail_schema::fields::Form::Title }, .. }) if field.as_str() == "title"
     ));
 }
@@ -469,7 +526,7 @@ fn unsetting_a_required_field_is_corruption() {
         );
         let id = unset.id();
         assert!(
-            matches!(schema.read_log(initial.entity_type(), initial.entity(), [initial.clone(), unset]),
+            matches!(schema.read_log(initial.entity_type(), initial.entity(), ordered([initial.clone(), unset])),
                 Err(LogError::InvalidOperation { operation, .. }) if operation == id),
             "{field} is required"
         );
@@ -570,7 +627,7 @@ fn conflict_targets_cannot_name_a_field_of_another_entity_type() {
     );
     let operation = conflict.id();
     assert!(
-        matches!(schema.read_log(EntityType::Task, entity, [task, conflict].into_iter().chain(sides)),
+        matches!(schema.read_log(EntityType::Task, entity, ordered([task, conflict].into_iter().chain(sides))),
         Err(LogError::InvalidOperation { operation: failed, source: FieldError::Unknown(field) })
             if failed == operation && field.as_str() == "email")
     );
@@ -615,7 +672,7 @@ fn stored_vocabularies_require_exact_members_not_normalized_user_spellings() {
         "task",
     );
     assert!(matches!(
-        schema.read_log(EntityType::Task, invalid_kind.entity(), [invalid_kind]),
+        schema.read_log(EntityType::Task, invalid_kind.entity(), ordered([invalid_kind])),
         Err(LogError::InvalidOperation { source: FieldError::UnknownKind(kind), .. }) if kind == "task"
     ));
 }
@@ -625,7 +682,7 @@ fn assert_rejected(schema: &Schema, initial: &Record, changed: Record, error: Fi
     let got = schema.read_log(
         initial.entity_type(),
         initial.entity(),
-        [initial.clone(), changed],
+        ordered([initial.clone(), changed]),
     );
     let Err(LogError::InvalidOperation { operation, source }) = got else {
         panic!("expected invalid operation {changed_id}: {error}");

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use trail_op::{EntityType, Record};
+use trail_op::{EntityType, OrderedRecords, Record};
 use trail_opindex::{OpIndex, SaveError};
 use trail_recovery::{Recover, Recovery};
-use trail_schema::Schema;
+use trail_schema::{LogError, Schema};
 use trail_store::{MergeLog, MergeObserver, Snapshot, Store, StoredLog};
 
 /// Why a brought log can't be judged or combined.
@@ -66,17 +66,14 @@ impl<F: Fn(&SaveError) + Clone + 'static> MergeObserver for Detector<'_, F> {
         ty: EntityType,
         log: &StoredLog,
     ) -> Result<(), DetectorError> {
-        let log = self
-            .schema
-            .read_ordered_log(ty, log.entity, log.records.clone())?;
+        let log = self.schema.read_log(ty, log.entity, log.records.clone())?;
         log.check_references(|kind, id| candidate.contains(kind, id))?;
         Ok(())
     }
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, DetectorError> {
-        let merged =
-            self.schema
-                .read_log(log.entity_type, log.entity, log.records.iter().cloned())?;
+        let ordered = OrderedRecords::new(log.records.iter().cloned()).map_err(LogError::from)?;
+        let merged = self.schema.read_log(log.entity_type, log.entity, ordered)?;
         let causality = self.index(store)?.causality(store, log.tips)?;
         Ok(trail_conflict_detect::detect(
             merged.log(),

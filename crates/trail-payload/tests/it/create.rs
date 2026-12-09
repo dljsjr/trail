@@ -27,6 +27,24 @@ fn task_placement() -> String {
 }
 
 #[test]
+fn a_wrong_placement_kind_keeps_its_byte_position_in_the_payload() {
+    let json = format!(
+        r#"{{"fields":{{}},"placement":{{"kind":12,"project":"{}"}}}}"#,
+        id(2)
+    );
+
+    let Err(Error::Json(trail_jcs::Error::Decode(source))) =
+        decoded(EntityType::Task, OpKind::Create, &json)
+    else {
+        panic!("the kind has the wrong JSON type");
+    };
+    assert_eq!(
+        source.to_string(),
+        "invalid type: integer `12`, expected a string at line 1 column 35"
+    );
+}
+
+#[test]
 fn a_task_create_holds_fields_body_and_placement() {
     let json = format!(
         r#"{{"fields":{{"priority":"MEDIUM","title":"Import progress indicator","extra":[1]}},"body":"Show a bar.","placement":{}}}"#,

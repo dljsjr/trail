@@ -29,6 +29,7 @@ const MAX_SAFE_INTEGER: u64 = SpecInt::MAX;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Number(f64);
 
+// Every constructor admits only finite numbers, so equality is reflexive.
 impl Eq for Number {}
 
 impl Number {

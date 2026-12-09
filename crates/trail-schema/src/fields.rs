@@ -52,7 +52,7 @@ pub enum Form {
     Title,
     Line,
     ProjectKey,
-    IdentityId,
+    AssigneeId,
     ReporterId,
     StringSet,
     TaskStatus,
@@ -74,17 +74,19 @@ impl Form {
             Self::Title => plain(text.is_some_and(|text| text.parse::<Title>().is_ok())),
             Self::Line => plain(text.is_some_and(|text| text.parse::<OneLine>().is_ok())),
             Self::ProjectKey => plain(text.is_some_and(|text| text.parse::<ProjectKey>().is_ok())),
-            Self::IdentityId | Self::ReporterId => {
+            Self::AssigneeId => {
                 let id = text?.parse().ok()?;
-                if self == Self::ReporterId && !can_report_task(id) {
-                    return None;
-                }
                 Some(if id == UNASSIGNED {
                     CheckedValue::Plain
                 } else {
                     CheckedValue::IdentityReference(id)
                 })
             }
+            Self::ReporterId => text?
+                .parse()
+                .ok()
+                .filter(|&id| can_report_task(id))
+                .map(CheckedValue::IdentityReference),
             Self::StringSet => plain(stored_strings(value).is_some()),
             Self::TaskStatus => plain(
                 text.and_then(|word| schema.stored_task_status(word))
@@ -112,7 +114,7 @@ impl fmt::Display for Form {
             Self::Title => "nonempty text on one line",
             Self::Line => "text on one line",
             Self::ProjectKey => "a project key",
-            Self::IdentityId => "an identity ID",
+            Self::AssigneeId => "an identity ID",
             Self::ReporterId => "an identity ID other than the reserved `UNASSIGNED` identity",
             Self::StringSet => "a nonempty, sorted list of distinct strings",
             Self::TaskStatus => "a task status",
@@ -159,7 +161,7 @@ static TASK: [Field; 7] = [
     Field::required(STATUS, Form::TaskStatus),
     Field::required(PRIORITY, Form::TaskPriority),
     Field::optional(RESOLUTION, Form::TaskResolution),
-    Field::required(ASSIGNEE, Form::IdentityId),
+    Field::required(ASSIGNEE, Form::AssigneeId),
     Field::required(REPORTER, Form::ReporterId),
     Field::optional(LEGACY_KEYS, Form::StringSet),
 ];
@@ -193,7 +195,7 @@ pub fn is_required_on_create(entity_type: EntityType, name: &FieldName) -> bool 
 
 pub fn is_identity_reference(entity_type: EntityType, name: &FieldName) -> bool {
     find(entity_type, name.as_str())
-        .is_some_and(|field| matches!(field.form, Form::IdentityId | Form::ReporterId))
+        .is_some_and(|field| matches!(field.form, Form::AssigneeId | Form::ReporterId))
 }
 
 pub fn can_report_task(identity: EntityId) -> bool {

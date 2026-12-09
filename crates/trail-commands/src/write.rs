@@ -3,9 +3,9 @@ use std::{collections::BTreeMap, fmt::Display, rc::Rc};
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_log::{Log, ObservedConflict};
-use trail_op::{EntityType, OpKind, Record, Timestamp};
+use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::{CheckedLog, Schema, UNASSIGNED};
+use trail_schema::{CheckedLog, LogError, Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, StoreView};
 
@@ -110,9 +110,9 @@ fn validate(
     let old = previous
         .into_iter()
         .flat_map(|log| log.entries().iter().map(|entry| entry.record()));
-    let records = old.chain(staged).cloned();
-    schema
-        .read_log(ty, entity, records)
+    OrderedRecords::new(old.chain(staged).cloned())
+        .map_err(LogError::from)
+        .and_then(|records| schema.read_log(ty, entity, records))
         .map_err(|source| Error::StagedLog { entity, source })
 }
 
