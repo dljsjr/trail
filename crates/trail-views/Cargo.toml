@@ -24,7 +24,6 @@ trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-list-index = { path = "../trail-list-index" }
 trail-object-id = { path = "../trail-object-id" }
-trail-log = { path = "../trail-log" }
 trail-one-line = { path = "../trail-one-line" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }

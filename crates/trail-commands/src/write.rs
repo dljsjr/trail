@@ -1,7 +1,6 @@
-use trail_entity::{Entity, Identity, Read, Task};
+use trail_entity::{Entity, Identity, Read, Task, TaskConflict};
 use trail_id::{EntityId, OpId};
 use trail_identity_labels::IdentityNames;
-use trail_log::OpenConflict;
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, History, LogError, Schema, TaskData, UNASSIGNED};
@@ -12,7 +11,7 @@ use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, 
 
 pub(crate) struct Previous<'a> {
     pub log: &'a History<TaskData>,
-    pub conflicts: &'a [OpenConflict],
+    pub conflicts: &'a [TaskConflict],
 }
 
 impl<'a> From<&'a Read<Task>> for Previous<'a> {

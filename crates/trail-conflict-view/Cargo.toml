@@ -15,10 +15,10 @@ workspace = true
 
 [dependencies]
 trail-id = { path = "../trail-id" }
-trail-jcs = { path = "../trail-jcs" }
 trail-log = { path = "../trail-log" }
 trail-payload = { path = "../trail-payload" }
 
 [dev-dependencies]
+trail-jcs = { path = "../trail-jcs" }
 trail-testkit = { path = "../trail-testkit" }
 trail-op = { path = "../trail-op" }

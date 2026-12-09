@@ -187,7 +187,7 @@ impl State {
         let identities = self.identity_labels();
         let mut rule_conflicts =
             self.rule_conflicts(schema, None, &keys, |id| selected_ids.contains(&id))?;
-        selected
+        Ok(selected
             .into_iter()
             .map(|(row, key)| {
                 let task = &row.read().entity;
@@ -203,7 +203,7 @@ impl State {
                     rule_conflicts.remove(&task.id).unwrap_or_default(),
                 )
             })
-            .collect()
+            .collect())
     }
 
     pub(crate) fn rule_conflicts<'a>(
@@ -286,9 +286,9 @@ pub(crate) fn task_view_with_key(
     keys: &BTreeMap<EntityId, impl AsRef<str>>,
     identities: &BTreeMap<EntityId, String>,
     rule_conflicts: Vec<RuleConflict>,
-) -> Result<TaskView, Error> {
+) -> TaskView {
     let identity = |id| Label::of(id, identities);
-    Ok(TaskView {
+    TaskView {
         id: task.id,
         key: key.to_owned(),
         project,
@@ -307,11 +307,11 @@ pub(crate) fn task_view_with_key(
             .iter()
             .map(|(relation, peers)| (relation.clone(), labels_in_order(peers, keys)))
             .collect(),
-        conflicts: labeled(task.id, &task.conflicts, EntityType::Task, identities)?,
+        conflicts: labeled(&task.conflicts, identities),
         rule_conflicts,
         created_at: task.created_at,
         updated_at: task.updated_at,
-    })
+    }
 }
 
 /// The label of each of `ids`, in the order of what they show.

@@ -7,12 +7,12 @@ use std::{
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use trail_cache_file::{Text, Warning};
-use trail_entity::{Placement, Task};
+use trail_entity::{CheckedField, Placement, Task, TaskConflict};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::{CanonicalSides, ConflictValues, OpenConflict, Values};
 use trail_object_id::ObjectId;
-use trail_op::Timestamp;
+use trail_op::{EntityType, Timestamp};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::{Schema, fields};
 
@@ -262,16 +262,35 @@ struct FieldValue {
     value: Option<Json>,
 }
 
-impl From<Option<Value>> for FieldValue {
-    fn from(value: Option<Value>) -> Self {
+impl From<Option<CheckedField>> for FieldValue {
+    fn from(value: Option<CheckedField>) -> Self {
         Self {
-            value: value.map(Json),
+            value: value.map(|field| {
+                Json(match field {
+                    CheckedField::Value(value) => value,
+                    CheckedField::Identity(id) => Value::String(id.to_string()),
+                })
+            }),
         }
     }
 }
 
-impl From<OpenConflict> for Conflict {
-    fn from(conflict: OpenConflict) -> Self {
+impl FieldValue {
+    fn into_checked(self, field: &FieldName) -> Option<Option<CheckedField>> {
+        if fields::is_identity_reference(EntityType::Task, field) {
+            let id = self.value?.0.as_str()?.parse().ok()?;
+            if field == &fields::REPORTER && !fields::can_report_task(id) {
+                return None;
+            }
+            Some(Some(CheckedField::Identity(id)))
+        } else {
+            Some(self.value.map(|json| CheckedField::Value(json.0)))
+        }
+    }
+}
+
+impl From<TaskConflict> for Conflict {
+    fn from(conflict: TaskConflict) -> Self {
         let values = match conflict.values {
             ConflictValues::Field { name, values } => Part::Field {
                 name: Text(name),
@@ -296,25 +315,29 @@ impl From<OpenConflict> for Conflict {
 }
 
 impl Conflict {
-    fn into_open(self) -> Option<OpenConflict> {
+    fn into_open(self) -> Option<TaskConflict> {
         let values = match self.values {
             Part::Field {
                 name: Text(name),
                 base,
                 sides,
-            } => ConflictValues::Field {
-                name,
-                values: Values {
-                    base: base.value.map(|value| value.0),
-                    sides: CanonicalSides::from_map(
-                        sides
-                            .into_iter()
-                            .map(Side::into_pair)
-                            .map(|(key, field)| (key, field.value.map(|value| value.0)))
-                            .collect(),
-                    )?,
-                },
-            },
+            } => {
+                let base = base.into_checked(&name)?;
+                let sides = sides
+                    .into_iter()
+                    .map(|side| {
+                        let (key, value) = side.into_pair();
+                        Some((key, value.into_checked(&name)?))
+                    })
+                    .collect::<Option<_>>()?;
+                ConflictValues::Field {
+                    name,
+                    values: Values {
+                        base,
+                        sides: CanonicalSides::from_map(sides)?,
+                    },
+                }
+            }
             Part::Body { base, sides } => ConflictValues::Body(Values {
                 base,
                 sides: CanonicalSides::from_map(sides.into_iter().map(Side::into_pair).collect())?,

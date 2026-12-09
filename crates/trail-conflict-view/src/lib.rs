@@ -3,15 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use trail_id::OpId;
-use trail_jcs::Value;
 use trail_log::{ConflictValues, OpenConflict, Sides, Values};
 use trail_payload::FieldName;
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum ConflictView {
+pub enum ConflictView<V> {
     Field {
         name: FieldName,
-        values: ConflictSides<Option<Value>>,
+        values: ConflictSides<Option<V>>,
     },
     Body(ConflictSides<String>),
 }
@@ -24,19 +23,16 @@ pub struct ConflictSides<T> {
 }
 
 impl<T> ConflictSides<T> {
-    pub fn try_map<U, E>(
-        self,
-        mut show: impl FnMut(T) -> Result<U, E>,
-    ) -> Result<ConflictSides<U>, E> {
-        Ok(ConflictSides {
+    pub fn map<U>(self, mut show: impl FnMut(T) -> U) -> ConflictSides<U> {
+        ConflictSides {
             ids: self.ids,
-            base: show(self.base)?,
-            sides: self.sides.try_map(show)?,
-        })
+            base: show(self.base),
+            sides: self.sides.map(show),
+        }
     }
 }
 
-pub fn conflicts(open: &[OpenConflict]) -> Vec<ConflictView> {
+pub fn conflicts<V: Clone>(open: &[OpenConflict<V>]) -> Vec<ConflictView<V>> {
     let mut fields = BTreeMap::new();
     let mut body: Option<Group<String>> = None;
     for conflict in open {
@@ -70,7 +66,7 @@ struct Group<T> {
 }
 
 impl<T: Clone> Group<T> {
-    fn new(conflict: &OpenConflict, values: &Values<T>) -> Self {
+    fn new<V>(conflict: &OpenConflict<V>, values: &Values<T>) -> Self {
         Self {
             ids: BTreeSet::from([conflict.id]),
             base_rank: conflict.base_rank,
@@ -78,7 +74,7 @@ impl<T: Clone> Group<T> {
         }
     }
 
-    fn add(&mut self, conflict: &OpenConflict, values: &Values<T>) {
+    fn add<V>(&mut self, conflict: &OpenConflict<V>, values: &Values<T>) {
         self.ids.insert(conflict.id);
         if conflict.base_rank > self.base_rank {
             self.base_rank = conflict.base_rank;

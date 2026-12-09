@@ -18,7 +18,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
         (
             Error::from(trail_entity::Error::Log {
                 entity: item,
-                source: trail_log::Error::from(trail_op::RecordOrderError::Empty).into(),
+                source: trail_op::RecordOrderError::Empty.into(),
             }),
             format!("Trail data is damaged: the history of item {item} isn't valid"),
         ),
@@ -95,16 +95,8 @@ fn a_task_that_cannot_be_found_shows_only_the_reason() {
 fn a_command_failure_has_the_class_of_the_cause_below_it() {
     let error = Error::Store(trail_store::Error::NewerConfig(2));
     assert_eq!(error.recovery(), Some(Recovery::UpdateTrail), "{error}");
-    let bugs = [
-        Error::Unlisted(id('0')),
-        Error::from(trail_entity::Error::Unreadable {
-            entity: id('0'),
-            value: trail_entity::Unreadable::Field(trail_schema::fields::TITLE),
-        }),
-    ];
-    for error in bugs {
-        assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");
-    }
+    let unlisted = Error::Unlisted(id('0'));
+    assert_eq!(unlisted.recovery(), Some(Recovery::Bug), "{unlisted}");
     assert_eq!(Error::EmptyUpdate.recovery(), None);
 }
 
@@ -114,12 +106,10 @@ fn a_failure_to_read_the_state_is_the_command_s_own_failure_of_its_kind() {
     let store = Error::from(trail_views::Error::Store(trail_store::Error::NewerConfig(
         2,
     )));
-    let entity = Error::from(trail_views::Error::Entity(
-        trail_entity::Error::Unreadable {
-            entity: id('0'),
-            value: trail_entity::Unreadable::Field(trail_schema::fields::TITLE),
-        },
-    ));
+    let entity = Error::from(trail_views::Error::Entity(trail_entity::Error::Log {
+        entity: id('0'),
+        source: trail_op::RecordOrderError::Empty.into(),
+    }));
     let unnamed = Error::from(trail_views::Error::Unnamed(id('0')));
 
     assert!(matches!(store, Error::Store(_)), "{store}");

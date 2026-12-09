@@ -71,7 +71,7 @@ impl State {
             &keys,
             &labels,
             rules.remove(&task.id).unwrap_or_default(),
-        )?;
+        );
         Ok((
             view,
             TaskNames {

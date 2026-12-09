@@ -1,7 +1,6 @@
 use trail_entity::Identity;
 use trail_jcs::Value;
 use trail_op::EntityType;
-use trail_recovery::{Recover, Recovery};
 use trail_schema::{Schema, fields};
 
 use crate::support::{changed, created, ordered, set};
@@ -61,18 +60,4 @@ fn an_identity_is_read_with_its_aliases_and_without_an_email_that_it_unset() {
     assert_eq!(checked.fields().aliases.as_deref().unwrap(), ["S", "sam"]);
     assert_eq!(read.entity.email, None);
     assert_eq!(read.entity.aliases, ["S", "sam"]);
-}
-
-#[test]
-fn the_value_of_an_identity_field_is_read_as_the_identity_it_names() {
-    let (task, named) = (crate::support::id(1), crate::support::id(2));
-    let read = |value| trail_entity::identity_reference(task, &fields::ASSIGNEE, &value);
-
-    assert_eq!(read(Value::String(named.to_string())).unwrap(), named);
-    let error = read(Value::String("Sam".into())).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!("Couldn't read the field `assignee` of item {task}")
-    );
-    assert_eq!(error.recovery(), Some(Recovery::Bug));
 }

@@ -1,14 +1,11 @@
 use std::collections::BTreeMap;
 
 use trail_conflict_view::ConflictView as Stored;
+use trail_entity::{CheckedField, TaskConflict};
 use trail_id::EntityId;
-use trail_jcs::Value;
-use trail_log::OpenConflict;
-use trail_op::EntityType;
 use trail_payload::{ConflictPart, FieldName};
-use trail_schema::fields;
 
-use crate::{Error, FieldValue, Label};
+use crate::{FieldValue, Label};
 
 pub use trail_conflict_view::ConflictSides;
 
@@ -31,38 +28,24 @@ impl ConflictView {
 }
 
 pub(crate) fn labeled(
-    entity: EntityId,
-    open: &[OpenConflict],
-    entity_type: EntityType,
+    open: &[TaskConflict],
     identities: &BTreeMap<EntityId, String>,
-) -> Result<Vec<ConflictView>, Error> {
+) -> Vec<ConflictView> {
     trail_conflict_view::conflicts(open)
         .into_iter()
         .map(|conflict| match conflict {
-            Stored::Body(values) => Ok(ConflictView::Body(values)),
-            Stored::Field { name, values } => {
-                let values = values.try_map(|value| {
-                    value
-                        .map(|value| field_value(entity, entity_type, &name, value, identities))
-                        .transpose()
-                })?;
-                Ok(ConflictView::Field { name, values })
-            }
+            Stored::Body(values) => ConflictView::Body(values),
+            Stored::Field { name, values } => ConflictView::Field {
+                name,
+                values: values.map(|value| {
+                    value.map(|value| match value {
+                        CheckedField::Value(value) => FieldValue::Value(value),
+                        CheckedField::Identity(id) => {
+                            FieldValue::Identity(Label::of(id, identities))
+                        }
+                    })
+                }),
+            },
         })
         .collect()
-}
-
-/// A stored value of the field `name` as it is shown, with an identity labeled.
-pub fn field_value(
-    entity: EntityId,
-    entity_type: EntityType,
-    name: &FieldName,
-    value: Value,
-    identities: &BTreeMap<EntityId, String>,
-) -> Result<FieldValue, Error> {
-    if !fields::is_identity_reference(entity_type, name) {
-        return Ok(FieldValue::Value(value));
-    }
-    let id = trail_entity::identity_reference(entity, name, &value)?;
-    Ok(FieldValue::Identity(Label::of(id, identities)))
 }

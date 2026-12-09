@@ -6,15 +6,13 @@ mod project;
 mod task;
 
 use trail_id::EntityId;
-use trail_jcs::Value;
 use trail_op::{EntityType, OrderedRecords};
-use trail_payload::FieldName;
 use trail_schema::{CheckedLog, History, LogError, Schema, TypedLog};
 
-pub use error::{Error, Unreadable};
+pub use error::Error;
 pub use identity::Identity;
 pub use project::Project;
-pub use task::{Placement, Task};
+pub use task::{CheckedField, Placement, Task, TaskConflict};
 
 /// Ties an entity kind to the checked fields its reader produces.
 pub trait Entity: Sized {
@@ -71,19 +69,4 @@ fn read<T: Entity>(
         T::read_log(schema, entity, records).map_err(|source| Error::Log { entity, source })?;
     let entity = T::project(log.typed());
     Ok(Read { log, entity })
-}
-
-/// The identity that a value of the identity field `field` of `entity` names.
-pub fn identity_reference(
-    entity: EntityId,
-    field: &FieldName,
-    value: &Value,
-) -> Result<EntityId, Error> {
-    value
-        .as_str()
-        .and_then(|text| text.parse().ok())
-        .ok_or_else(|| Error::Unreadable {
-            entity,
-            value: Unreadable::Field(field.clone()),
-        })
 }

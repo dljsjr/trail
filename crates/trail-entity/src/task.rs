@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
-use trail_log::OpenConflict;
+use trail_jcs::Value;
+use trail_log::{ConflictValues, ObservedConflict, OpenConflict, Values};
 use trail_one_line::Title;
 use trail_op::{EntityType, OrderedRecords, Timestamp};
 use trail_payload::RelationType;
@@ -12,6 +13,14 @@ use trail_schema::{
 use crate::Entity;
 
 pub use trail_schema::TaskPlacement as Placement;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CheckedField {
+    Value(Value),
+    Identity(EntityId),
+}
+
+pub type TaskConflict = OpenConflict<CheckedField>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Task {
@@ -26,7 +35,7 @@ pub struct Task {
     pub legacy_keys: Option<Vec<String>>,
     pub body: String,
     pub relations: BTreeMap<RelationType, BTreeSet<EntityId>>,
-    pub conflicts: Vec<OpenConflict>,
+    pub conflicts: Vec<TaskConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -75,10 +84,46 @@ impl Task {
             relations,
             conflicts: log
                 .open_conflicts()
-                .map(|open| open.display.clone())
+                .map(|open| checked_conflict(&checked, open))
                 .collect(),
             created_at: log.created_at(),
             updated_at: log.updated_at(),
         }
+    }
+}
+
+fn checked_conflict(checked: &TypedLog<'_, TaskData>, open: ObservedConflict<'_>) -> TaskConflict {
+    let values = match &open.display.values {
+        ConflictValues::Field { name, values } => {
+            let base = checked.identity_value(open.base().record().id(), name);
+            let mut ids = BTreeMap::new();
+            if base.is_some() {
+                for parent in open.parents() {
+                    if let Some(id) = checked.identity_value(parent.record().id(), name) {
+                        // Identity IDs have exactly one JSON string spelling.
+                        ids.insert(Some(format!("\"{id}\"")), id);
+                    }
+                }
+            }
+            let field = |value: &Option<Value>, id: Option<EntityId>| {
+                id.map(CheckedField::Identity)
+                    .or_else(|| value.clone().map(CheckedField::Value))
+            };
+            ConflictValues::Field {
+                name: name.clone(),
+                values: Values {
+                    base: field(&values.base, base),
+                    sides: values
+                        .sides
+                        .map_ref(|key, value| field(value, ids.get(key).copied())),
+                },
+            }
+        }
+        ConflictValues::Body(values) => ConflictValues::Body(values.clone()),
+    };
+    OpenConflict {
+        id: open.display.id,
+        base_rank: open.display.base_rank,
+        values,
     }
 }

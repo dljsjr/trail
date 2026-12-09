@@ -112,6 +112,10 @@ impl<'a, F> TypedLog<'a, F> {
     pub fn log(&self) -> &'a Log {
         self.0.log()
     }
+
+    pub fn identity_value(&self, operation: OpId, field: &FieldName) -> Option<EntityId> {
+        self.0.identity_value(operation, field)
+    }
 }
 
 impl<F> CheckedLog<F> {

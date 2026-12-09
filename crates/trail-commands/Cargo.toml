@@ -33,7 +33,6 @@ trail-integration = { path = "../trail-integration" }
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-legacy = { path = "../trail-legacy" }
-trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-opindex = { path = "../trail-opindex" }
 trail-task-md = { path = "../trail-task-md" }

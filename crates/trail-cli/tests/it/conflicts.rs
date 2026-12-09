@@ -811,6 +811,17 @@ fn task_show_rebuilds_a_cache_with_too_few_distinct_conflict_sides() {
     let trail = repo();
     let (task, _) = priority_conflict(&trail);
     let cold = trail.json(&["task", "show", &task.key]);
+    rewrite_cached_task(&trail, &task, |record| {
+        let sides = record["conflicts"][0]["values"]["field"]["sides"]
+            .as_array_mut()
+            .unwrap();
+        sides[1] = sides[0].clone();
+    });
+
+    assert_eq!(trail.json(&["task", "show", &task.key]), cold);
+}
+
+fn rewrite_cached_task(trail: &Trail, task: &Item, edit: impl FnOnce(&mut serde_json::Value)) {
     let cache = trail
         .dir
         .join(".git/trail/cache/records")
@@ -828,15 +839,10 @@ fn task_show_rebuilds_a_cache_with_too_few_distinct_conflict_sides() {
     let (_, keyed) = hashed.split_at(blake3::OUT_LEN);
     let (key, json) = keyed.split_at(20);
     let mut record: serde_json::Value = serde_json::from_slice(json).unwrap();
-    let sides = record["conflicts"][0]["values"]["field"]["sides"]
-        .as_array_mut()
-        .unwrap();
-    sides[1] = sides[0].clone();
+    edit(&mut record);
     let payload = [key, &serde_json::to_vec(&record).unwrap()].concat();
     let rewritten = [header, blake3::hash(&payload).as_bytes(), &payload].concat();
     fs::write(cache, rewritten).unwrap();
-
-    assert_eq!(trail.json(&["task", "show", &task.key]), cold);
 }
 
 #[test]
@@ -990,6 +996,14 @@ fn an_identity_conflict_shows_the_two_identity_labels() {
     let sides = shown["conflicts"][0]["sides"].as_array().unwrap();
     assert!(sides.contains(&json!({"value": {"id": known, "name": "Test User"}})));
     assert!(sides.contains(&json!({"value": {"id": other, "name": "Second User"}})));
+
+    rewrite_cached_task(&trail, &task, |record| {
+        let bad = &mut record["conflicts"][0]["values"]["field"]["sides"][0]["value"]["value"];
+        assert!(bad.is_string());
+        *bad = json!("A label, not an ID");
+    });
+    assert_eq!(trail.json(&["task", "show", &task.key]), shown);
+    assert_eq!(trail.json(&["task", "show", &task.key]), shown);
 }
 
 #[test]

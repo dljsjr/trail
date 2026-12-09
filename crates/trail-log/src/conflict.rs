@@ -17,17 +17,17 @@ pub(crate) struct Evidence {
 
 /// The facts needed to show and group a conflict, without the merge witnesses.
 #[derive(Debug, Clone, PartialEq)]
-pub struct OpenConflict {
+pub struct OpenConflict<V = Value> {
     pub id: OpId,
     pub base_rank: (u64, OpId),
-    pub values: ConflictValues,
+    pub values: ConflictValues<V>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum ConflictValues {
+pub enum ConflictValues<V = Value> {
     Field {
         name: FieldName,
-        values: Values<Option<Value>>,
+        values: Values<Option<V>>,
     },
     Body(Values<String>),
 }
@@ -94,7 +94,7 @@ impl Evidence {
     }
 }
 
-impl OpenConflict {
+impl<V> OpenConflict<V> {
     pub fn targets(&self, part: &trail_payload::Part) -> bool {
         use trail_payload::Part;
         match (&self.values, part) {

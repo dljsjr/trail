@@ -144,7 +144,7 @@ impl<'a> Lookup<'a> {
             .projects
             .get(&project)
             .ok_or(Error::UnnamedProject(project))?;
-        task_view_with_key(
+        Ok(task_view_with_key(
             task,
             key,
             Label {
@@ -154,6 +154,6 @@ impl<'a> Lookup<'a> {
             &keys,
             &identities,
             conflicts,
-        )
+        ))
     }
 }
