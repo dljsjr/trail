@@ -4,7 +4,7 @@ use trail_id::EntityId;
 use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
 use trail_payload::{Payload, decode};
 
-use crate::{Entry, Error, ObservedConflict, conflict::Evidence};
+use crate::{Entry, Error, OpenConflict, conflict::Evidence};
 
 /// The operations of one entity in log order, `(lamport, id)`, which doesn't
 /// depend on the order in which they arrived. The history is valid: it has one
@@ -97,9 +97,35 @@ impl Log {
     }
 
     pub fn open_conflicts(&self) -> impl ExactSizeIterator<Item = ObservedConflict<'_>> {
-        self.conflicts
+        self.conflicts.iter().map(|evidence| ObservedConflict {
+            display: &evidence.display,
+            log: self,
+            evidence,
+        })
+    }
+}
+
+/// An open observation and the entries it names in its checked log.
+pub struct ObservedConflict<'a> {
+    pub display: &'a OpenConflict,
+    log: &'a Log,
+    evidence: &'a Evidence,
+}
+
+impl<'a> ObservedConflict<'a> {
+    pub fn entry(&self) -> &'a Entry {
+        &self.log.entries[self.evidence.observation]
+    }
+
+    pub fn base(&self) -> &'a Entry {
+        &self.log.entries[self.evidence.base]
+    }
+
+    pub fn parents(&self) -> impl ExactSizeIterator<Item = &'a Entry> {
+        self.evidence
+            .parents
             .iter()
-            .map(|evidence| evidence.in_log(&self.entries))
+            .map(|&index| &self.log.entries[index])
     }
 }
 

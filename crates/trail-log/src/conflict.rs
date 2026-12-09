@@ -6,37 +6,13 @@ use trail_payload::{Conflict, ConflictPart, FieldName, Payload};
 
 use crate::{Entry, Error};
 
-/// An open observation and the entries it names in its checked log.
-pub struct ObservedConflict<'a> {
-    pub display: &'a OpenConflict,
-    entries: &'a [Entry],
-    evidence: &'a Evidence,
-}
-
-impl<'a> ObservedConflict<'a> {
-    pub fn entry(&self) -> &'a Entry {
-        &self.entries[self.evidence.observation]
-    }
-
-    pub fn base(&self) -> &'a Entry {
-        &self.entries[self.evidence.base]
-    }
-
-    pub fn parents(&self) -> impl ExactSizeIterator<Item = &'a Entry> {
-        self.evidence
-            .parents
-            .iter()
-            .map(|&index| &self.entries[index])
-    }
-}
-
 // Positions are private and used only with the log where they were checked.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Evidence {
     pub(crate) display: OpenConflict,
-    observation: usize,
-    base: usize,
-    parents: Vec<usize>,
+    pub(crate) observation: usize,
+    pub(crate) base: usize,
+    pub(crate) parents: Vec<usize>,
 }
 
 /// The facts needed to show and group a conflict, without the merge witnesses.
@@ -115,14 +91,6 @@ impl Evidence {
             base,
             parents,
         })
-    }
-
-    pub(crate) fn in_log<'a>(&'a self, entries: &'a [Entry]) -> ObservedConflict<'a> {
-        ObservedConflict {
-            display: &self.display,
-            entries,
-            evidence: self,
-        }
     }
 }
 

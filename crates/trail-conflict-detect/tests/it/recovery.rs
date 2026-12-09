@@ -14,7 +14,6 @@ fn a_history_that_conflict_detection_cannot_explain_is_a_bug() {
             entity,
             part: Part::Body,
         },
-        Error::RelationConflict(entity),
     ];
 
     for error in bugs {

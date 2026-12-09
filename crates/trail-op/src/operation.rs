@@ -73,6 +73,32 @@ impl OpKind {
     }
 }
 
+/// An operation on an existing entity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    SetField,
+    UnsetField,
+    SetBody,
+    AddRelation,
+    RemoveRelation,
+    Conflict,
+    Resolve,
+}
+
+impl From<ChangeKind> for OpKind {
+    fn from(kind: ChangeKind) -> Self {
+        match kind {
+            ChangeKind::SetField => Self::SetField,
+            ChangeKind::UnsetField => Self::UnsetField,
+            ChangeKind::SetBody => Self::SetBody,
+            ChangeKind::AddRelation => Self::AddRelation,
+            ChangeKind::RemoveRelation => Self::RemoveRelation,
+            ChangeKind::Conflict => Self::Conflict,
+            ChangeKind::Resolve => Self::Resolve,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u64)]
 pub(crate) enum Revision {
@@ -256,7 +282,33 @@ impl Operation {
         {
             return Err(Error::MissingMember("author"));
         }
-        Ok(Self {
+        Ok(Self::from_parts(entity_type, kind, subject, origin, data))
+    }
+
+    /// A deterministic change a merge writes on an existing entity.
+    pub fn merge(
+        entity_type: EntityType,
+        entity: EntityId,
+        kind: ChangeKind,
+        data: OperationData,
+    ) -> Self {
+        Self::from_parts(
+            entity_type,
+            kind.into(),
+            Subject::Change(entity),
+            Origin::Merge,
+            data,
+        )
+    }
+
+    fn from_parts(
+        entity_type: EntityType,
+        kind: OpKind,
+        subject: Subject,
+        origin: Origin,
+        data: OperationData,
+    ) -> Self {
+        Self {
             entity_type,
             kind,
             subject,
@@ -265,7 +317,7 @@ impl Operation {
             resolves: data.resolves.into_iter().collect(),
             ts: data.ts,
             payload: data.payload,
-        })
+        }
     }
 
     pub fn entity_type(&self) -> EntityType {

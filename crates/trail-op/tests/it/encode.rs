@@ -55,6 +55,37 @@ fn encodes_the_canonical_bytes_of_the_envelope() {
 }
 
 #[test]
+fn a_checked_merge_change_keeps_the_canonical_operation_bytes() {
+    let target = id(3).parse().unwrap();
+    let data = || OperationData {
+        resolves: [id(7).parse().unwrap()].into(),
+        payload: CanonicalObject::from_bytes(br#"{"body":"merged"}"#).unwrap(),
+        ..data(&sample())
+    };
+    let legacy = Operation::new(
+        EntityType::Task,
+        OpKind::SetBody,
+        Subject::Change(target),
+        Origin::Merge,
+        data(),
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+    let record = Operation::merge(
+        EntityType::Task,
+        target,
+        trail_op::ChangeKind::SetBody,
+        data(),
+    )
+    .encode()
+    .unwrap();
+
+    assert_eq!(record.as_bytes(), legacy.as_bytes());
+    assert_eq!(record.id(), legacy.id());
+}
+
+#[test]
 fn an_encoded_record_parses_back_to_the_operation() {
     let operation = Operation::new(
         EntityType::Task,

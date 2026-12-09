@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value, canonicalize_object};
-use trail_op::{CanonicalObject, OpKind};
+use trail_op::{CanonicalObject, ChangeKind};
 
 use crate::{
     Assignment, Conflict, Create, FieldName, Part, Placement, Relation, Resolve, Target,
@@ -41,16 +41,18 @@ pub fn encode_unset_field(field: &FieldName) -> Result<CanonicalObject, trail_op
 
 pub fn encode_assignment(
     assignment: Assignment,
-) -> Result<(OpKind, CanonicalObject), trail_op::Error> {
+) -> Result<(ChangeKind, CanonicalObject), trail_op::Error> {
     Ok(match assignment {
-        Assignment::Field { field, value } => (OpKind::SetField, encode_set_field(field, value)?),
-        Assignment::UnsetField(field) => (OpKind::UnsetField, encode_unset_field(&field)?),
-        Assignment::Body(body) => (OpKind::SetBody, encode_set_body(body)?),
+        Assignment::Field { field, value } => {
+            (ChangeKind::SetField, encode_set_field(field, value)?)
+        }
+        Assignment::UnsetField(field) => (ChangeKind::UnsetField, encode_unset_field(&field)?),
+        Assignment::Body(body) => (ChangeKind::SetBody, encode_set_body(body)?),
         Assignment::Relation { relation, present } => (
             if present {
-                OpKind::AddRelation
+                ChangeKind::AddRelation
             } else {
-                OpKind::RemoveRelation
+                ChangeKind::RemoveRelation
             },
             encode_relation(relation)?,
         ),

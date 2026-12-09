@@ -63,7 +63,7 @@ impl Change<'_> {
                 open_conflicts_for(previous, &assignment.part()).collect()
             });
             let (kind, payload) = trail_payload::encode_assignment(assignment)?;
-            ops.push((kind, payload, resolves));
+            ops.push((kind.into(), payload, resolves));
         }
         let previous = previous.map(|previous| previous.log.log());
         let ops = ops

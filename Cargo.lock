@@ -2012,6 +2012,7 @@ name = "trail-conflict-detect"
 version = "0.0.0"
 dependencies = [
  "hegeltest",
+ "nonempty",
  "thiserror",
  "trail-base32",
  "trail-id",
