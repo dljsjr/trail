@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
 use trail_backend_gix::{BLOB_MODE, Git, TREE_MODE};
-use trail_keys::ProjectKey;
 use trail_object_id::ObjectId;
 use trail_op::ImportPath;
 use trail_schema::Schema;
 
-use crate::{DataError, Error, LegacyKey, Project, SourcePath, Task, project, task};
+use crate::{
+    DataError, Error, LegacyKey, Project, SourcePath, Task, project,
+    task::{self, LegacyProjectKey},
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct MovedKey {
@@ -35,18 +37,17 @@ pub(crate) fn scan(git: &Git, tree: ObjectId, root: &SourcePath) -> Result<Catal
         if root_artifact(name, directory.mode) {
             continue;
         }
-        if directory.mode != TREE_MODE || !task::project_spelling(name) {
+        if directory.mode != TREE_MODE {
             return Err(Error::Layout(SourcePath::item(path)));
         }
-        let key = name
-            .parse()
-            .map_err(|_| Error::Layout(SourcePath::item(path.clone())))?;
+        let key = LegacyProjectKey::parse(name)
+            .ok_or_else(|| Error::Layout(SourcePath::item(path.clone())))?;
         let mut project = Project {
-            key,
+            key: key.project_key().clone(),
             path: path.clone(),
             metadata: None,
         };
-        scanner.folder(directory.id, &path, &mut project, None, false)?;
+        scanner.folder(directory.id, &path, &mut project, &key, None, false)?;
         scanner.catalog.projects.push(project);
     }
     check_keys(&scanner.catalog)?;
@@ -65,6 +66,7 @@ impl Scanner<'_> {
         tree: ObjectId,
         directory: &ImportPath,
         project: &mut Project,
+        key: &LegacyProjectKey,
         parent: Option<&LegacyKey>,
         archived: bool,
     ) -> Result<(), Error> {
@@ -75,11 +77,11 @@ impl Scanner<'_> {
             let file = directory.join(&child);
             match (entry.mode, name) {
                 (TREE_MODE, "archive") if parent.is_none() && !archived => {
-                    self.folder(entry.id, &file, project, None, true)?;
+                    self.folder(entry.id, &file, project, key, None, true)?;
                 }
                 (TREE_MODE, _) if parent.is_none() => {
-                    let parent = project_task_key(name, &project.key, &file)?;
-                    self.folder(entry.id, &file, project, Some(&parent), archived)?;
+                    let parent = project_task_key(name, key, &file)?;
+                    self.folder(entry.id, &file, project, key, Some(&parent), archived)?;
                 }
                 (mode, "PROJECT.md") if regular(mode) && !archived && parent.is_none() => {
                     let metadata =
@@ -96,7 +98,7 @@ impl Scanner<'_> {
                         && !archived
                         && parent.is_none()
                     {
-                        let old = project_task_key(base, &project.key, &file)?;
+                        let old = project_task_key(base, key, &file)?;
                         let bytes = self.git.blob(entry.id)?;
                         let target = moved_target(&bytes).map_err(|source| Error::Data {
                             path: file.clone(),
@@ -108,7 +110,7 @@ impl Scanner<'_> {
                             path: file,
                         });
                     } else if let Some(base) = other.strip_suffix(".md") {
-                        let key = project_task_key(base, &project.key, &file)?;
+                        let key = project_task_key(base, key, &file)?;
                         let bytes = self.git.blob(entry.id)?;
                         let task = task::parse(
                             &self.schema,
@@ -186,16 +188,14 @@ fn child_name(bytes: &[u8]) -> Option<ImportPath> {
 
 fn project_task_key(
     name: &str,
-    project: &ProjectKey,
+    project: &LegacyProjectKey,
     path: &ImportPath,
 ) -> Result<LegacyKey, Error> {
-    if !name
-        .strip_prefix(project.as_str())
-        .is_some_and(|tail| tail.starts_with('-'))
-    {
-        return Err(Error::Layout(SourcePath::item(path.clone())));
-    }
-    LegacyKey::parse(name).map_err(|source| Error::Data {
+    let number = name
+        .strip_prefix(project.project_key().as_str())
+        .and_then(|tail| tail.strip_prefix('-'))
+        .ok_or_else(|| Error::Layout(SourcePath::item(path.clone())))?;
+    project.task_key(number).map_err(|source| Error::Data {
         path: path.clone(),
         source,
     })

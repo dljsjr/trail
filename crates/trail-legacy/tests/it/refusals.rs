@@ -142,6 +142,35 @@ fn a_git_child_with_a_control_character_has_no_source_path() {
 }
 
 #[test]
+fn task_filenames_require_the_checked_folder_prefix_and_nonempty_digits() {
+    let fixture = Fixture::new();
+    let repository = fixture.git_repo("legacy");
+    let task = include_str!("task.md");
+    for (path, refused_path, expected_key) in [
+        ("APP1/APP1-1.md", "APP1", None),
+        ("APP/DOCS-1.md", "APP/DOCS-1.md", None),
+        ("APP/APP-.md", "APP/APP-.md", Some("APP-")),
+        ("APP/APP-1Z.md", "APP/APP-1Z.md", Some("APP-1Z")),
+    ] {
+        let file = repository.join(path);
+        let directory = file.parent().unwrap();
+        fs::create_dir(directory).unwrap();
+        fs::write(&file, task).unwrap();
+        let commit = commit(&fixture, &repository, "invalid legacy task filename");
+        let error = read(&repository, commit, Path::new(".")).unwrap_err();
+        match expected_key {
+            None => {
+                assert!(matches!(error, Error::Layout(wrong) if wrong.as_str() == refused_path))
+            }
+            Some(expected) => assert!(
+                matches!(error, Error::Data { path: wrong, source: DataError::Key(key) } if wrong.as_str() == refused_path && key == expected)
+            ),
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[test]
 fn duplicate_keys_are_refused_across_the_archive_or_moved_records() {
     for (path, text) in [
         ("APP/archive/APP-1.md", include_str!("task.md")),
@@ -173,6 +202,36 @@ fn an_archive_cannot_contain_a_move_file() {
     assert!(
         matches!(read(&repository, commit, Path::new(".")), Err(Error::Layout(wrong)) if wrong.as_str() == path)
     );
+}
+
+#[test]
+fn duplicate_task_keys_precede_parent_refusals_which_precede_duplicate_moves() {
+    let fixture = Fixture::new();
+    let repository = fixture.git_repo("legacy");
+    let task = include_str!("task.md");
+    let child_path = "APP/APP-1/APP-2.md";
+    fs::create_dir_all(repository.join("APP/APP-1")).unwrap();
+    fs::create_dir_all(repository.join("APP/archive")).unwrap();
+    fs::write(
+        repository.join(child_path),
+        task.replace("kind: TASK", "kind: SUBTASK"),
+    )
+    .unwrap();
+    fs::write(repository.join("APP/APP-3.md"), task).unwrap();
+    fs::write(repository.join("APP/APP-3.moved"), "APP-2\n").unwrap();
+    let duplicate = repository.join("APP/archive/APP-3.md");
+    fs::write(&duplicate, task).unwrap();
+    let duplicate_task = commit(&fixture, &repository, "duplicate task and broken parent");
+    assert!(matches!(
+        read(&repository, duplicate_task, Path::new(".")),
+        Err(Error::Duplicate { first, second }) if first.as_str() == "APP/APP-3.md" && second.as_str() == "APP/archive/APP-3.md"
+    ));
+    fs::remove_file(duplicate).unwrap();
+    let broken_parent = commit(&fixture, &repository, "broken parent and duplicate move");
+    assert!(matches!(
+        read(&repository, broken_parent, Path::new(".")),
+        Err(Error::Data { path, source: DataError::Placement }) if path.as_str() == child_path
+    ));
 }
 
 #[test]

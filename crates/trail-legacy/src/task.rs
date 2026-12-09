@@ -18,18 +18,43 @@ impl LegacyKey {
         let Some((project, number)) = text.split_once('-') else {
             return Err(DataError::Key(text.to_owned()));
         };
-        if !project_spelling(project)
-            || number.is_empty()
-            || !number.bytes().all(|byte| byte.is_ascii_digit())
-        {
+        if !project_spelling(project) || !task_number(number) {
             return Err(DataError::Key(text.to_owned()));
         }
         Ok(Self(text.to_owned()))
     }
 }
 
-pub(crate) fn project_spelling(text: &str) -> bool {
+fn project_spelling(text: &str) -> bool {
     text.len() >= 2 && text.bytes().all(|byte| byte.is_ascii_uppercase())
+}
+
+fn task_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// A project folder uses only letters, unlike a native Trail project key.
+pub(crate) struct LegacyProjectKey(ProjectKey);
+
+impl LegacyProjectKey {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        if !project_spelling(text) {
+            return None;
+        }
+        text.parse().ok().map(Self)
+    }
+
+    pub(crate) fn project_key(&self) -> &ProjectKey {
+        &self.0
+    }
+
+    pub(crate) fn task_key(&self, number: &str) -> Result<LegacyKey, DataError> {
+        let key = format!("{}-{number}", self.0);
+        if !task_number(number) {
+            return Err(DataError::Key(key));
+        }
+        Ok(LegacyKey(key))
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -181,13 +206,7 @@ pub(crate) fn parse(
     if schema.is_closed(&status) != resolution.is_some() {
         return Err(DataError::Field("resolution"));
     }
-    if !key
-        .as_str()
-        .strip_prefix(project.as_str())
-        .is_some_and(|tail| tail.starts_with('-'))
-        || schema.is_subtask(&kind) != parent.is_some()
-        || parent.as_ref() == Some(&key)
-    {
+    if schema.is_subtask(&kind) != parent.is_some() || parent.as_ref() == Some(&key) {
         return Err(DataError::Placement);
     }
     let assignee = if assignee.trimmed.eq_ignore_ascii_case("UNASSIGNED") {
