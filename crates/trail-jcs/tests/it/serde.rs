@@ -1,4 +1,39 @@
+use ::serde::Deserialize;
 use trail_jcs::{Error, Value, parse_canonical};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Named<'a> {
+    name: &'a str,
+}
+
+#[test]
+fn a_wire_struct_borrows_decoded_text_from_the_checked_object() {
+    let Value::Object(object) = parse_canonical(br#"{"name":"A\nB"}"#).unwrap() else {
+        panic!("the fixture is a JSON object");
+    };
+
+    let wire: Named<'_> = object.deserialize_as().unwrap();
+
+    assert_eq!(wire.name, "A\nB");
+    let original = object.get("name").unwrap().as_str().unwrap();
+    assert_eq!(wire.name.as_ptr(), original.as_ptr());
+}
+
+#[test]
+fn a_wire_counter_stays_an_integer_even_past_the_safe_range() {
+    #[derive(Deserialize)]
+    struct Counter {
+        counter: u64,
+    }
+    let Value::Object(object) = parse_canonical(br#"{"counter":9007199254740992}"#).unwrap() else {
+        panic!("the fixture is a JSON object");
+    };
+
+    let wire: Counter = object.deserialize_as().unwrap();
+
+    assert_eq!(wire.counter, 1 << 53);
+}
 
 #[test]
 fn serde_value_preserves_binary64_and_canonical_object_order() {

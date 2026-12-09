@@ -6,7 +6,7 @@ use serde::{
 };
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value};
-use trail_op::{EntityType, OpKind, Operation};
+use trail_op::{CanonicalObject, EntityType, OpKind, Operation};
 
 use crate::{
     Conflict, ConflictPart, Create, Error, Part, Payload, Placement, Relation, Resolve, Target,
@@ -111,11 +111,11 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
 }
 
 pub fn decode(operation: &Operation) -> Result<Payload, Error> {
-    let bytes = operation.payload.as_bytes();
+    let object = &operation.payload;
     Ok(match operation.kind() {
-        OpKind::Create => Payload::Create(create(wire(bytes)?, operation.entity_type())?),
+        OpKind::Create => Payload::Create(create(wire(object)?, operation.entity_type())?),
         OpKind::SetField => {
-            let FieldWire { field, value } = wire(bytes)?;
+            let FieldWire { field, value } = wire(object)?;
             if value == Value::Null {
                 return Err(Error::WrongForm {
                     member: "value",
@@ -128,31 +128,46 @@ pub fn decode(operation: &Operation) -> Result<Payload, Error> {
             }
         }
         OpKind::UnsetField => {
-            let UnsetFieldWire { field } = wire(bytes)?;
+            let UnsetFieldWire { field } = wire(object)?;
             Payload::UnsetField {
                 field: named(&field, "field", "a field name")?,
             }
         }
-        OpKind::SetBody => Payload::SetBody(wire::<BodyWire>(bytes)?.body),
-        OpKind::AddRelation => Payload::AddRelation(relation(wire(bytes)?)?),
-        OpKind::RemoveRelation => Payload::RemoveRelation(relation(wire(bytes)?)?),
+        OpKind::SetBody => Payload::SetBody(wire::<BodyWire>(object)?.body),
+        OpKind::AddRelation => Payload::AddRelation(relation(wire(object)?)?),
+        OpKind::RemoveRelation => Payload::RemoveRelation(relation(wire(object)?)?),
         OpKind::Conflict => {
-            Payload::Conflict(conflict(wire(bytes)?, operation.subject().entity())?)
+            Payload::Conflict(conflict(wire(object)?, operation.subject().entity())?)
         }
-        OpKind::Resolve => Payload::Resolve(resolve(wire(bytes)?, operation.subject().entity())?),
+        OpKind::Resolve => Payload::Resolve(resolve(wire(object)?, operation.subject().entity())?),
     })
 }
 
-fn wire<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
-    serde_json::from_slice(bytes).map_err(|source| trail_jcs::Error::Decode(source).into())
+fn wire<T: DeserializeOwned>(payload: &CanonicalObject) -> Result<T, Error> {
+    payload
+        .object()
+        .deserialize_as()
+        .map_err(|source| with_wire_location::<T>(payload, source))
+}
+
+fn with_wire_location<T: DeserializeOwned>(
+    payload: &CanonicalObject,
+    source: serde_json::Error,
+) -> Error {
+    let diagnostic = payload
+        .to_bytes()
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<T>(&bytes).err())
+        .unwrap_or(source);
+    trail_jcs::Error::Decode(diagnostic).into()
 }
 
 fn create(wire: CreateWire, ty: EntityType) -> Result<Create, Error> {
     let fields = wire
         .fields
-        .iter()
+        .into_iter()
         .map(|(name, value)| match (name.parse(), value) {
-            (Ok(name), value) if *value != Value::Null => Some((name, value.clone())),
+            (Ok(name), value) if value != Value::Null => Some((name, value)),
             _ => None,
         })
         .collect::<Option<_>>()

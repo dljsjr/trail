@@ -8,7 +8,10 @@ fn unset_field_round_trips_as_a_payload_with_only_a_field_name() {
     let field = "resolution".parse().unwrap();
     let mut operation = operation(EntityType::Task, OpKind::UnsetField, "{}");
     operation.payload = encode_unset_field(&field).unwrap();
-    assert_eq!(operation.payload.as_bytes(), br#"{"field":"resolution"}"#);
+    assert_eq!(
+        operation.payload.to_bytes().unwrap(),
+        br#"{"field":"resolution"}"#
+    );
 
     let written = operation.encode().unwrap();
     let read = Record::parse(written.as_bytes()).unwrap();

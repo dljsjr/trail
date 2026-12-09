@@ -24,7 +24,10 @@ fn parses_a_create_into_a_typed_operation_that_keeps_its_bytes() {
     assert_eq!(operation.origin().source(), Source::Command);
     assert_eq!(operation.resolves(), []);
     assert!(operation.origin().nonce().is_some());
-    assert!(operation.payload.as_bytes().starts_with(br#"{"fields":{"#));
+    assert!(matches!(
+        operation.payload.object().get("fields"),
+        Some(trail_jcs::Value::Object(_))
+    ));
 }
 
 #[test]

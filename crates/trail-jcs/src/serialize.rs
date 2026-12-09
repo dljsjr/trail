@@ -21,6 +21,31 @@ pub fn canonicalize_object(object: &Object) -> Result<Vec<u8>, Error> {
     Ok(out.into_bytes())
 }
 
+impl Object {
+    /// Checks the nesting of a constructed object without writing its JSON.
+    pub fn check_depth(&self) -> Result<(), Error> {
+        let depth = enter(0)?;
+        self.iter()
+            .try_for_each(|(_, value)| check_depth(value, depth))
+    }
+}
+
+fn check_depth(value: &Value, depth: usize) -> Result<(), Error> {
+    match value {
+        Value::Array(items) => {
+            let depth = enter(depth)?;
+            items.iter().try_for_each(|item| check_depth(item, depth))
+        }
+        Value::Object(object) => {
+            let depth = enter(depth)?;
+            object
+                .iter()
+                .try_for_each(|(_, member)| check_depth(member, depth))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// `depth` is the number of containers around `value`.
 fn write_value(out: &mut String, value: &Value, depth: usize) -> Result<(), Error> {
     match value {

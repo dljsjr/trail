@@ -45,7 +45,7 @@ fn a_task_create_without_a_parent_omits_the_parent_member() {
     };
     let encoded = encode_create(create.clone()).unwrap();
     assert_eq!(
-        encoded.as_bytes(),
+        encoded.to_bytes().unwrap(),
         format!(
             r#"{{"fields":{{}},"placement":{{"kind":"TASK","project":"{}"}}}}"#,
             id(2)
@@ -106,7 +106,7 @@ fn a_concurrent_conflict_is_written_in_canonical_form_with_its_parents_as_a_set(
     let encoded = encode_concurrent_conflict(id(1).parse().unwrap(), &conflict).unwrap();
 
     assert_eq!(
-        String::from_utf8(encoded.as_bytes().to_vec()).unwrap(),
+        String::from_utf8(encoded.to_bytes().unwrap()).unwrap(),
         format!(
             r#"{{"kind":"concurrent","metadata":{{"base":"{base}"}},"parents":["{}","{}"],"targets":[{{"entity":"{base}","part":"field:status"}}]}}"#,
             id(first),

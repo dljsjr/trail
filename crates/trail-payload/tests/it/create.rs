@@ -68,7 +68,10 @@ fn writer_omits_an_empty_body_from_create() {
         placement: None,
     };
     let encoded = trail_payload::encode_create(create).unwrap();
-    assert_eq!(encoded.as_bytes(), br#"{"fields":{"name":"Trail"}}"#);
+    assert_eq!(
+        encoded.to_bytes().unwrap(),
+        br#"{"fields":{"name":"Trail"}}"#
+    );
 }
 
 #[test]

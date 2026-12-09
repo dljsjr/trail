@@ -7,6 +7,7 @@ mod integer;
 mod parse;
 mod serialize;
 mod value;
+mod wire;
 
 pub use depth::MAX_DEPTH;
 pub use error::Error;

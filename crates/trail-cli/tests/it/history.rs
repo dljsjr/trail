@@ -111,7 +111,7 @@ fn imported_task_history_names_the_git_snapshot_in_text() {
 fn normal_reads_refuse_an_unknown_member_in_an_imported_create_payload() {
     let (trail, key) = task();
     append_import_with(&trail, &key, |create| {
-        let text = std::str::from_utf8(create.payload.as_bytes()).unwrap();
+        let text = String::from_utf8(create.payload.to_bytes().unwrap()).unwrap();
         let text = text.replacen(r#","placement""#, r#","other":42,"placement""#, 1);
         CanonicalObject::from_bytes(text.as_bytes()).unwrap()
     });

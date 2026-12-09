@@ -34,7 +34,7 @@ pub fn record(
             lamport: (lamport).try_into().unwrap(),
             resolves: resolves.into_iter().collect(),
             ts: 1_u64.try_into().unwrap(),
-            payload: CanonicalObject::try_from(&payload).unwrap(),
+            payload: CanonicalObject::try_from(payload).unwrap(),
         },
     )
     .unwrap()

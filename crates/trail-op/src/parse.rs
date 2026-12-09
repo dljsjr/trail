@@ -13,7 +13,7 @@ use crate::{
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Envelope<'a> {
+struct Envelope<P> {
     #[serde(rename = "v")]
     _version: IgnoredAny,
     #[serde(rename = "type")]
@@ -22,8 +22,7 @@ struct Envelope<'a> {
     _kind: IgnoredAny,
     #[serde(default, deserialize_with = "trail_jcs::present")]
     entity: Option<String>,
-    #[serde(borrow)]
-    payload: &'a RawValue,
+    payload: P,
     lamport: u64,
     #[serde(default, deserialize_with = "trail_jcs::present")]
     nonce: Option<String>,
@@ -42,13 +41,21 @@ pub(crate) fn record(bytes: &[u8]) -> Result<Record, Error> {
         return Err(Error::NotAnObject);
     };
     let (revision, entity_type, kind) = header(&object)?;
-    let envelope =
-        serde_json::from_slice::<Envelope<'_>>(bytes).map_err(trail_jcs::Error::Decode)?;
+    let envelope = object
+        .deserialize_as()
+        .map_err(|source| with_wire_location(bytes, source))?;
     Ok(Record {
         operation: operation(revision, entity_type, kind, envelope)?,
         bytes: bytes.to_vec(),
         id: OpId::of(bytes),
     })
+}
+
+fn with_wire_location(bytes: &[u8], source: serde_json::Error) -> trail_jcs::Error {
+    let diagnostic = serde_json::from_slice::<Envelope<Box<RawValue>>>(bytes)
+        .err()
+        .unwrap_or(source);
+    trail_jcs::Error::Decode(diagnostic)
 }
 
 fn header(object: &Object) -> Result<(Revision, EntityType, OpKind), Error> {
@@ -60,7 +67,12 @@ fn header(object: &Object) -> Result<(Revision, EntityType, OpKind), Error> {
         member: "v",
         expected: SAFE_INTEGER,
     })?;
-    let version = positive_integer(version, "v")?;
+    if version == 0 {
+        return Err(Error::WrongForm {
+            member: "v",
+            expected: "a whole number from 1 to 2^53 - 1",
+        });
+    }
     let name: TypeName = header_string(object, "type")?
         .parse()
         .map_err(|_| Error::WrongForm {
@@ -68,7 +80,7 @@ fn header(object: &Object) -> Result<(Revision, EntityType, OpKind), Error> {
             expected: "a type name",
         })?;
     let op = header_string(object, "op")?;
-    let revision = Revision::from_number(version.get()).ok_or(NewerData)?;
+    let revision = Revision::from_number(version).ok_or(NewerData)?;
     let entity_type = EntityType::from_name(name.as_str()).ok_or(NewerData)?;
     let kind = OpKind::from_name(op).ok_or(NewerData)?;
     Ok((revision, entity_type, kind))
@@ -88,7 +100,7 @@ fn operation(
     revision: Revision,
     entity_type: EntityType,
     kind: OpKind,
-    envelope: Envelope<'_>,
+    envelope: Envelope<Value>,
 ) -> Result<Operation, Error> {
     let entity = optional(envelope.entity, "entity", AN_ID)?;
     let subject = entity.map_or(Subject::Create, Subject::Change);

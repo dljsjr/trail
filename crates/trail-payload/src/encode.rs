@@ -144,5 +144,5 @@ fn object<'a>(members: impl IntoIterator<Item = (&'a str, Value)>) -> Object {
 }
 
 fn encode_object(value: Object) -> Result<CanonicalObject, trail_op::Error> {
-    CanonicalObject::try_from(&value)
+    CanonicalObject::try_from(value)
 }

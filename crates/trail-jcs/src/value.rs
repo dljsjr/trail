@@ -4,7 +4,7 @@ use serde::de::{Deserialize, Deserializer, Error as _};
 
 use crate::{Error, SpecInt};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     Null,
     Bool(bool),
@@ -28,6 +28,8 @@ const MAX_SAFE_INTEGER: u64 = SpecInt::MAX;
 /// A finite IEEE 754 double, the only kind of number that I-JSON and JCS allow.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Number(f64);
+
+impl Eq for Number {}
 
 impl Number {
     pub fn new(value: f64) -> Option<Self> {
@@ -64,7 +66,7 @@ impl From<SpecInt> for Number {
 
 /// An object whose members are unique and kept in canonical order: sorted by
 /// name as UTF-16 code units (RFC 8785, 3.2.3).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Object(Vec<(String, Value)>);
 
 impl<'de> Deserialize<'de> for Object {
@@ -100,6 +102,15 @@ impl Object {
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
         self.0.iter().map(|(name, value)| (name.as_str(), value))
+    }
+}
+
+impl IntoIterator for Object {
+    type Item = (String, Value);
+    type IntoIter = std::vec::IntoIter<Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
     }
 }
 

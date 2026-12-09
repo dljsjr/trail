@@ -1,7 +1,7 @@
 use trail_id::OpId;
-use trail_jcs::{Object, Value, canonicalize, parse_canonical};
+use trail_jcs::{Object, Value, canonicalize};
 
-use crate::{CanonicalObject, Error, Operation, Record};
+use crate::{Error, Operation, Record};
 
 impl Operation {
     /// Writes the operation as a canonical record.
@@ -11,7 +11,7 @@ impl Operation {
             ("v", Value::Number(source.revision().number().into())),
             ("type", text(self.entity_type().as_str())),
             ("op", text(self.kind().as_str())),
-            ("payload", object(&self.payload)?),
+            ("payload", Value::Object(self.payload.object().clone())),
             ("lamport", Value::Number(self.lamport().into())),
             ("ts", Value::Number(self.ts.millis().into())),
             ("source", text(source.as_str())),
@@ -53,8 +53,4 @@ impl Operation {
 
 fn text(text: &str) -> Value {
     Value::String(text.to_owned())
-}
-
-fn object(object: &CanonicalObject) -> Result<Value, Error> {
-    Ok(parse_canonical(object.as_bytes())?)
 }
