@@ -1,6 +1,6 @@
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
-use trail_log::ObservedConflict;
+use trail_log::OpenConflict;
 use trail_one_line::OneLine;
 use trail_op::Timestamp;
 use trail_schema::{ProjectStatus, Schema, fields};
@@ -19,7 +19,7 @@ pub struct Project {
     pub when_to_read: Option<OneLine>,
     pub status: Option<ProjectStatus>,
     pub body: String,
-    pub conflicts: Vec<ObservedConflict>,
+    pub conflicts: Vec<OpenConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

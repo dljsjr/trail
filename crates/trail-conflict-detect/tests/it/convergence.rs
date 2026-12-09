@@ -37,7 +37,7 @@ fn check(sim: &Sim) {
 }
 
 fn base_of(open: &ObservedConflict) -> OpId {
-    open.base_rank.1
+    open.display.base_rank.1
 }
 
 /// The sides of the conflicts that are open on `part`, each against its own

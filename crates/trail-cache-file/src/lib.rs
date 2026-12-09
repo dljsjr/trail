@@ -15,7 +15,7 @@ use trail_object_id::ObjectId;
 
 // Rotate this ID when encoding, schema, validation, or projection changes how
 // previously written read caches can be used.
-const COMPATIBILITY_ID: &[u8] = b"4828cf04-0db3-4419-b1c7-581e98d16ee2\n";
+const COMPATIBILITY_ID: &[u8] = b"b1b749b9-9dd9-4143-a8ca-1b57a408f216\n";
 
 #[derive(Debug, thiserror::Error)]
 #[error("Couldn't save Trail's local read cache: {path}")]

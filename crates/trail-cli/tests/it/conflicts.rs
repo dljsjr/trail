@@ -780,6 +780,28 @@ fn task_show_json_lists_the_open_conflict_and_its_values() {
 }
 
 #[test]
+fn task_show_keeps_conflict_values_in_the_cache_without_merge_parents() {
+    let trail = repo();
+    let (task, _) = priority_conflict(&trail);
+    let cold = trail.json(&["task", "show", &task.key]);
+    let bytes = fs::read(
+        trail
+            .dir
+            .join(".git/trail/cache/records")
+            .join(task.id.to_string()),
+    )
+    .unwrap();
+
+    assert_eq!(cold["conflicts"].as_array().unwrap().len(), 1);
+    assert!(
+        !bytes
+            .windows(b"\"parents\"".len())
+            .any(|window| window == b"\"parents\"")
+    );
+    assert_eq!(trail.json(&["task", "show", &task.key]), cold);
+}
+
+#[test]
 fn a_resolve_removes_the_conflict_from_both_show_formats() {
     let trail = repo();
     let (task, id) = priority_conflict(&trail);

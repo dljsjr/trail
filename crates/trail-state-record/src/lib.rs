@@ -10,7 +10,7 @@ use serde_json::value::RawValue;
 use trail_cache_file::{Text, Warning};
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Value, canonical_text};
-use trail_log::{ConflictValues, ObservedConflict, Values};
+use trail_log::{ConflictValues, OpenConflict, Values};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Timestamp};
 use trail_payload::{FieldName, Placement, Relation, RelationType};
@@ -158,7 +158,7 @@ impl Image {
             open_conflicts: self
                 .conflicts
                 .into_iter()
-                .map(Conflict::into_observed)
+                .map(Conflict::into_open)
                 .collect(),
             created_at: self.created_at.map(Timestamp::try_from).transpose().ok()?,
             updated_at: self.updated_at.map(Timestamp::try_from).transpose().ok()?,
@@ -170,7 +170,6 @@ impl Image {
 #[serde(deny_unknown_fields)]
 struct Conflict {
     id: Text<OpId>,
-    parents: Vec<Text<OpId>>,
     base_rank: (u64, Text<OpId>),
     values: Part,
 }
@@ -198,35 +197,17 @@ struct Side<T> {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "trail_jcs::present"
     )]
-    key: Option<OrderKey>,
+    key: Option<String>,
     value: T,
 }
 
-struct OrderKey(Vec<u8>);
-
-impl Serialize for OrderKey {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let text = std::str::from_utf8(&self.0).map_err(ser::Error::custom)?;
-        serializer.serialize_str(text)
-    }
-}
-
-impl<'de> Deserialize<'de> for OrderKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer).map(|text| Self(text.into_bytes()))
-    }
-}
-
 impl<T> Side<T> {
-    fn new((key, value): (Option<Vec<u8>>, T)) -> Self {
-        Self {
-            key: key.map(OrderKey),
-            value,
-        }
+    fn new((key, value): (Option<String>, T)) -> Self {
+        Self { key, value }
     }
 
-    fn into_pair(self) -> (Option<Vec<u8>>, T) {
-        (self.key.map(|key| key.0), self.value)
+    fn into_pair(self) -> (Option<String>, T) {
+        (self.key, self.value)
     }
 }
 
@@ -249,8 +230,8 @@ impl From<Option<Value>> for FieldValue {
     }
 }
 
-impl From<ObservedConflict> for Conflict {
-    fn from(conflict: ObservedConflict) -> Self {
+impl From<OpenConflict> for Conflict {
+    fn from(conflict: OpenConflict) -> Self {
         let values = match conflict.values {
             ConflictValues::Field { name, values } => Part::Field {
                 name: Text(name),
@@ -268,7 +249,6 @@ impl From<ObservedConflict> for Conflict {
         };
         Self {
             id: Text(conflict.id),
-            parents: conflict.parents.into_iter().map(Text).collect(),
             base_rank: (conflict.base_rank.0, Text(conflict.base_rank.1)),
             values,
         }
@@ -276,7 +256,7 @@ impl From<ObservedConflict> for Conflict {
 }
 
 impl Conflict {
-    fn into_observed(self) -> ObservedConflict {
+    fn into_open(self) -> OpenConflict {
         let values = match self.values {
             Part::Field {
                 name: Text(name),
@@ -298,9 +278,8 @@ impl Conflict {
                 sides: sides.into_iter().map(Side::into_pair).collect(),
             }),
         };
-        ObservedConflict {
+        OpenConflict {
             id: self.id.0,
-            parents: self.parents.into_iter().map(|id| id.0).collect(),
             base_rank: (self.base_rank.0, self.base_rank.1.0),
             values,
         }

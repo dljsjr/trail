@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
-use trail_log::{Log, ObservedConflict};
+use trail_log::{Log, OpenConflict};
 use trail_one_line::Title;
 use trail_op::Timestamp;
 use trail_payload::{Relation, RelationType};
@@ -26,7 +26,7 @@ pub struct Task {
     pub legacy_keys: Option<Vec<String>>,
     pub body: String,
     pub relations: BTreeMap<RelationType, BTreeSet<EntityId>>,
-    pub conflicts: Vec<ObservedConflict>,
+    pub conflicts: Vec<OpenConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

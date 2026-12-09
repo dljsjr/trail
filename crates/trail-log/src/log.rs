@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use trail_id::{EntityId, OpId};
+use trail_id::EntityId;
 use trail_op::{EntityType, OpKind, OrderedRecords, Record};
 use trail_payload::{Payload, decode};
 
@@ -81,7 +81,7 @@ impl Log {
         &self.entries
     }
 
-    pub fn conflicts(&self) -> &[ObservedConflict] {
+    pub fn open_conflicts(&self) -> &[ObservedConflict] {
         &self.conflicts
     }
 }
@@ -110,12 +110,23 @@ fn entry(record: Record) -> Result<Entry, Error> {
 }
 
 fn check_references(entries: &[Entry]) -> Result<Vec<ObservedConflict>, Error> {
-    let by_id: BTreeMap<OpId, &Entry> = entries
-        .iter()
-        .map(|entry| (entry.record().id(), entry))
-        .collect();
+    let mut by_id = None;
+    let mut resolved_ids = BTreeSet::new();
     let mut conflicts = Vec::new();
     for entry in entries {
+        let observes = match entry.payload() {
+            Payload::Conflict(conflict) => Some(conflict),
+            _ => None,
+        };
+        if entry.record().resolves().is_empty() && observes.is_none() {
+            continue;
+        }
+        let by_id = by_id.get_or_insert_with(|| {
+            entries
+                .iter()
+                .map(|entry| (entry.record().id(), entry))
+                .collect::<BTreeMap<_, _>>()
+        });
         let operation = entry.record().id();
         for &resolved in entry.record().resolves() {
             if !by_id
@@ -127,10 +138,12 @@ fn check_references(entries: &[Entry]) -> Result<Vec<ObservedConflict>, Error> {
                     resolved,
                 });
             }
+            resolved_ids.insert(resolved);
         }
-        if let Payload::Conflict(conflict) = entry.payload() {
-            conflicts.push(ObservedConflict::read(conflict, operation, &by_id)?);
+        if let Some(conflict) = observes {
+            conflicts.push(ObservedConflict::read(conflict, operation, by_id)?);
         }
     }
+    conflicts.retain(|conflict| !resolved_ids.contains(&conflict.display.id));
     Ok(conflicts)
 }

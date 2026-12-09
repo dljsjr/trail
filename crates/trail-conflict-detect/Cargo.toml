@@ -19,7 +19,6 @@ trail-id = { path = "../trail-id" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
-trail-projection = { path = "../trail-projection" }
 trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
@@ -27,3 +26,4 @@ hegeltest.workspace = true
 trail-base32 = { path = "../trail-base32" }
 trail-jcs = { path = "../trail-jcs" }
 trail-nonce = { path = "../trail-nonce" }
+trail-projection = { path = "../trail-projection" }

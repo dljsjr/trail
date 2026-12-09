@@ -426,10 +426,11 @@ impl Sim {
 
     /// The open concurrent conflicts of the converged log on `part`.
     pub fn open_on(&self, part: &Part) -> Vec<ObservedConflict> {
-        self.converged()
-            .open_conflicts
-            .into_iter()
-            .filter(|open| open.targets(part))
+        self.log(&self.commits[self.tips[0]].ops)
+            .open_conflicts()
+            .iter()
+            .filter(|open| open.display.targets(part))
+            .cloned()
             .collect()
     }
 }

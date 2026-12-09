@@ -1,15 +1,21 @@
 use std::collections::BTreeMap;
 
 use trail_id::OpId;
-use trail_jcs::{Value, canonicalize};
+use trail_jcs::{Value, canonical_text};
 use trail_payload::{Conflict, ConflictPart, FieldName, Payload};
 
 use crate::{Entry, Error};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObservedConflict {
-    pub id: OpId,
+    pub display: OpenConflict,
     pub parents: Vec<OpId>,
+}
+
+/// The facts needed to show and group a conflict, without the merge witnesses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenConflict {
+    pub id: OpId,
     pub base_rank: (u64, OpId),
     pub values: ConflictValues,
 }
@@ -26,7 +32,7 @@ pub enum ConflictValues {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Values<T> {
     pub base: T,
-    pub sides: BTreeMap<Option<Vec<u8>>, T>,
+    pub sides: BTreeMap<Option<String>, T>,
 }
 
 impl ObservedConflict {
@@ -70,13 +76,17 @@ impl ObservedConflict {
             )?),
         };
         Ok(Self {
-            id,
+            display: OpenConflict {
+                id,
+                base_rank: (base.record().lamport(), conflict.base),
+                values,
+            },
             parents: conflict.parents.clone(),
-            base_rank: (base.record().lamport(), conflict.base),
-            values,
         })
     }
+}
 
+impl OpenConflict {
     pub fn targets(&self, part: &trail_payload::Part) -> bool {
         use trail_payload::Part;
         match (&self.values, part) {
@@ -103,7 +113,7 @@ fn values<T>(
     let bytes = |value: &T| {
         json(value)
             .as_ref()
-            .map(canonicalize)
+            .map(canonical_text)
             .transpose()
             .map_err(|source| Error::ConflictValue { conflict, source })
     };

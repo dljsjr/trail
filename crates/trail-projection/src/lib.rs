@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_id::{EntityId, OpId};
+use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_log::{Log, ObservedConflict};
+use trail_log::{Log, OpenConflict};
 use trail_op::{EntityType, Timestamp};
 use trail_payload::{AssignmentRef, FieldName, Part, PartValueRef, Payload, Placement, Relation};
 
@@ -17,7 +17,7 @@ pub struct Projection {
     pub body: String,
     pub relations: BTreeSet<Relation>,
     pub placement: Option<Placement>,
-    pub open_conflicts: Vec<ObservedConflict>,
+    pub open_conflicts: Vec<OpenConflict>,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
 }
@@ -31,13 +31,15 @@ pub fn project(log: &Log) -> Projection {
         body: String::new(),
         relations: BTreeSet::new(),
         placement: None,
-        open_conflicts: Vec::new(),
+        open_conflicts: log
+            .open_conflicts()
+            .iter()
+            .map(|conflict| conflict.display.clone())
+            .collect(),
         created_at: None,
         updated_at: None,
     };
-    let mut resolved = BTreeSet::<OpId>::new();
     for entry in log.entries() {
-        resolved.extend(entry.record().resolves().iter().copied());
         let operation = entry.record().operation();
         projection.updated_at = projection.updated_at.max(Some(operation.ts));
         match entry.payload() {
@@ -54,12 +56,6 @@ pub fn project(log: &Log) -> Projection {
             }
         }
     }
-    projection.open_conflicts = log
-        .conflicts()
-        .iter()
-        .filter(|conflict| !resolved.contains(&conflict.id))
-        .cloned()
-        .collect();
     projection
 }
 

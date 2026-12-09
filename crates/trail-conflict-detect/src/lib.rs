@@ -13,7 +13,6 @@ use trail_payload::{
     Assignment, AssignmentRef, Conflict, ConflictPart, Part, PartValueRef, Payload, Resolve,
     Target, encode_assignment, encode_concurrent_conflict, encode_resolve,
 };
-use trail_projection::{Projection, project};
 use trail_recovery::{Recover, Recovery};
 
 mod causality;
@@ -69,10 +68,9 @@ pub fn detect(
         return Ok(Vec::new());
     }
 
-    let projection = project(merged);
     let mut appended = Vec::new();
     for part in shared {
-        appended.extend(observe(merged, &projection, part, causality)?);
+        appended.extend(observe(merged, part, causality)?);
     }
     Ok(appended)
 }
@@ -107,12 +105,7 @@ struct Setting<'a> {
 /// The operations that a merge appends for a part that both sides touched: a
 /// conflict if its heads disagree, and where needed a write of its merged value
 /// or a resolve that closes outdated conflicts.
-fn observe(
-    merged: &Log,
-    projection: &Projection,
-    part: &Part,
-    causality: &impl Causality,
-) -> Result<Vec<Record>, Error> {
+fn observe(merged: &Log, part: &Part, causality: &impl Causality) -> Result<Vec<Record>, Error> {
     // What merges wrote isn't judged: only what someone wrote can disagree.
     let on: Vec<Setting> = merged
         .entries()
@@ -129,13 +122,20 @@ fn observe(
         entity: merged.entity(),
         part: part.clone(),
     };
+    let current = || {
+        merged
+            .entries()
+            .iter()
+            .rev()
+            .find_map(|entry| entry.payload().value_for(part))
+    };
     let (conflict, value) = match judge(&target, &on, &heads, causality)? {
         Judgement::Conflicted { base } => {
             (concurrent_conflict(merged, &target, &parents, base)?, None)
         }
         // A value that a merge gave can be last in log order, so the part may
         // show another value than the one it merges to.
-        Judgement::Clean(to) if projection.value_for(part) != to.value => {
+        Judgement::Clean(to) if current().as_ref() != Some(&to.value) => {
             // Only the create sets a part without an assignment. The part can
             // differ from it with no other write only if a merge invented a value.
             let assignment =
@@ -150,7 +150,7 @@ fn observe(
         }
         Judgement::Clean(_) => (None, None),
     };
-    let stale = stale(merged, projection, &target, &heads, causality)?;
+    let stale = stale(merged, &target, &heads, causality)?;
     let update = merge_update(merged, target, &parents, value, &stale)?;
     Ok(conflict.into_iter().chain(update).collect())
 }
@@ -268,15 +268,14 @@ fn sides<'a, 'log>(heads: &[&'a Setting<'log>], base: &Setting) -> Vec<&'a Setti
 /// The open concurrent conflicts on `target` that are stale.
 fn stale<'log>(
     merged: &'log Log,
-    projection: &Projection,
     target: &Target,
     heads: &[&Setting],
     causality: &impl Causality,
 ) -> Result<Vec<&'log Entry>, Error> {
     let mut stale = Vec::new();
-    for open in &projection.open_conflicts {
-        if open.targets(&target.part) && is_stale(merged, open, heads, causality)? {
-            stale.push(named(merged, open.id)?);
+    for open in merged.open_conflicts() {
+        if open.display.targets(&target.part) && is_stale(merged, open, heads, causality)? {
+            stale.push(named(merged, open.display.id)?);
         }
     }
     Ok(stale)
@@ -290,7 +289,7 @@ fn is_stale(
     heads: &[&Setting],
     causality: &impl Causality,
 ) -> Result<bool, Error> {
-    let base = named(merged, open.base_rank.1)?.record();
+    let base = named(merged, open.display.base_rank.1)?.record();
     for head in heads {
         let head = head.entry.record();
         if !causality.precedes(base, head)? {

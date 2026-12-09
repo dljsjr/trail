@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use trail_conflict_view::ConflictView as Stored;
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_log::ObservedConflict;
+use trail_log::OpenConflict;
 use trail_op::EntityType;
 use trail_payload::{ConflictPart, FieldName};
 use trail_schema::fields;
@@ -32,7 +32,7 @@ impl ConflictView {
 
 pub(crate) fn labeled(
     entity: EntityId,
-    open: &[ObservedConflict],
+    open: &[OpenConflict],
     entity_type: EntityType,
     identities: &BTreeMap<EntityId, String>,
 ) -> Result<Vec<ConflictView>, Error> {

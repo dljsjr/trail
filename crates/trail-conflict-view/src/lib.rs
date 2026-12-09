@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use trail_id::OpId;
 use trail_jcs::Value;
-use trail_log::{ConflictValues, ObservedConflict, Values};
+use trail_log::{ConflictValues, OpenConflict, Values};
 use trail_payload::FieldName;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,7 +36,7 @@ impl<T> ConflictSides<T> {
     }
 }
 
-pub fn conflicts(open: &[ObservedConflict]) -> Vec<ConflictView> {
+pub fn conflicts(open: &[OpenConflict]) -> Vec<ConflictView> {
     let mut fields = BTreeMap::new();
     let mut body: Option<Group<String>> = None;
     for conflict in open {
@@ -70,7 +70,7 @@ struct Group<T> {
 }
 
 impl<T: Clone> Group<T> {
-    fn new(conflict: &ObservedConflict, values: &Values<T>) -> Self {
+    fn new(conflict: &OpenConflict, values: &Values<T>) -> Self {
         Self {
             ids: BTreeSet::from([conflict.id]),
             base_rank: conflict.base_rank,
@@ -78,7 +78,7 @@ impl<T: Clone> Group<T> {
         }
     }
 
-    fn add(&mut self, conflict: &ObservedConflict, values: &Values<T>) {
+    fn add(&mut self, conflict: &OpenConflict, values: &Values<T>) {
         self.ids.insert(conflict.id);
         if conflict.base_rank > self.base_rank {
             self.base_rank = conflict.base_rank;

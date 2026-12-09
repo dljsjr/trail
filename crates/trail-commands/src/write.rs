@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt::Display};
 
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
-use trail_log::{Log, ObservedConflict};
+use trail_log::{Log, OpenConflict};
 use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, LogError, Schema, UNASSIGNED};
@@ -14,7 +14,7 @@ use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, 
 /// What a change to a task or a project builds on.
 pub(crate) struct Previous<'a> {
     pub log: &'a Log,
-    pub conflicts: &'a [ObservedConflict],
+    pub conflicts: &'a [OpenConflict],
 }
 
 impl<'a> From<&'a Read<Task>> for Previous<'a> {
