@@ -274,7 +274,7 @@ fn put_file(directory: &Path, name: &str, action: Put, after: &[u8]) -> Result<(
     let path = directory.join(name);
     match action {
         Put::Keep => {}
-        Put::Create => trail_atomic_write::create(&path, after)?,
+        Put::Create => trail_atomic_write::create(directory, name, after)?,
         Put::Replace => {
             let save_error = |source| Error::SavePrevious {
                 path: path.clone(),
@@ -285,8 +285,9 @@ fn put_file(directory: &Path, name: &str, action: Put, after: &[u8]) -> Result<(
                 .permissions(fs::Permissions::from_mode(0o700))
                 .tempdir_in(directory)
                 .map_err(save_error)?;
-            let staged = previous.path().join(format!("{name}.previous"));
-            trail_atomic_write::create(&staged, after)?;
+            let saved_name = format!("{name}.previous");
+            let staged = previous.path().join(&saved_name);
+            trail_atomic_write::create(previous.path(), &saved_name, after)?;
             // An editor can save after the preflight. Keep the entry actually displaced by the swap.
             renameat_with(CWD, &staged, CWD, &path, RenameFlags::EXCHANGE)
                 .map_err(|error| save_error(error.into()))?;

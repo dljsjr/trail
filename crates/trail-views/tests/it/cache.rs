@@ -273,11 +273,13 @@ fn a_record_with_a_refused_projection_is_rebuilt_from_its_log() {
         .log_id(EntityType::Task, id)
         .unwrap();
     let dir = repo.path().join("trail/cache");
-    let path = dir.join("records").join(id.to_string());
+    let records = dir.join("records");
+    let name = id.to_string();
     let magic = b"trail-state-record 1\n";
-    let mut invalid: serde_json::Value = trail_cache_file::read(&path, magic, log).unwrap();
+    let mut invalid: serde_json::Value =
+        trail_cache_file::read(&records.join(&name), magic, log).unwrap();
     invalid.as_object_mut().unwrap().remove("title");
-    trail_cache_file::write(&path, magic, log, &invalid).unwrap();
+    trail_cache_file::write(&records, &name, magic, log, &invalid).unwrap();
     assert!(trail_state_record::read(&dir, id, log, &schema).is_none());
 
     assert_eq!(show(&store, &schema, &reference, |_| {}).unwrap(), expected);

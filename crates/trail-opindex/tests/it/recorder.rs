@@ -8,7 +8,7 @@ use crate::causality::order;
 use crate::support::{History, body, create, merge_made, open};
 
 fn recorder(history: &History) -> Recorder {
-    Recorder::new(history.index_path(), |error: &SaveError| panic!("{error}"))
+    Recorder::new(history.index_dir(), |error: &SaveError| panic!("{error}"))
 }
 
 fn records(index: &str) -> Vec<&str> {
@@ -86,7 +86,7 @@ fn a_file_that_cannot_be_written_is_reported_once_and_the_writes_go_on() {
     let history = History::new();
     fs::create_dir(history.index_path()).unwrap();
     let reports = Rc::new(RefCell::new(Vec::new()));
-    let mut recorder = Recorder::new(history.index_path(), {
+    let mut recorder = Recorder::new(history.index_dir(), {
         let reports = reports.clone();
         move |error: &SaveError| reports.borrow_mut().push(error.to_string())
     });

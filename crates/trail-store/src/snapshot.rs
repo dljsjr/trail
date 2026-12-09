@@ -41,8 +41,13 @@ pub struct LogLocation<'a> {
 
 pub struct LogChange<'a> {
     pub ty: EntityType,
-    pub entity: EntityId,
     pub location: LogLocation<'a>,
+}
+
+impl LogChange<'_> {
+    pub fn entity(&self) -> EntityId {
+        self.location.entity
+    }
 }
 
 impl LogLocation<'_> {
@@ -195,7 +200,6 @@ impl<'a> Head<'a> {
             logs.into_iter()
                 .map(|log| LogChange {
                     ty: log.ty,
-                    entity: log.entity,
                     location: LogLocation {
                         backend: self.backend,
                         entity: log.entity,

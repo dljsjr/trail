@@ -42,7 +42,7 @@ impl<C: IdentityConfig> Session<C> {
         &mut self,
         sources: impl Clone + Iterator<Item = &'source SyncSource>,
         destination: Option<&SyncSource>,
-        index_path: PathBuf,
+        index_dir: PathBuf,
         joined: bool,
     ) -> Result<Integrated, Error> {
         let diagnostics = &self.diagnostics;
@@ -71,7 +71,7 @@ impl<C: IdentityConfig> Session<C> {
             &lock,
             sources,
             schema,
-            index_path,
+            index_dir,
             {
                 let diagnostics = Rc::clone(diagnostics);
                 move |error| diagnostics.warn(error)

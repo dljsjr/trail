@@ -1,13 +1,18 @@
 //! The index file: records in blocks, each closed by a hash of its lines, so
 //! that a torn append is damage and never half of what it held.
 
-use std::{fs, io, io::Write as _, path::PathBuf};
+use std::{
+    fs, io,
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 use trail_id::OpId;
 use trail_object_id::ObjectId;
 
 // A version 1 index may describe the local replacement view of these IDs.
 const HEADER: &str = "trail-opindex 2\n";
+const NAME: &str = "opindex";
 
 pub(crate) enum Entry {
     Commit {
@@ -30,7 +35,7 @@ pub struct SaveError {
 }
 
 pub(crate) struct File {
-    path: PathBuf,
+    directory: PathBuf,
     report: Box<dyn Fn(&SaveError)>,
     /// Set once the file couldn't be saved: the index goes on without it, and
     /// says so once.
@@ -38,9 +43,9 @@ pub(crate) struct File {
 }
 
 impl File {
-    pub fn new(path: PathBuf, report: impl Fn(&SaveError) + 'static) -> Self {
+    pub fn new(directory: PathBuf, report: impl Fn(&SaveError) + 'static) -> Self {
         Self {
-            path,
+            directory,
             report: Box::new(report),
             failed: false,
         }
@@ -49,7 +54,7 @@ impl File {
     /// The records that the file holds, none if there is no file, or `None` if
     /// the file can't be read as an index of this format.
     pub fn read(&self) -> Option<Vec<Entry>> {
-        match fs::read_to_string(&self.path) {
+        match fs::read_to_string(self.directory.join(NAME)) {
             Ok(text) => parse(&text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Vec::new()),
             Err(_) => None,
@@ -58,14 +63,12 @@ impl File {
 
     /// Adds a block of `entries`, without reading what the file holds.
     pub fn append(&mut self, entries: &[Entry]) {
-        self.save(|path| {
-            if let Some(directory) = path.parent() {
-                fs::create_dir_all(directory)?;
-            }
+        self.save(|directory| {
+            fs::create_dir_all(directory)?;
             let mut file = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(path)?;
+                .open(directory.join(NAME))?;
             let mut bytes = String::new();
             if file.metadata()?.len() == 0 {
                 bytes.push_str(HEADER);
@@ -77,23 +80,27 @@ impl File {
 
     /// Replaces the file with one block of `entries`.
     pub fn replace(&mut self, entries: &[Entry]) {
-        self.save(|path| {
+        self.save(|directory| {
             let bytes = format!("{HEADER}{}", block(entries));
-            Ok(trail_atomic_write::write(path, bytes.as_bytes())?)
+            Ok(trail_atomic_write::write(
+                directory,
+                NAME,
+                bytes.as_bytes(),
+            )?)
         });
     }
 
     fn save(
         &mut self,
-        write: impl FnOnce(&PathBuf) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+        write: impl FnOnce(&Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
     ) {
         if self.failed {
             return;
         }
-        if let Err(source) = write(&self.path) {
+        if let Err(source) = write(&self.directory) {
             self.failed = true;
             (self.report)(&SaveError {
-                path: self.path.clone(),
+                path: self.directory.join(NAME),
                 source,
             });
         }

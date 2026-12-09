@@ -19,9 +19,9 @@ pub struct Recorder {
 
 impl Recorder {
     /// `report` hears of the file if it can't be saved.
-    pub fn new(path: PathBuf, report: impl Fn(&SaveError) + 'static) -> Self {
+    pub fn new(directory: PathBuf, report: impl Fn(&SaveError) + 'static) -> Self {
         Self {
-            file: File::new(path, report),
+            file: File::new(directory, report),
         }
     }
 }

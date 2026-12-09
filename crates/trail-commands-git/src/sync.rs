@@ -13,7 +13,7 @@ use trail_repository::Checked;
 use trail_schema::Schema;
 use trail_transport::PushStatus;
 
-use crate::{Error, Git, GitClone, index_path, read_settings, recorder};
+use crate::{Error, Git, GitClone, index_dir, read_settings, recorder};
 
 /// Brings in the changes of `from`, or of every remote in `trail.fetch`
 /// without one, and with `publish` shares the result with `trail.push`.
@@ -63,10 +63,16 @@ pub fn sync(
         let diagnostics = Rc::clone(&diagnostics);
         move |error: &trail_opindex::SaveError| diagnostics.warn(error)
     };
-    let index = index_path(&checked);
-    let (store, joined) =
-        trail_integration::open_or_join(backend, joining, &schema, index.clone(), report, progress)
-            .map_err(trail_commands::Error::from)?;
+    let directory = index_dir(&checked);
+    let (store, joined) = trail_integration::open_or_join(
+        backend,
+        joining,
+        &schema,
+        directory.clone(),
+        report,
+        progress,
+    )
+    .map_err(trail_commands::Error::from)?;
     let observer = recorder(&checked, &diagnostics);
     let clone = GitClone {
         checked,
@@ -77,7 +83,7 @@ pub fn sync(
     let integrated = session.integrate(
         selected.iter(),
         selected.destination.as_ref(),
-        index,
+        directory,
         joined,
     )?;
     let mut pushed = 0;

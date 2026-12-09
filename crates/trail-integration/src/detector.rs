@@ -30,16 +30,16 @@ impl Recover for DetectorError {
 /// The merge observer, which loads the operation index when it first needs it.
 pub(crate) struct Detector<'a, F> {
     schema: &'a Schema,
-    index_path: PathBuf,
+    index_dir: PathBuf,
     report: F,
     index: Option<OpIndex>,
 }
 
 impl<'a, F: Fn(&SaveError) + Clone + 'static> Detector<'a, F> {
-    pub fn new(schema: &'a Schema, index_path: PathBuf, report: F) -> Self {
+    pub fn new(schema: &'a Schema, index_dir: PathBuf, report: F) -> Self {
         Self {
             schema,
-            index_path,
+            index_dir,
             report,
             index: None,
         }
@@ -49,7 +49,7 @@ impl<'a, F: Fn(&SaveError) + Clone + 'static> Detector<'a, F> {
         Ok(match &mut self.index {
             Some(index) => index,
             empty => empty.insert(OpIndex::load(
-                self.index_path.clone(),
+                self.index_dir.clone(),
                 self.report.clone(),
                 store,
             )?),

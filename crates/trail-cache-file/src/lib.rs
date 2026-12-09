@@ -54,13 +54,14 @@ fn read_entry<T: DeserializeOwned>(
 }
 
 pub fn write<T: Serialize>(
-    path: &Path,
+    directory: &Path,
+    name: &str,
     magic: &[u8],
     key: ObjectId,
     data: &T,
 ) -> Result<(), Warning> {
     let warning = |source| Warning {
-        path: path.to_owned(),
+        path: directory.join(name),
         source,
     };
     let key = key.into_bytes();
@@ -75,7 +76,8 @@ pub fn write<T: Serialize>(
     serde_json::to_writer(&mut bytes, data).map_err(|source| warning(Box::new(source)))?;
     let (header, payload) = bytes.split_at_mut(payload_at);
     header[hash_at..].copy_from_slice(blake3::hash(payload).as_bytes());
-    trail_atomic_write::write(path, &bytes).map_err(|source| warning(Box::new(source)))?;
+    trail_atomic_write::write(directory, name, &bytes)
+        .map_err(|source| warning(Box::new(source)))?;
     Ok(())
 }
 
@@ -131,7 +133,7 @@ mod tests {
     fn corrupt(mutate: impl FnOnce(&mut Vec<u8>)) {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("cache");
-        write(&file, MAGIC, key(), &DATA).unwrap();
+        write(dir.path(), "cache", MAGIC, key(), &DATA).unwrap();
         assert_eq!(read::<String>(&file, MAGIC, key()).as_deref(), Some(DATA));
         let mut bytes = std::fs::read(&file).unwrap();
         mutate(&mut bytes);
@@ -144,7 +146,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("cache");
 
-        write(&file, MAGIC, key(), &DATA).unwrap();
+        write(dir.path(), "cache", MAGIC, key(), &DATA).unwrap();
 
         let bytes = std::fs::read(&file).unwrap();
         let (hash, payload) = bytes
@@ -207,7 +209,7 @@ mod tests {
     fn another_content_key_is_a_miss_even_with_valid_bytes() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("cache");
-        write(&file, MAGIC, key(), &DATA).unwrap();
+        write(dir.path(), "cache", MAGIC, key(), &DATA).unwrap();
         assert_eq!(read::<String>(&file, MAGIC, [2; 20].into()), None);
     }
 }

@@ -17,6 +17,7 @@ use trail_payload::{FieldName, RelationType};
 use trail_schema::{Schema, fields};
 
 const MAGIC: &[u8] = b"trail-state-record 1\n";
+const RECORDS: &str = "records";
 
 pub fn read(cache_dir: &Path, id: EntityId, log: ObjectId, schema: &Schema) -> Option<Task> {
     let image: Image = trail_cache_file::read(&path(cache_dir, id), MAGIC, log)?;
@@ -27,11 +28,17 @@ pub fn read(cache_dir: &Path, id: EntityId, log: ObjectId, schema: &Schema) -> O
 }
 
 pub fn write(cache_dir: &Path, log: ObjectId, task: &Task) -> Result<(), Warning> {
-    trail_cache_file::write(&path(cache_dir, task.id), MAGIC, log, &Image::from(task))
+    trail_cache_file::write(
+        &cache_dir.join(RECORDS),
+        &task.id.to_string(),
+        MAGIC,
+        log,
+        &Image::from(task),
+    )
 }
 
 fn path(cache_dir: &Path, entity: EntityId) -> PathBuf {
-    cache_dir.join("records").join(entity.to_string())
+    cache_dir.join(RECORDS).join(entity.to_string())
 }
 
 type Relations = BTreeMap<RelationType, BTreeSet<EntityId>>;

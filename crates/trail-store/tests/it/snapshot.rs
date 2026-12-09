@@ -163,15 +163,16 @@ fn the_delta_lists_only_added_and_changed_locations() {
         .into_iter()
         .map(|change| {
             assert_eq!(change.ty, EntityType::Task);
+            let entity = change.entity();
             assert_eq!(
                 change.location.object_id(),
-                head.log_location(change.ty, change.entity)
+                head.log_location(change.ty, entity)
                     .unwrap()
                     .unwrap()
                     .object_id()
             );
             let log = change.location.read().unwrap();
-            assert_eq!(log.entity, change.entity);
+            assert_eq!(log.entity, entity);
             (log.entity, log.records.iter().len())
         })
         .collect();

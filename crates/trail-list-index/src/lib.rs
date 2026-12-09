@@ -59,7 +59,7 @@ impl Index {
     }
 
     pub fn write(&self, cache_dir: &Path, tree: ObjectId) -> Result<(), Warning> {
-        trail_cache_file::write(&cache_dir.join("index"), MAGIC, tree, self)
+        trail_cache_file::write(cache_dir, "index", MAGIC, tree, self)
     }
 }
 

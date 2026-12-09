@@ -200,7 +200,7 @@ fn a_write_recorded_on_top_of_commits_the_file_lacks_is_taken_in_once() {
     let history = History::new();
     let task = history.create().entity();
     history.change(task, &["unrecorded"]);
-    let mut recorder = Recorder::new(history.index_path(), |error: &SaveError| panic!("{error}"));
+    let mut recorder = Recorder::new(history.index_dir(), |error: &SaveError| panic!("{error}"));
     history.write(Some(task), &[body("recorded")], &mut recorder);
 
     history.index();

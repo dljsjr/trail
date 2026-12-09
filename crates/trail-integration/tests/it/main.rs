@@ -140,7 +140,7 @@ impl Histories {
             &lock,
             &[source],
             &Schema::format_1(),
-            self.fixture.root().join("opindex"),
+            self.fixture.root().to_owned(),
             |error| panic!("{error}"),
             &mut (),
             author,
@@ -161,8 +161,7 @@ fn the_join_holds_the_writer_lock_while_saving_the_history_index() {
         &["update-ref", "-d", "refs/trail/data"],
     );
     let state = history.repository.join(".git/trail");
-    let index = state.join("opindex");
-    std::fs::create_dir(&index).unwrap();
+    std::fs::create_dir(state.join("opindex")).unwrap();
     let lock = std::rc::Rc::new(
         std::fs::File::options()
             .read(true)
@@ -180,7 +179,7 @@ fn the_join_holds_the_writer_lock_while_saving_the_history_index() {
         backend(&history.repository),
         &source,
         &Schema::format_1(),
-        index,
+        state,
         {
             let lock = std::rc::Rc::clone(&lock);
             let reported = std::rc::Rc::clone(&reported);

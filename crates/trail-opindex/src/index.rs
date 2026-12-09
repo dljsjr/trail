@@ -60,11 +60,11 @@ impl Pending {
 }
 
 impl OpIndex {
-    /// Reads the index file at `path` and adds what the local refs hold that
+    /// Reads the index file in `directory` and adds what the local refs hold that
     /// it lacks. A file that isn't a consistent history of those refs is
     /// built again from them. `report` hears of a file that can't be saved.
     pub fn load(
-        path: PathBuf,
+        directory: PathBuf,
         report: impl Fn(&SaveError) + 'static,
         store: &Store,
     ) -> Result<Self, Error> {
@@ -72,7 +72,7 @@ impl OpIndex {
             graph: Graph::new(),
             tip: None,
             unsaved: Vec::new(),
-            file: File::new(path, report),
+            file: File::new(directory, report),
         };
         let consistent = match index.file.read() {
             Some(entries) => index.replay(entries) && index.advance(store, store.tip()?)?,

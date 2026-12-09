@@ -59,8 +59,9 @@ fn measure(repository: &Path, tasks: usize, writes: usize, busy: usize) -> Resul
     }
     println!("commits: {}", writes + busy + 1);
 
-    let path = repository.join(".git/trail/opindex");
-    let load = || OpIndex::load(path.clone(), |error| eprintln!("{error}"), &store);
+    let directory = repository.join(".git/trail");
+    let path = directory.join("opindex");
+    let load = || OpIndex::load(directory.clone(), |error| eprintln!("{error}"), &store);
     let (built, time) = timed(load);
     drop(built?);
     println!("build from the refs: {}", milliseconds(time));
@@ -81,7 +82,7 @@ fn measure(repository: &Path, tasks: usize, writes: usize, busy: usize) -> Resul
         milliseconds(time)
     );
 
-    let mut recorder = Recorder::new(path.clone(), |error| eprintln!("{error}"));
+    let mut recorder = Recorder::new(directory, |error| eprintln!("{error}"));
     let appended = busy_records(&store, busy_task)?;
     let last = &appended[appended.len() - 1..];
     let movement = Movement::KnownIntroductions { appended: last };

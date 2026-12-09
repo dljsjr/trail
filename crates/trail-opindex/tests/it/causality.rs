@@ -219,7 +219,7 @@ fn the_index_refuses_a_change_stored_under_another_item() {
         vec![other, stray.clone()],
     );
 
-    let Err(error) = OpIndex::load(history.index_path(), |_| {}, &history.store) else {
+    let Err(error) = OpIndex::load(history.index_dir(), |_| {}, &history.store) else {
         panic!("the index accepted a change under the wrong item");
     };
     assert_eq!(

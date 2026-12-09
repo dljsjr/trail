@@ -7,7 +7,7 @@ fn a_new_file_gets_the_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file");
 
-    write(&path, b"one").unwrap();
+    write(dir.path(), "file", b"one").unwrap();
 
     assert_eq!(fs::read(&path).unwrap(), b"one");
 }
@@ -18,7 +18,7 @@ fn an_existing_file_is_replaced() {
     let path = dir.path().join("file");
     fs::write(&path, b"a much longer old content").unwrap();
 
-    write(&path, b"new").unwrap();
+    write(dir.path(), "file", b"new").unwrap();
 
     assert_eq!(fs::read(&path).unwrap(), b"new");
 }
@@ -26,19 +26,18 @@ fn an_existing_file_is_replaced() {
 #[test]
 fn a_missing_directory_is_created() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a/b/file");
+    let nested = dir.path().join("a/b");
 
-    write(&path, b"x").unwrap();
+    write(&nested, "file", b"x").unwrap();
 
-    assert_eq!(fs::read(&path).unwrap(), b"x");
+    assert_eq!(fs::read(nested.join("file")).unwrap(), b"x");
 }
 
 #[test]
 fn no_other_file_stays_in_the_directory() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("file");
-    write(&path, b"one").unwrap();
-    write(&path, b"two").unwrap();
+    write(dir.path(), "file", b"one").unwrap();
+    write(dir.path(), "file", b"two").unwrap();
 
     let names: Vec<_> = fs::read_dir(dir.path())
         .unwrap()
@@ -54,7 +53,7 @@ fn a_failed_write_names_the_path_and_leaves_no_temporary_file() {
     let path = dir.path().join("target");
     fs::create_dir(&path).unwrap();
 
-    let error = write(&path, b"x").unwrap_err();
+    let error = write(dir.path(), "target", b"x").unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -73,18 +72,18 @@ fn a_write_does_not_use_a_temporary_name_that_another_writer_could_hold() {
     let path = dir.path().join("file");
     fs::create_dir(dir.path().join(".file.tmp")).unwrap();
 
-    write(&path, b"x").unwrap();
+    write(dir.path(), "file", b"x").unwrap();
 
     assert_eq!(fs::read(&path).unwrap(), b"x");
 }
 
 #[test]
-fn a_bare_file_name_is_written_in_the_current_directory() {
+fn the_current_directory_can_be_the_destination() {
     let dir = tempfile::tempdir().unwrap();
     // No other test sees this: nextest runs each test in its own process.
     std::env::set_current_dir(dir.path()).unwrap();
 
-    write("file".as_ref(), b"x").unwrap();
+    write(".".as_ref(), "file", b"x").unwrap();
 
     assert_eq!(fs::read(dir.path().join("file")).unwrap(), b"x");
 }
@@ -97,10 +96,10 @@ fn writers_of_one_path_at_once_all_succeed_and_one_whole_content_stays() {
 
     std::thread::scope(|scope| {
         for content in &contents {
-            let path = &path;
+            let directory = dir.path();
             scope.spawn(move || {
                 for _ in 0..50 {
-                    write(path, content).unwrap();
+                    write(directory, "file", content).unwrap();
                 }
             });
         }
@@ -116,7 +115,7 @@ fn a_written_file_gets_the_permissions_of_any_new_file() {
     let usual = dir.path().join("usual");
     fs::write(&usual, b"x").unwrap();
 
-    write(&path, b"x").unwrap();
+    write(dir.path(), "file", b"x").unwrap();
 
     assert_eq!(
         fs::metadata(&path).unwrap().permissions(),

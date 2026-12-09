@@ -41,12 +41,16 @@ impl History {
         }
     }
 
+    pub fn index_dir(&self) -> PathBuf {
+        self.fixture.root().to_owned()
+    }
+
     pub fn index_path(&self) -> PathBuf {
         self.fixture.root().join("opindex")
     }
 
     pub fn index(&self) -> OpIndex {
-        OpIndex::load(self.index_path(), |error| panic!("{error}"), &self.store).unwrap()
+        OpIndex::load(self.index_dir(), |error| panic!("{error}"), &self.store).unwrap()
     }
 
     pub fn tip(&self) -> Id {

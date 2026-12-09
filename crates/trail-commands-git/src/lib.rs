@@ -108,13 +108,13 @@ pub fn init(
 
 fn recorder(checked: &Checked, diagnostics: &Rc<dyn Diagnostics>) -> Box<Recorder> {
     let diagnostics = Rc::clone(diagnostics);
-    Box::new(Recorder::new(index_path(checked), move |error| {
+    Box::new(Recorder::new(index_dir(checked), move |error| {
         diagnostics.warn(error)
     }))
 }
 
-fn index_path(checked: &Checked) -> PathBuf {
-    checked.common_dir().join("trail/opindex")
+fn index_dir(checked: &Checked) -> PathBuf {
+    checked.common_dir().join("trail")
 }
 
 fn git_components(

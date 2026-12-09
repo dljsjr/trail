@@ -15,15 +15,14 @@ pub struct Error {
     source: std::io::Error,
 }
 
-/// Replaces the file at `path` with `bytes`, creating its directory if it is
-/// missing.
-pub fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    publish(path, bytes, Publication::Replace)
+/// Replaces the named file in `directory`, creating the directory if missing.
+pub fn write(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), Error> {
+    publish(directory, name, bytes, Publication::Replace)
 }
 
-/// Creates a new file without replacing anything already at `path`.
-pub fn create(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    publish(path, bytes, Publication::Create)
+/// Creates the named file without replacing an existing entry.
+pub fn create(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), Error> {
+    publish(directory, name, bytes, Publication::Create)
 }
 
 enum Publication {
@@ -31,19 +30,23 @@ enum Publication {
     Create,
 }
 
-fn publish(path: &Path, bytes: &[u8], publication: Publication) -> Result<(), Error> {
-    write_through_temporary(path, bytes, publication).map_err(|source| Error {
-        path: path.to_owned(),
-        source,
-    })
+fn publish(
+    directory: &Path,
+    name: &str,
+    bytes: &[u8],
+    publication: Publication,
+) -> Result<(), Error> {
+    let path = directory.join(name);
+    write_through_temporary(directory, &path, bytes, publication)
+        .map_err(|source| Error { path, source })
 }
 
 fn write_through_temporary(
+    directory: &Path,
     path: &Path,
     bytes: &[u8],
     publication: Publication,
 ) -> std::io::Result<()> {
-    let directory = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(directory)?;
     // A temporary file is private by default; the written file must get the
     // permissions of any new file, which the umask restricts.
@@ -65,12 +68,15 @@ mod tests {
     #[test]
     fn a_first_write_refuses_a_file_that_appeared_in_the_meantime() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("PROJECT.md");
-        std::fs::write(&path, b"late legacy bytes\n").unwrap();
+        let path = directory.path().join("SKILL.md");
+        std::fs::write(&path, b"A skill installed by another writer\n").unwrap();
 
-        let result = create(&path, b"new task data\n");
+        let result = create(directory.path(), "SKILL.md", b"Trail's skill\n");
 
-        assert_eq!(std::fs::read(&path).unwrap(), b"late legacy bytes\n");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"A skill installed by another writer\n"
+        );
         assert!(result.is_err());
         assert_eq!(directory.path().read_dir().unwrap().count(), 1);
     }

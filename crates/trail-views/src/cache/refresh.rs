@@ -25,14 +25,11 @@ pub(super) fn index(
 ) -> Option<BTreeMap<EntityId, ChangedTask>> {
     let changes = head.changed_since(base)?;
     // A changed log can refer to an addition that has not been replayed yet.
-    let changed: BTreeSet<_> = changes.iter().map(|log| (log.ty, log.entity)).collect();
+    let changed: BTreeSet<_> = changes.iter().map(|log| (log.ty, log.entity())).collect();
     let mut tasks = BTreeMap::new();
-    for LogChange {
-        ty,
-        entity,
-        location,
-    } in changes
-    {
+    for change in changes {
+        let entity = change.entity();
+        let LogChange { ty, location } = change;
         let exists = |ty, id| changed.contains(&(ty, id)) || contains(index, ty, id);
         let stored = location.read().ok()?;
         match ty {

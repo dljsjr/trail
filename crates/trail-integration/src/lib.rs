@@ -36,11 +36,11 @@ pub fn open_or_join<E>(
     backend: Git,
     source: &SyncSource,
     schema: &Schema,
-    index_path: PathBuf,
+    index_dir: PathBuf,
     report: impl Fn(&SaveError) + Clone + 'static,
     waiting: impl Fn(&dyn Display),
 ) -> Result<(Store, bool), Error<E>> {
-    let mut detector = Detector::new(schema, index_path, report);
+    let mut detector = Detector::new(schema, index_dir, report);
     match Store::open_or_join(
         backend,
         &source.remote,
@@ -63,13 +63,13 @@ pub fn integrate<'source, E>(
     lock: &Locked<'_>,
     sources: impl IntoIterator<Item = &'source SyncSource>,
     schema: &Schema,
-    index_path: PathBuf,
+    index_dir: PathBuf,
     report: impl Fn(&SaveError) + Clone + 'static,
     observer: &mut dyn RefObserver,
     mut author: impl FnMut() -> Result<MergeAuthor, E>,
 ) -> Result<usize, Error<E>> {
     let store = lock.store();
-    let mut detector = Detector::new(schema, index_path, report);
+    let mut detector = Detector::new(schema, index_dir, report);
     let mut signature = None;
     let mut changed_refs = 0;
     for source in sources {
