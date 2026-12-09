@@ -73,16 +73,12 @@ fn indexed_records() -> &'static [Record] {
 
 #[hegel::test(test_cases = 12)]
 fn input_order_and_duplicates_do_not_change_blobs_or_index_nodes(tc: TestCase) {
-    let count = usize::from(WIDE_COUNT);
-    let order = tc.draw(
-        gs::vecs(gs::integers::<u32>())
-            .min_size(count)
-            .max_size(count),
-    );
     let records = indexed_records();
-    let mut permuted: Vec<_> = records.iter().cloned().zip(order).collect();
-    permuted.sort_unstable_by_key(|(_, key)| *key);
-    let mut permuted: Vec<_> = permuted.into_iter().map(|(record, _)| record).collect();
+    let order = tc.draw(gs::permutations((0..records.len()).collect::<Vec<_>>()));
+    let mut permuted: Vec<_> = order
+        .into_iter()
+        .map(|index| records[index].clone())
+        .collect();
     permuted.push(records[0].clone());
 
     let first = Log::build(records.to_vec()).unwrap();
