@@ -38,14 +38,16 @@ pub(crate) struct LegacyProjectKey(ProjectKey);
 
 impl LegacyProjectKey {
     pub(crate) fn parse(text: &str) -> Option<Self> {
-        if !project_spelling(text) {
-            return None;
-        }
-        text.parse().ok().map(Self)
+        let key: ProjectKey = text.parse().ok()?;
+        (!key.as_str().bytes().any(|byte| byte.is_ascii_digit())).then_some(Self(key))
     }
 
     pub(crate) fn project_key(&self) -> &ProjectKey {
         &self.0
+    }
+
+    pub(crate) fn into_key(self) -> ProjectKey {
+        self.0
     }
 
     pub(crate) fn task_key(&self, number: &str) -> Result<LegacyKey, DataError> {
@@ -61,8 +63,7 @@ impl LegacyProjectKey {
 pub struct Task {
     pub path: ImportPath,
     pub key: LegacyKey,
-    pub project: ProjectKey,
-    pub parent: Option<LegacyKey>,
+    order: usize,
     pub archived: bool,
     pub title: Title,
     pub status: TaskStatus,
@@ -77,6 +78,13 @@ pub struct Task {
     pub depends_on: Vec<LegacyKey>,
     pub blocked_by: Vec<LegacyKey>,
     pub related: Vec<LegacyKey>,
+}
+
+impl Task {
+    /// The position at which the source tree walk read this task file.
+    pub fn source_order(&self) -> usize {
+        self.order
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -186,9 +194,9 @@ pub(crate) fn parse(
     bytes: &[u8],
     path: ImportPath,
     key: LegacyKey,
-    project: ProjectKey,
-    parent: Option<LegacyKey>,
+    parent: Option<&LegacyKey>,
     archived: bool,
+    order: usize,
 ) -> Result<Task, DataError> {
     let text = std::str::from_utf8(bytes)?.replace("\r\n", "\n");
     let (yaml, markdown) = sections(&text)?;
@@ -206,7 +214,7 @@ pub(crate) fn parse(
     if schema.is_closed(&status) != resolution.is_some() {
         return Err(DataError::Field("resolution"));
     }
-    if schema.is_subtask(&kind) != parent.is_some() || parent.as_ref() == Some(&key) {
+    if schema.is_subtask(&kind) != parent.is_some() || parent == Some(&key) {
         return Err(DataError::Placement);
     }
     let assignee = if assignee.trimmed.eq_ignore_ascii_case("UNASSIGNED") {
@@ -235,8 +243,7 @@ pub(crate) fn parse(
     Ok(Task {
         path,
         key,
-        project,
-        parent,
+        order,
         archived,
         title,
         status,
@@ -385,9 +392,9 @@ mod tests {
             text.as_bytes(),
             "APP/APP-1.md".parse().unwrap(),
             LegacyKey::parse("APP-1").unwrap(),
-            "APP".parse().unwrap(),
             None,
             false,
+            0,
         )
     }
 

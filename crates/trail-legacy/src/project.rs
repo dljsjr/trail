@@ -5,13 +5,20 @@ use trail_op::ImportPath;
 use trail_schema::{ProjectStatus, Schema};
 use trail_task::Body;
 
-use crate::{DataError, task::sections};
+use crate::{DataError, Family, task::sections};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Project {
     pub key: ProjectKey,
     pub path: ImportPath,
     pub metadata: Option<ProjectMetadata>,
+    pub(crate) families: Vec<Family>,
+}
+
+impl Project {
+    pub fn families(&self) -> &[Family] {
+        &self.families
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

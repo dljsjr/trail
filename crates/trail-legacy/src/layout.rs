@@ -6,7 +6,7 @@ use trail_op::ImportPath;
 use trail_schema::Schema;
 
 use crate::{
-    DataError, Error, LegacyKey, Project, SourcePath, Task, project,
+    DataError, Error, LegacyKey, Project, ProjectMetadata, SourcePath, Task, project,
     task::{self, LegacyProjectKey},
 };
 
@@ -17,19 +17,39 @@ pub struct MovedKey {
     pub path: ImportPath,
 }
 
-#[derive(Default)]
+#[derive(Debug, PartialEq, Eq)]
+pub struct Family {
+    task: Task,
+    children: Vec<Task>,
+}
+
+impl Family {
+    pub fn task(&self) -> &Task {
+        &self.task
+    }
+
+    pub fn children(&self) -> &[Task] {
+        &self.children
+    }
+
+    pub fn tasks(&self) -> impl Iterator<Item = &Task> {
+        std::iter::once(&self.task).chain(&self.children)
+    }
+}
+
 pub(crate) struct Catalog {
     pub(crate) projects: Vec<Project>,
-    pub(crate) tasks: Vec<Task>,
     pub(crate) moves: Vec<MovedKey>,
 }
 
 pub(crate) fn scan(git: &Git, tree: ObjectId, root: &SourcePath) -> Result<Catalog, Error> {
     let mut scanner = Scanner {
         git,
-        catalog: Catalog::default(),
+        moves: Vec::new(),
+        order: 0,
         schema: Schema::format_1(),
     };
+    let mut projects = Vec::new();
     for directory in git.tree(tree)? {
         let child = child_name(&directory.name).ok_or_else(|| Error::Layout(root.clone()))?;
         let name = child.as_str();
@@ -42,22 +62,35 @@ pub(crate) fn scan(git: &Git, tree: ObjectId, root: &SourcePath) -> Result<Catal
         }
         let key = LegacyProjectKey::parse(name)
             .ok_or_else(|| Error::Layout(SourcePath::item(path.clone())))?;
-        let mut project = Project {
-            key: key.project_key().clone(),
+        let mut project = PendingProject {
+            key,
             path: path.clone(),
             metadata: None,
+            tasks: Vec::new(),
         };
-        scanner.folder(directory.id, &path, &mut project, &key, None, false)?;
-        scanner.catalog.projects.push(project);
+        scanner.folder(directory.id, &path, &mut project, None, false)?;
+        projects.push(project);
     }
-    check_keys(&scanner.catalog)?;
-    Ok(scanner.catalog)
+    link_catalog(projects, scanner.moves)
 }
 
 struct Scanner<'a> {
     git: &'a Git,
-    catalog: Catalog,
+    moves: Vec<MovedKey>,
+    order: usize,
     schema: Schema,
+}
+
+struct PendingProject {
+    key: LegacyProjectKey,
+    path: ImportPath,
+    metadata: Option<ProjectMetadata>,
+    tasks: Vec<PendingTask>,
+}
+
+struct PendingTask {
+    task: Task,
+    parent: Option<LegacyKey>,
 }
 
 impl Scanner<'_> {
@@ -65,8 +98,7 @@ impl Scanner<'_> {
         &mut self,
         tree: ObjectId,
         directory: &ImportPath,
-        project: &mut Project,
-        key: &LegacyProjectKey,
+        project: &mut PendingProject,
         parent: Option<&LegacyKey>,
         archived: bool,
     ) -> Result<(), Error> {
@@ -77,19 +109,22 @@ impl Scanner<'_> {
             let file = directory.join(&child);
             match (entry.mode, name) {
                 (TREE_MODE, "archive") if parent.is_none() && !archived => {
-                    self.folder(entry.id, &file, project, key, None, true)?;
+                    self.folder(entry.id, &file, project, None, true)?;
                 }
                 (TREE_MODE, _) if parent.is_none() => {
-                    let parent = project_task_key(name, key, &file)?;
-                    self.folder(entry.id, &file, project, key, Some(&parent), archived)?;
+                    let parent = project_task_key(name, &project.key, &file)?;
+                    self.folder(entry.id, &file, project, Some(&parent), archived)?;
                 }
                 (mode, "PROJECT.md") if regular(mode) && !archived && parent.is_none() => {
-                    let metadata =
-                        project::parse(&self.schema, &self.git.blob(entry.id)?, &project.key)
-                            .map_err(|source| Error::Data {
-                                path: file.clone(),
-                                source,
-                            })?;
+                    let metadata = project::parse(
+                        &self.schema,
+                        &self.git.blob(entry.id)?,
+                        project.key.project_key(),
+                    )
+                    .map_err(|source| Error::Data {
+                        path: file.clone(),
+                        source,
+                    })?;
                     project.path = file;
                     project.metadata = Some(metadata);
                 }
@@ -98,31 +133,35 @@ impl Scanner<'_> {
                         && !archived
                         && parent.is_none()
                     {
-                        let old = project_task_key(base, key, &file)?;
+                        let old = project_task_key(base, &project.key, &file)?;
                         let bytes = self.git.blob(entry.id)?;
                         let target = moved_target(&bytes).map_err(|source| Error::Data {
                             path: file.clone(),
                             source,
                         })?;
-                        self.catalog.moves.push(MovedKey {
+                        self.moves.push(MovedKey {
                             old,
                             target,
                             path: file,
                         });
                     } else if let Some(base) = other.strip_suffix(".md") {
-                        let key = project_task_key(base, key, &file)?;
+                        let key = project_task_key(base, &project.key, &file)?;
                         let bytes = self.git.blob(entry.id)?;
                         let task = task::parse(
                             &self.schema,
                             &bytes,
                             file.clone(),
                             key,
-                            project.key.clone(),
-                            parent.cloned(),
+                            parent,
                             archived,
+                            self.order,
                         )
                         .map_err(|source| Error::Data { path: file, source })?;
-                        self.catalog.tasks.push(task);
+                        self.order += 1;
+                        project.tasks.push(PendingTask {
+                            task,
+                            parent: parent.cloned(),
+                        });
                     } else {
                         return Err(Error::Layout(SourcePath::item(file)));
                     }
@@ -143,41 +182,77 @@ fn moved_target(bytes: &[u8]) -> Result<LegacyKey, DataError> {
     LegacyKey::parse(text)
 }
 
-fn check_keys(catalog: &Catalog) -> Result<(), Error> {
-    let mut by_key = BTreeMap::new();
-    for task in &catalog.tasks {
-        if let Some(first) = by_key.insert(&task.key, task) {
-            return Err(Error::Duplicate {
-                first: first.path.clone(),
-                second: task.path.clone(),
-            });
-        }
+fn link_catalog(projects: Vec<PendingProject>, moves: Vec<MovedKey>) -> Result<Catalog, Error> {
+    let mut paths = BTreeMap::new();
+    for row in projects.iter().flat_map(|project| &project.tasks) {
+        remember_path(&mut paths, &row.task.key, &row.task.path)?;
     }
-    for task in &catalog.tasks {
-        if let Some(parent) = &task.parent
-            && !by_key
-                .get(parent)
-                .is_some_and(|owner| owner.parent.is_none() && owner.archived == task.archived)
-        {
-            return Err(Error::Data {
-                path: task.path.clone(),
-                source: DataError::Placement,
-            });
-        }
-    }
-    let mut paths: BTreeMap<_, _> = by_key
+    // Duplicate task keys take precedence over bad parents, and bad parents over moves.
+    let projects = projects
         .into_iter()
-        .map(|(key, task)| (key, &task.path))
-        .collect();
-    for moved in &catalog.moves {
-        if let Some(first) = paths.insert(&moved.old, &moved.path) {
-            return Err(Error::Duplicate {
-                first: first.clone(),
-                second: moved.path.clone(),
-            });
-        }
+        .map(PendingProject::link)
+        .collect::<Result<_, _>>()?;
+    for moved in &moves {
+        remember_path(&mut paths, &moved.old, &moved.path)?;
+    }
+    Ok(Catalog { projects, moves })
+}
+
+fn remember_path(
+    paths: &mut BTreeMap<LegacyKey, ImportPath>,
+    key: &LegacyKey,
+    path: &ImportPath,
+) -> Result<(), Error> {
+    if let Some(first) = paths.insert(key.clone(), path.clone()) {
+        return Err(Error::Duplicate {
+            first,
+            second: path.clone(),
+        });
     }
     Ok(())
+}
+
+impl PendingProject {
+    fn link(self) -> Result<Project, Error> {
+        let mut families = Vec::new();
+        let mut pending_children = Vec::new();
+        for PendingTask { task, parent } in self.tasks {
+            match parent {
+                None => families.push(Family {
+                    task,
+                    children: Vec::new(),
+                }),
+                Some(parent) => pending_children.push((parent, task)),
+            }
+        }
+        let mut roots: BTreeMap<_, _> = families
+            .iter_mut()
+            .map(|family| {
+                (
+                    &family.task.key,
+                    (family.task.archived, &mut family.children),
+                )
+            })
+            .collect();
+        for (parent, task) in pending_children {
+            let Some((_, children)) = roots
+                .get_mut(&parent)
+                .filter(|(archived, _)| *archived == task.archived)
+            else {
+                return Err(Error::Data {
+                    path: task.path,
+                    source: DataError::Placement,
+                });
+            };
+            children.push(task);
+        }
+        Ok(Project {
+            key: self.key.into_key(),
+            path: self.path,
+            metadata: self.metadata,
+            families,
+        })
+    }
 }
 
 fn child_name(bytes: &[u8]) -> Option<ImportPath> {
@@ -191,11 +266,11 @@ fn project_task_key(
     project: &LegacyProjectKey,
     path: &ImportPath,
 ) -> Result<LegacyKey, Error> {
-    let number = name
+    let digits = name
         .strip_prefix(project.project_key().as_str())
         .and_then(|tail| tail.strip_prefix('-'))
         .ok_or_else(|| Error::Layout(SourcePath::item(path.clone())))?;
-    project.task_key(number).map_err(|source| Error::Data {
+    project.task_key(digits).map_err(|source| Error::Data {
         path: path.clone(),
         source,
     })

@@ -31,7 +31,7 @@ fn exact_source_selection_works_in_a_jj_workspace() {
 
     let snapshot = read(&repository, commit, Path::new(".")).unwrap();
 
-    assert_eq!(snapshot.tasks().len(), 1);
+    assert_eq!(snapshot.tasks().count(), 1);
 }
 
 #[test]

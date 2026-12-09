@@ -45,8 +45,6 @@ pub enum ImportError {
     },
     #[error("The creation time is outside the range Trail supports: {0}")]
     Timestamp(ImportPath),
-    #[error("Couldn't map the project, parent, or identities of this legacy task: {0}")]
-    Mapping(ImportPath),
     #[error("Legacy task `{task}` names missing task `{peer}` in `{relation}`")]
     MissingPeer {
         task: String,
@@ -132,8 +130,8 @@ impl<C: IdentityConfig> Session<C> {
         let schema = &self.schema;
         let author = Author::load(&self.clone_config, schema, state, staging, time)?;
         let (prepared, identities) = prepare_people(staging, schema, source, author.id, time)?;
-        let mut projects = BTreeMap::new();
-        for project in source.projects() {
+        let mut projects = Vec::new();
+        for PreparedProject { project, families } in prepared {
             let (create, time) = project_payload(project, source)?;
             let id = stage_create(
                 staging,
@@ -143,10 +141,15 @@ impl<C: IdentityConfig> Session<C> {
                 import_origin(source.commit(), &project.path, author.id),
                 time,
             )?;
-            projects.insert(project.key.as_str(), id.entity());
+            projects.push((id.entity(), families));
         }
         stage_tasks(
-            staging, schema, source, aliases, &projects, &prepared, author.id,
+            staging,
+            schema,
+            source.commit(),
+            aliases,
+            projects,
+            author.id,
         )?;
         Ok(PlannedImport { author, identities })
     }
@@ -167,18 +170,24 @@ fn check_destination(state: &State) -> Result<(), Error> {
 fn import_report(source: &Snapshot, identities: usize) -> ImportReport {
     let mut relations = ImportRelations::default();
     let mut parent_links = 0;
-    for task in source.tasks() {
-        parent_links += usize::from(task.parent.is_some());
-        relations.blocked_by += task.blocked_by.len();
-        relations.depends_on += task.depends_on.len();
-        relations.related += task.related.len();
+    let mut tasks = 0;
+    let mut archived_tasks = 0;
+    for family in source.projects().iter().flat_map(Project::families) {
+        parent_links += family.children().len();
+        for task in family.tasks() {
+            tasks += 1;
+            archived_tasks += usize::from(task.archived);
+            relations.blocked_by += task.blocked_by.len();
+            relations.depends_on += task.depends_on.len();
+            relations.related += task.related.len();
+        }
     }
     ImportReport {
         commit: source.commit(),
         path: source.root().as_str().to_owned(),
         projects: source.projects().len(),
-        tasks: source.tasks().len(),
-        archived_tasks: source.tasks().iter().filter(|task| task.archived).count(),
+        tasks,
+        archived_tasks,
         moved_keys: source.moves().len(),
         identities,
         parent_links,
@@ -190,54 +199,59 @@ type TaskTargets<'source> = BTreeMap<&'source LegacyKey, EntityId>;
 
 struct StagedTask<'source> {
     source: &'source Task,
-    order: usize,
     log: Log,
     time: Timestamp,
 }
 
-fn stage_tasks(
+fn stage_tasks<'source>(
     staging: &mut Staging<'_>,
     schema: &Schema,
-    source: &Snapshot,
+    commit: ObjectId,
     aliases: &Aliases<'_>,
-    projects: &BTreeMap<&str, EntityId>,
-    prepared: &[PreparedTask<'_>],
+    projects: Vec<(EntityId, Vec<PreparedFamily<'source>>)>,
     author: EntityId,
 ) -> Result<(), Error> {
     let mut targets = TaskTargets::new();
     let mut staged = Vec::new();
-    for child in [false, true] {
-        for (order, prepared) in prepared
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| row.source.parent.is_some() == child)
-        {
-            let task = prepared.source;
-            let mapping = || ImportError::Mapping(task.path.clone());
-            let project = *projects.get(task.project.as_str()).ok_or_else(mapping)?;
-            let parent = match &task.parent {
-                None => None,
-                Some(key) => Some(targets.get(key).copied().ok_or_else(mapping)?),
-            };
-            let time = stored_time(task.created_at.as_millisecond(), &task.path)?;
-            let log = stage_create(
-                staging,
-                schema,
-                EntityType::Task,
-                task_payload(prepared, project, parent, aliases),
-                import_origin(source.commit(), &task.path, author),
-                time,
-            )?;
-            targets.insert(&task.key, log.entity());
-            staged.push(StagedTask {
-                source: task,
-                order,
-                log,
-                time,
-            });
+    let mut create = |prepared: PreparedTask<'source>, project, parent| {
+        let task = prepared.source;
+        let time = stored_time(task.created_at.as_millisecond(), &task.path)?;
+        let log = stage_create(
+            staging,
+            schema,
+            EntityType::Task,
+            task_payload(&prepared, project, parent, aliases),
+            import_origin(commit, &task.path, author),
+            time,
+        )?;
+        let id = log.entity();
+        targets.insert(&task.key, id);
+        staged.push(StagedTask {
+            source: task,
+            log,
+            time,
+        });
+        Ok::<_, Error>(id)
+    };
+    let mut children = Vec::new();
+    for (project, families) in projects {
+        for family in families {
+            let parent = create(family.task, project, None)?;
+            children.extend(
+                family
+                    .children
+                    .into_iter()
+                    .map(|task| (task, project, parent)),
+            );
         }
     }
-    staged.sort_unstable_by_key(|row| row.order);
+    // Children wait for their parents. Their own diagnostics still follow the scan.
+    children.sort_unstable_by_key(|(task, _, _)| task.source.source_order());
+    for (child, project, parent) in children {
+        create(child, project, Some(parent))?;
+    }
+
+    staged.sort_unstable_by_key(|row| row.source.source_order());
     for row in staged {
         let assignments = relations(row.source, schema, &targets, aliases)?;
         if !assignments.is_empty() {
@@ -296,6 +310,16 @@ fn relations(
     Ok(assignments)
 }
 
+struct PreparedProject<'source> {
+    project: &'source Project,
+    families: Vec<PreparedFamily<'source>>,
+}
+
+struct PreparedFamily<'source> {
+    task: PreparedTask<'source>,
+    children: Vec<PreparedTask<'source>>,
+}
+
 struct PreparedTask<'source> {
     source: &'source Task,
     reporter: EntityId,
@@ -323,7 +347,7 @@ fn prepare_people<'source>(
     source: &'source Snapshot,
     author: EntityId,
     time: Timestamp,
-) -> Result<(Vec<PreparedTask<'source>>, usize), Error> {
+) -> Result<(Vec<PreparedProject<'source>>, usize), Error> {
     let mut people = BTreeMap::new();
     let mut intern = |person: &'source Participant| match people.entry(person.as_str()) {
         Entry::Occupied(entry) => Ok(*entry.get()),
@@ -349,12 +373,27 @@ fn prepare_people<'source>(
             Ok(*entry.insert(id.entity()))
         }
     };
-    let tasks = source
-        .tasks()
+    let projects = source
+        .projects()
         .iter()
-        .map(|task| PreparedTask::new(task, &mut intern))
+        .map(|project| {
+            let families = project
+                .families()
+                .iter()
+                .map(|family| {
+                    let task = PreparedTask::new(family.task(), &mut intern)?;
+                    let children = family
+                        .children()
+                        .iter()
+                        .map(|child| PreparedTask::new(child, &mut intern))
+                        .collect::<Result<_, _>>()?;
+                    Ok::<_, Error>(PreparedFamily { task, children })
+                })
+                .collect::<Result<_, _>>()?;
+            Ok::<_, Error>(PreparedProject { project, families })
+        })
         .collect::<Result<_, _>>()?;
-    Ok((tasks, people.len()))
+    Ok((projects, people.len()))
 }
 
 fn project_payload(project: &Project, source: &Snapshot) -> Result<(Create, Timestamp), Error> {

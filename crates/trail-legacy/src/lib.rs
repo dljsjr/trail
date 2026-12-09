@@ -11,7 +11,7 @@ mod layout;
 mod project;
 mod task;
 
-pub use layout::MovedKey;
+pub use layout::{Family, MovedKey};
 pub use project::{Project, ProjectMetadata};
 pub use task::{DataError, LegacyKey, Participant, Task};
 
@@ -20,7 +20,6 @@ pub use task::{DataError, LegacyKey, Participant, Task};
 pub struct Snapshot {
     commit: ObjectId,
     root: SourcePath,
-    tasks: Vec<Task>,
     projects: Vec<Project>,
     commit_time: jiff::Timestamp,
     moves: Vec<MovedKey>,
@@ -39,8 +38,11 @@ impl Snapshot {
         self.commit_time
     }
 
-    pub fn tasks(&self) -> &[Task] {
-        &self.tasks
+    pub fn tasks(&self) -> impl Iterator<Item = &Task> {
+        self.projects
+            .iter()
+            .flat_map(Project::families)
+            .flat_map(Family::tasks)
     }
 
     pub fn projects(&self) -> &[Project] {
@@ -110,7 +112,6 @@ pub fn read(source: &Path, commit: ObjectId, path: &Path) -> Result<Snapshot, Er
     Ok(Snapshot {
         commit,
         root,
-        tasks: catalog.tasks,
         projects: catalog.projects,
         commit_time,
         moves: catalog.moves,

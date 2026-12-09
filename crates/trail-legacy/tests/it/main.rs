@@ -34,7 +34,7 @@ fn the_explicit_commit_keeps_a_task_path_that_head_removed() {
 
     assert_eq!(snapshot.commit(), source);
     assert_eq!(snapshot.root().as_str(), ".trail/tasks");
-    assert_eq!(snapshot.tasks().first().unwrap().title.as_str(), "First");
+    assert_eq!(snapshot.tasks().next().unwrap().title.as_str(), "First");
 }
 
 #[test]
@@ -48,11 +48,7 @@ fn only_the_selected_blob_supplies_task_fields() {
     fs::write(root.join("APP-1.md"), "uncommitted replacement").unwrap();
 
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    let titles: Vec<_> = snapshot
-        .tasks()
-        .iter()
-        .map(|task| task.title.as_str())
-        .collect();
+    let titles: Vec<_> = snapshot.tasks().map(|task| task.title.as_str()).collect();
     assert_eq!(titles, ["First"]);
     assert_eq!(snapshot.projects().len(), 1);
     assert_eq!(snapshot.projects()[0].path.as_str(), "APP");
@@ -83,7 +79,7 @@ fn an_empty_legacy_description_stays_empty_with_or_without_activity() {
 
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
 
-    assert_eq!(snapshot.tasks().len(), 2);
+    assert_eq!(snapshot.tasks().count(), 2);
     for task in snapshot.tasks() {
         assert_eq!(task.body.as_str(), "", "{}", task.key.as_str());
     }
@@ -104,7 +100,7 @@ fn generated_activity_is_removed_without_truncating_a_markdown_lookalike() {
     fs::write(repository.join("APP/APP-1.md"), legacy_body).unwrap();
     let source = commit(&fixture, &repository, "legacy body and history");
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    assert_eq!(snapshot.tasks().first().unwrap().body.as_str(), body);
+    assert_eq!(snapshot.tasks().next().unwrap().body.as_str(), body);
 }
 
 #[test]
@@ -123,7 +119,7 @@ fn a_git_replacement_cannot_change_what_the_source_sha_names() {
         &["replace", &source.to_string(), &replacement.to_string()],
     );
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    assert_eq!(snapshot.tasks().first().unwrap().title.as_str(), "First");
+    assert_eq!(snapshot.tasks().next().unwrap().title.as_str(), "First");
 }
 
 #[test]
@@ -190,24 +186,24 @@ fn archived_tasks_keep_their_state_hierarchy_and_relation_targets() {
     let source = commit(&fixture, &repository, "legacy archived work");
 
     let snapshot = read(&repository, source, Path::new(".")).unwrap();
-    assert_eq!(snapshot.tasks().len(), 3);
-    let child = snapshot
-        .tasks()
-        .iter()
-        .find(|task| task.key.as_str() == "APP-2")
-        .unwrap();
+    assert_eq!(snapshot.tasks().count(), 3);
+    let families = snapshot.projects()[0].families();
+    assert_eq!(families.len(), 2);
+    let [live, archived] = families else {
+        panic!("expected live and archived families")
+    };
+    assert_eq!(archived.task().key.as_str(), "APP-1");
+    assert!(archived.task().archived);
+    let [child] = archived.children() else {
+        panic!("expected one archived child")
+    };
+    assert_eq!(child.key.as_str(), "APP-2");
     assert_eq!(child.path.as_str(), "APP/archive/APP-1/APP-2.md");
     assert!(child.archived);
-    assert_eq!(
-        child.parent.as_ref().map(trail_legacy::LegacyKey::as_str),
-        Some("APP-1")
-    );
     assert_eq!(child.status.as_str(), "NEEDS REVIEW");
-    let live = snapshot
-        .tasks()
-        .iter()
-        .find(|task| task.key.as_str() == "APP-3")
-        .unwrap();
+    assert!(live.children().is_empty());
+    let live = live.task();
+    assert_eq!(live.key.as_str(), "APP-3");
     assert_eq!(
         live.related
             .iter()

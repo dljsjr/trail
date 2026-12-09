@@ -11,7 +11,7 @@ pub(super) struct Aliases<'source> {
 
 impl<'source> Aliases<'source> {
     pub(super) fn resolve(source: &'source Snapshot) -> Result<Self, ImportError> {
-        let tasks: BTreeSet<_> = source.tasks().iter().map(|task| &task.key).collect();
+        let tasks: BTreeSet<_> = source.tasks().map(|task| &task.key).collect();
         let moves: BTreeMap<_, _> = source
             .moves()
             .iter()
