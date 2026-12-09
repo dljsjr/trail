@@ -173,3 +173,65 @@ fn the_parents_and_base_of_a_concurrent_conflict_are_operations_of_the_log() {
         );
     }
 }
+
+#[test]
+fn an_append_can_close_an_observation_from_the_checked_prefix() {
+    let create = create();
+    let entity = entity_of(&create);
+    let left = set_body(entity, 2, "left");
+    let right = set_body(entity, 2, "right");
+    let conflict = observation(entity, &[left.id(), right.id()], create.id());
+    let resolver = encode(&resolving(
+        operation(OpKind::SetBody, Some(entity), 7, r#"{"body":"chosen"}"#),
+        [conflict.id()],
+    ));
+    let records = [create, left, right, conflict];
+    let before = Log::new(EntityType::Task, records.clone()).unwrap();
+
+    let after = before
+        .appended(trail_op::OrderedRecords::new([resolver.clone()]).unwrap())
+        .unwrap();
+
+    assert_eq!(before.open_conflicts().len(), 1);
+    assert_eq!(after.open_conflicts().len(), 0);
+    assert_eq!(
+        after,
+        Log::new(EntityType::Task, records.into_iter().chain([resolver])).unwrap()
+    );
+}
+
+#[test]
+fn an_append_still_rejects_a_nonconflict_resolution_target() {
+    let create = create();
+    let entity = entity_of(&create);
+    let body = set_body(entity, 2, "earlier");
+    let resolver = encode(&resolving(
+        operation(OpKind::SetBody, Some(entity), 3, r#"{"body":"chosen"}"#),
+        [body.id()],
+    ));
+    let before = Log::new(EntityType::Task, [create, body.clone()]).unwrap();
+    let added = trail_op::OrderedRecords::new([resolver.clone()]).unwrap();
+
+    assert_eq!(
+        before.appended(added),
+        Err(Error::ResolvesNoConflict {
+            operation: resolver.id(),
+            resolved: body.id(),
+        })
+    );
+}
+
+#[test]
+fn an_append_cannot_move_the_checked_entry_positions() {
+    let create = create();
+    let entity = entity_of(&create);
+    let last = set_body(entity, 4, "latest");
+    let earlier = set_body(entity, 2, "earlier");
+    let before = Log::new(EntityType::Task, [create, last]).unwrap();
+    let added = trail_op::OrderedRecords::new([earlier.clone()]).unwrap();
+
+    assert_eq!(
+        before.appended(added),
+        Err(Error::NotAfterLog(earlier.id()))
+    );
+}

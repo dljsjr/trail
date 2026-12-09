@@ -741,3 +741,56 @@ fn assert_rejected(schema: &Schema, initial: &Record, changed: Record, error: Fi
     assert_eq!(operation, changed_id);
     assert_eq!(source, error);
 }
+
+#[test]
+fn an_append_checks_its_references_without_rechecking_the_pinned_history() {
+    let schema = Schema::format_1();
+    let create = task();
+    let before = schema
+        .read_log(EntityType::Task, create.entity(), ordered([create.clone()]))
+        .unwrap()
+        .check_references(|_, _| true)
+        .unwrap();
+    let assignee = id(9);
+    let change = change(
+        &create,
+        OpKind::SetField,
+        encode_set_field(
+            "assignee".parse().unwrap(),
+            Value::String(assignee.to_string()),
+        )
+        .unwrap(),
+    );
+    let mut observed = Vec::new();
+
+    let history = schema
+        .append_log(&before, ordered([change.clone()]))
+        .unwrap()
+        .check_references(|kind, target| {
+            observed.push((kind, target));
+            true
+        })
+        .unwrap();
+
+    assert_eq!(
+        observed,
+        [
+            (EntityType::Identity, id(0)),
+            (EntityType::Identity, assignee)
+        ]
+    );
+    assert_eq!(
+        history.identity_value(create.id(), &trail_schema::fields::REPORTER),
+        Some(id(0))
+    );
+    assert_eq!(
+        history.identity_value(change.id(), &trail_schema::fields::ASSIGNEE),
+        Some(assignee)
+    );
+    let full = schema
+        .read_log(EntityType::Task, create.entity(), ordered([create, change]))
+        .unwrap()
+        .check_references(|_, _| true)
+        .unwrap();
+    assert_eq!(history.log(), full.log());
+}

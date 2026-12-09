@@ -154,10 +154,26 @@ impl Schema {
         if entity == UNASSIGNED {
             return Err(LogError::ReservedEntity);
         }
-        let log = Log::at(entity_type, entity, records)?;
+        self.check_entries(Log::at(entity_type, entity, records)?, None)
+    }
+
+    /// Checks only the additions to a history read with this schema. The
+    /// candidate tree must keep every entity in the base tree.
+    pub fn append_log(
+        &self,
+        base: &History,
+        added: OrderedRecords,
+    ) -> Result<CheckedLog, LogError> {
+        self.check_entries(base.log().appended(added)?, Some(base))
+    }
+
+    fn check_entries(&self, log: Log, base: Option<&History>) -> Result<CheckedLog, LogError> {
+        let (start, mut identities) = base.map_or_else(
+            || (0, BTreeMap::new()),
+            |base| (base.log().entries().len(), base.identities.clone()),
+        );
         let mut references = Vec::new();
-        let mut identities = BTreeMap::new();
-        for entry in log.entries() {
+        for entry in log.entries().iter().skip(start) {
             let operation = entry.record().id();
             let mut proof = EntryProof {
                 operation,
@@ -170,7 +186,7 @@ impl Schema {
                 }
                 proof.reference(EntityType::Identity, author);
             }
-            self.check_payload(entity_type, entry.payload(), &mut proof)
+            self.check_payload(log.entity_type(), entry.payload(), &mut proof)
                 .map_err(|source| LogError::InvalidOperation { operation, source })?;
         }
         Ok(CheckedLog {

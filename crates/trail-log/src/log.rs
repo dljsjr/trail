@@ -48,31 +48,50 @@ impl Log {
             return Err(Error::FirstNotCreate(first.id()));
         }
         let entity = location.unwrap_or_else(|| EntityId::from(first.id()));
-        let checked_entry = |record| {
-            check_record_location(entity_type, entity, &record)?;
-            entry(record)
-        };
-
+        check_record_location(entity_type, entity, &first)?;
         let created_at = first.operation().ts;
-        let mut updated_at = created_at;
         let mut entries = Vec::with_capacity(1 + changes.len());
-        entries.push(checked_entry(first)?);
-        for record in changes {
-            if *record.operation().kind() == OpKind::Create {
-                return Err(Error::SecondCreate(record.id()));
-            }
-            updated_at = updated_at.max(record.operation().ts);
-            entries.push(checked_entry(record)?);
-        }
-        let conflicts = check_references(&entries)?;
-        Ok(Log {
+        entries.push(entry(first)?);
+        let mut log = Self {
             entity,
             entity_type,
             entries,
-            conflicts,
+            conflicts: Vec::new(),
             created_at,
-            updated_at,
-        })
+            updated_at: created_at,
+        };
+        log.push_changes(changes)?;
+        log.conflicts = check_references(&log.entries, 0, log.conflicts)?;
+        Ok(log)
+    }
+
+    /// Checks a strictly later suffix without reinterpreting the existing log.
+    pub fn appended(&self, records: OrderedRecords) -> Result<Self, Error> {
+        let first = records.first();
+        if self
+            .entries
+            .last()
+            .is_some_and(|last| last.record().log_order() >= first.log_order())
+        {
+            return Err(Error::NotAfterLog(first.id()));
+        }
+        let mut log = self.clone();
+        let start = log.entries.len();
+        log.push_changes(records)?;
+        log.conflicts = check_references(&log.entries, start, log.conflicts)?;
+        Ok(log)
+    }
+
+    fn push_changes(&mut self, records: impl IntoIterator<Item = Record>) -> Result<(), Error> {
+        for record in records {
+            if *record.operation().kind() == OpKind::Create {
+                return Err(Error::SecondCreate(record.id()));
+            }
+            check_record_location(self.entity_type, self.entity, &record)?;
+            self.updated_at = self.updated_at.max(record.operation().ts);
+            self.entries.push(entry(record)?);
+        }
+        Ok(())
     }
 
     pub fn entity(&self) -> EntityId {
@@ -152,11 +171,14 @@ fn entry(record: Record) -> Result<Entry, Error> {
     Ok(Entry { record, payload })
 }
 
-fn check_references(entries: &[Entry]) -> Result<Vec<Evidence>, Error> {
+fn check_references(
+    entries: &[Entry],
+    start: usize,
+    mut conflicts: Vec<Evidence>,
+) -> Result<Vec<Evidence>, Error> {
     let mut by_id = None;
     let mut resolved_ids = BTreeSet::new();
-    let mut conflicts = Vec::new();
-    for (position, entry) in entries.iter().enumerate() {
+    for (position, entry) in entries.iter().enumerate().skip(start) {
         let observes = match entry.payload() {
             Payload::Conflict(conflict) => Some(conflict),
             _ => None,

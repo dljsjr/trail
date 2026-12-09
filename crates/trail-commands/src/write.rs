@@ -1,7 +1,7 @@
 use trail_entity::{Read, Task};
 use trail_id::{EntityId, OpId};
 use trail_identity_labels::IdentityNames;
-use trail_log::{Log, OpenConflict};
+use trail_log::OpenConflict;
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, History, LogError, Schema, UNASSIGNED};
@@ -69,7 +69,7 @@ impl Change<'_> {
             let (kind, payload) = trail_payload::encode_assignment(assignment)?;
             ops.push((kind.into(), payload, resolves));
         }
-        let previous = previous.map(|previous| previous.log.log());
+        let previous = previous.map(|previous| previous.log);
         let ops = ops
             .into_iter()
             .map(|(kind, payload, resolves)| NewOperation {
@@ -80,7 +80,7 @@ impl Change<'_> {
                 resolves,
             })
             .collect();
-        let staged = staging.append(ty, previous.map(Log::entity), ops)?;
+        let staged = staging.append(ty, previous.map(|history| history.log().entity()), ops)?;
         let log = validate(schema, ty, previous, staged)?;
         let entity = log.log().entity();
         log.check_references(|kind, id| staging.contains(kind, id))
@@ -102,16 +102,17 @@ fn open_conflicts_for<'a>(
 fn validate(
     schema: &Schema,
     ty: EntityType,
-    previous: Option<&Log>,
+    previous: Option<&History>,
     staged: Appended<'_>,
 ) -> Result<CheckedLog, Error> {
     let entity = staged.entity();
-    let old = previous
-        .into_iter()
-        .flat_map(|log| log.entries().iter().map(|entry| entry.record()));
-    OrderedRecords::new(old.chain(staged.records()).cloned())
+    OrderedRecords::new(staged.records().cloned())
         .map_err(LogError::from)
-        .and_then(|records| schema.read_log(ty, entity, records))
+        .and_then(|records| match previous {
+            // Staging only adds to the snapshot that supplied this history.
+            Some(history) => schema.append_log(history, records),
+            None => schema.read_log(ty, entity, records),
+        })
         .map_err(|source| Error::StagedLog { entity, source })
 }
 
