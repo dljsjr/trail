@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
 use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
-use trail_payload::{Create, Payload, Placement, decode, decode_task_create};
+use trail_payload::{Create, Payload, Placement, decode, decode_create, decode_task_create};
 
 use crate::{Entry, Error, OpenConflict, conflict::Evidence};
 
@@ -49,6 +49,21 @@ impl Log {
             let create = decode_task_create(&record.operation().payload)?;
             let checked_create = initial(record, &create);
             Ok((Payload::Create(create.map_placement(Some)), checked_create))
+        })
+    }
+
+    /// Reads a log, lending its decoded create to the caller before retaining
+    /// it. The initial result leaves with the log only if the log is valid.
+    pub fn at_with_create<T>(
+        entity_type: EntityType,
+        entity: EntityId,
+        records: OrderedRecords,
+        initial: impl FnOnce(&Record, &Create) -> T,
+    ) -> Result<(Self, T), Error> {
+        Self::build(entity_type, Some(entity), records, |record| {
+            let create = decode_create(entity_type, &record.operation().payload)?;
+            let initial = initial(record, &create);
+            Ok((Payload::Create(create), initial))
         })
     }
 

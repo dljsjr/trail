@@ -8,7 +8,7 @@ use trail_payload::{ConflictPart, Create, FieldName, Part, Payload, Placement, R
 
 use crate::{
     Schema, UNASSIGNED,
-    fields::{self, TaskData, TaskEdit, TaskFields, TaskPlacement},
+    fields::{self, FieldSet, IdentityFields, ProjectFields, TaskData, TaskFields, TaskPlacement},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -221,17 +221,30 @@ impl EntryProof<'_> {
         }
     }
 
-    fn task_edit(
+    fn field_change<F: FieldSet>(
         &mut self,
         schema: &Schema,
         field: &FieldName,
         value: Option<&Value>,
-    ) -> Result<TaskEdit, FieldError> {
-        let edit = TaskEdit::read(schema, field, value)?;
-        if let Some((field, id)) = edit.identity() {
+    ) -> Result<F::Edit, FieldError> {
+        let edit = F::read(schema, field, value)?;
+        if let Some((field, id)) = F::identity(&edit) {
             self.identity(&field, id);
         }
         Ok(edit)
+    }
+
+    fn create_fields<F: FieldSet>(
+        &mut self,
+        schema: &Schema,
+        fields: &BTreeMap<FieldName, Value>,
+    ) -> Result<F, LogError> {
+        F::create(
+            fields
+                .iter()
+                .map(|(field, value)| self.field_change::<F>(schema, field, Some(value))),
+        )
+        .map_err(|source| self.invalid(source))
     }
 
     fn invalid(&self, source: FieldError) -> LogError {
@@ -249,20 +262,49 @@ impl Schema {
         entity: EntityId,
         records: OrderedRecords,
     ) -> Result<CheckedLog, LogError> {
-        if entity_type == EntityType::Task {
-            return self
+        match entity_type {
+            EntityType::Task => self
                 .read_task_log(entity, records)
-                .map(CheckedLog::without_fields);
+                .map(CheckedLog::without_fields),
+            EntityType::Project => self
+                .read_project_log(entity, records)
+                .map(CheckedLog::without_fields),
+            EntityType::Identity => self
+                .read_identity_log(entity, records)
+                .map(CheckedLog::without_fields),
         }
+    }
+
+    pub fn read_project_log(
+        &self,
+        entity: EntityId,
+        records: OrderedRecords,
+    ) -> Result<CheckedLog<ProjectFields>, LogError> {
+        self.read_fields(EntityType::Project, entity, records)
+    }
+
+    pub fn read_identity_log(
+        &self,
+        entity: EntityId,
+        records: OrderedRecords,
+    ) -> Result<CheckedLog<IdentityFields>, LogError> {
+        self.read_fields(EntityType::Identity, entity, records)
+    }
+
+    fn read_fields<F: FieldSet>(
+        &self,
+        ty: EntityType,
+        entity: EntityId,
+        records: OrderedRecords,
+    ) -> Result<CheckedLog<F>, LogError> {
         check_entity(entity)?;
-        let log = Log::at(entity_type, entity, records)?;
         let mut checks = Checks::default();
-        for entry in log.entries() {
-            let mut proof = checks.entry(entry.record())?;
-            self.check_payload(entity_type, entry.payload(), &mut proof)
-                .map_err(|source| proof.invalid(source))?;
-        }
-        Ok(checks.finish(log, ()))
+        let (log, fields) = Log::at_with_create(ty, entity, records, |record, create| {
+            checks.entry(record)?.create_fields(self, &create.fields)
+        })?;
+        let mut fields = fields?;
+        self.check_changes(ty, log.entries().iter().skip(1), &mut fields, &mut checks)?;
+        Ok(checks.finish(log, fields))
     }
 
     pub fn read_task_log(
@@ -276,7 +318,12 @@ impl Schema {
             self.task_create(create, checks.entry(record)?)
         })?;
         let mut task = checked_create?;
-        self.check_task_changes(log.entries().iter().skip(1), &mut task.fields, &mut checks)?;
+        self.check_changes(
+            EntityType::Task,
+            log.entries().iter().skip(1),
+            &mut task.fields,
+            &mut checks,
+        )?;
         Ok(checks.finish(log, task))
     }
 
@@ -293,7 +340,8 @@ impl Schema {
             identities: base.identities.clone(),
             ..Checks::default()
         };
-        self.check_task_changes(
+        self.check_changes(
+            EntityType::Task,
             log.entries().iter().skip(base.log().entries().len()),
             &mut task.fields,
             &mut checks,
@@ -315,13 +363,7 @@ impl Schema {
         if let Some(parent) = placement.parent {
             proof.reference(EntityType::Task, parent);
         }
-        let fields = TaskFields::create(
-            create
-                .fields
-                .iter()
-                .map(|(field, value)| proof.task_edit(self, field, Some(value))),
-        )
-        .map_err(|source| proof.invalid(source))?;
+        let fields = proof.create_fields::<TaskFields>(self, &create.fields)?;
         Ok(TaskData {
             placement: TaskPlacement {
                 project: placement.project,
@@ -332,10 +374,11 @@ impl Schema {
         })
     }
 
-    fn check_task_changes<'a>(
+    fn check_changes<'a, F: FieldSet>(
         &self,
+        entity_type: EntityType,
         entries: impl Iterator<Item = &'a Entry>,
-        fields: &mut TaskFields,
+        fields: &mut F,
         checks: &mut Checks,
     ) -> Result<(), LogError> {
         for entry in entries {
@@ -344,42 +387,26 @@ impl Schema {
                 Payload::SetField { field, value } => (field, Some(value)),
                 Payload::UnsetField { field } => (field, None),
                 payload => {
-                    self.check_payload(EntityType::Task, payload, &mut proof)
+                    self.check_parts(entity_type, payload, &mut proof)
                         .map_err(|source| proof.invalid(source))?;
                     continue;
                 }
             };
             let edit = proof
-                .task_edit(self, field, value)
+                .field_change::<F>(self, field, value)
                 .map_err(|source| proof.invalid(source))?;
             fields.apply(edit);
         }
         Ok(())
     }
 
-    fn check_payload(
+    fn check_parts(
         &self,
         entity_type: EntityType,
         payload: &Payload,
         proof: &mut EntryProof<'_>,
     ) -> Result<(), FieldError> {
         match payload {
-            Payload::Create(create) => {
-                for (field, value) in &create.fields {
-                    self.check_field(entity_type, field, value, proof)?;
-                }
-                if let Some(field) = fields::for_type(entity_type)
-                    .iter()
-                    .find(|field| field.required && !create.fields.contains_key(&field.name))
-                {
-                    return Err(FieldError::Missing(field.name.clone()));
-                }
-                Ok(())
-            }
-            Payload::SetField { field, value } => {
-                self.check_field(entity_type, field, value, proof)
-            }
-            Payload::UnsetField { field } => check_unset(entity_type, field),
             Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
                 self.check_relation(&relation.relation)?;
                 proof.reference(EntityType::Task, relation.peer);
@@ -399,7 +426,11 @@ impl Schema {
                         Part::Body => Ok(()),
                     })
             }
-            Payload::SetBody(_) => Ok(()),
+            // Field values are read separately. A body needs no schema check.
+            Payload::Create(_)
+            | Payload::SetField { .. }
+            | Payload::UnsetField { .. }
+            | Payload::SetBody(_) => Ok(()),
         }
     }
 
@@ -410,40 +441,11 @@ impl Schema {
             Err(FieldError::UnknownRelation(relation.clone()))
         }
     }
-
-    fn check_field(
-        &self,
-        entity_type: EntityType,
-        field: &FieldName,
-        value: &Value,
-        proof: &mut EntryProof<'_>,
-    ) -> Result<(), FieldError> {
-        let entry = known_field(entity_type, field)?;
-        let value = entry
-            .form
-            .check(self, value)
-            .ok_or_else(|| FieldError::WrongForm {
-                field: field.clone(),
-                expected: entry.form,
-            })?;
-        if let fields::CheckedValue::Identity(id) = value {
-            proof.identity(field, id);
-        }
-        Ok(())
-    }
 }
 
 fn check_entity(entity: EntityId) -> Result<(), LogError> {
     if entity == UNASSIGNED {
         Err(LogError::ReservedEntity)
-    } else {
-        Ok(())
-    }
-}
-
-fn check_unset(entity_type: EntityType, field: &FieldName) -> Result<(), FieldError> {
-    if known_field(entity_type, field)?.required {
-        Err(FieldError::Required(field.clone()))
     } else {
         Ok(())
     }

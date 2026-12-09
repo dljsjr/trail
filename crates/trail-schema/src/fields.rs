@@ -7,7 +7,10 @@ use trail_one_line::{OneLine, Title};
 use trail_op::EntityType;
 use trail_payload::{FieldName, field_name};
 
-use crate::{FieldError, Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus, UNASSIGNED};
+use crate::{
+    FieldError, ProjectStatus, Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus,
+    UNASSIGNED,
+};
 
 pub const TITLE: FieldName = field_name!("title");
 pub const STATUS: FieldName = field_name!("status");
@@ -59,46 +62,6 @@ pub enum Form {
     TaskPriority,
     TaskResolution,
     ProjectStatus,
-}
-
-pub(crate) enum CheckedValue {
-    Plain,
-    Identity(EntityId),
-}
-
-impl Form {
-    pub(crate) fn check(self, schema: &Schema, value: &Value) -> Option<CheckedValue> {
-        let text = value.as_str();
-        let plain = |valid: bool| valid.then_some(CheckedValue::Plain);
-        match self {
-            Self::Title => plain(text.is_some_and(|text| text.parse::<Title>().is_ok())),
-            Self::Line => plain(text.is_some_and(|text| text.parse::<OneLine>().is_ok())),
-            Self::ProjectKey => plain(text.is_some_and(|text| text.parse::<ProjectKey>().is_ok())),
-            Self::AssigneeId => text?.parse().ok().map(CheckedValue::Identity),
-            Self::ReporterId => text?
-                .parse()
-                .ok()
-                .filter(|&id| can_report_task(id))
-                .map(CheckedValue::Identity),
-            Self::StringSet => plain(stored_strings(value).is_some()),
-            Self::TaskStatus => plain(
-                text.and_then(|word| schema.stored_task_status(word))
-                    .is_some(),
-            ),
-            Self::TaskPriority => plain(
-                text.and_then(|word| schema.stored_task_priority(word))
-                    .is_some(),
-            ),
-            Self::TaskResolution => plain(
-                text.and_then(|word| schema.stored_task_resolution(word))
-                    .is_some(),
-            ),
-            Self::ProjectStatus => plain(
-                text.and_then(|word| schema.stored_project_status(word))
-                    .is_some(),
-            ),
-        }
-    }
 }
 
 impl fmt::Display for Form {
@@ -159,10 +122,25 @@ pub fn sorted_strings(value: &Value) -> Option<Vec<&str>> {
     Some(sorted.into_values().collect())
 }
 
+pub(crate) trait FieldSet: Sized {
+    type Edit;
+
+    fn read(
+        schema: &Schema,
+        field: &FieldName,
+        value: Option<&Value>,
+    ) -> Result<Self::Edit, FieldError>;
+    fn identity(edit: &Self::Edit) -> Option<(FieldName, EntityId)>;
+    fn create(
+        edits: impl Iterator<Item = Result<Self::Edit, FieldError>>,
+    ) -> Result<Self, FieldError>;
+    fn apply(&mut self, edit: Self::Edit);
+}
+
 /// Declares stored fields once. The create reader requires every mandatory
 /// slot, and later writes use the same field decoders to update typed values.
 macro_rules! stored_fields {
-    ($fields:ident, $edit:ident, $catalogue:ident;
+    ($fields:ident, $edit:ident, $catalogue:ident; $identity:expr;
         required { $( $need:ident: $n_ty:ty => $n_variant:ident($n_name:ident, $n_form:ident, $n_read:expr); )* }
         optional { $( $maybe:ident: $m_ty:ty => $m_variant:ident($m_name:ident, $m_form:ident, $m_read:expr); )* }
     ) => {
@@ -182,29 +160,33 @@ macro_rules! stored_fields {
             $( $m_variant(Option<$m_ty>), )*
         }
 
-        impl $edit {
-            pub(crate) fn read(
+        impl FieldSet for $fields {
+            type Edit = $edit;
+
+            fn read(
                 schema: &Schema,
                 field: &FieldName,
                 value: Option<&Value>,
-            ) -> Result<Self, FieldError> {
+            ) -> Result<$edit, FieldError> {
                 $( if field == &$n_name {
                     let value = value.ok_or_else(|| FieldError::Required(field.clone()))?;
                     return read_value(schema, field, Form::$n_form, value, $n_read)
-                        .map(Self::$n_variant);
+                        .map($edit::$n_variant);
                 } )*
                 $( if field == &$m_name {
                     let value = value
                         .map(|value| read_value(schema, field, Form::$m_form, value, $m_read))
                         .transpose()?;
-                    return Ok(Self::$m_variant(value));
+                    return Ok($edit::$m_variant(value));
                 } )*
                 Err(FieldError::Unknown(field.clone()))
             }
-        }
 
-        impl $fields {
-            pub(crate) fn create(
+            fn identity(edit: &Self::Edit) -> Option<(FieldName, EntityId)> {
+                ($identity)(edit)
+            }
+
+            fn create(
                 edits: impl Iterator<Item = Result<$edit, FieldError>>,
             ) -> Result<Self, FieldError> {
                 $( let mut $need = None; )*
@@ -221,7 +203,7 @@ macro_rules! stored_fields {
                 })
             }
 
-            pub(crate) fn apply(&mut self, edit: $edit) {
+            fn apply(&mut self, edit: $edit) {
                 match edit {
                     $( $edit::$n_variant(value) => self.$need = value, )*
                     $( $edit::$m_variant(value) => self.$maybe = value, )*
@@ -258,7 +240,7 @@ fn string_set(_: &Schema, value: &Value) -> Option<Vec<String>> {
 }
 
 stored_fields! {
-    TaskFields, TaskEdit, TASK;
+    TaskFields, TaskEdit, TASK; TaskEdit::identity;
     required {
         title: Title => Title(TITLE, Title, parsed);
         status: TaskStatus => Status(STATUS, TaskStatus, |schema, value| schema.stored_task_status(value.as_str()?).cloned());
@@ -295,18 +277,29 @@ pub struct TaskPlacement {
     pub kind: TaskKind,
     pub parent: Option<EntityId>,
 }
-static PROJECT: [Field; 5] = [
-    Field::required(KEY, Form::ProjectKey),
-    Field::required(NAME, Form::Line),
-    Field::optional(DESCRIPTION, Form::Line),
-    Field::optional(WHEN_TO_READ, Form::Line),
-    Field::optional(STATUS, Form::ProjectStatus),
-];
-static IDENTITY: [Field; 3] = [
-    Field::required(NAME, Form::Line),
-    Field::optional(EMAIL, Form::Line),
-    Field::optional(ALIASES, Form::StringSet),
-];
+stored_fields! {
+    ProjectFields, ProjectEdit, PROJECT; |_| None;
+    required {
+        key: ProjectKey => Key(KEY, ProjectKey, parsed);
+        name: OneLine => Name(NAME, Line, parsed);
+    }
+    optional {
+        description: OneLine => Description(DESCRIPTION, Line, parsed);
+        when_to_read: OneLine => WhenToRead(WHEN_TO_READ, Line, parsed);
+        status: ProjectStatus => Status(STATUS, ProjectStatus, |schema, value| schema.stored_project_status(value.as_str()?).cloned());
+    }
+}
+
+stored_fields! {
+    IdentityFields, IdentityEdit, IDENTITY; |_| None;
+    required {
+        name: OneLine => Name(NAME, Line, parsed);
+    }
+    optional {
+        email: OneLine => Email(EMAIL, Line, parsed);
+        aliases: Vec<String> => Aliases(ALIASES, StringSet, string_set);
+    }
+}
 
 /// The fields of an entity of `entity_type`, with the form of each.
 /// This is a catalogue, not the order to write or show the fields.
@@ -342,7 +335,7 @@ pub(crate) fn find(entity_type: EntityType, name: &str) -> Option<&'static Field
 pub(crate) fn for_type(entity_type: EntityType) -> &'static [Field] {
     match entity_type {
         EntityType::Task => TASK,
-        EntityType::Project => &PROJECT,
-        EntityType::Identity => &IDENTITY,
+        EntityType::Project => PROJECT,
+        EntityType::Identity => IDENTITY,
     }
 }

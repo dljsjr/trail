@@ -113,16 +113,7 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
 pub fn decode(operation: &Operation) -> Result<Payload, Error> {
     let object = &operation.payload;
     Ok(match operation.kind() {
-        OpKind::Create => Payload::Create(match operation.entity_type() {
-            EntityType::Task => decode_task_create(object)?.map_placement(Some),
-            EntityType::Project | EntityType::Identity => create(wire(object)?, |placement| {
-                if placement.is_some() {
-                    Err(Error::ForbiddenMember("placement"))
-                } else {
-                    Ok(None)
-                }
-            })?,
-        }),
+        OpKind::Create => Payload::Create(decode_create(operation.entity_type(), object)?),
         OpKind::SetField => {
             let FieldWire { field, value } = wire(object)?;
             if value == Value::Null {
@@ -169,6 +160,20 @@ fn with_wire_location<T: DeserializeOwned>(
         .and_then(|bytes| serde_json::from_slice::<T>(&bytes).err())
         .unwrap_or(source);
     trail_jcs::Error::Decode(diagnostic).into()
+}
+
+/// Decodes the create of an entity of the given type.
+pub fn decode_create(ty: EntityType, payload: &CanonicalObject) -> Result<Create, Error> {
+    match ty {
+        EntityType::Task => Ok(decode_task_create(payload)?.map_placement(Some)),
+        EntityType::Project | EntityType::Identity => create(wire(payload)?, |placement| {
+            if placement.is_some() {
+                Err(Error::ForbiddenMember("placement"))
+            } else {
+                Ok(None)
+            }
+        }),
+    }
 }
 
 /// Decodes the create of a task, which must name its placement.

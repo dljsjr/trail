@@ -7,7 +7,7 @@ mod names;
 mod part;
 mod payload;
 
-pub use decode::{decode, decode_task_create};
+pub use decode::{decode, decode_create, decode_task_create};
 pub use encode::{
     encode_assignment, encode_concurrent_conflict, encode_create, encode_relation, encode_resolve,
     encode_set_body, encode_set_field, encode_unset_field,
