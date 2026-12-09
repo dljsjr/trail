@@ -58,7 +58,9 @@ Every crate declares a layer in its manifest:
 layer = "domain"
 ```
 
-The layers, from the bottom: `storage` (Git objects, refs, and the stored log), `core` (operations, logs, projection, conflict detection), `domain` (tasks, projects, identities, task files, and the commands), and `cli`. A crate depends only on crates of its own layer or below. Crates that never ship, such as test fixtures and benchmarks, use the layer `none`, and a shipped crate may take one only as a dev-dependency. A test in `trail-workspace-checks` enforces the layers.
+The layers, from the bottom: `storage` (Git objects, refs, and the stored log), `core` (operations, logs, projection, conflict detection), `domain` (tasks, projects, identities, task Markdown, and the commands), and `cli`. A crate depends only on crates of its own layer or below. Crates that never ship, such as test fixtures and benchmarks, use the layer `none`, and a shipped crate may take one only as a dev-dependency. A test in `trail-workspace-checks` enforces the layers.
+
+`trail-task-md` reads and writes task Markdown. `trail-md-edit` finds changes in a draft or explains why Trail refuses it. The CLI writes Markdown exports to disk.
 
 Shared settings and dependency versions live in the root `Cargo.toml` (`[workspace.package]`, `[workspace.dependencies]`), and every crate inherits them.
 

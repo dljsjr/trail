@@ -1907,7 +1907,6 @@ dependencies = [
  "trail-commands",
  "trail-commands-git",
  "trail-editor",
- "trail-files",
  "trail-fsync",
  "trail-gc-guard",
  "trail-git-config",
@@ -2064,14 +2063,6 @@ dependencies = [
  "trail-recovery",
  "trail-schema",
  "trail-task",
-]
-
-[[package]]
-name = "trail-files"
-version = "0.0.0"
-dependencies = [
- "thiserror",
- "trail-commands",
 ]
 
 [[package]]
@@ -2514,7 +2505,6 @@ dependencies = [
  "trail-id",
  "trail-jcs",
  "trail-keys",
- "trail-name-grammar",
  "trail-op",
  "trail-payload",
  "trail-schema",

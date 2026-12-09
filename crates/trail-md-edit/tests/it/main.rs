@@ -188,7 +188,7 @@ fn deleting_the_line_of_a_field_that_must_have_a_value_is_refused() {
 }
 
 #[test]
-fn body_lines_are_one_value_when_importing_hand_edits() {
+fn body_lines_are_one_value_in_a_markdown_draft() {
     let base = task("title: Original", "First paragraph\n\nSecond paragraph");
     let tip = task(
         "title: Original",

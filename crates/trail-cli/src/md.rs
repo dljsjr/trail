@@ -1,6 +1,6 @@
 use std::{
     env,
-    fs::{self, OpenOptions, Permissions},
+    fs::{self, File, OpenOptions, Permissions},
     io::{self, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{self, Path, PathBuf},
@@ -9,7 +9,7 @@ use std::{
 };
 
 use tempfile::TempDir;
-use trail_commands::Diagnostics;
+use trail_commands::{Diagnostics, ExportDocument};
 use trail_commands_git::GitSession;
 use trail_keys::TaskRef;
 use trail_recovery::{Recover, Recovery};
@@ -42,7 +42,7 @@ pub enum Command {
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Export(trail_files::ExportError),
+    Export(ExportError),
     #[error("Couldn't create the Markdown draft")]
     Create(#[source] io::Error),
     #[error(transparent)]
@@ -54,6 +54,14 @@ pub enum Error {
         #[source]
         source: DraftFailure,
     },
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Couldn't write the Markdown export: {path}")]
+pub struct ExportError {
+    path: PathBuf,
+    #[source]
+    source: io::Error,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -91,11 +99,25 @@ pub fn run(
         Command::Edit { task, editor } => edit(&mut session, directory, task, editor),
         Command::Export { destination } => {
             let documents = session.md_documents()?;
-            trail_files::export_tasks(&directory.join(destination), &documents)
-                .map_err(Error::Export)?;
+            export_tasks(&directory.join(destination), &documents).map_err(Error::Export)?;
             Ok(Output::Silent)
         }
     }
+}
+
+fn export_tasks(directory: &Path, documents: &[ExportDocument]) -> Result<(), ExportError> {
+    let write_error = |path: &Path, source| ExportError {
+        path: path.to_owned(),
+        source,
+    };
+    fs::create_dir(directory).map_err(|source| write_error(directory, source))?;
+    for document in documents {
+        let path = directory.join(document.filename());
+        File::create_new(&path)
+            .and_then(|mut file| file.write_all(document.text().as_bytes()))
+            .map_err(|source| write_error(&path, source))?;
+    }
+    Ok(())
 }
 
 fn edit(
