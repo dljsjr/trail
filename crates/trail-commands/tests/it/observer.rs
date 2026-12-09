@@ -44,3 +44,69 @@ fn the_observer_hears_of_every_write_of_a_command() {
     writes[0].sort();
     assert_eq!(writes[0], [EntityType::Project, EntityType::Identity]);
 }
+
+struct Rewind {
+    data_ref: std::path::PathBuf,
+    confirmed: Rc<std::cell::Cell<Option<ObjectId>>>,
+}
+
+impl RefObserver for Rewind {
+    fn moved(&mut self, before: Option<ObjectId>, after: ObjectId, _: Movement<'_>) {
+        self.confirmed.set(Some(after));
+        move_ref(&self.data_ref, before.unwrap());
+    }
+}
+
+fn move_ref(path: &std::path::Path, tip: ObjectId) {
+    let replacement = path.with_extension("next");
+    std::fs::write(&replacement, format!("{tip}\n")).unwrap();
+    std::fs::rename(replacement, path).unwrap();
+}
+
+#[test]
+fn a_write_acknowledges_the_confirmed_task_even_if_the_live_ref_moves() {
+    let repo = GixFixture::new();
+    let mut owner = Session::init(
+        repo.open(),
+        CloneConfig::default(),
+        Rc::new(()),
+        crate::schema(),
+        Box::new(()),
+    )
+    .unwrap();
+    owner.project_create(project("APP")).unwrap();
+    let base = repo.open().tip().unwrap();
+    let data_ref = repo.path().join("refs/trail/data");
+    let confirmed = Rc::new(std::cell::Cell::new(None));
+    let mut writer = Session::open(
+        trail_store::Store::open(repo.open()).unwrap(),
+        CloneConfig::default(),
+        Rc::new(()),
+        crate::schema(),
+    )
+    .observing(Box::new(Rewind {
+        data_ref: data_ref.clone(),
+        confirmed: Rc::clone(&confirmed),
+    }));
+
+    let created = writer
+        .task_create(
+            &"APP".parse().unwrap(),
+            None,
+            trail_task::Draft {
+                title: "New task".parse().unwrap(),
+                kind: None,
+                priority: None,
+                body: None,
+            },
+            Default::default(),
+        )
+        .unwrap();
+
+    assert_eq!(repo.open().tip().unwrap(), base);
+    move_ref(&data_ref, confirmed.get().unwrap());
+    assert_eq!(
+        writer.task_show(&created.key.parse().unwrap()).unwrap(),
+        created
+    );
+}

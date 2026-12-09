@@ -283,7 +283,7 @@ impl<C: IdentityConfig> Session<C> {
             }
         }
 
-        author.commit(
+        let receipt = author.commit(
             txn,
             &self.clone_config,
             self.observer.as_mut(),
@@ -291,7 +291,8 @@ impl<C: IdentityConfig> Session<C> {
             command.message,
             diagnostics,
         )?;
-        let view = State::read(&self.store, schema)?.view(schema)?;
+        let committed = self.store.snapshot_at(receipt.new)?;
+        let view = State::read_snapshot(&committed, schema)?.view(schema)?;
         Ok((id, view))
     }
 }
