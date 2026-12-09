@@ -6,6 +6,7 @@ mod conflicts;
 mod error;
 mod file;
 mod rule_conflict;
+mod single;
 mod state;
 mod view;
 

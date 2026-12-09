@@ -62,17 +62,12 @@ pub fn show(
 
     let snapshot = head.snapshot()?;
     let state = State::read_snapshot(&snapshot, schema)?;
-    let id = DisplayKeys::new(&state.key_entries()?).resolve_task(reference)?;
-    let view = state
-        .view(schema)?
-        .tasks
-        .into_iter()
-        .find(|task| task.id == id)
-        .ok_or(Error::Unnamed(id))?;
+    let selected = state.select_task(reference)?;
+    let task = &selected.read().entity;
+    let view = selected.view(schema)?;
     if try_write_lookup_index(&state, schema, &cache_dir, tree, &warn)
-        && let Some(log_id) = snapshot.log_id(EntityType::Task, id)
-        && let Some(read) = state.task(id)
-        && let Err(warning) = trail_state_record::write(&cache_dir, log_id, &read.entity)
+        && let Some(log_id) = snapshot.log_id(EntityType::Task, task.id)
+        && let Err(warning) = trail_state_record::write(&cache_dir, log_id, task)
     {
         warn(&warning);
     }

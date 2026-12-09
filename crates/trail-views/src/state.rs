@@ -20,8 +20,9 @@ pub struct State {
 
 #[derive(Clone, Copy)]
 pub struct TaskRow<'a> {
+    pub(crate) state: &'a State,
     read: &'a Read<Task>,
-    entry: TaskKeyEntry<'a>,
+    pub(crate) entry: TaskKeyEntry<'a>,
 }
 
 impl TaskKeyRow for TaskRow<'_> {
@@ -79,7 +80,7 @@ impl State {
         self.projects.get(&id).map(|read| &read.entity.key)
     }
 
-    fn key_entry<'a>(&'a self, task: &'a Task) -> Result<TaskKeyEntry<'a>, Error> {
+    pub(crate) fn key_entry<'a>(&'a self, task: &'a Task) -> Result<TaskKeyEntry<'a>, Error> {
         Ok(TaskKeyEntry {
             id: task.id,
             project_key: self.require_project_key(task.placement.project)?,
@@ -100,6 +101,7 @@ impl State {
             .values()
             .map(|read| {
                 Ok(TaskRow {
+                    state: self,
                     read,
                     entry: self.key_entry(&read.entity)?,
                 })
@@ -155,16 +157,8 @@ impl State {
             .collect();
         let selected_ids: BTreeSet<_> = selected.iter().map(|(row, _)| row.entry.id).collect();
         let identities = self.identity_labels();
-        let facts = |task| trail_rules::TaskFacts::of(schema, task);
-        let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
-            self.task(id)
-                .map(|read| facts(&read.entity))
-                .ok_or(Error::Unnamed(id))
-        })?;
-        let relevant = violations.into_iter().filter(|violation| {
-            rule_conflict::involves(violation, |id| selected_ids.contains(&id))
-        });
-        let mut rule_conflicts = rule_conflict::labeled(relevant, &keys)?;
+        let mut rule_conflicts =
+            self.rule_conflicts(schema, &keys, |id| selected_ids.contains(&id))?;
         selected
             .into_iter()
             .map(|(row, key)| {
@@ -182,6 +176,24 @@ impl State {
                 )
             })
             .collect()
+    }
+
+    pub(crate) fn rule_conflicts(
+        &self,
+        schema: &Schema,
+        keys: &BTreeMap<EntityId, impl AsRef<str>>,
+        includes: impl Fn(EntityId) -> bool,
+    ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
+        let facts = |task| trail_rules::TaskFacts::of(schema, task);
+        let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
+            self.task(id)
+                .map(|read| facts(&read.entity))
+                .ok_or(Error::Unnamed(id))
+        })?;
+        let relevant = violations
+            .into_iter()
+            .filter(|violation| rule_conflict::involves(violation, &includes));
+        rule_conflict::labeled(relevant, keys)
     }
 
     /// What each identity can be called, for reading and writing references.
@@ -226,7 +238,7 @@ pub(crate) fn task_view(
     task_view_with_key(task, key, project, keys, identities, rule_conflicts)
 }
 
-fn task_view_with_key(
+pub(crate) fn task_view_with_key(
     task: &Task,
     key: &str,
     project: Label,
