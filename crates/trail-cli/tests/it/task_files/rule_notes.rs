@@ -160,7 +160,7 @@ fn showing_a_conflicted_task_leaves_an_old_file_for_an_ordinary_relation_peer_al
     let edited = original.replace("title: Peer\n", "title: Pending\n");
     let path = write_old_task_file(trail, &peer.key, &edited);
 
-    let run = run_while_write_locked(trail, &["task", "show", &split.parent.id]);
+    let run = run_while_write_locked(trail, || trail.run(&["task", "show", &split.parent.id]));
 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("Rule conflicts:"), "{}", run.stdout);
@@ -177,7 +177,7 @@ fn history_leaves_an_old_file_for_a_workflow_conflict_peer_alone() {
     let edited = repair_parent(&show_markdown(trail, &split.parent.key));
     let path = write_old_task_file(trail, &split.parent.key, &edited);
 
-    let run = run_while_write_locked(trail, &["task", "history", &split.child.id]);
+    let run = run_while_write_locked(trail, || trail.run(&["task", "history", &split.child.id]));
 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(tip(trail), before);

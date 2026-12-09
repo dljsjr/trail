@@ -57,7 +57,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             format!("Couldn't find item {item}, which this command had found"),
         ),
         (
-            Error::IdentityNotFound(item),
+            Error::from(trail_identity_labels::LookupRefusal::UnknownId(item)),
             format!("No identity has the ID {item}"),
         ),
         (Error::EmptyUpdate, "Nothing to update".to_owned()),
@@ -101,9 +101,6 @@ fn a_command_failure_has_the_class_of_the_cause_below_it() {
             entity: id('0'),
             value: trail_entity::Unreadable::Placement,
         }),
-        Error::from(trail_task::Error::UnreadableChange(
-            "status".parse().unwrap(),
-        )),
     ];
     for error in bugs {
         assert_eq!(error.recovery(), Some(Recovery::Bug), "{error}");

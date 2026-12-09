@@ -27,8 +27,8 @@ fn a_task_file_reads_as_its_parts() {
 
     let placement = &file.placement;
     assert_eq!(
-        placement.project,
-        Some(ProjectReference::Key("APP".parse().unwrap()))
+        placement.project.as_ref().map(ProjectReference::as_str),
+        Some("APP")
     );
     assert_eq!(
         placement.kind,

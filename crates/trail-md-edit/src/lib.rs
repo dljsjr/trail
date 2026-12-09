@@ -3,13 +3,14 @@
 use std::collections::BTreeSet;
 
 use trail_id::EntityId;
-use trail_identity_labels::{Identities, Unresolved};
+use trail_identity_labels::{Identities, LookupRefusal};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, ResolveError, TaskRef, label_or_id};
-use trail_op::EntityType;
+use trail_keys::{DisplayKeys, ResolveError, TaskKeyEntry, TaskKeyRow, TaskRef};
+use trail_op::{EntityType, Timestamp};
 use trail_payload::{Assignment, FieldName, Relation};
-use trail_schema::{Schema, fields};
-use trail_task_md::{Body, FieldLine, ParsedFile};
+use trail_schema::{Schema, TaskResolution, TaskStatus, fields};
+use trail_task::{ReadField, ResolutionChange};
+use trail_task_md::{BlockValues, Body, FieldLine, ParsedFile, TaskFile, WrittenValue};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EditRefusal {
@@ -25,15 +26,8 @@ pub enum EditRefusal {
     IdentityValue(FieldName),
     #[error("The reserved `UNASSIGNED` identity can't be the reporter")]
     UnassignedReporter,
-    #[error("No identity matches `{}`", .0.escape_debug())]
-    UnknownIdentity(String),
-    #[error("No identity has the ID {0}")]
-    UnknownIdentityId(EntityId),
-    #[error("More than one identity matches `{}`", .name.escape_debug())]
-    AmbiguousIdentity {
-        name: String,
-        candidates: Vec<String>,
-    },
+    #[error(transparent)]
+    Identity(#[from] LookupRefusal),
     #[error("Couldn't use the value of field `{field}`")]
     TaskField {
         field: FieldName,
@@ -46,136 +40,165 @@ pub enum EditRefusal {
     Body(trail_task::Error),
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum CompareError {
-    #[error(transparent)]
-    Refused(#[from] EditRefusal),
-    #[error(transparent)]
-    WrittenIdentity(#[from] WrittenIdentity),
+#[derive(Debug)]
+pub struct DraftEdits(Vec<DraftChange>);
+
+impl DraftEdits {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn assignments(
+        self,
+        schema: &Schema,
+        status: &TaskStatus,
+        resolution: Option<&TaskResolution>,
+    ) -> Result<Vec<Assignment>, EditRefusal> {
+        let mut requested_status = None;
+        let mut requested_resolution = ResolutionChange::Keep;
+        for change in &self.0 {
+            match change {
+                DraftChange::Status(value) => requested_status = Some(value),
+                DraftChange::Resolution(Some(value)) => {
+                    requested_resolution = ResolutionChange::Set(value)
+                }
+                DraftChange::Resolution(None) => requested_resolution = ResolutionChange::Clear,
+                DraftChange::Assign(_) => {}
+            }
+        }
+        let clear = trail_task::plan_resolution_change(
+            schema,
+            status,
+            resolution,
+            requested_status,
+            requested_resolution,
+        )?;
+        Ok(clear
+            .into_iter()
+            .chain(self.0.into_iter().map(Assignment::from))
+            .collect())
+    }
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("Field `{field}` has an identity label that doesn't resolve: `{}`", .label.escape_debug())]
-pub struct WrittenIdentity {
-    field: FieldName,
-    label: String,
+#[derive(Debug)]
+enum DraftChange {
+    Status(TaskStatus),
+    Resolution(Option<TaskResolution>),
+    Assign(Assignment),
 }
 
-/// A file as Trail writes it from one state of the store, and how that state
-/// names tasks and identities.
-pub struct Written<'a> {
-    pub file: ParsedFile,
-    pub tasks: DisplayKeys<'a>,
-    pub identities: &'a Identities<'a>,
+impl From<DraftChange> for Assignment {
+    fn from(change: DraftChange) -> Self {
+        let set = |field, word: &str| Assignment::Field {
+            field,
+            value: Value::String(word.into()),
+        };
+        match change {
+            DraftChange::Status(status) => set(fields::STATUS, status.as_str()),
+            DraftChange::Resolution(Some(resolution)) => {
+                set(fields::RESOLUTION, resolution.as_str())
+            }
+            DraftChange::Resolution(None) => Self::UnsetField(fields::RESOLUTION),
+            DraftChange::Assign(assignment) => assignment,
+        }
+    }
 }
 
-/// The changes that the hand edits of a file make. `base` is the file as
-/// written from the state that the edited file was written from, and `tip` as
-/// written from the current state.
+/// What one snapshot showed, and how it names task references.
+pub struct Written<'a, R = TaskKeyEntry<'a>> {
+    pub file: TaskFile,
+    pub tasks: DisplayKeys<'a, R>,
+}
+
+/// Edits differ from both the starting document and the current task.
 pub fn compare(
     edited: &ParsedFile,
-    base: &Written<'_>,
-    tip: &Written<'_>,
+    base: &Written<'_, impl TaskKeyRow>,
+    tip: &Written<'_, impl TaskKeyRow>,
+    identities: &Identities<'_>,
     schema: &Schema,
-) -> Result<Vec<Assignment>, CompareError> {
-    let written = [base, tip];
+) -> Result<DraftEdits, EditRefusal> {
+    let written = [&base.file, &tip.file];
     refuse_changed_blocks(edited, &base.file)?;
     refuse_fixed_changes(edited, written)?;
     let mut edits = Vec::new();
-    let fields: BTreeSet<_> = edited
+    let names: BTreeSet<_> = edited
         .fields
         .keys()
         .chain(base.file.fields.keys())
         .collect();
-    for field in fields {
-        edits.extend(field_edit(field, edited, written, schema)?);
+    for field in names {
+        let value = match edited.fields.get(field) {
+            Some(FieldLine::Plain(value)) => Some(value),
+            Some(FieldLine::Block(_)) => continue,
+            None => None,
+        };
+        let shown = written.map(|file| file.fields.get(field));
+        edits.extend(field_edit(field, value, shown, identities, schema)?);
     }
-    edits.extend(relation_edits(edited, written)?);
-    if let Body::Plain(text) = &edited.body {
-        let shown = written.map(|written| match &written.file.body {
-            Body::Plain(body) => Shown::Plain(body),
-            Body::Block(_) => Shown::Block,
-        });
-        if is_edit(&text, shown) {
-            let body = text
-                .parse::<trail_task::Body>()
-                .map_err(EditRefusal::Body)?;
-            edits.push(Assignment::Body(body.as_str().to_owned()));
+    edits.extend(relation_edits(edited, written, |reference| {
+        match base.tasks.resolve_task(reference) {
+            Err(ResolveError::NotFound(_)) => tip.tasks.resolve_task(reference),
+            result => result,
         }
+    })?);
+    if let Body::Plain(text) = &edited.body
+        && !written
+            .iter()
+            .any(|file| file.body_block.is_none() && same_body(text, &file.body))
+    {
+        let body = text
+            .parse::<trail_task::Body>()
+            .map_err(EditRefusal::Body)?;
+        edits.push(DraftChange::Assign(Assignment::Body(
+            body.as_str().to_owned(),
+        )));
     }
-    Ok(edits)
+    Ok(DraftEdits(edits))
 }
 
-/// Refuses edits to placement and the two derived dates.
-fn refuse_fixed_changes(
-    edited: &ParsedFile,
-    written: [&Written<'_>; 2],
-) -> Result<(), EditRefusal> {
-    let shown = written.map(|written| Shown::Plain(&written.file.placement));
-    if is_edit(&&edited.placement, shown) {
+fn refuse_fixed_changes(edited: &ParsedFile, written: [&TaskFile; 2]) -> Result<(), EditRefusal> {
+    let placement = &edited.placement;
+    if !written.iter().any(|file| {
+        placement.project.as_ref().map(|project| project.as_str()) == Some(file.project.as_str())
+            && placement.kind.as_ref() == Some(&file.kind)
+            && placement.parent.as_ref().map(TaskRef::as_str) == file.parent.as_deref()
+    }) {
         return Err(EditRefusal::Placement);
     }
-    check_time("created_at", edited, written, |file| {
-        file.created_at.as_ref()
-    })?;
-    check_time("updated_at", edited, written, |file| {
-        file.updated_at.as_ref()
-    })
-}
-
-/// What a written file shows where a value goes.
-enum Shown<T> {
-    Plain(T),
-    /// A conflict block stands in the value's place.
-    Block,
-}
-
-fn field_line<'a>(file: &'a ParsedFile, field: &FieldName) -> Shown<Option<&'a Value>> {
-    match file.fields.get(field) {
-        Some(FieldLine::Block(_)) => Shown::Block,
-        Some(FieldLine::Plain(value)) => Shown::Plain(Some(value)),
-        None => Shown::Plain(None),
+    let matches_time = |value: Option<&Value>, time: fn(&TaskFile) -> Timestamp| {
+        value
+            .and_then(Value::as_str)
+            .is_some_and(|value| written.iter().any(|file| time(file).to_string() == value))
+    };
+    if !matches_time(edited.created_at.as_ref(), |file| file.created_at) {
+        return Err(EditRefusal::Timestamp("created_at"));
     }
-}
-
-/// Whether a value in an edited file is a hand edit: neither the base nor the
-/// tip shows it. A block shows no value, so what replaced a removed block is an
-/// edit unless the tip already shows it.
-fn is_edit<T: PartialEq>(edited: &T, written: [Shown<T>; 2]) -> bool {
-    !written
-        .iter()
-        .any(|shown| matches!(shown, Shown::Plain(value) if value == edited))
-}
-
-fn check_time(
-    key: &'static str,
-    edited: &ParsedFile,
-    written: [&Written<'_>; 2],
-    time: fn(&ParsedFile) -> Option<&Value>,
-) -> Result<(), EditRefusal> {
-    if is_edit(
-        &time(edited),
-        written.map(|written| Shown::Plain(time(&written.file))),
-    ) {
-        return Err(EditRefusal::Timestamp(key));
+    if !matches_time(edited.updated_at.as_ref(), |file| file.updated_at) {
+        return Err(EditRefusal::Timestamp("updated_at"));
     }
     Ok(())
 }
 
-/// The change to `field`, if its edited value is a hand edit as the file
-/// spells it and also as Trail stores it.
 fn field_edit(
     field: &FieldName,
-    edited: &ParsedFile,
-    written: [&Written<'_>; 2],
+    value: Option<&Value>,
+    shown: [Option<&FieldLine<WrittenValue>>; 2],
+    identities: &Identities<'_>,
     schema: &Schema,
-) -> Result<Option<Assignment>, CompareError> {
-    let Shown::Plain(value) = field_line(edited, field) else {
-        return Ok(None);
+) -> Result<Option<DraftChange>, EditRefusal> {
+    let already_shown = |matches_plain: &dyn Fn(&WrittenValue) -> bool, absent| {
+        shown.into_iter().any(|line| match line {
+            Some(FieldLine::Plain(written)) => matches_plain(written),
+            Some(FieldLine::Block(_)) => false,
+            None => absent,
+        })
     };
-    let shown = || written.map(|written| field_line(&written.file, field));
-    // A value left as it was written isn't judged.
-    if !is_edit(&value, shown()) {
+    // A value left as written is not judged, even if that name changed meaning.
+    if already_shown(
+        &|written| value.is_some_and(|value| matches_value(value, written)),
+        value.is_none(),
+    ) {
         return Ok(None);
     }
     let value =
@@ -183,142 +206,146 @@ fn field_edit(
             field: field.clone(),
             source,
         })?;
-    let value = if fields::is_identity_reference(EntityType::Task, field) {
-        // Each file names identities as its own state does.
-        let [base, _] = written;
-        let id = identity_id(label(field, value.as_ref())?, base.identities)?;
-        if field == &fields::REPORTER && id.is_some_and(|id| !fields::can_report_task(id)) {
-            return Err(EditRefusal::UnassignedReporter.into());
-        }
-        let shown = |written: &Written<'_>| match field_line(&written.file, field) {
-            Shown::Block => Ok(Shown::Block),
-            Shown::Plain(value) => value
-                .and_then(Value::as_str)
-                .map(|label| {
-                    written
-                        .identities
-                        .resolve(label)
-                        .map_err(|_| WrittenIdentity {
-                            field: field.clone(),
-                            label: label.to_owned(),
-                        })
-                })
-                .transpose()
-                .map(Shown::Plain),
-        };
-        let [base, tip] = written.map(shown);
-        if !is_edit(&id, [base?, tip?]) {
-            return Ok(None);
-        }
-        id.map(|id| Value::String(id.to_string()))
-    } else {
-        if !is_edit(&value.as_ref(), shown()) {
-            return Ok(None);
-        }
-        value
-    };
-    Ok(Some(match value {
-        Some(value) => Assignment::Field {
+    let assignment = |value| {
+        DraftChange::Assign(Assignment::Field {
             field: field.clone(),
             value,
+        })
+    };
+    if fields::is_identity_reference(EntityType::Task, field) {
+        let Some(ReadField::Json(Value::String(label))) = value else {
+            return Err(EditRefusal::IdentityValue(field.clone()));
+        };
+        let id = identities.resolve(&label)?;
+        if field == &fields::REPORTER && !fields::can_report_task(id) {
+            return Err(EditRefusal::UnassignedReporter);
+        }
+        if already_shown(
+            &|written| matches!(written, WrittenValue::Identity(reference) if reference.id == id),
+            false,
+        ) {
+            return Ok(None);
+        }
+        return Ok(Some(assignment(Value::String(id.to_string()))));
+    }
+    if already_shown(
+        &|written| {
+            value
+                .as_ref()
+                .is_some_and(|value| matches_normalized(value, written))
         },
-        None => Assignment::UnsetField(field.clone()),
+        value.is_none(),
+    ) {
+        return Ok(None);
+    }
+    Ok(Some(match value {
+        Some(ReadField::Status(status)) => DraftChange::Status(status),
+        Some(ReadField::Resolution(resolution)) => DraftChange::Resolution(Some(resolution)),
+        Some(ReadField::Json(value)) => assignment(value),
+        None if field == &fields::RESOLUTION => DraftChange::Resolution(None),
+        None => DraftChange::Assign(Assignment::UnsetField(field.clone())),
     }))
 }
 
-/// The text of an identity reference.
-fn label<'a>(field: &FieldName, value: Option<&'a Value>) -> Result<Option<&'a str>, EditRefusal> {
-    value
-        .map(|value| {
-            value
-                .as_str()
-                .ok_or_else(|| EditRefusal::IdentityValue(field.clone()))
-        })
-        .transpose()
+fn matches_normalized(value: &ReadField, written: &WrittenValue) -> bool {
+    match (value, written) {
+        (ReadField::Status(a), WrittenValue::Status(b)) => a == b,
+        (ReadField::Resolution(a), WrittenValue::Resolution(b)) => a == b,
+        (ReadField::Json(value), written) => matches_value(value, written),
+        _ => false,
+    }
 }
 
-/// The relations that an edit adds or removes: each one is a value of its own,
-/// present or not.
+fn matches_value(value: &Value, written: &WrittenValue) -> bool {
+    match written {
+        WrittenValue::Json(written) => value == written,
+        WrittenValue::Identity(reference) => value.as_str() == Some(&reference.spelling),
+        WrittenValue::Status(word) => value.as_str() == Some(word.as_str()),
+        WrittenValue::Resolution(word) => value.as_str() == Some(word.as_str()),
+    }
+}
+
 fn relation_edits(
     edited: &ParsedFile,
-    [base, tip]: [&Written<'_>; 2],
-) -> Result<Vec<Assignment>, EditRefusal> {
-    // An edited reference can be a key that either state knows.
-    let edited = relations(edited, [&base.tasks, &tip.tasks])?;
-    let [base, tip] = [base, tip].map(|written| relations(&written.file, [&written.tasks]));
-    let (base, tip) = (base?, tip?);
-    Ok(edited
-        .union(&base)
-        .filter_map(|relation| {
-            let present = edited.contains(relation);
-            let shown = [&base, &tip].map(|written| Shown::Plain(written.contains(relation)));
-            is_edit(&present, shown).then(|| Assignment::Relation {
-                relation: relation.clone(),
-                present,
-            })
-        })
-        .collect())
-}
-
-fn refuse_changed_blocks(edited: &ParsedFile, base: &ParsedFile) -> Result<(), EditRefusal> {
-    let changed_field = edited.fields.iter().any(|(field, line)| {
-        matches!(line, FieldLine::Block(_)) && base.fields.get(field) != Some(line)
-    });
-    let changed_body = matches!(edited.body, Body::Block(_)) && edited.body != base.body;
-    if changed_field || changed_body {
-        return Err(EditRefusal::ConflictBlock);
-    }
-    Ok(())
-}
-
-fn relations<'k, const N: usize>(
-    file: &ParsedFile,
-    keys: [&DisplayKeys<'k>; N],
-) -> Result<BTreeSet<Relation>, EditRefusal> {
-    file.relations
+    written: [&TaskFile; 2],
+    resolve: impl Fn(&TaskRef) -> Result<EntityId, ResolveError>,
+) -> Result<Vec<DraftChange>, EditRefusal> {
+    let edited: BTreeSet<_> = edited
+        .relations
         .iter()
         .flat_map(|(relation, peers)| peers.iter().map(move |peer| (relation, peer)))
         .map(|(relation, peer)| {
             Ok(Relation {
                 relation: relation.clone(),
-                peer: resolve_task(keys, peer)?,
+                peer: resolve(peer)?,
             })
         })
-        .collect()
+        .collect::<Result<_, ResolveError>>()?;
+    let [base, tip] = written.map(|file| {
+        file.relations
+            .iter()
+            .flat_map(|(relation, peers)| {
+                peers.iter().map(move |peer| Relation {
+                    relation: relation.clone(),
+                    peer: peer.id,
+                })
+            })
+            .collect::<BTreeSet<_>>()
+    });
+    Ok(edited
+        .union(&base)
+        .filter_map(|relation| {
+            let present = edited.contains(relation);
+            (present != base.contains(relation) && present != tip.contains(relation)).then(|| {
+                DraftChange::Assign(Assignment::Relation {
+                    relation: relation.clone(),
+                    present,
+                })
+            })
+        })
+        .collect())
 }
 
-fn resolve_task<'a, 'k: 'a>(
-    keys: impl IntoIterator<Item = &'a DisplayKeys<'k>>,
-    reference: &TaskRef,
-) -> Result<EntityId, EditRefusal> {
-    for keys in keys {
-        match keys.resolve_task(reference) {
-            Err(ResolveError::NotFound(_)) => continue,
-            result => return Ok(result?),
+fn refuse_changed_blocks(edited: &ParsedFile, base: &TaskFile) -> Result<(), EditRefusal> {
+    let same_field = |draft: &Option<Value>, base: &Option<WrittenValue>| match (draft, base) {
+        (Some(draft), Some(base)) => matches_value(draft, base),
+        (None, None) => true,
+        _ => false,
+    };
+    for (field, line) in &edited.fields {
+        if let FieldLine::Block(draft) = line
+            && !matches!(base.fields.get(field), Some(FieldLine::Block(base)) if same_block(draft, base, same_field))
+        {
+            return Err(EditRefusal::ConflictBlock);
         }
     }
-    Err(ResolveError::NotFound(reference.to_string()).into())
+    if let Body::Block(draft) = &edited.body
+        && !base
+            .body_block
+            .as_ref()
+            .is_some_and(|base| same_block(draft, base, |draft, base| same_body(draft, base)))
+    {
+        return Err(EditRefusal::ConflictBlock);
+    }
+    Ok(())
 }
 
-fn identity_id(
-    label: Option<&str>,
-    identities: &Identities<'_>,
-) -> Result<Option<EntityId>, EditRefusal> {
-    let Some(label) = label else {
-        return Ok(None);
-    };
-    identities
-        .resolve(label)
-        .map(Some)
-        .map_err(|unresolved| match unresolved {
-            Unresolved::Unknown => EditRefusal::UnknownIdentity(label.to_owned()),
-            Unresolved::UnknownId(id) => EditRefusal::UnknownIdentityId(id),
-            Unresolved::Ambiguous(ids) => EditRefusal::AmbiguousIdentity {
-                name: label.to_owned(),
-                candidates: ids
-                    .into_iter()
-                    .map(|id| label_or_id(id, identities.label(id)))
-                    .collect(),
-            },
-        })
+fn same_block<D, W>(
+    draft: &BlockValues<D>,
+    written: &BlockValues<W>,
+    same: impl Fn(&D, &W) -> bool,
+) -> bool {
+    same(&draft.base, &written.base)
+        && draft.sides.rest.len() == written.sides.rest.len()
+        && draft
+            .sides
+            .iter()
+            .zip(written.sides.iter())
+            .all(|(draft, written)| same(draft, written))
+}
+
+fn same_body(edited: &str, written: &str) -> bool {
+    // The writer appends a line feed, so a final carriage return is part of that line ending.
+    let written = written.strip_suffix('\r').unwrap_or(written);
+    edited == written || (written.contains("\r\n") && edited == written.replace("\r\n", "\n"))
 }

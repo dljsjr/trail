@@ -36,6 +36,7 @@ trail-git-config = { path = "../trail-git-config" }
 trail-md-edit = { path = "../trail-md-edit" }
 trail-task-md = { path = "../trail-task-md" }
 trail-identity = { path = "../trail-identity" }
+trail-identity-labels = { path = "../trail-identity-labels" }
 trail-keys = { path = "../trail-keys" }
 trail-layout = { path = "../trail-layout" }
 trail-legacy = { path = "../trail-legacy" }

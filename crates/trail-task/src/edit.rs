@@ -45,35 +45,32 @@ impl Edit {
         resolution: Option<&TaskResolution>,
     ) -> Result<Vec<Assignment>, Error> {
         let mut patch = Vec::new();
-        let (changes, requested) = match self {
-            Self::Update(changes) => (changes, None),
-            Self::Pickup(author) => (
-                Changes {
-                    status: Some(schema.pickup_status().clone()),
-                    assignee: Some(author),
-                    ..Changes::default()
-                },
-                None,
-            ),
-            Self::Complete(resolution) => (
-                Changes {
-                    status: Some(schema.closed_status().clone()),
-                    ..Changes::default()
-                },
-                Some(resolution),
-            ),
-            Self::Reopen => (
-                Changes {
-                    status: Some(schema.pickup_status().clone()),
-                    ..Changes::default()
-                },
-                None,
-            ),
-        };
-        if let Some(status) = changes.status {
-            if let Some(resolution) = requested {
-                patch.push(set_text(fields::RESOLUTION, resolution.as_str()));
+        let changes = match self {
+            Self::Update(changes) => changes,
+            Self::Pickup(author) => Changes {
+                status: Some(schema.pickup_status().clone()),
+                assignee: Some(author),
+                ..Changes::default()
+            },
+            Self::Complete(resolution) => {
+                return Ok(vec![
+                    set_text(fields::RESOLUTION, resolution.as_str()),
+                    set_text(fields::STATUS, schema.closed_status().as_str()),
+                ]);
             }
+            Self::Reopen => Changes {
+                status: Some(schema.pickup_status().clone()),
+                ..Changes::default()
+            },
+        };
+        patch.extend(plan_resolution_change(
+            schema,
+            status,
+            resolution,
+            changes.status.as_ref(),
+            ResolutionChange::Keep,
+        )?);
+        if let Some(status) = changes.status {
             patch.push(set_text(fields::STATUS, status.as_str()));
         }
         if let Some(title) = changes.title {
@@ -88,67 +85,42 @@ impl Edit {
         if let Some(body) = changes.body {
             patch.push(Assignment::Body(body.0));
         }
-        if let Some(clear) = plan_resolution_change(schema, status, resolution, &patch)? {
-            patch.insert(0, clear);
-        }
         Ok(patch)
     }
 }
 
-/// Checks the requested status and resolution against what the task has now,
-/// and returns an implicit clear when a status change leaves the task open
-/// without requesting a resolution.
+#[derive(Clone, Copy)]
+pub enum ResolutionChange<'a> {
+    Keep,
+    Set(&'a TaskResolution),
+    Clear,
+}
+
+/// Checks the status and resolution the task would have after the edit.
+/// Opening a task clears its existing resolution unless the edit specifies one.
 pub fn plan_resolution_change(
     schema: &Schema,
     status: &TaskStatus,
     resolution: Option<&TaskResolution>,
-    changes: &[Assignment],
+    requested_status: Option<&TaskStatus>,
+    requested_resolution: ResolutionChange<'_>,
 ) -> Result<Option<Assignment>, Error> {
-    let (mut requested_status, mut requested_resolution) = (None, None);
-    for change in changes {
-        match change {
-            Assignment::Field { field, value } if field == &fields::STATUS => {
-                requested_status = Some(read_new(field, value, |word| {
-                    schema.stored_task_status(word)
-                })?);
-            }
-            Assignment::Field { field, value } if field == &fields::RESOLUTION => {
-                requested_resolution = Some(Some(read_new(field, value, |word| {
-                    schema.stored_task_resolution(word)
-                })?));
-            }
-            Assignment::UnsetField(field) if field == &fields::RESOLUTION => {
-                requested_resolution = Some(None)
-            }
-            _ => {}
-        }
-    }
-    if requested_status.is_none() && requested_resolution.is_none() {
+    if requested_status.is_none() && matches!(requested_resolution, ResolutionChange::Keep) {
         return Ok(None);
     }
     let closed = schema.is_closed(requested_status.unwrap_or(status));
     let clear = requested_status.is_some()
         && !closed
-        && requested_resolution.is_none()
+        && matches!(requested_resolution, ResolutionChange::Keep)
         && resolution.is_some();
-    let next_resolution = if clear {
-        None
-    } else {
-        requested_resolution.unwrap_or(resolution)
+    let next_resolution = match requested_resolution {
+        ResolutionChange::Set(value) => Some(value),
+        ResolutionChange::Clear => None,
+        ResolutionChange::Keep if clear => None,
+        ResolutionChange::Keep => resolution,
     };
     check_resolution(closed, next_resolution)?;
     Ok(clear.then_some(Assignment::UnsetField(fields::RESOLUTION)))
-}
-
-fn read_new<'a, T>(
-    field: &FieldName,
-    value: &Value,
-    read: impl FnOnce(&str) -> Option<&'a T>,
-) -> Result<&'a T, Error> {
-    value
-        .as_str()
-        .and_then(read)
-        .ok_or_else(|| Error::UnreadableChange(field.clone()))
 }
 
 fn check_resolution(closed: bool, resolution: Option<&TaskResolution>) -> Result<(), Error> {

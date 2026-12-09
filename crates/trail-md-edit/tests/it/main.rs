@@ -4,30 +4,121 @@
 mod blocks;
 
 use trail_id::EntityId;
-use trail_identity_labels::{Identities, IdentityNames};
+use trail_identity_labels::{Candidate, Identities, IdentityNames, LookupRefusal};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
-use trail_md_edit::{CompareError, EditRefusal, Written};
+use trail_md_edit::{EditRefusal, Written};
 use trail_payload::{Assignment, Relation};
-use trail_schema::Schema;
-use trail_task_md::{ParsedFile, parse_task};
+use trail_schema::{Schema, fields};
+use trail_task_md::{
+    BlockValues, Body, FieldLine, ParsedFile, SpelledId, TaskFile, WrittenValue, parse_task,
+};
 
 pub fn known(identities: Vec<(EntityId, IdentityNames<'_>)>) -> Identities<'_> {
     identities.into_iter().collect()
 }
 
-/// `file` as written from a state that has the tasks `tasks` and knows
-/// `identities`.
+/// Build a generated input from the named values supplied by a test fixture.
 pub fn written<'a>(
     file: &ParsedFile,
     tasks: &'a [TaskKeyEntry<'a>],
-    identities: &'a Identities<'a>,
+    identities: &Identities<'_>,
 ) -> Written<'a> {
+    let tasks = DisplayKeys::new(tasks);
+    let schema = Schema::format_1();
+    let fields = file
+        .fields
+        .iter()
+        .map(|(name, line)| {
+            let line = match line {
+                FieldLine::Plain(value) => {
+                    let value = if name == &fields::STATUS {
+                        WrittenValue::Status(
+                            schema.parse_task_status(value.as_str().unwrap()).unwrap(),
+                        )
+                    } else if name == &fields::RESOLUTION {
+                        WrittenValue::Resolution(
+                            schema
+                                .parse_task_resolution(value.as_str().unwrap())
+                                .unwrap(),
+                        )
+                    } else if fields::is_identity_reference(trail_op::EntityType::Task, name) {
+                        let spelling = value.as_str().unwrap().to_owned();
+                        WrittenValue::Identity(SpelledId {
+                            id: identities.resolve(&spelling).unwrap(),
+                            spelling,
+                        })
+                    } else {
+                        WrittenValue::Json(value.clone())
+                    };
+                    FieldLine::Plain(value)
+                }
+                FieldLine::Block(block) => {
+                    let shown = |value: &Option<Value>| value.clone().map(WrittenValue::Json);
+                    FieldLine::Block(BlockValues {
+                        base: shown(&block.base),
+                        sides: block.sides.map_ref(shown),
+                    })
+                }
+            };
+            (name.clone(), line)
+        })
+        .collect();
+    let relations = file
+        .relations
+        .iter()
+        .map(|(relation, peers)| {
+            (
+                relation.clone(),
+                peers
+                    .iter()
+                    .map(|peer| SpelledId {
+                        id: tasks.resolve_task(peer).unwrap(),
+                        spelling: peer.to_string(),
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let instant = 1_796_169_600_000_u64.try_into().unwrap();
+    let (body, body_block) = match &file.body {
+        Body::Plain(body) => (body.clone(), None),
+        Body::Block(block) => (String::new(), Some(block.clone())),
+    };
     Written {
-        file: file.clone(),
-        tasks: DisplayKeys::new(tasks),
-        identities,
+        file: TaskFile {
+            project: file.placement.project.as_ref().unwrap().as_str().to_owned(),
+            kind: file.placement.kind.clone().unwrap(),
+            parent: file.placement.parent.as_ref().map(ToString::to_string),
+            fields,
+            created_at: instant,
+            updated_at: instant,
+            relations,
+            body,
+            body_block,
+            rule_notes: Vec::new(),
+        },
+        tasks,
     }
+}
+
+fn compare_written(
+    edited: &ParsedFile,
+    base: &Written<'_>,
+    tip: &Written<'_>,
+    identities: &Identities<'_>,
+) -> Result<Vec<Assignment>, EditRefusal> {
+    let schema = Schema::format_1();
+    let status = match tip.file.fields.get(&fields::STATUS) {
+        Some(FieldLine::Plain(WrittenValue::Status(status))) => status,
+        _ => schema.initial_status(),
+    };
+    let resolution = match tip.file.fields.get(&fields::RESOLUTION) {
+        Some(FieldLine::Plain(WrittenValue::Resolution(resolution))) => Some(resolution),
+        _ => None,
+    };
+    trail_md_edit::compare(edited, base, tip, identities, &schema)?
+        .assignments(&schema, status, resolution)
 }
 
 /// Compares files from states that know the same tasks and identities.
@@ -38,10 +129,7 @@ fn compare_knowing(
     tip: &ParsedFile,
 ) -> Result<Vec<Assignment>, EditRefusal> {
     let [base, tip] = [base, tip].map(|file| written(file, &[], identities));
-    match trail_md_edit::compare(edited, &base, &tip, &Schema::format_1()) {
-        Err(CompareError::Refused(refusal)) => Err(refusal),
-        result => Ok(result.unwrap()),
-    }
+    compare_written(edited, &base, &tip, identities)
 }
 
 fn compare(
@@ -257,11 +345,11 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         present,
     });
     assert_eq!(
-        trail_md_edit::compare(
+        compare_written(
             &file,
             &written(&base, &base_entries),
             &written(&tip, &tip_entries),
-            &Schema::format_1()
+            &nobody
         )
         .unwrap(),
         expected
@@ -343,11 +431,11 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
     let file = task("title: First\nreporter: Ali\nassignee: Carol (ca)", "");
 
     assert_eq!(
-        trail_md_edit::compare(
+        compare_written(
             &file,
             &written(&base, &[], &then),
             &written(&tip, &[], &now),
-            &Schema::format_1()
+            &then
         )
         .unwrap(),
         [Assignment::Field {
@@ -408,12 +496,20 @@ fn only_an_unambiguous_identity_can_replace_a_reference() {
     for (input, expected) in [
         (
             "Alice",
-            EditRefusal::AmbiguousIdentity {
+            EditRefusal::Identity(LookupRefusal::Ambiguous {
                 name: "Alice".into(),
-                candidates: vec!["Alice (abcd)".into(), "Alice (abce)".into()],
-            },
+                candidates: ["abcd", "abce"]
+                    .map(|prefix| Candidate {
+                        id: id(prefix),
+                        label: format!("Alice ({prefix})"),
+                    })
+                    .into(),
+            }),
         ),
-        ("Missing", EditRefusal::UnknownIdentity("Missing".into())),
+        (
+            "Missing",
+            EditRefusal::Identity(LookupRefusal::UnknownName("Missing".into())),
+        ),
         ("42", EditRefusal::IdentityValue(assignee.clone())),
     ] {
         assert_eq!(compare(input).unwrap_err(), expected);
@@ -516,7 +612,7 @@ fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
         (&without, &with_known, &without_known),
     ] {
         assert!(
-            trail_md_edit::compare(edited, base, tip, &Schema::format_1())
+            compare_written(edited, base, tip, &identities)
                 .unwrap()
                 .is_empty()
         );
@@ -538,26 +634,4 @@ fn a_word_written_in_another_case_than_the_base_shows_it_is_no_edit() {
     let edited = task("title: First\nstatus: in progress", "");
 
     assert_eq!(compare(&edited, &base, &tip).unwrap(), []);
-}
-
-#[test]
-fn an_unreadable_identity_label_in_the_written_base_or_tip_is_not_an_edit_refusal() {
-    let bad_label = task("title: First\nassignee: Nobody known", "");
-    let clear_label = task("title: First\nassignee: Sam", "");
-    let identity = id("abcd");
-    let edited = task(&format!("title: First\nassignee: \"{identity}\""), "");
-    let known = known(vec![(
-        identity,
-        IdentityNames {
-            name: "Sam",
-            aliases: vec![],
-        },
-    )]);
-    let [bad_label, clear_label] =
-        [&bad_label, &clear_label].map(|file| written(file, &[], &known));
-
-    for (base, tip) in [(&bad_label, &clear_label), (&clear_label, &bad_label)] {
-        let error = trail_md_edit::compare(&edited, base, tip, &Schema::format_1()).unwrap_err();
-        assert!(matches!(error, CompareError::WrittenIdentity(_)), "{error}");
-    }
 }

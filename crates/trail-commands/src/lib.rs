@@ -13,7 +13,6 @@ use trail_op::Timestamp;
 use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
 use trail_store::{RefObserver, Store};
-use trail_views::Label;
 
 mod diagnostics;
 mod import_legacy;
@@ -75,15 +74,8 @@ pub enum Error {
     ProjectNotFound(trail_keys::ProjectKey),
     #[error("More than one project has the key `{0}`")]
     AmbiguousProject(trail_keys::ProjectKey),
-    #[error("No identity has the ID {0}")]
-    IdentityNotFound(EntityId),
-    #[error("No identity matches `{}`", .0.escape_debug())]
-    UnknownIdentity(String),
-    #[error("More than one identity matches `{}`", .name.escape_debug())]
-    AmbiguousIdentity {
-        name: String,
-        candidates: Vec<Label>,
-    },
+    #[error(transparent)]
+    IdentityLookup(#[from] trail_identity_labels::LookupRefusal),
     #[error("Nothing to update")]
     EmptyUpdate,
     #[error("The `{relation}` list repeats task `{key}`")]
@@ -96,18 +88,6 @@ pub enum Error {
         key: String,
         #[source]
         source: trail_task_md::Error,
-    },
-    #[error("Couldn't read Markdown that Trail wrote for task {task}")]
-    ReadMarkdown {
-        task: EntityId,
-        #[source]
-        source: trail_task_md::Error,
-    },
-    #[error("Couldn't read an identity label that Trail wrote for task {task}")]
-    WrittenIdentity {
-        task: EntityId,
-        #[source]
-        source: trail_md_edit::WrittenIdentity,
     },
     #[error(transparent)]
     DraftRefused(#[from] FileRefusal),
@@ -147,14 +127,11 @@ impl From<trail_integration::Error<Error>> for Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::StagedLog { .. }
-            | Self::Unlisted(_)
-            | Self::WriteMarkdown { .. }
-            | Self::ReadMarkdown { .. }
-            | Self::WrittenIdentity { .. } => Some(Recovery::Bug),
+            Self::StagedLog { .. } | Self::Unlisted(_) | Self::WriteMarkdown { .. } => {
+                Some(Recovery::Bug)
+            }
             Self::Entity(error) => error.recovery(),
             Self::Views(error) => error.recovery(),
-            Self::Task(error) => error.recovery(),
             Self::Store(error) => error.recovery(),
             Self::Index(error) => error.recovery(),
             Self::IdentityConfig(_)
@@ -167,9 +144,8 @@ impl Recover for Error {
             | Self::DuplicateProject(_)
             | Self::ProjectNotFound(_)
             | Self::AmbiguousProject(_)
-            | Self::IdentityNotFound(_)
-            | Self::UnknownIdentity(_)
-            | Self::AmbiguousIdentity { .. }
+            | Self::IdentityLookup(_)
+            | Self::Task(_)
             | Self::EmptyUpdate
             | Self::RepeatedRelationPeer { .. }
             | Self::Resolve(_)

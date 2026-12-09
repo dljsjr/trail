@@ -80,24 +80,75 @@ fn the_first_draft_edit_without_a_local_identity_records_both_operations_in_the_
 #[test]
 fn a_read_does_not_wait_for_the_write_lock() {
     let (trail, key) = new_task("First");
-    let run = run_while_write_locked(&trail, &["task", "show", &key]);
+    let run = run_while_write_locked(&trail, || trail.run(&["task", "show", &key]));
 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     assert!(run.stdout.contains("First"));
 }
 
-fn run_while_write_locked(trail: &Trail, args: &[&str]) -> Run {
+#[test]
+fn invalid_editor_bytes_are_refused_without_waiting_for_the_writer_lock() {
+    let (trail, key) = new_task("First");
+    let invalid = b"\xff invalid UTF-8";
+    let run = run_while_write_locked(&trail, || {
+        let mut input = tempfile::NamedTempFile::new_in(trail.fixture.root()).unwrap();
+        input.write_all(invalid).unwrap();
+        let mut command = editor(&trail, &key, r#"cat "$REPLACEMENT" >"$1""#);
+        command.env("REPLACEMENT", input.path());
+        Run::of(command)
+    });
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("Caused by:\n1: The file isn't UTF-8 text\n"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read(saved_draft(&run)).unwrap(), invalid);
+}
+
+fn run_while_write_locked(trail: &Trail, run: impl FnOnce() -> Run + Send) -> Run {
     let guard = trail_lock::Lock::default()
         .acquire(&trail.dir.join(".git/trail/lock"), |_| {})
         .unwrap();
     std::thread::scope(|scope| {
         let (sent, received) = mpsc::channel();
-        scope.spawn(move || sent.send(trail.run(args)).unwrap());
+        scope.spawn(move || sent.send(run()).unwrap());
         let result = received.recv_timeout(Duration::from_secs(10));
         drop(guard);
-        result.expect("a read must not wait for the write lock")
+        result.expect("the command must not wait for the write lock")
     })
+}
+
+#[test]
+fn another_spelling_of_the_same_placement_is_still_a_move() {
+    let (trail, parent) = new_task("Parent");
+    let child = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", &parent,
+    ]);
+    let child = child["key"].as_str().unwrap();
+    let parent_id = trail.json(&["task", "show", &parent]);
+    let parent_id = parent_id["id"].as_str().unwrap();
+    let project_id = trail.json(&["project", "show", "APP"]);
+    let project_id = project_id["id"].as_str().unwrap();
+    let written = trail.ok(&["md", "show", child]);
+    for (before, after) in [
+        ("project: APP".into(), format!("project: {project_id}")),
+        (format!("parent: {parent}"), format!("parent: {parent_id}")),
+    ] {
+        let edited = written.replace(&before, &after);
+        assert_ne!(edited, written);
+        let run = edit_to(&trail, child, &edited);
+        assert_eq!(run.code, 1, "{}", run.stderr);
+        assert!(
+            run.stderr.contains(
+                "Moving a task by editing its project, kind, or parent isn't supported yet"
+            ),
+            "{}",
+            run.stderr
+        );
+    }
 }
 
 #[test]
@@ -357,7 +408,11 @@ fn markdown_uses_the_current_key_of_a_relation_peer() {
     let citing = citing["id"].as_str().unwrap();
     assert!(trail.ok(&["md", "show", citing]).contains(&short));
 
-    append_records(|| trail.backend(), &[twin]);
+    crate::conflicts::edit_markdown(&trail, citing, |draft| {
+        assert!(draft.contains(&format!("  - {short}\n")));
+        append_records(|| trail.backend(), &[twin]);
+        draft.replace("title: Citing\n", "title: Edited citation\n")
+    });
 
     let long = trail.json(&["task", "show", &peer])["key"]
         .as_str()
@@ -368,6 +423,7 @@ fn markdown_uses_the_current_key_of_a_relation_peer() {
         "{long}"
     );
     let written = trail.ok(&["md", "show", citing]);
+    assert!(written.contains("title: Edited citation\n"), "{written}");
     assert!(written.contains(&format!("  - {long}\n")), "{written}");
     assert!(!written.contains(&format!("  - {short}\n")), "{written}");
 }

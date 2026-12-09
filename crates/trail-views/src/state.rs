@@ -95,6 +95,13 @@ impl State {
         self.tasks.get(&id).map(|stored| &stored.read)
     }
 
+    pub fn task_row(&self, id: EntityId) -> Result<Option<TaskRow<'_>>, Error> {
+        self.tasks
+            .get(&id)
+            .map(|stored| self.row(stored))
+            .transpose()
+    }
+
     pub fn tasks(&self) -> impl Iterator<Item = &Task> {
         self.tasks.values().map(|stored| &stored.read.entity)
     }

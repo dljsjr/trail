@@ -1,7 +1,6 @@
 use std::error::Error as _;
 
 use trail_one_line::Title;
-use trail_recovery::{Recover, Recovery};
 use trail_task::{Body, Error};
 
 #[test]
@@ -49,16 +48,4 @@ fn a_title_with_a_line_break_shows_the_rule_as_its_own_message() {
 
     assert_eq!(error.to_string(), "must be a single line");
     assert!(error.source().is_none());
-}
-
-#[test]
-fn only_a_value_that_trail_made_and_cant_read_is_a_bug() {
-    let unreadable = Error::UnreadableChange("status".parse().unwrap());
-
-    assert_eq!(
-        unreadable.to_string(),
-        "Couldn't read the new value of field `status`"
-    );
-    assert_eq!(unreadable.recovery(), Some(Recovery::Bug));
-    assert_eq!(Error::ResolutionRequired.recovery(), None);
 }

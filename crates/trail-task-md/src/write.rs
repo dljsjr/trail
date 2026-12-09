@@ -5,7 +5,7 @@ use trail_jcs::Value;
 use trail_log::Sides;
 use trail_op::Timestamp;
 use trail_payload::{FieldName, RelationType};
-use trail_schema::{TaskKind, fields};
+use trail_schema::{TaskKind, TaskResolution, TaskStatus, fields};
 
 use crate::{
     BlockValues, Error, FieldLine,
@@ -24,6 +24,8 @@ pub struct SpelledId {
 pub enum WrittenValue {
     Json(Value),
     Identity(SpelledId),
+    Status(TaskStatus),
+    Resolution(TaskResolution),
 }
 
 /// The parts that Trail shows for a task. A conflict stands in its part's slot.
@@ -157,6 +159,8 @@ fn field_line(key: &str, value: &WrittenValue) -> Result<String, Error> {
             Ok(format!("{key}: {value}\n"))
         }
         WrittenValue::Identity(reference) => text_line(key, &reference.spelling),
+        WrittenValue::Status(word) => text_line(key, word.as_str()),
+        WrittenValue::Resolution(word) => text_line(key, word.as_str()),
     }
 }
 

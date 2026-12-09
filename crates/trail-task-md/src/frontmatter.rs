@@ -59,7 +59,9 @@ pub(crate) fn read(
         }
         match key.as_str() {
             "project" => {
-                placement.project = Some(project(value).map_err(invalid)?);
+                placement.project = Some(
+                    ProjectReference::try_from(text(value).map_err(invalid)?).map_err(invalid)?,
+                );
             }
             "kind" => {
                 let word = text(value).map_err(invalid)?;
@@ -103,17 +105,6 @@ fn task(reference: String) -> Result<TaskRef, ValueError> {
     reference
         .parse()
         .map_err(|source| ValueError::TaskReference { reference, source })
-}
-
-fn project(value: Value) -> Result<ProjectReference, ValueError> {
-    let reference = text(value)?;
-    if let Ok(id) = reference.parse() {
-        return Ok(ProjectReference::Id(id));
-    }
-    match reference.parse() {
-        Ok(key) => Ok(ProjectReference::Key(key)),
-        Err(_) => Err(ValueError::ProjectReference(reference)),
-    }
 }
 
 fn references(value: Value) -> Result<Vec<TaskRef>, ValueError> {

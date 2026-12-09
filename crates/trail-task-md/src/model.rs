@@ -6,7 +6,7 @@ use trail_keys::{ProjectKey, TaskRef};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::TaskKind;
 
-use crate::BlockValues;
+use crate::{BlockValues, ValueError};
 
 /// A task's Markdown as read from a draft. A part in conflict, or whose line
 /// was removed, has no value here.
@@ -41,9 +41,24 @@ pub struct Placement {
     pub parent: Option<TaskRef>,
 }
 
-/// A project as a task file names it.
+/// The spelling of a project key or ID in a draft. Drafts do not move tasks.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ProjectReference {
-    Id(EntityId),
-    Key(ProjectKey),
+pub struct ProjectReference(String);
+
+impl ProjectReference {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ProjectReference {
+    type Error = ValueError;
+
+    fn try_from(reference: String) -> Result<Self, ValueError> {
+        if reference.parse::<ProjectKey>().is_ok() || reference.parse::<EntityId>().is_ok() {
+            Ok(Self(reference))
+        } else {
+            Err(ValueError::ProjectReference(reference))
+        }
+    }
 }

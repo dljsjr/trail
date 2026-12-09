@@ -1,9 +1,8 @@
 use trail_id::EntityId;
-use trail_identity_labels::Unresolved;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
-use trail_views::{Label, State, StoreView, TaskView};
+use trail_views::{State, TaskView};
 
 use crate::{
     Error, IdentityConfig, Session, TaskRelations,
@@ -180,31 +179,9 @@ fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> 
     let Assignee::Name(name) = choice else {
         return Ok(UNASSIGNED);
     };
-    let names = state.identity_names();
-    match names.resolve(&name) {
-        Ok(id) => Ok(id),
-        Err(Unresolved::UnknownId(id)) => Err(Error::IdentityNotFound(id)),
-        Err(Unresolved::Unknown) => Err(Error::UnknownIdentity(name)),
-        Err(Unresolved::Ambiguous(ids)) => Err(Error::AmbiguousIdentity {
-            name,
-            candidates: ids
-                .into_iter()
-                .map(|id| Label {
-                    id,
-                    name: names.label(id),
-                })
-                .collect(),
-        }),
-    }
+    Ok(state.identity_names().resolve(&name)?)
 }
 
 pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {
     Ok(DisplayKeys::new(&state.key_entries()?).resolve_task(reference)?)
-}
-
-pub(crate) fn take_task(view: StoreView, id: EntityId) -> Result<TaskView, Error> {
-    view.tasks
-        .into_iter()
-        .find(|task| task.id == id)
-        .ok_or(Error::Unlisted(id))
 }

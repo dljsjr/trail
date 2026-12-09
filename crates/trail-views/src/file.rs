@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use trail_jcs::Value;
 use trail_schema::fields;
-use trail_task_md::{BlockValues, FieldLine, Markdown, SpelledId, TaskFile, WrittenValue};
+use trail_task_md::{BlockValues, FieldLine, SpelledId, TaskFile, WrittenValue};
 
 use crate::{ConflictView, FieldValue, Label, TaskView};
 
@@ -10,18 +10,17 @@ pub fn task_markdown(task: &TaskView) -> Result<String, trail_task_md::Error> {
     task_file(task).write()
 }
 
-pub fn render_task(task: &TaskView) -> Result<Markdown, trail_task_md::Error> {
-    task_file(task).render()
-}
-
-fn task_file(task: &TaskView) -> TaskFile {
+pub fn task_file(task: &TaskView) -> TaskFile {
     let mut fields: BTreeMap<_, _> = [
         (fields::TITLE, Some(text(task.title.as_str()))),
-        (fields::STATUS, Some(text(task.status.as_str()))),
+        (
+            fields::STATUS,
+            Some(WrittenValue::Status(task.status.clone())),
+        ),
         (fields::PRIORITY, Some(text(task.priority.as_str()))),
         (
             fields::RESOLUTION,
-            task.resolution.as_ref().map(|word| text(word.as_str())),
+            task.resolution.clone().map(WrittenValue::Resolution),
         ),
         (fields::ASSIGNEE, Some(identity(&task.assignee))),
         (fields::REPORTER, Some(identity(&task.reporter))),

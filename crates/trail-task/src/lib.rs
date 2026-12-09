@@ -1,15 +1,12 @@
 use std::str::FromStr;
 
-use trail_payload::FieldName;
-use trail_recovery::{Recover, Recovery};
-
 mod draft;
 mod edit;
 mod field;
 
 pub use draft::{Draft, Parent};
-pub use edit::{Changes, Edit, plan_resolution_change};
-pub use field::{FieldValueError, read_field};
+pub use edit::{Changes, Edit, ResolutionChange, plan_resolution_change};
+pub use field::{FieldValueError, ReadField, read_field};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -27,23 +24,6 @@ pub enum Error {
     ResolutionRequired,
     #[error("An open task can't have a resolution")]
     ResolutionOnOpenTask,
-    #[error("Couldn't read the new value of field `{0}`")]
-    UnreadableChange(FieldName),
-}
-
-impl Recover for Error {
-    fn recovery(&self) -> Option<Recovery> {
-        match self {
-            Self::UnreadableChange(_) => Some(Recovery::Bug),
-            Self::Body
-            | Self::ParentRequired
-            | Self::ParentForbidden
-            | Self::ParentProject
-            | Self::ParentKind
-            | Self::ResolutionRequired
-            | Self::ResolutionOnOpenTask => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,7 +4,7 @@
 mod round_trip;
 
 use trail_id::EntityId;
-use trail_identity_labels::{Identities, IdentityNames, Unresolved};
+use trail_identity_labels::{Candidate, Identities, IdentityNames, LookupRefusal};
 
 pub fn id(prefix: &str) -> EntityId {
     format!("{prefix:0<52}").parse().unwrap()
@@ -26,6 +26,29 @@ fn identities<'a>(
     known.into_iter().collect()
 }
 
+fn ambiguous(name: &str, pairs: [(&str, &str); 2]) -> LookupRefusal {
+    LookupRefusal::Ambiguous {
+        name: name.into(),
+        candidates: pairs
+            .map(|(prefix, label)| Candidate {
+                id: id(prefix),
+                label: label.into(),
+            })
+            .into(),
+    }
+}
+
+#[test]
+fn an_owned_naming_snapshot_keeps_the_names_after_its_source_is_dropped() {
+    let names = {
+        let name = String::from("Sam");
+        let alias = String::from("sam@work");
+        identities([named("abcd", &name, &[&alias])]).into_owned()
+    };
+    assert_eq!(names.resolve("sam@work"), Ok(id("abcd")));
+    assert_eq!(names.label(id("abcd")).as_deref(), Some("Sam"));
+}
+
 #[test]
 fn an_identity_is_found_by_its_name_an_alias_or_its_name_with_an_id_prefix() {
     let identities = identities(vec![
@@ -37,14 +60,17 @@ fn an_identity_is_found_by_its_name_an_alias_or_its_name_with_an_id_prefix() {
     assert_eq!(identities.resolve("Sam (abce)"), Ok(id("abce")));
     assert_eq!(
         identities.resolve("Sam"),
-        Err(Unresolved::Ambiguous(vec![id("abcd"), id("abce")]))
+        Err(ambiguous(
+            "Sam",
+            [("abcd", "Sam (abcd)"), ("abce", "Sam (abce)")]
+        ))
     );
-    assert_eq!(identities.resolve("Pat"), Err(Unresolved::Unknown));
-    assert_eq!(
-        identities.resolve("sam@work (abcd)"),
-        Err(Unresolved::Unknown)
-    );
-    assert_eq!(identities.resolve("Sam ()"), Err(Unresolved::Unknown));
+    for spelling in ["Pat", "sam@work (abcd)", "Sam ()"] {
+        assert_eq!(
+            identities.resolve(spelling),
+            Err(LookupRefusal::UnknownName(spelling.to_owned()))
+        );
+    }
 }
 
 #[test]
@@ -59,7 +85,10 @@ fn a_qualified_name_can_also_be_a_literal_alias() {
     ]);
     assert_eq!(
         all.resolve(spelling),
-        Err(Unresolved::Ambiguous(vec![id("0000"), id("abcd")]))
+        Err(ambiguous(
+            spelling,
+            [("0000", "Pat"), ("abcd", "Sam (night)")]
+        ))
     );
 }
 
@@ -86,7 +115,7 @@ fn a_value_in_the_form_of_an_id_is_that_id_whatever_names_exist() {
     assert_eq!(identities.resolve(&other), Ok(id("beef")));
     assert_eq!(
         identities.resolve(&missing),
-        Err(Unresolved::UnknownId(id("cafe")))
+        Err(LookupRefusal::UnknownId(id("cafe")))
     );
 }
 
@@ -161,7 +190,10 @@ fn an_identity_that_no_spelling_singles_out_is_written_as_its_id() {
 fn a_later_row_for_the_same_id_replaces_its_names() {
     let all = identities([named("abcd", "Sam", &[]), named("abcd", "Pat", &["P"])]);
 
-    assert_eq!(all.resolve("Sam"), Err(Unresolved::Unknown));
+    assert_eq!(
+        all.resolve("Sam"),
+        Err(LookupRefusal::UnknownName("Sam".into()))
+    );
     assert_eq!(all.resolve("P"), Ok(id("abcd")));
     assert_eq!(
         all.labels().collect::<Vec<_>>(),
@@ -183,6 +215,9 @@ fn an_identity_that_a_person_names_unassigned_is_told_apart_from_the_reserved_on
     );
     assert_eq!(
         identities.resolve("UNASSIGNED"),
-        Err(Unresolved::Ambiguous(vec![id("abcd"), id("beef")]))
+        Err(ambiguous(
+            "UNASSIGNED",
+            [("abcd", "UNASSIGNED (abcd)"), ("beef", "UNASSIGNED (beef)")]
+        ))
     );
 }

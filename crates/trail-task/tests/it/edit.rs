@@ -1,7 +1,7 @@
 use trail_jcs::Value;
 use trail_payload::Assignment;
 use trail_schema::{Schema, TaskResolution, TaskStatus};
-use trail_task::{Changes, Edit, Error, plan_resolution_change};
+use trail_task::{Changes, Edit, Error, ResolutionChange, plan_resolution_change};
 
 fn status(schema: &Schema, word: &str) -> TaskStatus {
     schema.parse_task_status(word).unwrap()
@@ -102,18 +102,29 @@ fn an_ordinary_update_cannot_close_without_a_resolution() {
 }
 
 #[test]
-fn a_new_value_that_cant_be_read_is_refused() {
+fn an_explicit_clear_is_a_request_to_leave_no_resolution() {
     let schema = Schema::format_1();
-    let current = status(&schema, "NOT STARTED");
-    for change in [set("status", "done"), set("resolution", "LATER")] {
-        let Assignment::Field { field, .. } = &change else {
-            panic!("expected a value");
-        };
-        let refused = Err(Error::UnreadableChange(field.clone()));
-
-        assert_eq!(
-            plan_resolution_change(&schema, &current, None, std::slice::from_ref(&change)),
-            refused
-        );
-    }
+    let closed = status(&schema, "COMPLETE");
+    let open = status(&schema, "IN PROGRESS");
+    let resolution = done(&schema);
+    assert_eq!(
+        plan_resolution_change(
+            &schema,
+            &closed,
+            Some(&resolution),
+            None,
+            ResolutionChange::Clear
+        ),
+        Err(Error::ResolutionRequired),
+    );
+    assert_eq!(
+        plan_resolution_change(
+            &schema,
+            &closed,
+            Some(&resolution),
+            Some(&open),
+            ResolutionChange::Clear
+        ),
+        Ok(None),
+    );
 }
