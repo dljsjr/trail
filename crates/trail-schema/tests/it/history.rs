@@ -237,6 +237,45 @@ fn reference_checks_keep_an_assignee_that_a_later_edit_replaced() {
 }
 
 #[test]
+fn a_checked_task_carries_its_typed_placement_and_updated_fields() {
+    let schema = Schema::format_1();
+    let first = task();
+    let entity = first.entity();
+    let edit = change(
+        &first,
+        OpKind::SetField,
+        encode_set_field(
+            trail_schema::fields::STATUS,
+            Value::String("COMPLETE".into()),
+        )
+        .unwrap(),
+    );
+    let contains = |kind, target| {
+        matches!(kind, EntityType::Identity) && target == id(0)
+            || matches!(kind, EntityType::Project) && target == id(1)
+    };
+    let base = schema
+        .read_task_log(entity, ordered([first]))
+        .unwrap()
+        .check_references(contains)
+        .unwrap();
+    let history = schema
+        .append_log(&base, ordered([edit]))
+        .unwrap()
+        .check_references(|kind, target| kind == EntityType::Identity && target == id(0))
+        .unwrap();
+    let proof = history.typed();
+    let task = proof.fields();
+
+    assert_eq!(task.placement.kind.as_str(), "TASK");
+    assert_eq!(task.placement.project, id(1));
+    assert_eq!(task.fields.title.as_str(), "A task");
+    assert_eq!(task.fields.status.as_str(), "COMPLETE");
+    assert_eq!(task.fields.assignee, UNASSIGNED);
+    assert_eq!(task.fields.reporter, id(0));
+}
+
+#[test]
 fn checked_history_keeps_identities_at_each_setter_including_unassigned() {
     use trail_schema::fields::{ASSIGNEE, REPORTER, TITLE};
 
@@ -747,7 +786,7 @@ fn an_append_checks_its_references_without_rechecking_the_pinned_history() {
     let schema = Schema::format_1();
     let create = task();
     let before = schema
-        .read_log(EntityType::Task, create.entity(), ordered([create.clone()]))
+        .read_task_log(create.entity(), ordered([create.clone()]))
         .unwrap()
         .check_references(|_, _| true)
         .unwrap();

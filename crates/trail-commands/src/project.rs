@@ -6,7 +6,7 @@ use trail_views::{ProjectView, State};
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, Change},
+    write::{Author, stage_create},
 };
 
 impl<C: IdentityConfig> Session<C> {
@@ -18,10 +18,11 @@ impl<C: IdentityConfig> Session<C> {
             }
             let schema = writer.schema;
             let author = Author::load(writer.config, schema, state, txn.staging(), ts)?;
-            let history = Change::Create(draft.create(), Vec::new()).stage(
+            let history = stage_create(
                 txn.staging(),
                 schema,
                 EntityType::Project,
+                draft.create(),
                 NewOrigin::Command(author.id),
                 ts,
             )?;

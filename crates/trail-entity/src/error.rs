@@ -21,14 +21,12 @@ pub enum Error {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreadable {
     Field(FieldName),
-    Placement,
 }
 
 impl fmt::Display for Unreadable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Field(field) => write!(f, "field `{field}`"),
-            Self::Placement => f.write_str("placement"),
         }
     }
 }

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_id::EntityId;
 use trail_op::{EntityType, OpKind, OrderedRecords, Record, Timestamp};
-use trail_payload::{Payload, decode};
+use trail_payload::{Create, Payload, Placement, decode, decode_task_create};
 
 use crate::{Entry, Error, OpenConflict, conflict::Evidence};
 
@@ -26,7 +26,7 @@ impl Log {
         entity_type: EntityType,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
-        Self::build(entity_type, None, OrderedRecords::new(records)?)
+        Self::read(entity_type, None, OrderedRecords::new(records)?)
     }
 
     /// Reads a complete history from the directory for `entity`.
@@ -35,14 +35,40 @@ impl Log {
         entity: EntityId,
         records: OrderedRecords,
     ) -> Result<Self, Error> {
-        Self::build(entity_type, Some(entity), records)
+        Self::read(entity_type, Some(entity), records)
     }
 
-    fn build(
+    /// Reads a task, lending its create with its required placement to the
+    /// caller. The initial result leaves with the log only if the log is valid.
+    pub fn at_task<T>(
+        entity: EntityId,
+        records: OrderedRecords,
+        initial: impl FnOnce(&Record, &Create<Placement>) -> T,
+    ) -> Result<(Self, T), Error> {
+        Self::build(EntityType::Task, Some(entity), records, |record| {
+            let create = decode_task_create(&record.operation().payload)?;
+            let initial = initial(record, &create);
+            Ok((Payload::Create(create.map_placement(Some)), initial))
+        })
+    }
+
+    fn read(
         entity_type: EntityType,
         location: Option<EntityId>,
         records: OrderedRecords,
     ) -> Result<Self, Error> {
+        let (log, ()) = Self::build(entity_type, location, records, |record| {
+            Ok((decode(record.operation())?, ()))
+        })?;
+        Ok(log)
+    }
+
+    fn build<T>(
+        entity_type: EntityType,
+        location: Option<EntityId>,
+        records: OrderedRecords,
+        initial: impl FnOnce(&Record) -> Result<(Payload, T), trail_payload::Error>,
+    ) -> Result<(Self, T), Error> {
         let (first, changes) = records.into_parts();
         if *first.operation().kind() != OpKind::Create {
             return Err(Error::FirstNotCreate(first.id()));
@@ -50,8 +76,15 @@ impl Log {
         let entity = location.unwrap_or_else(|| EntityId::from(first.id()));
         check_record_location(entity_type, entity, &first)?;
         let created_at = first.operation().ts;
+        let (payload, initial) = initial(&first).map_err(|source| Error::InvalidPayload {
+            operation: first.id(),
+            source,
+        })?;
         let mut entries = Vec::with_capacity(1 + changes.len());
-        entries.push(entry(first)?);
+        entries.push(Entry {
+            record: first,
+            payload,
+        });
         let mut log = Self {
             entity,
             entity_type,
@@ -62,7 +95,7 @@ impl Log {
         };
         log.push_changes(changes)?;
         log.conflicts = check_references(&log.entries, 0, log.conflicts)?;
-        Ok(log)
+        Ok((log, initial))
     }
 
     /// Checks a strictly later suffix without reinterpreting the existing log.

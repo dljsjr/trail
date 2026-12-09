@@ -113,7 +113,16 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
 pub fn decode(operation: &Operation) -> Result<Payload, Error> {
     let object = &operation.payload;
     Ok(match operation.kind() {
-        OpKind::Create => Payload::Create(create(wire(object)?, operation.entity_type())?),
+        OpKind::Create => Payload::Create(match operation.entity_type() {
+            EntityType::Task => decode_task_create(object)?.map_placement(Some),
+            EntityType::Project | EntityType::Identity => create(wire(object)?, |placement| {
+                if placement.is_some() {
+                    Err(Error::ForbiddenMember("placement"))
+                } else {
+                    Ok(None)
+                }
+            })?,
+        }),
         OpKind::SetField => {
             let FieldWire { field, value } = wire(object)?;
             if value == Value::Null {
@@ -162,7 +171,18 @@ fn with_wire_location<T: DeserializeOwned>(
     trail_jcs::Error::Decode(diagnostic).into()
 }
 
-fn create(wire: CreateWire, ty: EntityType) -> Result<Create, Error> {
+/// Decodes the create of a task, which must name its placement.
+pub fn decode_task_create(payload: &CanonicalObject) -> Result<Create<Placement>, Error> {
+    create(wire(payload)?, |placement| {
+        let placement = placement.ok_or(Error::MissingMember("placement"))?;
+        decode_placement(placement.0)
+    })
+}
+
+fn create<P>(
+    wire: CreateWire,
+    placement: impl FnOnce(Option<OnlyObject<PlacementWire>>) -> Result<P, Error>,
+) -> Result<Create<P>, Error> {
     let fields = wire
         .fields
         .into_iter()
@@ -175,16 +195,10 @@ fn create(wire: CreateWire, ty: EntityType) -> Result<Create, Error> {
             member: "fields",
             expected: "an object of field names and values that are not null",
         })?;
-    let placement = match (ty, wire.placement) {
-        (EntityType::Task, None) => return Err(Error::MissingMember("placement")),
-        (EntityType::Task, Some(placement)) => Some(decode_placement(placement.0)?),
-        (_, Some(_)) => return Err(Error::ForbiddenMember("placement")),
-        (_, None) => None,
-    };
     Ok(Create {
         fields,
         body: wire.body.unwrap_or_default(),
-        placement,
+        placement: placement(wire.placement)?,
     })
 }
 

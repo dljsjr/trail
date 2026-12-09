@@ -4,14 +4,14 @@ use trail_identity_labels::IdentityNames;
 use trail_log::OpenConflict;
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::{CheckedLog, History, LogError, Schema, UNASSIGNED};
+use trail_schema::{CheckedLog, History, LogError, Schema, TaskData, UNASSIGNED};
 use trail_store::{Appended, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{State, TaskView};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
 pub(crate) struct Previous<'a> {
-    pub log: &'a History,
+    pub log: &'a History<TaskData>,
     pub conflicts: &'a [OpenConflict],
 }
 
@@ -42,50 +42,75 @@ pub(crate) enum Change<'a> {
 }
 
 impl Change<'_> {
-    pub(crate) fn stage(
+    pub(crate) fn stage_task(
         self,
         staging: &mut Staging<'_>,
         schema: &Schema,
-        ty: EntityType,
         origin: NewOrigin,
         ts: Timestamp,
-    ) -> Result<History, Error> {
-        let mut ops = Vec::new();
-        let (previous, assignments) = match self {
-            Self::Create(create, initial) => {
-                ops.push((
-                    OpKind::Create,
-                    trail_payload::encode_create(create)?,
-                    Default::default(),
-                ));
-                (None, initial)
-            }
-            Self::Edit(previous, assignments) => (Some(previous), assignments),
+    ) -> Result<History<TaskData>, Error> {
+        let (mut ops, previous, assignments) = match self {
+            Self::Create(create, initial) => (
+                vec![create_operation(create, origin.clone(), ts)?],
+                None,
+                initial,
+            ),
+            Self::Edit(previous, assignments) => (Vec::new(), Some(previous), assignments),
         };
         for assignment in assignments {
             let resolves = previous.as_ref().map_or_else(Default::default, |previous| {
                 open_conflicts_for(previous, &assignment.part()).collect()
             });
             let (kind, payload) = trail_payload::encode_assignment(assignment)?;
-            ops.push((kind.into(), payload, resolves));
-        }
-        let previous = previous.map(|previous| previous.log);
-        let ops = ops
-            .into_iter()
-            .map(|(kind, payload, resolves)| NewOperation {
-                kind,
+            ops.push(NewOperation {
+                kind: kind.into(),
                 payload,
                 origin: origin.clone(),
                 ts,
                 resolves,
-            })
-            .collect();
-        let staged = staging.append(ty, previous.map(|history| history.log().entity()), ops)?;
-        let log = validate(schema, ty, previous, staged)?;
-        let entity = log.log().entity();
-        log.check_references(|kind, id| staging.contains(kind, id))
-            .map_err(|source| Error::StagedLog { entity, source })
+            });
+        }
+        let previous = previous.map(|previous| previous.log);
+        let staged = staging.append(
+            EntityType::Task,
+            previous.map(|history| history.log().entity()),
+            ops,
+        )?;
+        let (entity, records) = ordered(staged)?;
+        let checked = match previous {
+            // Staging only adds to the snapshot that supplied this history.
+            Some(history) => schema.append_log(history, records),
+            None => schema.read_task_log(entity, records),
+        };
+        check_staged(staging, entity, checked)
     }
+}
+
+pub(crate) fn stage_create(
+    staging: &mut Staging<'_>,
+    schema: &Schema,
+    ty: EntityType,
+    create: Create,
+    origin: NewOrigin,
+    ts: Timestamp,
+) -> Result<History, Error> {
+    let staged = staging.append(ty, None, vec![create_operation(create, origin, ts)?])?;
+    let (entity, records) = ordered(staged)?;
+    check_staged(staging, entity, schema.read_log(ty, entity, records))
+}
+
+fn create_operation(
+    create: Create,
+    origin: NewOrigin,
+    ts: Timestamp,
+) -> Result<NewOperation, Error> {
+    Ok(NewOperation {
+        kind: OpKind::Create,
+        payload: trail_payload::encode_create(create)?,
+        origin,
+        ts,
+        resolves: Default::default(),
+    })
 }
 
 fn open_conflicts_for<'a>(
@@ -99,20 +124,23 @@ fn open_conflicts_for<'a>(
         .map(|open| open.id)
 }
 
-fn validate(
-    schema: &Schema,
-    ty: EntityType,
-    previous: Option<&History>,
-    staged: Appended<'_>,
-) -> Result<CheckedLog, Error> {
+fn ordered(staged: Appended<'_>) -> Result<(EntityId, OrderedRecords), Error> {
     let entity = staged.entity();
-    OrderedRecords::new(staged.records().cloned())
-        .map_err(LogError::from)
-        .and_then(|records| match previous {
-            // Staging only adds to the snapshot that supplied this history.
-            Some(history) => schema.append_log(history, records),
-            None => schema.read_log(ty, entity, records),
-        })
+    let records =
+        OrderedRecords::new(staged.records().cloned()).map_err(|source| Error::StagedLog {
+            entity,
+            source: source.into(),
+        })?;
+    Ok((entity, records))
+}
+
+fn check_staged<F>(
+    staging: &Staging<'_>,
+    entity: EntityId,
+    checked: Result<CheckedLog<F>, LogError>,
+) -> Result<History<F>, Error> {
+    checked
+        .and_then(|log| log.check_references(|kind, id| staging.contains(kind, id)))
         .map_err(|source| Error::StagedLog { entity, source })
 }
 
@@ -153,16 +181,16 @@ impl Author {
             });
         }
         let user = config.user().map_err(Error::IdentityConfig)?;
-        let id = Change::Create(user.create(), Vec::new())
-            .stage(
-                staging,
-                schema,
-                EntityType::Identity,
-                NewOrigin::CreateIdentity,
-                ts,
-            )?
-            .log()
-            .entity();
+        let id = stage_create(
+            staging,
+            schema,
+            EntityType::Identity,
+            user.create(),
+            NewOrigin::CreateIdentity,
+            ts,
+        )?
+        .log()
+        .entity();
         Ok(Self {
             id,
             name: user.name().into(),
@@ -227,11 +255,10 @@ impl<C: IdentityConfig> Writer<'_, C> {
         origin: NewOrigin,
         ts: Timestamp,
     ) -> Result<Task, Error> {
-        let history =
-            command
-                .change
-                .stage(txn.staging(), self.schema, EntityType::Task, origin, ts)?;
-        let task = Task::from_log(self.schema, history.log())?;
+        let history = command
+            .change
+            .stage_task(txn.staging(), self.schema, origin, ts)?;
+        let task = Task::from_log(history.typed());
         if let Some(refusal) = rules::introduced(self.schema, state, &task)? {
             return Err(refusal.into());
         }
@@ -340,17 +367,16 @@ mod tests {
         .unwrap();
         let mut lock = store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
-        let change = Change::Create(
+        let create =
             trail_project::Draft::new("APP".parse().unwrap(), "App".parse().unwrap(), None, None)
-                .create(),
-            Vec::new(),
-        );
+                .create();
         let author = OpId::of(b"missing author").into();
 
-        let result = change.stage(
+        let result = stage_create(
             txn.staging(),
             &Schema::format_1(),
             EntityType::Project,
+            create,
             NewOrigin::Command(author),
             ts,
         );
@@ -374,24 +400,22 @@ mod tests {
         .unwrap();
         let mut lock = store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
-        let change = Change::Create(
-            Create {
-                fields: [
-                    (fields::KEY, Value::String("APP".into())),
-                    (fields::NAME, Value::String("App".into())),
-                    (fields::STATUS, Value::String("open".into())),
-                ]
-                .into(),
-                body: String::new(),
-                placement: None,
-            },
-            Vec::new(),
-        );
+        let create = Create {
+            fields: [
+                (fields::KEY, Value::String("APP".into())),
+                (fields::NAME, Value::String("App".into())),
+                (fields::STATUS, Value::String("open".into())),
+            ]
+            .into(),
+            body: String::new(),
+            placement: None,
+        };
 
-        let result = change.stage(
+        let result = stage_create(
             txn.staging(),
             &Schema::format_1(),
             EntityType::Project,
+            create,
             NewOrigin::Command(OpId::of(b"author").into()),
             ts,
         );

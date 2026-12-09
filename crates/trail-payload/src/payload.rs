@@ -20,10 +20,20 @@ pub enum Payload {
 /// The initial value of every part. A missing body is the empty body. Which
 /// fields a type requires is not checked here.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Create {
+pub struct Create<P = Option<Placement>> {
     pub fields: BTreeMap<FieldName, Value>,
     pub body: String,
-    pub placement: Option<Placement>,
+    pub placement: P,
+}
+
+impl<P> Create<P> {
+    pub fn map_placement<Q>(self, place: impl FnOnce(P) -> Q) -> Create<Q> {
+        Create {
+            fields: self.fields,
+            body: self.body,
+            placement: place(self.placement),
+        }
+    }
 }
 
 /// A relation from the entity that holds it to `peer`.

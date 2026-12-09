@@ -8,13 +8,13 @@ use trail_legacy::{LegacyKey, Participant, Project, Snapshot, SourcePath, Task};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, ImportPath, ImportProvenance, Timestamp};
 use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
-use trail_schema::{History, Schema, UNASSIGNED, fields};
+use trail_schema::{History, Schema, TaskData, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
 use trail_views::State;
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, Change, Previous},
+    write::{Author, Change, Previous, stage_create},
 };
 use aliases::Aliases;
 
@@ -198,7 +198,7 @@ type TaskTargets<'source> = BTreeMap<&'source LegacyKey, EntityId>;
 
 struct StagedTask<'source> {
     source: &'source Task,
-    log: History,
+    log: History<TaskData>,
     time: Timestamp,
 }
 
@@ -215,11 +215,13 @@ fn stage_tasks<'source>(
     let mut create = |prepared: PreparedTask<'source>, project, parent| {
         let task = prepared.source;
         let time = stored_time(task.created_at.as_millisecond(), &task.path)?;
-        let log = stage_create(
+        let log = Change::Create(
+            task_payload(&prepared, project, parent, aliases),
+            Vec::new(),
+        )
+        .stage_task(
             staging,
             schema,
-            EntityType::Task,
-            task_payload(&prepared, project, parent, aliases),
             import_origin(commit, &task.path, author),
             time,
         )?;
@@ -258,10 +260,9 @@ fn stage_tasks<'source>(
                 log: &row.log,
                 conflicts: &[],
             };
-            Change::Edit(before, assignments).stage(
+            Change::Edit(before, assignments).stage_task(
                 staging,
                 schema,
-                EntityType::Task,
                 NewOrigin::Command(author),
                 row.time,
             )?;
@@ -460,17 +461,6 @@ fn task_payload(
             project,
         }),
     }
-}
-
-fn stage_create(
-    staging: &mut Staging<'_>,
-    schema: &Schema,
-    ty: EntityType,
-    create: Create,
-    origin: NewOrigin,
-    time: Timestamp,
-) -> Result<History, Error> {
-    Change::Create(create, Vec::new()).stage(staging, schema, ty, origin, time)
 }
 
 fn import_origin(commit: ObjectId, path: &ImportPath, author: EntityId) -> NewOrigin {

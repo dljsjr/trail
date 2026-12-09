@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::{Identity, Project, Read, Task};
+use trail_entity::{CheckedRead, Entity, Identity, Project, Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, TaskKeyRow, TaskRef};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, OrderedRecords};
-use trail_schema::{CheckedLog, Schema, UNASSIGNED, UNASSIGNED_NAME};
+use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store, StoredLog};
 
 use crate::{
@@ -324,11 +324,11 @@ fn labels_in_order(
     labels
 }
 
-fn load<T, R>(
+fn load<T: Entity, R>(
     schema: &Schema,
     snapshot: &Snapshot<'_>,
     ty: EntityType,
-    read: impl Fn(&Schema, EntityId, OrderedRecords) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
+    read: impl Fn(&Schema, EntityId, OrderedRecords) -> Result<CheckedRead<T>, trail_entity::Error>,
     keep: impl Fn(Read<T>, ObjectId) -> R,
 ) -> Result<BTreeMap<EntityId, R>, Error> {
     snapshot
@@ -345,14 +345,10 @@ fn load<T, R>(
         .collect()
 }
 
-pub(crate) fn read_stored<T>(
+pub(crate) fn read_stored<T: Entity>(
     schema: &Schema,
     stored: StoredLog,
-    read: impl FnOnce(
-        &Schema,
-        EntityId,
-        OrderedRecords,
-    ) -> Result<Read<T, CheckedLog>, trail_entity::Error>,
+    read: impl FnOnce(&Schema, EntityId, OrderedRecords) -> Result<CheckedRead<T>, trail_entity::Error>,
     contains: impl Fn(EntityType, EntityId) -> bool,
 ) -> Result<Read<T>, Error> {
     let id = stored.entity;

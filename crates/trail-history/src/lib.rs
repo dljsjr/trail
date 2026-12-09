@@ -8,7 +8,7 @@ use trail_jcs::Value;
 use trail_log::Entry;
 use trail_op::{ImportProvenance, Source, Timestamp};
 use trail_payload::{Assignment, ConflictPart, Create, FieldName, Payload, RelationType};
-use trail_schema::History;
+use trail_schema::{History, TaskData};
 use trail_views::{Error, FieldValue, Label, State};
 
 /// One operation of a task's log.
@@ -89,7 +89,7 @@ pub fn history(state: &State, task: &Read<Task>) -> Result<Vec<Change>, Error> {
 struct Reader<'a> {
     state: &'a State,
     placement: &'a Placement,
-    history: &'a History,
+    history: &'a History<TaskData>,
     tasks: BTreeMap<EntityId, String>,
     identities: BTreeMap<EntityId, String>,
 }
