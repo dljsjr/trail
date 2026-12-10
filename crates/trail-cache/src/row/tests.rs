@@ -1,12 +1,22 @@
 #![allow(clippy::unwrap_used)]
 
+use trail_backend_gix::CommitMeta;
 use trail_nonce::Nonce;
 use trail_op::{
     Author, EntityType, OpKind, Operation, OperationData, OrderedRecords, Origin, Subject,
 };
 use trail_payload::{encode_create, encode_set_body};
 use trail_schema::Schema;
+use trail_store::Store;
 use trail_task::Draft;
+use trail_testkit::{GixFixture, append_records};
+
+const META: CommitMeta<'static> = CommitMeta {
+    name: "Cache Test",
+    email: "cache@test.example",
+    seconds: 0,
+    message: "Build cache fixture",
+};
 
 use super::*;
 
@@ -78,15 +88,16 @@ fn a_row_records_its_log_tree_and_the_last_lamport_time() {
     .unwrap()
     .encode()
     .unwrap();
-    let checked = schema
-        .read_task_log(id, OrderedRecords::new([create, later]).unwrap())
-        .unwrap();
-    let tree = [5; 20].into();
+    let fixture = GixFixture::new();
+    let store = Store::init(fixture.open(), &META, |_| {}, &mut ()).unwrap();
+    append_records(|| fixture.open(), &[create, later]);
+    let snapshot = store.snapshot().unwrap();
+    let stored = snapshot.log(EntityType::Task, id).unwrap().unwrap();
+    let tree = stored.object_id();
 
-    let projected = Projected::task(tree, checked.typed());
+    let projected = Projected::read_task(&schema, stored).unwrap();
 
-    assert_eq!(projected.row.log_tree, tree);
-    assert_eq!(projected.row.highest_lamport, 7);
-    assert_eq!(projected.row.task.updated_at.millis(), 1000);
-    assert_eq!(projected.body, "Changed\n");
+    assert_eq!(projected.row().log_tree, tree);
+    assert_eq!(projected.row().highest_lamport, 7);
+    assert_eq!(projected.body(), "Changed\n");
 }

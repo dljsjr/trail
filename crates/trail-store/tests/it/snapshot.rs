@@ -3,7 +3,7 @@ use trail_layout::entity_path;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, OpKind, Record};
 use trail_prolly::ChunkName;
-use trail_store::{Error, Store};
+use trail_store::{Diff, Error, LogDelta, Store};
 use trail_testkit::{Fixture, GixFixture, append_records};
 
 use crate::{
@@ -259,6 +259,43 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
             );
         }
     }
+}
+
+#[test]
+fn a_diff_reports_removals_even_when_the_whole_type_left_the_tree() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let original = project();
+    let entity = original.entity();
+    append_records(|| repo.open(), &[original]);
+    let before = store.head().unwrap().tree();
+    let backend = repo.open();
+    let guard = backend.lock(|_| {}).unwrap();
+    let tree = without_entry(&backend, &guard, before, &["project"]);
+    let old = store.tip().unwrap();
+    let new = backend
+        .write_commit(
+            &guard,
+            Commit {
+                tree,
+                parents: vec![],
+            },
+            &META,
+        )
+        .unwrap();
+    assert_eq!(
+        backend.compare_and_swap(&guard, Some(old), new).unwrap(),
+        Swap::Moved
+    );
+
+    let head = store.head().unwrap();
+    let Diff::Changes(changes) = head.diff_since(Some(before)).unwrap() else {
+        panic!("the base tree is present");
+    };
+
+    assert!(
+        matches!(changes.as_slice(), [LogDelta::Remove(EntityType::Project, id)] if *id == entity)
+    );
 }
 
 fn without_entry(backend: &Git, guard: &Guard, tree: ObjectId, path: &[&str]) -> ObjectId {

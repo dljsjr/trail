@@ -1863,6 +1863,7 @@ dependencies = [
 name = "trail-cache"
 version = "0.0.0"
 dependencies = [
+ "trail-backend-gix",
  "trail-entity",
  "trail-id",
  "trail-nonce",
@@ -1871,7 +1872,9 @@ dependencies = [
  "trail-op",
  "trail-payload",
  "trail-schema",
+ "trail-store",
  "trail-task",
+ "trail-testkit",
 ]
 
 [[package]]

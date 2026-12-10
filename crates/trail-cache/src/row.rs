@@ -6,7 +6,8 @@ use trail_object_id::ObjectId;
 use trail_one_line::Title;
 use trail_op::Timestamp;
 use trail_payload::RelationType;
-use trail_schema::{TaskData, TaskPriority, TaskResolution, TaskStatus, TypedLog};
+use trail_schema::{Schema, TaskPriority, TaskResolution, TaskStatus};
+use trail_store::StoredLog;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -17,26 +18,32 @@ pub struct Row {
 
 #[derive(Debug)]
 pub struct Projected {
-    pub row: Row,
-    pub body: String,
+    row: Row,
+    body: String,
 }
 
 impl Projected {
-    pub fn task(log_tree: ObjectId, checked: TypedLog<'_, TaskData>) -> Self {
-        let highest_lamport = checked
-            .log()
-            .entries()
-            .last()
-            .map_or(0, |entry| entry.record().lamport());
-        let (task, body) = TaskRow::split(Task::from_log(checked));
-        Self {
+    pub fn row(&self) -> &Row {
+        &self.row
+    }
+
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+
+    pub fn read_task(schema: &Schema, stored: StoredLog) -> Result<Self, trail_entity::Error> {
+        let log_tree = stored.object_id();
+        let highest_lamport = stored.records.last().lamport();
+        let checked = trail_entity::task(schema, stored.entity, stored.records)?;
+        let (task, body) = TaskRow::split(checked.entity);
+        Ok(Self {
             row: Row {
                 log_tree,
                 highest_lamport,
                 task,
             },
             body,
-        }
+        })
     }
 }
 
@@ -58,7 +65,7 @@ pub struct TaskRow {
 }
 
 impl TaskRow {
-    pub fn split(task: Task) -> (Self, String) {
+    fn split(task: Task) -> (Self, String) {
         let Task {
             id,
             placement,

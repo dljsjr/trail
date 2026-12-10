@@ -44,6 +44,16 @@ pub struct LogChange<'a> {
     pub location: LogLocation<'a>,
 }
 
+pub enum Diff<'a> {
+    UnavailableBase,
+    Changes(Vec<LogDelta<'a>>),
+}
+
+pub enum LogDelta<'a> {
+    Upsert(LogChange<'a>),
+    Remove(EntityType, EntityId),
+}
+
 impl LogChange<'_> {
     pub fn entity(&self) -> EntityId {
         self.location.entity
@@ -134,7 +144,6 @@ impl<'a> Head<'a> {
             |ty| previous.directory(ty),
             &self.directories,
             Scan::All,
-            |_, _| {},
         )?;
         let snapshot = self.with_locations(&logs);
         logs.retain(|log| log.old != Some(log.new));
@@ -185,29 +194,69 @@ impl<'a> Head<'a> {
         }) {
             return None;
         }
-        let mut additions_and_changes_only = true;
-        let logs = scan_logs(
-            &objects,
-            |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
-            &self.directories,
-            Scan::Changes,
-            |before, after| {
-                additions_and_changes_only &= keeps_entries(before, after);
-            },
-        )
-        .ok()?;
-        additions_and_changes_only.then(|| {
-            logs.into_iter()
-                .map(|log| LogChange {
-                    ty: log.ty,
-                    location: LogLocation {
-                        backend: self.backend,
-                        entity: log.entity,
-                        tree: log.new,
-                    },
+        let Diff::Changes(changes) = self.diff_since(Some(base)).ok()? else {
+            return None;
+        };
+        changes
+            .into_iter()
+            .map(|change| match change {
+                LogDelta::Upsert(log) => Some(log),
+                LogDelta::Remove(..) => None,
+            })
+            .collect()
+    }
+
+    /// Compares the pinned tree with a previously checked root, or an empty
+    /// tree. Equal directories aren't read. A missing base can be rebuilt;
+    /// an invalid tree at the pinned tip must be reported to the caller.
+    pub fn diff_since(&self, old_root: Option<ObjectId>) -> Result<Diff<'a>, Error> {
+        if old_root == Some(self.root) {
+            return Ok(Diff::Changes(Vec::new()));
+        }
+        let objects = self.backend.objects();
+        let old = if let Some(root) = old_root {
+            let Ok(directories) =
+                entries(&objects, root).and_then(|entries| type_directories(root, &entries))
+            else {
+                return Ok(Diff::UnavailableBase);
+            };
+            directories
+        } else {
+            Vec::new()
+        };
+        let mut types = EntityType::ALL;
+        types.sort_unstable_by_key(|ty| ty.as_str());
+        let pairs = types.into_iter().map(|ty| {
+            let before = old.iter().find(|dir| dir.ty == ty).map(|dir| dir.tree);
+            (
+                ty,
+                TreePair {
+                    before,
+                    after: self.directory(ty),
+                },
+            )
+        });
+        let entries = match scan_pairs(&objects, pairs, Scan::Delta) {
+            Ok(entries) => entries,
+            Err(ScanError::Base(_)) => return Ok(Diff::UnavailableBase),
+            Err(ScanError::Target(error)) => return Err(error),
+        };
+        Ok(Diff::Changes(
+            entries
+                .into_iter()
+                .map(|(ty, entity, pair)| match pair.after {
+                    Some(tree) => LogDelta::Upsert(LogChange {
+                        ty,
+                        location: LogLocation {
+                            backend: self.backend,
+                            entity,
+                            tree,
+                        },
+                    }),
+                    None => LogDelta::Remove(ty, entity),
                 })
-                .collect()
-        })
+                .collect(),
+        ))
     }
 
     pub fn snapshot(&self) -> Result<Snapshot<'a>, Error> {
@@ -227,13 +276,7 @@ impl<'a> Head<'a> {
         &self,
         directories: impl Iterator<Item = &'head TypeDirectory>,
     ) -> Result<Snapshot<'a>, Error> {
-        let logs = scan_logs(
-            &self.backend.objects(),
-            |_| None,
-            directories,
-            Scan::All,
-            |_, _| {},
-        )?;
+        let logs = scan_logs(&self.backend.objects(), |_| None, directories, Scan::All)?;
         Ok(self.with_locations(&logs))
     }
 
@@ -335,7 +378,27 @@ fn entry_type(tree: ObjectId, entry: &Entry) -> Result<EntityType, Error> {
 #[derive(Clone, Copy)]
 enum Scan {
     All,
-    Changes,
+    Delta,
+}
+
+#[derive(Clone, Copy)]
+struct TreePair {
+    before: Option<ObjectId>,
+    after: Option<ObjectId>,
+}
+
+#[derive(Debug)]
+enum ScanError {
+    Base(Error),
+    Target(Error),
+}
+
+impl ScanError {
+    fn into_source(self) -> Error {
+        match self {
+            Self::Base(error) | Self::Target(error) => error,
+        }
+    }
 }
 
 fn scan_logs<'head>(
@@ -343,26 +406,53 @@ fn scan_logs<'head>(
     previous: impl Fn(EntityType) -> Option<ObjectId>,
     directories: impl IntoIterator<Item = &'head TypeDirectory>,
     scan: Scan,
-    mut compare: impl FnMut(&[Entry], &[Entry]),
 ) -> Result<Vec<ChangedLog>, Error> {
+    let pairs = directories.into_iter().map(|&TypeDirectory { ty, tree }| {
+        (
+            ty,
+            TreePair {
+                before: previous(ty),
+                after: Some(tree),
+            },
+        )
+    });
+    Ok(scan_pairs(objects, pairs, scan)
+        .map_err(ScanError::into_source)?
+        .into_iter()
+        .filter_map(|(ty, entity, pair)| {
+            Some(ChangedLog {
+                ty,
+                entity,
+                old: pair.before,
+                new: pair.after?,
+            })
+        })
+        .collect())
+}
+
+fn scan_pairs(
+    objects: &Objects<'_>,
+    pairs: impl IntoIterator<Item = (EntityType, TreePair)>,
+    scan: Scan,
+) -> Result<Vec<(EntityType, EntityId, TreePair)>, ScanError> {
     let mut logs = Vec::new();
-    for &TypeDirectory { ty, tree } in directories {
-        let old = previous(ty);
-        for c0 in scan_directories(objects, old, tree, scan, &mut compare)? {
-            for c1 in scan_directories(objects, c0.old, c0.new, scan, &mut compare)? {
-                for leaf in scan_directories(objects, c1.old, c1.new, scan, &mut compare)? {
-                    let entity = parse_entity_directory([&c0.name, &c1.name], &leaf.name).map_err(
-                        |source| Error::Layout {
-                            tree: c1.new,
-                            source,
-                        },
-                    )?;
-                    logs.push(ChangedLog {
-                        ty,
-                        entity,
-                        old: leaf.old,
-                        new: leaf.new,
-                    });
+    for (ty, pair) in pairs {
+        for first in scan_directories(objects, pair, scan)? {
+            for second in scan_directories(objects, first.roots, scan)? {
+                for leaf in scan_directories(objects, second.roots, scan)? {
+                    let entity = parse_entity_directory([&first.name, &second.name], &leaf.name)
+                        .map_err(|source| {
+                            let error = Error::Layout {
+                                tree: leaf.parent,
+                                source,
+                            };
+                            if leaf.roots.after.is_some() {
+                                ScanError::Target(error)
+                            } else {
+                                ScanError::Base(error)
+                            }
+                        })?;
+                    logs.push((ty, entity, leaf.roots));
                 }
             }
         }
@@ -370,10 +460,10 @@ fn scan_logs<'head>(
     Ok(logs)
 }
 
-struct ChangedDirectory {
+struct Child {
     name: Vec<u8>,
-    old: Option<ObjectId>,
-    new: ObjectId,
+    parent: ObjectId,
+    roots: TreePair,
 }
 
 pub(crate) fn named<'a>(entries: &'a [Entry], name: &[u8]) -> Option<&'a Entry> {
@@ -383,49 +473,68 @@ pub(crate) fn named<'a>(entries: &'a [Entry], name: &[u8]) -> Option<&'a Entry> 
         .and_then(|index| entries.get(index))
 }
 
-fn keeps_entries(before: &[Entry], after: &[Entry]) -> bool {
-    before
-        .iter()
-        .all(|entry| named(after, &entry.name).is_some())
-}
-
 fn scan_directories(
     objects: &Objects<'_>,
-    old: Option<ObjectId>,
-    new: ObjectId,
+    pair: TreePair,
     scan: Scan,
-    compare: &mut impl FnMut(&[Entry], &[Entry]),
-) -> Result<Vec<ChangedDirectory>, Error> {
-    if old == Some(new) {
-        return match scan {
-            Scan::Changes => Ok(Vec::new()),
-            Scan::All => Ok(directories(objects, new)?
-                .into_iter()
-                .map(|entry| ChangedDirectory {
-                    name: entry.name,
-                    old: Some(entry.id),
-                    new: entry.id,
-                })
-                .collect()),
-        };
+) -> Result<Vec<Child>, ScanError> {
+    if pair.before == pair.after && !matches!(scan, Scan::All) {
+        return Ok(Vec::new());
     }
-    let before = old
-        .map(|tree| directories(objects, tree))
-        .transpose()?
-        .unwrap_or_default();
-    let after = directories(objects, new)?;
-    compare(&before, &after);
-    Ok(after
-        .into_iter()
-        .filter_map(|entry| {
-            let old = named(&before, &entry.name).map(|entry| entry.id);
-            (matches!(scan, Scan::All) || old != Some(entry.id)).then_some(ChangedDirectory {
-                name: entry.name,
-                old,
-                new: entry.id,
-            })
-        })
-        .collect())
+    let target = pair
+        .after
+        .map(|tree| directories(objects, tree).map(|entries| (tree, entries)))
+        .transpose()
+        .map_err(ScanError::Target)?;
+    let before = if pair.before == pair.after {
+        None
+    } else {
+        pair.before
+            .map(|tree| directories(objects, tree).map(|entries| (tree, entries)))
+            .transpose()
+            .map_err(ScanError::Base)?
+    };
+    let mut children = Vec::new();
+    if let (Scan::Delta, Some((parent, entries))) = (scan, &before) {
+        for entry in entries {
+            if target
+                .as_ref()
+                .is_none_or(|(_, new)| named(new, &entry.name).is_none())
+            {
+                children.push(Child {
+                    name: entry.name.clone(),
+                    parent: *parent,
+                    roots: TreePair {
+                        before: Some(entry.id),
+                        after: None,
+                    },
+                });
+            }
+        }
+    }
+    if let Some((parent, entries)) = target {
+        for entry in entries {
+            let earlier = if pair.before == pair.after {
+                Some(entry.id)
+            } else {
+                before
+                    .as_ref()
+                    .and_then(|(_, old)| named(old, &entry.name))
+                    .map(|entry| entry.id)
+            };
+            if matches!(scan, Scan::All) || earlier != Some(entry.id) {
+                children.push(Child {
+                    name: entry.name,
+                    parent,
+                    roots: TreePair {
+                        before: earlier,
+                        after: Some(entry.id),
+                    },
+                });
+            }
+        }
+    }
+    Ok(children)
 }
 
 pub(crate) fn require_directory(tree: ObjectId, entry: &Entry) -> Result<(), Error> {

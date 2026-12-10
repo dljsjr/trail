@@ -21,7 +21,10 @@ trail-one-line = { path = "../trail-one-line" }
 trail-op = { path = "../trail-op" }
 trail-payload = { path = "../trail-payload" }
 trail-schema = { path = "../trail-schema" }
+trail-store = { path = "../trail-store" }
 
 [dev-dependencies]
+trail-backend-gix = { path = "../trail-backend-gix" }
+trail-testkit = { path = "../trail-testkit" }
 trail-nonce = { path = "../trail-nonce" }
 trail-task = { path = "../trail-task" }

@@ -20,7 +20,7 @@ mod tree_edits;
 pub use history::{EntityCommit, EntityHistory, EntityLog};
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use log_reads::LogReads;
-pub use snapshot::{Head, LogChange, LogLocation, Snapshot, StoredLog};
+pub use snapshot::{Diff, Head, LogChange, LogDelta, LogLocation, Snapshot, StoredLog};
 pub use transaction::{
     Appended, Locked, NewOperation, NewOrigin, Published, Receipt, Staging, Txn,
 };
