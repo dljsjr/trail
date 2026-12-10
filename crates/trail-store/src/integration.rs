@@ -164,10 +164,8 @@ pub(crate) fn check_brought(
     observer: &mut impl MergeObserver,
     reads: &mut LogReads,
 ) -> Result<(), Error> {
-    // A removed entity can invalidate a reference in a log that did not change.
-    let base = previous.filter(|prior| candidate.contains_all_from(prior));
     for (ty, entity, tree) in candidate.locations() {
-        if base.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
+        if previous.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
             let log = reads.read(candidate.backend, entity, tree)?;
             judge(observer, candidate, ty, &log)?;
         }

@@ -115,7 +115,6 @@ fn check_local_history(
         let check = |entity, records| {
             schema
                 .read_log(ty, entity, records)
-                .and_then(|log| log.check_references(|kind, id| snapshot.contains(kind, id)))
                 .map_err(|source| trail_entity::Error::Log { entity, source })
         };
         match &mut reads {

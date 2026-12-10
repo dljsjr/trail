@@ -267,13 +267,6 @@ impl<'a> Snapshot<'a> {
         self.log_id(ty, entity).is_some()
     }
 
-    pub(crate) fn contains_all_from(&self, other: &Self) -> bool {
-        other
-            .locations
-            .iter()
-            .all(|(&kind, locations)| locations.keys().all(|&entity| self.contains(kind, entity)))
-    }
-
     /// Log paths in the same order as the Git tree.
     pub(crate) fn locations(&self) -> impl Iterator<Item = (EntityType, EntityId, ObjectId)> + '_ {
         let mut types = EntityType::ALL;

@@ -138,7 +138,7 @@ pub(crate) fn introduced(
         before,
         changed,
     };
-    let Some(violation) = proposal.first_violation()? else {
+    let Some(violation) = proposal.first_violation() else {
         return Ok(None);
     };
     let entries = before.key_entries();
@@ -161,18 +161,18 @@ struct Proposal<'a> {
 }
 
 impl Proposal<'_> {
-    fn first_violation(&self) -> Result<Option<Violation>, Error> {
+    fn first_violation(&self) -> Option<Violation> {
         let tasks = self
             .before
             .tasks()
             .filter(|task| task.id != self.changed.id)
             .chain(std::iter::once(self.changed));
         for task in tasks {
-            if let Some(violation) = self.check_parent(task)? {
-                return Ok(Some(violation));
-            }
-            if let Some(violation) = self.check_blockers(task)? {
-                return Ok(Some(violation));
+            if let Some(violation) = self
+                .check_parent(task)
+                .or_else(|| self.check_blockers(task))
+            {
+                return Some(violation);
             }
         }
         self.check_cycles()
@@ -182,11 +182,11 @@ impl Proposal<'_> {
         self.before.task(id).map(|read| &read.entity)
     }
 
-    fn task(&self, id: EntityId) -> Result<&Task, Error> {
+    fn task(&self, id: EntityId) -> Option<&Task> {
         if id == self.changed.id {
-            Ok(self.changed)
+            Some(self.changed)
         } else {
-            self.previous(id).ok_or(Error::Unlisted(id))
+            self.previous(id)
         }
     }
 
@@ -194,64 +194,63 @@ impl Proposal<'_> {
         self.schema.is_closed(&task.status)
     }
 
-    fn check_parent(&self, child: &Task) -> Result<Option<Violation>, Error> {
-        let Some(parent) = child.placement.parent else {
-            return Ok(None);
-        };
+    fn check_parent(&self, child: &Task) -> Option<Violation> {
+        let parent = child.placement.parent?;
         let subtask = child.id;
         if parent != self.changed.id && subtask != self.changed.id {
-            return Ok(None);
+            return None;
         }
         if !trail_rules::open_subtask(self.schema, &self.task(parent)?.status, &child.status) {
-            return Ok(None);
+            return None;
         }
         if parent == self.changed.id && !self.previous(parent).is_some_and(|task| self.closed(task))
         {
-            return Ok(Some(Violation::OpenSubtask { parent, subtask }));
+            return Some(Violation::OpenSubtask { parent, subtask });
         }
-        Ok(match self.previous(subtask) {
+        match self.previous(subtask) {
             None => Some(Violation::NewSubtask { parent }),
             Some(previous_child) if self.closed(previous_child) => {
                 Some(Violation::ClosedParent { parent, subtask })
             }
             Some(_) => None,
-        })
+        }
     }
 
-    fn check_blockers(&self, blocked: &Task) -> Result<Option<Violation>, Error> {
+    fn check_blockers(&self, blocked: &Task) -> Option<Violation> {
         let task = blocked.id;
         let changed = self.changed.id;
         let previous = self.previous(changed);
         let reopened = previous.is_some_and(|old| self.closed(old)) && !self.closed(self.changed);
         if task != changed {
-            return Ok((reopened
+            return (reopened
                 && trail_rules::required_blockers(self.schema, blocked)
                     .is_some_and(|peers| peers.contains(&changed)))
             .then_some(Violation::ReopenedBlocker {
                 task,
                 blocker: changed,
-            }));
+            });
         }
         let old_blockers =
             previous.and_then(|old| trail_rules::required_blockers(self.schema, old));
-        for blocker in trail_rules::open_blockers(self.schema, blocked, |id| {
+        let blockers = trail_rules::required_blockers(self.schema, blocked);
+        for blocker in trail_rules::open_blockers(self.schema, blockers, |id| {
             self.task(id).map(|peer| &peer.status)
-        })? {
+        }) {
             if !old_blockers.is_some_and(|peers| peers.contains(&blocker)) {
-                return Ok(Some(Violation::OpenBlocker { task, blocker }));
+                return Some(Violation::OpenBlocker { task, blocker });
             }
             if blocker == changed && reopened {
-                return Ok(Some(Violation::ReopenedBlocker { task, blocker }));
+                return Some(Violation::ReopenedBlocker { task, blocker });
             }
         }
-        Ok(None)
+        None
     }
 
-    fn check_cycles(&self) -> Result<Option<Violation>, Error> {
+    fn check_cycles(&self) -> Option<Violation> {
         let changed = self.changed.id;
         let Some(previous) = self.previous(changed) else {
             // A new task can only link to existing tasks. Its ID has no incoming edges.
-            return Ok(None);
+            return None;
         };
         for relation in trail_rules::acyclic_relations(self.schema) {
             let old_peers = previous.relations.get(relation);
@@ -259,36 +258,31 @@ impl Proposal<'_> {
                 if old_peers.is_some_and(|peers| peers.contains(&peer)) {
                     continue;
                 }
-                if self.reaches(peer, changed, relation)? {
-                    return Ok(Some(Violation::Cycle {
+                if self.reaches(peer, changed, relation) {
+                    return Some(Violation::Cycle {
                         task: changed,
                         peer,
                         relation: relation.clone(),
-                    }));
+                    });
                 }
             }
         }
-        Ok(None)
+        None
     }
 
-    fn reaches(
-        &self,
-        start: EntityId,
-        goal: EntityId,
-        relation: &RelationType,
-    ) -> Result<bool, Error> {
+    fn reaches(&self, start: EntityId, goal: EntityId, relation: &RelationType) -> bool {
         let mut visited = BTreeSet::new();
         let mut pending = vec![start];
         while let Some(id) = pending.pop() {
             if id == goal {
-                return Ok(true);
+                return true;
             }
             if visited.insert(id)
-                && let Some(peers) = self.task(id)?.relations.get(relation)
+                && let Some(peers) = self.task(id).and_then(|task| task.relations.get(relation))
             {
                 pending.extend(peers);
             }
         }
-        Ok(false)
+        false
     }
 }

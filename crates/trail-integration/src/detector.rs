@@ -62,12 +62,11 @@ impl<F: Fn(&SaveError) + Clone + 'static> MergeObserver for Detector<'_, F> {
 
     fn check(
         &mut self,
-        candidate: &Snapshot<'_>,
+        _candidate: &Snapshot<'_>,
         ty: EntityType,
         log: &StoredLog,
     ) -> Result<(), DetectorError> {
-        let log = self.schema.read_log(ty, log.entity, log.records.clone())?;
-        log.check_references(|kind, id| candidate.contains(kind, id))?;
+        self.schema.read_log(ty, log.entity, log.records.clone())?;
         Ok(())
     }
 

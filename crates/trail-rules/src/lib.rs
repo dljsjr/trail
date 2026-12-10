@@ -78,26 +78,17 @@ fn needing_closed<'a>(
     blockers.filter(|_| schema.needs_resolved_blockers(status, resolution))
 }
 
-pub fn open_blockers<'a, E>(
-    schema: &Schema,
-    task: &Task,
-    status_at: impl FnMut(EntityId) -> Result<&'a TaskStatus, E>,
-) -> Result<Vec<EntityId>, E> {
-    blockers_open(schema, required_blockers(schema, task), status_at)
-}
-
-fn blockers_open<'a, E>(
+pub fn open_blockers<'a>(
     schema: &Schema,
     blockers: Option<&BTreeSet<EntityId>>,
-    mut status_at: impl FnMut(EntityId) -> Result<&'a TaskStatus, E>,
-) -> Result<Vec<EntityId>, E> {
-    let mut open = Vec::new();
-    for &blocker in blockers.into_iter().flatten() {
-        if !schema.is_closed(status_at(blocker)?) {
-            open.push(blocker);
-        }
-    }
-    Ok(open)
+    mut status_at: impl FnMut(EntityId) -> Option<&'a TaskStatus>,
+) -> Vec<EntityId> {
+    blockers
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|&id| status_at(id).is_some_and(|status| !schema.is_closed(status)))
+        .collect()
 }
 
 type RelationPeers = for<'a> fn(TaskFacts<'a>) -> Option<&'a BTreeSet<EntityId>>;
@@ -131,13 +122,11 @@ pub fn active<'a>(
                 subtask: task.id,
             });
         }
-        for &blocker in task.required_blockers(schema).into_iter().flatten() {
-            if status_at(blocker).is_some_and(|status| !schema.is_closed(status)) {
-                violations.push(Violation::OpenBlocker {
-                    task: task.id,
-                    blocker,
-                });
-            }
+        for blocker in open_blockers(schema, task.required_blockers(schema), &mut status_at) {
+            violations.push(Violation::OpenBlocker {
+                task: task.id,
+                blocker,
+            });
         }
         for (_, peers, graph) in &mut graphs {
             for &peer in peers(task).into_iter().flatten() {

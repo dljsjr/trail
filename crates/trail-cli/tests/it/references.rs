@@ -39,6 +39,15 @@ impl Task {
         Self { id, author, create }
     }
 
+    fn add_peer(&self, relation: &str, peer: EntityId, lamport: u64) -> Record {
+        let payload = encode_relation(Relation {
+            relation: relation.parse().unwrap(),
+            peer,
+        })
+        .unwrap();
+        self.change(OpKind::AddRelation, payload, self.author, lamport)
+    }
+
     fn set_identity(&self, field: trail_payload::FieldName, id: EntityId, lamport: u64) -> Record {
         self.change(
             OpKind::SetField,
@@ -102,7 +111,7 @@ fn record(
 }
 
 #[test]
-fn a_bad_remote_reference_leaves_adoption_fast_forward_and_merge_unchanged() {
+fn sync_accepts_a_missing_reference_in_incoming_and_local_history() {
     for scenario in ["join", "fast-forward", "merge"] {
         let seed = Trail::initialized();
         let upstream = bare_remote(&seed, "origin");
@@ -116,7 +125,13 @@ fn a_bad_remote_reference_leaves_adoption_fast_forward_and_merge_unchanged() {
             local.ok(&["sync"]);
         }
         if scenario == "merge" {
-            local.ok(&["task", "update", &key, "--priority", "HIGH"]);
+            local.ok(&[
+                "task",
+                "update",
+                &key,
+                "--assignee",
+                &task.author.to_string(),
+            ]);
         }
         let refs = || {
             local.git(&[
@@ -135,9 +150,27 @@ fn a_bad_remote_reference_leaves_adoption_fast_forward_and_merge_unchanged() {
         );
         seed.git(&["push", "origin", "refs/trail/data"]);
 
-        assert_damage(local.run(&["sync", "--push"]), task.id, missing());
-
-        assert_eq!(refs(), before, "{scenario}");
+        local.ok(&["sync", "--push"]);
+        assert_ne!(refs(), before, "{scenario}");
+        let shown = local.json(&["task", "show", &key]);
+        if scenario == "merge" {
+            assert_eq!(shown["conflicts"][0]["part"], "field:assignee");
+            assert!(
+                shown["conflicts"][0]["sides"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|side| { side["value"]["id"] == missing().to_string() })
+            );
+        } else {
+            assert_eq!(
+                shown["rule_conflicts"],
+                serde_json::json!([
+                    {"kind":"missing_reference", "task":key, "reference":"assignee", "target":missing().to_string()}
+                ])
+            );
+        }
+        local.ok(&["sync"]);
         assert_eq!(
             std::fs::read(&task_file).unwrap(),
             file_before,
@@ -147,7 +180,7 @@ fn a_bad_remote_reference_leaves_adoption_fast_forward_and_merge_unchanged() {
 }
 
 #[test]
-fn a_fast_forward_cannot_remove_an_identity_referenced_by_an_unchanged_log() {
+fn a_fast_forward_can_remove_an_identity_referenced_by_an_unchanged_log() {
     use trail_backend_gix::{Commit, CommitMeta};
     let seed = Trail::initialized();
     let upstream = bare_remote(&seed, "origin");
@@ -157,8 +190,7 @@ fn a_fast_forward_cannot_remove_an_identity_referenced_by_an_unchanged_log() {
     let local = Trail::default();
     local.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
     local.ok(&["sync"]);
-    let before = local.git(&["rev-parse", "refs/trail/data"]);
-    let damaged = {
+    let incoming = {
         let git = seed.backend();
         let lock = git.lock(|_| {}).unwrap();
         let old = git.tip().unwrap().unwrap();
@@ -180,38 +212,70 @@ fn a_fast_forward_cannot_remove_an_identity_referenced_by_an_unchanged_log() {
         )
         .unwrap()
     };
-    seed.git(&["push", "origin", &format!("{damaged}:refs/trail/data")]);
+    seed.git(&["push", "origin", &format!("{incoming}:refs/trail/data")]);
 
-    let refused = local.run(&["sync"]);
+    local.ok(&["sync"]);
 
-    assert_eq!(refused.code, 1);
-    assert!(
-        refused.stderr.starts_with("Error: Trail data is damaged:"),
-        "{}",
-        refused.stderr
+    assert_eq!(
+        local.git(&["rev-parse", "refs/trail/data"]),
+        incoming.to_string()
     );
-    assert!(
-        refused.stderr.contains(&task.author.to_string()),
-        "{}",
-        refused.stderr
+    let shown = local.json(&["task", "show", &key]);
+    assert_eq!(
+        shown["rule_conflicts"],
+        serde_json::json!([
+            {"kind":"missing_reference", "task":key, "reference":"reporter", "target":task.author.to_string()}
+        ])
     );
-    assert_eq!(local.git(&["rev-parse", "refs/trail/data"]), before);
 }
 
-fn assert_damage(result: crate::Run, id: EntityId, target: EntityId) {
-    assert_eq!(result.code, 1, "{}", result.stdout);
-    assert!(result.stdout.is_empty());
-    assert!(
-        result.stderr.starts_with("Error: Trail data is damaged:"),
-        "{}",
-        result.stderr
+#[test]
+fn a_missing_parent_does_not_stop_an_edit() {
+    let trail = Trail::initialized();
+    let key = new_task(&trail, "First");
+    let task = Task::read(&trail, &key);
+    let create = task.placement(|placement| placement.parent = Some(missing()));
+    let id = create.entity().to_string();
+    append_records(|| trail.backend(), &[create]);
+
+    let updated = trail.json(&["task", "update", &id, "--title", "Edited"]);
+    assert_eq!(updated["title"], "Edited");
+    assert_eq!(updated["parent"], missing().to_string());
+}
+
+#[test]
+fn a_missing_blocker_does_not_stop_review() {
+    let trail = Trail::initialized();
+    let key = new_task(&trail, "First");
+    trail.ok(&["task", "pickup", &key]);
+    let task = Task::read(&trail, &key);
+    append_records(
+        || trail.backend(),
+        &[task.add_peer("blocked_by", missing(), 100)],
     );
-    assert!(result.stderr.contains(&id.to_string()), "{}", result.stderr);
-    assert!(
-        result.stderr.contains(&target.to_string()),
-        "{}",
-        result.stderr
+
+    let updated = trail.json(&["task", "update", &key, "--status", "NEEDS REVIEW"]);
+    assert_eq!(updated["status"], "NEEDS REVIEW");
+    assert_eq!(
+        updated["blocked_by"],
+        serde_json::json!([missing().to_string()])
     );
+}
+
+#[test]
+fn a_missing_dependency_does_not_stop_adding_an_incoming_link() {
+    let trail = Trail::initialized();
+    let first = new_task(&trail, "First");
+    let second = trail.json(&["task", "create", "-p", "APP", "-t", "Second"]);
+    let second = second["key"].as_str().unwrap();
+    let first_task = Task::read(&trail, &first);
+    append_records(
+        || trail.backend(),
+        &[first_task.add_peer("depends_on", missing(), 2)],
+    );
+
+    let updated = trail.json(&["task", "update", second, "--depends-on", &first]);
+    assert_eq!(updated["depends_on"], serde_json::json!([first]));
 }
 
 #[test]
@@ -226,18 +290,13 @@ fn a_task_warns_about_each_current_missing_reference_even_if_the_wrong_type_exis
         author: identity,
         create,
     };
-    let peer = encode_relation(Relation {
-        relation: "related".parse().unwrap(),
-        peer: identity,
-    })
-    .unwrap();
     append_records(
         || trail.backend(),
         &[
             task.create.clone(),
             task.set_identity(fields::ASSIGNEE, missing(), 2),
             task.set_identity(fields::REPORTER, task.id, 3),
-            task.change(OpKind::AddRelation, peer, task.author, 4),
+            task.add_peer("related", identity, 4),
         ],
     );
 
