@@ -23,7 +23,7 @@ fn board_for_show() -> (GixFixture, Session<CloneConfig>) {
     (repo, session)
 }
 
-fn create_task(session: &mut Session<CloneConfig>, title: &str) -> trail_views::TaskView {
+fn create_task(session: &mut Session<CloneConfig>, title: &str) -> trail_views::TaskSummary {
     create_task_in(session, "APP", title)
 }
 
@@ -31,7 +31,7 @@ fn create_task_in(
     session: &mut Session<CloneConfig>,
     project: &str,
     title: &str,
-) -> trail_views::TaskView {
+) -> trail_views::TaskSummary {
     session
         .task_create(
             &project.parse().unwrap(),
@@ -64,11 +64,14 @@ fn show_reuses_the_lookup_index_across_sessions_without_moving_the_ref() {
     let tip = repo.open().tip().unwrap();
     let index = repo.path().join("trail/cache/index");
 
-    assert_eq!(session.task_show(&reference).unwrap(), expected);
+    assert_eq!(session.task_show(&reference).unwrap().summary, expected);
     let first = index
         .metadata()
         .expect("the first show should write a lookup index");
-    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), expected);
+    assert_eq!(
+        reopen(&repo).task_show(&reference).unwrap().summary,
+        expected
+    );
 
     assert_eq!(index.metadata().unwrap().ino(), first.ino());
     assert_eq!(repo.open().tip().unwrap(), tip);
@@ -82,13 +85,16 @@ fn show_writes_and_reuses_a_state_record_only_for_the_requested_entity() {
     let reference = expected.key.parse().unwrap();
     let records = repo.path().join("trail/cache/records");
 
-    assert_eq!(session.task_show(&reference).unwrap(), expected);
+    assert_eq!(session.task_show(&reference).unwrap().summary, expected);
     let record = records.join(expected.id.to_string());
     let first = record
         .metadata()
         .expect("show should write the selected entity's state record");
     assert!(!records.join(peer.id.to_string()).exists());
-    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), expected);
+    assert_eq!(
+        reopen(&repo).task_show(&reference).unwrap().summary,
+        expected
+    );
     assert_eq!(record.metadata().unwrap().ino(), first.ino());
 }
 
@@ -118,7 +124,10 @@ fn show_refuses_a_record_from_an_older_log_at_the_current_tree() {
     let index = repo.path().join("trail/cache/index");
     let index_inode = index.metadata().unwrap().ino();
 
-    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), current);
+    assert_eq!(
+        reopen(&repo).task_show(&reference).unwrap().summary,
+        current
+    );
 
     assert_eq!(index.metadata().unwrap().ino(), index_inode);
 }
@@ -148,7 +157,7 @@ fn show_still_takes_a_cache_hit_with_git_replacements() {
     let index = repo.path().join("trail/cache/index");
     let before = index.metadata().unwrap().ino();
 
-    assert_eq!(reopen(&repo).task_show(&reference).unwrap(), shown);
+    assert_eq!(reopen(&repo).task_show(&reference).unwrap().summary, shown);
 
     assert_eq!(index.metadata().unwrap().ino(), before);
 }
@@ -216,7 +225,7 @@ fn warm_show_keeps_the_current_rule_conflict() {
 }
 
 #[test]
-fn a_filtered_list_keeps_rule_facts_from_tasks_that_did_not_match() {
+fn a_filtered_search_keeps_rule_facts_from_tasks_that_did_not_match() {
     let (_repo, session, _, peer) = board_with_an_open_rule_conflict();
     let expected = session
         .task_show(&peer.to_string().parse().unwrap())
@@ -225,6 +234,7 @@ fn a_filtered_list_keeps_rule_facts_from_tasks_that_did_not_match() {
     let tasks = session
         .task_list(trail_commands::TaskFilter {
             project: Some(&"OPS".parse().unwrap()),
+            search: Some(&trail_commands::Query::regex("has an open blocker").unwrap()),
             ..Default::default()
         })
         .unwrap();
@@ -232,7 +242,7 @@ fn a_filtered_list_keeps_rule_facts_from_tasks_that_did_not_match() {
     assert!(
         matches!(&expected.rule_conflicts[..], [trail_views::RuleConflict::OpenBlocker { blocker, .. }] if blocker.id == peer)
     );
-    assert_eq!(tasks, [expected]);
+    assert_eq!(tasks, [expected.summary]);
 }
 
 #[test]
@@ -250,7 +260,10 @@ fn an_unwritable_cache_reports_one_warning_and_still_shows_the_task() {
     );
 
     assert_eq!(
-        session.task_show(&expected.key.parse().unwrap()).unwrap(),
+        session
+            .task_show(&expected.key.parse().unwrap())
+            .unwrap()
+            .summary,
         expected
     );
 

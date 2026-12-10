@@ -10,7 +10,8 @@ use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{Snapshot, Store, StoredLog};
 
 use crate::{
-    Error, Label, ProjectView, RuleConflict, StoreView, TaskView, conflicts::labeled, rule_conflict,
+    Error, Label, ProjectView, RuleConflict, StoreView, TaskSummary, TaskView, conflicts::labeled,
+    rule_conflict,
 };
 
 pub struct ProjectState {
@@ -49,6 +50,13 @@ impl<'a> TaskRow<'a> {
     /// The tree that held this task's log in the row's snapshot.
     pub fn object_id(&self) -> ObjectId {
         self.stored.object_id
+    }
+
+    fn project_label(&self) -> Label {
+        Label {
+            id: self.read().entity.placement.project,
+            name: Some(self.entry.project_key.to_string()),
+        }
     }
 }
 
@@ -187,15 +195,36 @@ impl State {
         Ok(StoreView { tasks, projects })
     }
 
+    pub fn task_summaries(
+        &self,
+        include: impl Fn(&Task, &ProjectKey) -> bool,
+    ) -> Result<Vec<TaskSummary>, Error> {
+        let rows = self.task_rows()?;
+        let named = named_rows(&rows);
+        let keys = names_by_id(&named);
+        let identities = self.identity_labels();
+        Ok(named
+            .iter()
+            .filter(|(row, _)| include(&row.read().entity, row.entry.project_key))
+            .map(|(row, key)| {
+                task_summary_with_key(
+                    &row.read().entity,
+                    key,
+                    row.project_label(),
+                    &keys,
+                    &identities,
+                )
+            })
+            .collect())
+    }
+
     pub fn task_views(
         &self,
         schema: &Schema,
         include: impl Fn(&Task, &ProjectKey) -> bool,
     ) -> Result<Vec<TaskView>, Error> {
         let rows = self.task_rows()?;
-        let mut named = Vec::with_capacity(rows.len());
-        DisplayKeys::new(&rows).for_each_key(|row, key| named.push((row, key)));
-        named.sort_unstable_by_key(|(row, _)| row.entry.id);
+        let named = named_rows(&rows);
         let selected: Vec<_> = named
             .iter()
             .filter(|(row, _)| include(&row.read().entity, row.entry.project_key))
@@ -203,14 +232,11 @@ impl State {
         if selected.is_empty() {
             return Ok(Vec::new());
         }
-        let keys = named
-            .iter()
-            .map(|(row, key)| (row.entry.id, key.as_str()))
-            .collect();
+        let keys = names_by_id(&named);
         let selected_ids: BTreeSet<_> = selected.iter().map(|(row, _)| row.entry.id).collect();
         let identities = self.identity_labels();
         let mut rule_conflicts =
-            self.rule_conflicts(schema, None, &keys, |id| selected_ids.contains(&id))?;
+            self.rule_conflicts(schema, &keys, |id| selected_ids.contains(&id))?;
         Ok(selected
             .into_iter()
             .map(|(row, key)| {
@@ -218,10 +244,7 @@ impl State {
                 task_view_with_key(
                     task,
                     key,
-                    Label {
-                        id: task.placement.project,
-                        name: Some(row.entry.project_key.to_string()),
-                    },
+                    row.project_label(),
                     &keys,
                     &identities,
                     rule_conflicts.remove(&task.id).unwrap_or_default(),
@@ -230,23 +253,16 @@ impl State {
             .collect())
     }
 
-    pub(crate) fn rule_conflicts<'a>(
-        &'a self,
+    pub(crate) fn rule_conflicts(
+        &self,
         schema: &Schema,
-        proposed: Option<&'a Task>,
         keys: &BTreeMap<EntityId, impl AsRef<str>>,
         includes: impl Fn(EntityId) -> bool,
     ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
-        let tasks = self
-            .tasks()
-            .filter(|task| proposed.is_none_or(|replacement| replacement.id != task.id))
-            .chain(proposed);
         let facts = |task| trail_rules::TaskFacts::of(schema, task);
-        let violations = trail_rules::active(schema, tasks.map(facts), |id| {
-            proposed
-                .filter(|task| task.id == id)
-                .or_else(|| self.task(id).map(|read| &read.entity))
-                .map(|task| &task.status)
+        let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
+            self.task(id)
+                .map(|read| &read.entity.status)
                 .ok_or(Error::Unnamed(id))
         })?;
         let relevant = violations
@@ -306,6 +322,20 @@ pub(crate) fn identity_names<'a>(
         .collect()
 }
 
+fn named_rows<'a>(rows: &'a [TaskRow<'a>]) -> Vec<(&'a TaskRow<'a>, String)> {
+    let mut named = Vec::with_capacity(rows.len());
+    DisplayKeys::new(rows).for_each_key(|row, key| named.push((row, key)));
+    named.sort_unstable_by_key(|(row, _)| row.entry.id);
+    named
+}
+
+fn names_by_id<'a>(named: &'a [(&TaskRow<'_>, String)]) -> BTreeMap<EntityId, &'a str> {
+    named
+        .iter()
+        .map(|(row, key)| (row.entry.id, key.as_str()))
+        .collect()
+}
+
 pub(crate) fn task_view_with_key(
     task: &Task,
     key: &str,
@@ -314,8 +344,23 @@ pub(crate) fn task_view_with_key(
     identities: &BTreeMap<EntityId, String>,
     rule_conflicts: Vec<RuleConflict>,
 ) -> TaskView {
-    let identity = |id| Label::of(id, identities);
     TaskView {
+        summary: task_summary_with_key(task, key, project, keys, identities),
+        legacy_keys: task.legacy_keys.clone(),
+        conflicts: labeled(&task.conflicts, identities),
+        rule_conflicts,
+    }
+}
+
+pub(crate) fn task_summary_with_key(
+    task: &Task,
+    key: &str,
+    project: Label,
+    keys: &BTreeMap<EntityId, impl AsRef<str>>,
+    identities: &BTreeMap<EntityId, String>,
+) -> TaskSummary {
+    let identity = |id| Label::of(id, identities);
+    TaskSummary {
         id: task.id,
         key: key.to_owned(),
         project,
@@ -327,15 +372,12 @@ pub(crate) fn task_view_with_key(
         resolution: task.resolution.clone(),
         assignee: identity(task.assignee),
         reporter: identity(task.reporter),
-        legacy_keys: task.legacy_keys.clone(),
         body: task.body.clone(),
         relations: task
             .relations
             .iter()
             .map(|(relation, peers)| (relation.clone(), labels_in_order(peers, keys)))
             .collect(),
-        conflicts: labeled(&task.conflicts, identities),
-        rule_conflicts,
         created_at: task.created_at,
         updated_at: task.updated_at,
     }

@@ -5,7 +5,7 @@ use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, History, LogError, Schema, TaskData, UNASSIGNED};
 use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
-use trail_views::{ProjectState, State, TaskView};
+use trail_views::{ProjectState, State, TaskSummary};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
@@ -318,7 +318,7 @@ impl<C: IdentityConfig> Session<C> {
             &Schema,
             &mut AuthorId<'_>,
         ) -> Result<TaskPlan<'a>, Error>,
-    ) -> Result<TaskView, Error> {
+    ) -> Result<TaskSummary, Error> {
         self.with_write(|writer, mut txn, state| {
             let schema = writer.schema;
             let ts = now()?;
@@ -338,13 +338,13 @@ impl<C: IdentityConfig> Session<C> {
             let command = match plan {
                 TaskPlan::Write(command) => command,
                 TaskPlan::Unchanged(task) => {
-                    return Ok(state.proposed_task_view(schema, task, None)?);
+                    return Ok(state.proposed_task_summary(task, None)?);
                 }
             };
             let author = load_author(txn.staging(), cached)?;
             let origin = NewOrigin::Command(author.id);
             let task = writer.commit_task(txn, state, command, &author, origin, ts)?;
-            Ok(state.proposed_task_view(schema, &task, author.new_name())?)
+            Ok(state.proposed_task_summary(&task, author.new_name())?)
         })
     }
 }

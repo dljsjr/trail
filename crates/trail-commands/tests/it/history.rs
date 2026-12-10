@@ -13,7 +13,7 @@ use trail_schema::{Schema, UNASSIGNED, UNASSIGNED_NAME};
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::{Changes, Draft};
 use trail_testkit::{GixFixture, append_records};
-use trail_views::{FieldValue, Label, TaskView};
+use trail_views::{FieldValue, Label, TaskSummary};
 
 use crate::{CloneConfig, project};
 
@@ -218,7 +218,11 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
         .unwrap()
         .view(session.schema())
         .unwrap();
-    let expected = view.tasks.into_iter().find(|view| view.id == id).unwrap();
+    let expected = view
+        .tasks
+        .into_iter()
+        .find(|view| view.summary.id == id)
+        .unwrap();
     assert_eq!(expected.conflicts.len(), 1);
     assert_eq!(session.task_show(&task).unwrap(), expected);
     assert_eq!(session.task_show(&task).unwrap(), expected);
@@ -310,7 +314,11 @@ fn a_cached_record_preserves_body_conflicts_and_unset_field_sides() {
         .unwrap()
         .view(session.schema())
         .unwrap();
-    let expected = view.tasks.into_iter().find(|view| view.id == id).unwrap();
+    let expected = view
+        .tasks
+        .into_iter()
+        .find(|view| view.summary.id == id)
+        .unwrap();
     assert!(matches!(&expected.conflicts[..], [
         trail_views::ConflictView::Field { values, .. }, trail_views::ConflictView::Body(_),
     ] if values.sides.iter().any(Option::is_none)));
@@ -320,7 +328,13 @@ fn a_cached_record_preserves_body_conflicts_and_unset_field_sides() {
 }
 
 /// Appends changes through the store's writer, as a hand edit import does.
-fn append(repo: &GixFixture, task: &TaskView, ts: u64, source: Source, changes: &[(OpKind, &str)]) {
+fn append(
+    repo: &GixFixture,
+    task: &TaskSummary,
+    ts: u64,
+    source: Source,
+    changes: &[(OpKind, &str)],
+) {
     let store = Store::open(repo.open()).unwrap();
     let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();

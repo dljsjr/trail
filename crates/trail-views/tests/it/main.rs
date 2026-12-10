@@ -125,7 +125,7 @@ fn a_selected_task_retains_its_log_location_after_the_tip_changes() {
         Some(original)
     );
     assert_eq!(selected.object_id(), original);
-    assert_eq!(selected.view(&schema).unwrap().body, "");
+    assert_eq!(selected.view(&schema).unwrap().summary.body, "");
 }
 
 #[test]
@@ -159,10 +159,14 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
 
     let view = State::read(&store, &schema).unwrap().view(&schema).unwrap();
 
-    let shown = view.tasks.iter().find(|task| task.id == looped).unwrap();
+    let shown = view
+        .tasks
+        .iter()
+        .find(|task| task.summary.id == looped)
+        .unwrap();
     let participant = RuleTask {
         id: looped,
-        key: shown.key.clone(),
+        key: shown.summary.key.clone(),
     };
     assert_eq!(
         shown.rule_conflicts,
@@ -174,13 +178,13 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
     for conflict in &shown.rule_conflicts {
         assert_eq!(conflict.participants().collect::<Vec<_>>(), [looped]);
     }
-    for task in view.tasks.iter().filter(|task| task.id != looped) {
+    for task in view.tasks.iter().filter(|task| task.summary.id != looped) {
         assert!(task.rule_conflicts.is_empty());
     }
 }
 
 #[test]
-fn a_proposed_task_view_includes_its_new_author_and_disambiguates_its_peers() {
+fn a_proposed_task_summary_includes_its_author_and_disambiguates_parent_and_peers() {
     let (_repo, store) = initialized_store();
     let schema = Schema::format_1();
     let project = project(&store, "APP");
@@ -189,13 +193,15 @@ fn a_proposed_task_view_includes_its_new_author_and_disambiguates_its_peers() {
     let mut proposed = state.task(blocker).unwrap().entity.clone();
     let encoded = blocker.to_string();
     let prefix = &encoded[..4];
-    proposed.id = [format!("{prefix:0<51}g"), format!("{prefix:0<52}")]
-        .iter()
-        .map(|id| id.parse().unwrap())
-        .find(|&id| id != blocker)
-        .unwrap();
-    proposed.status = schema.parse_task_status("COMPLETE").unwrap();
-    proposed.resolution = Some(schema.parse_task_resolution("DONE").unwrap());
+    let digit = if encoded.as_bytes()[4] == b'0' {
+        '1'
+    } else {
+        '0'
+    };
+    let proposed_prefix = format!("{prefix}{digit}");
+    proposed.id = format!("{proposed_prefix:0<52}").parse().unwrap();
+    proposed.legacy_keys = Some(vec![format!("APP-{}", &encoded[..5])]);
+    proposed.placement.parent = Some(blocker);
     proposed
         .relations
         .insert(schema.blocker_relation().clone(), [blocker].into());
@@ -207,28 +213,16 @@ fn a_proposed_task_view_includes_its_new_author_and_disambiguates_its_peers() {
     proposed.reporter = author;
 
     let view = state
-        .proposed_task_view(&schema, &proposed, Some((author, author_names)))
+        .proposed_task_summary(&proposed, Some((author, author_names)))
         .unwrap();
 
     assert_eq!(view.reporter.name.as_deref(), Some("Staged Author"));
-    let [
-        RuleConflict::OpenBlocker {
-            task,
-            blocker: peer,
-        },
-    ] = view.rule_conflicts.as_slice()
-    else {
-        panic!("expected one open blocker: {:?}", view.rule_conflicts);
-    };
-    assert_eq!(task.id, proposed.id);
-    assert_eq!(task.key, view.key);
-    assert_eq!(peer.id, blocker);
-    let common = format!("APP-{prefix}");
-    assert!(task.key.starts_with(&common));
-    assert!(peer.key.starts_with(&common));
-    assert_ne!(task.key, common);
-    assert_ne!(peer.key, common);
-    assert_ne!(task.key, peer.key);
+    assert_eq!(view.id, proposed.id);
+    assert_eq!(view.key, format!("APP-{proposed_prefix}"));
+    let parent = view.parent.unwrap();
+    assert_eq!(parent.id, blocker);
+    assert_eq!(parent.full(), format!("APP-{}", &encoded[..6]));
+    assert_eq!(view.relations[schema.blocker_relation()], [parent]);
 }
 
 #[test]
@@ -262,11 +256,15 @@ fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
 
     let view = State::read(&store, &schema).unwrap().view(&schema).unwrap();
 
-    let shown = view.tasks.iter().find(|task| task.id == subject).unwrap();
-    let peers: Vec<_> = shown.relations[&blocked_by]
+    let shown = view
+        .tasks
+        .iter()
+        .find(|task| task.summary.id == subject)
+        .unwrap();
+    let peers: Vec<_> = shown.summary.relations[&blocked_by]
         .iter()
         .map(|peer| peer.id)
         .collect();
     assert_eq!(peers, [first, last]);
-    assert_eq!(shown.relations.len(), 1);
+    assert_eq!(shown.summary.relations.len(), 1);
 }

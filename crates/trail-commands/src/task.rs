@@ -2,7 +2,7 @@ use trail_id::EntityId;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
-use trail_views::{State, TaskView};
+use trail_views::{State, TaskSummary, TaskView};
 
 use crate::{
     Error, IdentityConfig, Session, TaskRelations,
@@ -32,7 +32,7 @@ impl<C: IdentityConfig> Session<C> {
         parent: Option<&TaskRef>,
         draft: Draft,
         relations: TaskRelations,
-    ) -> Result<TaskView, Error> {
+    ) -> Result<TaskSummary, Error> {
         self.write_task(|state, schema, author| {
             let project = resolve_project(state.project_state(), project)?.entity.id;
             let parent = parent
@@ -61,7 +61,7 @@ impl<C: IdentityConfig> Session<C> {
         task: &TaskRef,
         changes: Changes<Assignee>,
         relations: TaskRelations,
-    ) -> Result<TaskView, Error> {
+    ) -> Result<TaskSummary, Error> {
         self.task_edit(task, "Update task", relations, |state, _| {
             let Changes {
                 title,
@@ -83,7 +83,7 @@ impl<C: IdentityConfig> Session<C> {
         })
     }
 
-    pub fn task_pickup(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
+    pub fn task_pickup(&mut self, task: &TaskRef) -> Result<TaskSummary, Error> {
         self.task_edit(
             task,
             "Pick up task",
@@ -96,13 +96,13 @@ impl<C: IdentityConfig> Session<C> {
         &mut self,
         task: &TaskRef,
         resolution: TaskResolution,
-    ) -> Result<TaskView, Error> {
+    ) -> Result<TaskSummary, Error> {
         self.task_edit(task, "Complete task", TaskRelations::default(), |_, _| {
             Ok(Edit::Complete(resolution))
         })
     }
 
-    pub fn task_reopen(&mut self, task: &TaskRef) -> Result<TaskView, Error> {
+    pub fn task_reopen(&mut self, task: &TaskRef) -> Result<TaskSummary, Error> {
         self.task_edit(task, "Reopen task", TaskRelations::default(), |_, _| {
             Ok(Edit::Reopen)
         })
@@ -114,7 +114,7 @@ impl<C: IdentityConfig> Session<C> {
         message: &'static str,
         relations: TaskRelations,
         edit: impl FnOnce(&State, &mut AuthorId<'_>) -> Result<Edit, Error>,
-    ) -> Result<TaskView, Error> {
+    ) -> Result<TaskSummary, Error> {
         self.write_task(|state, schema, author| {
             let read = state.select_task(task)?.read();
             let edit = edit(state, author)?;
@@ -152,26 +152,27 @@ impl<C: IdentityConfig> Session<C> {
         )?)
     }
 
-    pub fn task_list(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskView>, Error> {
+    pub fn task_list(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskSummary>, Error> {
         let state = State::read(&self.store, &self.schema)?;
         let parent = filter
             .parent
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
-        let mut tasks = state.task_views(&self.schema, |task, project| {
+        let include = |task: &trail_entity::Task, project: &ProjectKey| {
             filter.project.is_none_or(|key| key == project)
                 && filter.status.is_none_or(|wanted| task.status == *wanted)
                 && parent.is_none_or(|id| task.placement.parent == Some(id))
-        })?;
+        };
         if let Some(query) = filter.search {
-            return query.select(tasks);
+            return query.select(state.task_views(&self.schema, include)?);
         }
+        let mut tasks = state.task_summaries(include)?;
         sort_oldest_first(&mut tasks);
         Ok(tasks)
     }
 }
 
-pub(crate) fn sort_oldest_first(tasks: &mut [TaskView]) {
+pub(crate) fn sort_oldest_first(tasks: &mut [TaskSummary]) {
     tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
 }
 

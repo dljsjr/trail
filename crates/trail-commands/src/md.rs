@@ -57,7 +57,7 @@ impl<C> Session<C> {
             .into_iter()
             .map(|task| {
                 Ok(ExportDocument {
-                    filename: format!("{}.md", task.key),
+                    filename: format!("{}.md", task.summary.key),
                     text: task_markdown(&task)?,
                 })
             })
@@ -74,11 +74,11 @@ impl<C> Session<C> {
         let view = state.select_task(task)?.view(&self.schema)?;
         let base = task_file(&view);
         let markdown = base.render().map_err(|source| Error::WriteMarkdown {
-            key: view.key,
+            key: view.summary.key,
             source,
         })?;
         Ok(MdDraft {
-            id: view.id,
+            id: view.summary.id,
             markdown,
             base,
         })
@@ -138,7 +138,7 @@ impl<C: IdentityConfig> Session<C> {
 
 pub(crate) fn task_markdown(view: &TaskView) -> Result<String, Error> {
     trail_views::task_markdown(view).map_err(|source| Error::WriteMarkdown {
-        key: view.key.clone(),
+        key: view.summary.key.clone(),
         source,
     })
 }

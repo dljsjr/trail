@@ -4,7 +4,9 @@ use trail_jcs::Value;
 use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
 use trail_schema::Schema;
-use trail_views::{ConflictSides, ConflictView, FieldValue, Label, ProjectView, TaskView};
+use trail_views::{
+    ConflictSides, ConflictView, FieldValue, Label, ProjectView, TaskSummary, TaskView,
+};
 
 use crate::{json, relations};
 
@@ -40,7 +42,7 @@ fn remotes(first: &RemoteName, rest: &[RemoteName]) -> String {
     }
 }
 
-pub fn task(task: &TaskView, schema: &Schema) -> String {
+pub fn task(task: &TaskSummary, schema: &Schema) -> String {
     let (relation_labels, peer_lines): (Vec<_>, Vec<_>) = relations(task, schema)
         .into_iter()
         .map(|(relation, peers)| {
@@ -79,7 +81,7 @@ pub fn task(task: &TaskView, schema: &Schema) -> String {
 }
 
 pub fn task_show(view: &TaskView, schema: &Schema) -> String {
-    let mut text = task(view, schema);
+    let mut text = task(&view.summary, schema);
     if !view.conflicts.is_empty() {
         text.push_str("\n\nConflicts:");
         for open in &view.conflicts {
@@ -128,7 +130,7 @@ fn sides<T>(
         .collect()
 }
 
-pub fn tasks(tasks: &[TaskView]) -> String {
+pub fn tasks(tasks: &[TaskSummary]) -> String {
     let rows = tasks
         .iter()
         .map(|task| {

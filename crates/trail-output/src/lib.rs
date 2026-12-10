@@ -8,7 +8,7 @@ use trail_commands::{ImportMode, ImportReport, SyncReport};
 use trail_history::Change;
 use trail_payload::RelationType;
 use trail_schema::Schema;
-use trail_views::{Label, ProjectView, TaskView};
+use trail_views::{Label, ProjectView, TaskSummary, TaskView};
 
 mod json;
 mod text;
@@ -93,7 +93,7 @@ impl Format {
         })
     }
 
-    pub fn task(self, task: &TaskView, schema: &Schema) -> Result<String, JsonError> {
+    pub fn task(self, task: &TaskSummary, schema: &Schema) -> Result<String, JsonError> {
         Ok(match self {
             Self::Text => text::task(task, schema),
             Self::Json => write(&json::task(task, schema))?,
@@ -107,7 +107,7 @@ impl Format {
         })
     }
 
-    pub fn tasks(self, tasks: &[TaskView], schema: &Schema) -> Result<String, JsonError> {
+    pub fn tasks(self, tasks: &[TaskSummary], schema: &Schema) -> Result<String, JsonError> {
         Ok(match self {
             Self::Text => text::tasks(tasks),
             Self::Json => write(
@@ -146,7 +146,7 @@ fn write(shape: &impl Serialize) -> Result<String, JsonError> {
 }
 
 /// The keys of a task's peers for each relation type of the schema.
-fn relations(task: &TaskView, schema: &Schema) -> Vec<(RelationType, Vec<String>)> {
+fn relations(task: &TaskSummary, schema: &Schema) -> Vec<(RelationType, Vec<String>)> {
     schema
         .relation_types()
         .iter()

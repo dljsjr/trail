@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use regex::{Regex, RegexBuilder};
-use trail_views::TaskView;
+use trail_views::{TaskSummary, TaskView};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::{Error, md::task_markdown, task::sort_oldest_first};
@@ -36,14 +36,14 @@ impl Query {
         Ok(Self(Pattern::Regex(regex)))
     }
 
-    pub(crate) fn select(&self, tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
+    pub(crate) fn select(&self, tasks: Vec<TaskView>) -> Result<Vec<TaskSummary>, Error> {
         match &self.0 {
             Pattern::Text(query) => Self::rank(query, tasks),
             Pattern::Regex(regex) => match_regex(regex, tasks),
         }
     }
 
-    fn rank(query: &[String], tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
+    fn rank(query: &[String], tasks: Vec<TaskView>) -> Result<Vec<TaskSummary>, Error> {
         if query.is_empty() || tasks.is_empty() {
             return Ok(Vec::new());
         }
@@ -77,7 +77,7 @@ impl Query {
             }
             total_length += length;
             if !term_frequency.is_empty() {
-                matches.push((task, length, term_frequency));
+                matches.push((task.summary, length, term_frequency));
             }
         }
         let average_length = total_length as f64 / count as f64;
@@ -109,11 +109,11 @@ impl Query {
     }
 }
 
-fn match_regex(regex: &Regex, tasks: Vec<TaskView>) -> Result<Vec<TaskView>, Error> {
+fn match_regex(regex: &Regex, tasks: Vec<TaskView>) -> Result<Vec<TaskSummary>, Error> {
     let mut matches = Vec::new();
     for task in tasks {
         if regex.is_match(&task_markdown(&task)?) {
-            matches.push(task);
+            matches.push(task.summary);
         }
     }
     sort_oldest_first(&mut matches);

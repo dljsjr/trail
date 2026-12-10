@@ -207,6 +207,23 @@ fn append_priority_conflict(trail: &Trail, task: &Item) -> OpId {
 }
 
 #[test]
+fn search_matches_a_value_only_shown_in_a_conflict_block() {
+    let trail = repo();
+    let (task, _) = priority_conflict(&trail);
+    let plain = trail.run(&["task", "list"]);
+    assert_eq!(plain.code, 0);
+    assert_eq!(plain.stderr, "");
+    assert!(!plain.stdout.contains("MEDIUM"));
+
+    let found = trail.run(&["task", "list", "-q", "MEDIUM"]);
+
+    assert_eq!(found.code, 0);
+    assert_eq!(found.stderr, "");
+    assert_eq!(found.stdout, plain.stdout);
+    assert!(found.stdout.contains(&task.key));
+}
+
+#[test]
 fn show_and_history_use_the_same_storage_part_for_a_conflict() {
     let trail = repo();
     let (task, conflict) = priority_conflict(&trail);

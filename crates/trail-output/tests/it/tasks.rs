@@ -5,7 +5,7 @@ use trail_output::Format;
 use trail_schema::Schema;
 use trail_views::{ConflictSides, ConflictView, FieldValue, Label};
 
-use crate::{TASK_ID, USER_ID, task};
+use crate::{TASK_ID, USER_ID, task, task_view};
 
 fn parse(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
@@ -40,8 +40,8 @@ fn a_task_in_json_has_one_member_per_fact() {
 
 #[test]
 fn a_task_shown_in_json_has_its_empty_collections_and_empty_body() {
-    let mut task = task();
-    task.body = String::new();
+    let mut task = task_view();
+    task.summary.body = String::new();
 
     let output = parse(&Format::Json.task_show(&task, &Schema::format_1()).unwrap());
 
@@ -58,8 +58,8 @@ fn task_with_relations() -> trail_views::TaskView {
         id: crate::id(USER_ID),
         name: name.map(str::to_owned),
     };
-    let mut task = task();
-    task.relations = [
+    let mut task = task_view();
+    task.summary.relations = [
         (
             "blocked_by".parse().unwrap(),
             vec![peer(Some("APP-ef01")), peer(Some("OPS-ef01"))],
@@ -86,7 +86,7 @@ fn a_task_in_json_lists_the_keys_of_its_peers_by_relation_type() {
 #[test]
 fn a_task_in_text_has_a_line_for_each_relation_type_with_peers() {
     let mut task = task_with_relations();
-    task.parent = Some(Label {
+    task.summary.parent = Some(Label {
         id: crate::id(USER_ID),
         name: Some("APP-0001".into()),
     });
@@ -196,7 +196,7 @@ APP-ef01  BUG   NOT STARTED  HIGH  A bug"
 fn task_with_conflicts() -> trail_views::TaskView {
     let id = |digit: char| format!("{digit:0<52}").parse().unwrap();
     let value = |text: &str| Some(FieldValue::Value(Stored::String(text.into())));
-    let mut task = task();
+    let mut task = task_view();
     task.conflicts = vec![
         ConflictView::Field {
             name: "priority".parse().unwrap(),

@@ -50,7 +50,10 @@ fn creates_subtasks_and_shows_identity_and_parent_labels() {
     assert_eq!(child.title.as_str(), "Child");
     assert_eq!(child.created_at, child.updated_at);
     assert_eq!(
-        session.task_show(&child.key.parse().unwrap()).unwrap(),
+        session
+            .task_show(&child.key.parse().unwrap())
+            .unwrap()
+            .summary,
         child
     );
 }
@@ -215,10 +218,13 @@ fn identities_that_share_a_name_get_labels_that_tell_them_apart() {
         .unwrap();
 
     let reference = by_first.key.parse().unwrap();
-    let by_first = second.task_show(&reference).unwrap();
-    assert_eq!(second.task_show(&reference).unwrap(), by_first);
+    let by_first = second.task_show(&reference).unwrap().summary;
+    assert_eq!(second.task_show(&reference).unwrap().summary, by_first);
     assert_eq!(
-        second.task_show(&by_second.key.parse().unwrap()).unwrap(),
+        second
+            .task_show(&by_second.key.parse().unwrap())
+            .unwrap()
+            .summary,
         by_second
     );
 

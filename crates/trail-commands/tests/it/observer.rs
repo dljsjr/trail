@@ -106,7 +106,10 @@ fn a_write_acknowledges_the_confirmed_task_even_if_the_live_ref_moves() {
     assert_eq!(repo.open().tip().unwrap(), base);
     move_ref(&data_ref, confirmed.get().unwrap());
     assert_eq!(
-        writer.task_show(&created.key.parse().unwrap()).unwrap(),
+        writer
+            .task_show(&created.key.parse().unwrap())
+            .unwrap()
+            .summary,
         created
     );
 }

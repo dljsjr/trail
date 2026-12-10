@@ -13,7 +13,8 @@ use trail_one_line::OneLine;
 use trail_payload::Part;
 use trail_schema::{ProjectStatus, Schema, TaskResolution};
 use trail_views::{
-    ConflictSides, ConflictView, FieldValue, Label, ProjectView, RuleConflict, TaskView,
+    ConflictSides, ConflictView, FieldValue, Label, ProjectView, RuleConflict, TaskSummary,
+    TaskView,
 };
 
 use crate::relations;
@@ -72,7 +73,7 @@ pub struct TaskObject<'a> {
     updated_at: String,
 }
 
-pub fn task<'a>(task: &'a TaskView, schema: &Schema) -> TaskObject<'a> {
+pub fn task<'a>(task: &'a TaskSummary, schema: &Schema) -> TaskObject<'a> {
     TaskObject {
         key: &task.key,
         id: task.id.to_string(),
@@ -105,7 +106,7 @@ pub struct ShownTask<'a> {
 
 pub fn task_show<'a>(view: &'a TaskView, schema: &Schema) -> ShownTask<'a> {
     ShownTask {
-        task: task(view, schema),
+        task: task(&view.summary, schema),
         conflicts: view.conflicts.iter().map(open_conflict).collect(),
         rule_conflicts: view
             .rule_conflicts

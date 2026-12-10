@@ -8,7 +8,7 @@ mod tasks;
 
 use trail_id::EntityId;
 use trail_schema::Schema;
-use trail_views::{Label, ProjectView, TaskView};
+use trail_views::{Label, ProjectView, TaskSummary, TaskView};
 
 pub const TASK_ID: &str = "0123456789abcdefghjkmnpqrstvwxyz0123456789abcdefghjg";
 pub const USER_ID: &str = "zyxwvtsrqpnmkjhgfedcba9876543210zyxwvtsrqpnmkjhgfed0";
@@ -17,9 +17,9 @@ pub fn id(text: &str) -> EntityId {
     text.parse().unwrap()
 }
 
-pub fn task() -> TaskView {
+pub fn task() -> TaskSummary {
     let schema = Schema::format_1();
-    TaskView {
+    TaskSummary {
         id: id(TASK_ID),
         key: "APP-abcd".into(),
         project: Label {
@@ -40,13 +40,19 @@ pub fn task() -> TaskView {
             id: id(USER_ID),
             name: None,
         },
-        legacy_keys: None,
         body: "Body text\nsecond line\n".into(),
         relations: Default::default(),
-        conflicts: vec![],
-        rule_conflicts: vec![],
         created_at: 1_796_000_000_123_u64.try_into().unwrap(),
         updated_at: 1_796_000_060_000_u64.try_into().unwrap(),
+    }
+}
+
+pub fn task_view() -> TaskView {
+    TaskView {
+        summary: task(),
+        legacy_keys: None,
+        conflicts: vec![],
+        rule_conflicts: vec![],
     }
 }
 

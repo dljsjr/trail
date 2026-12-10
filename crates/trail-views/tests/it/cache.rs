@@ -13,7 +13,7 @@ fn selected(state: &State, schema: &Schema, id: EntityId) -> TaskView {
         .unwrap()
         .tasks
         .into_iter()
-        .find(|task| task.id == id)
+        .find(|task| task.summary.id == id)
         .unwrap()
 }
 
@@ -95,7 +95,7 @@ fn refreshing_a_selected_task_saves_the_record_under_its_current_log() {
 
     let view = show(&store, &schema, &reference, |_| {}).unwrap();
 
-    assert_eq!(view.title.as_str(), "Updated");
+    assert_eq!(view.summary.title.as_str(), "Updated");
     let dir = head.cache_dir();
     assert!(trail_state_record::read(&dir, id, current, &schema).is_some());
     assert!(trail_state_record::read(&dir, id, before, &schema).is_none());
@@ -211,7 +211,13 @@ fn warm_lookup_resolves_the_same_legacy_keys_prefixes_and_failures_as_the_store(
     }
     let state = State::read(&store, &schema).unwrap();
     let expected = selected(&state, &schema, id);
-    show(&store, &schema, &expected.key.parse().unwrap(), |_| {}).unwrap();
+    show(
+        &store,
+        &schema,
+        &expected.summary.key.parse().unwrap(),
+        |_| {},
+    )
+    .unwrap();
     let id = id.to_string();
     let prefix = id.get(..id.len() - 1).unwrap();
     for spelling in ["OLD-1", prefix] {

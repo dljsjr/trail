@@ -10,7 +10,8 @@ pub fn task_markdown(task: &TaskView) -> Result<String, trail_task_md::Error> {
     task_file(task).write()
 }
 
-pub fn task_file(task: &TaskView) -> TaskFile {
+pub fn task_file(view: &TaskView) -> TaskFile {
+    let task = &view.summary;
     let mut fields: BTreeMap<_, _> = [
         (fields::TITLE, Some(text(task.title.as_str()))),
         (
@@ -26,7 +27,7 @@ pub fn task_file(task: &TaskView) -> TaskFile {
         (fields::REPORTER, Some(identity(&task.reporter))),
         (
             fields::LEGACY_KEYS,
-            task.legacy_keys.as_ref().map(|keys| {
+            view.legacy_keys.as_ref().map(|keys| {
                 WrittenValue::Json(Value::Array(
                     keys.iter().cloned().map(Value::String).collect(),
                 ))
@@ -37,7 +38,7 @@ pub fn task_file(task: &TaskView) -> TaskFile {
     .filter_map(|(name, value)| Some((name, FieldLine::Plain(value?))))
     .collect();
     let mut body_block = None;
-    for conflict in &task.conflicts {
+    for conflict in &view.conflicts {
         match conflict {
             ConflictView::Field { name, values } => {
                 let show = |value: &Option<FieldValue>| {
@@ -76,7 +77,7 @@ pub fn task_file(task: &TaskView) -> TaskFile {
             .collect(),
         body: task.body.clone(),
         body_block,
-        rule_notes: task
+        rule_notes: view
             .rule_conflicts
             .iter()
             .map(ToString::to_string)

@@ -122,6 +122,31 @@ fn md_show_displays_the_rule_note_after_divergent_sync_without_history_changes()
 }
 
 #[test]
+fn search_matches_text_only_in_a_rule_note() {
+    let split = SplitParent::new();
+    split.open.ok(&["sync", "--push"]);
+    let plain = split.open.run(&["task", "list", "-f", "json"]);
+    assert_eq!(plain.code, 0);
+    assert_eq!(plain.stderr, "");
+
+    let found = split.open.run(&[
+        "task",
+        "list",
+        "-f",
+        "json",
+        "--regex",
+        "-q",
+        "while subtask",
+    ]);
+
+    assert_eq!(found.code, 0);
+    assert_eq!(found.stderr, "");
+    assert_eq!(found.stdout, plain.stdout);
+    assert!(found.stdout.contains(&split.parent.id));
+    assert!(found.stdout.contains(&split.child.id));
+}
+
+#[test]
 fn editing_the_parent_clears_both_rule_notes_without_changing_the_child_history() {
     let split = SplitParent::new();
     split.open.ok(&["sync", "--push"]);

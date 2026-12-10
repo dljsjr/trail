@@ -39,7 +39,7 @@ pub enum FieldValue {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct TaskView {
+pub struct TaskSummary {
     pub id: EntityId,
     pub key: String,
     pub project: Label,
@@ -51,14 +51,19 @@ pub struct TaskView {
     pub resolution: Option<TaskResolution>,
     pub assignee: Label,
     pub reporter: Label,
-    pub legacy_keys: Option<Vec<String>>,
     pub body: String,
     /// The peers of each relation type that has any, in the order of their labels.
     pub relations: BTreeMap<RelationType, Vec<Label>>,
-    pub conflicts: Vec<ConflictView>,
-    pub rule_conflicts: Vec<RuleConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskView {
+    pub summary: TaskSummary,
+    pub legacy_keys: Option<Vec<String>>,
+    pub conflicts: Vec<ConflictView>,
+    pub rule_conflicts: Vec<RuleConflict>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

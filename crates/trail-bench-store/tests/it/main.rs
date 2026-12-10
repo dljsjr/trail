@@ -88,8 +88,8 @@ fn prints_a_task_id_for_the_timing_commands_without_writing_task_files() {
     )
     .unwrap();
     let task = session.task_show(&probe.parse().unwrap()).unwrap();
-    assert_eq!(task.id.to_string(), probe);
-    assert_eq!(task.body.len(), 797);
+    assert_eq!(task.summary.id.to_string(), probe);
+    assert_eq!(task.summary.body.len(), 797);
 }
 
 #[test]
