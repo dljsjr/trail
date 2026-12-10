@@ -23,7 +23,7 @@ pub struct PinnedState<'a> {
 impl<'a> PinnedState<'a> {
     pub fn read(head: Head<'a>, schema: &Schema, mut reads: LogReads) -> Result<Self, Error> {
         let snapshot = head.snapshot()?;
-        let state = State::read_using(&snapshot, schema, |ty| reads.take_logs(&snapshot, ty))?;
+        let state = State::read_using(schema, |ty| reads.take_logs(&snapshot, ty))?;
         Ok(Self { head, state })
     }
 
@@ -129,9 +129,7 @@ fn prepare_cached_view(
     let Some(lookup) = index::Lookup::new(index, schema) else {
         return Ok(None);
     };
-    let Some(entries) = lookup.key_entries() else {
-        return Ok(None);
-    };
+    let entries = lookup.key_entries();
     let display = DisplayKeys::new(&entries);
     let selected = display.resolve_row(reference)?;
     let id = selected.id;
@@ -149,10 +147,7 @@ fn prepare_cached_view(
                 record: None,
             }));
         }
-        let task = read_stored(schema, location.read()?, trail_entity::task, |kind, id| {
-            index::contains(index, kind, id)
-        })?
-        .entity;
+        let task = read_stored(schema, location.read()?, trail_entity::task)?.entity;
         (log_id, task)
     };
     Ok(Some(CachedTask {

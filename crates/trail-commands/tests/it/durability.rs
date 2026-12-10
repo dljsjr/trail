@@ -1,23 +1,14 @@
 use std::{cell::RefCell, io, rc::Rc};
 
-use trail_backend_gix::CommitMeta;
 use trail_commands::{Error, IdentityConfig, Session};
 use trail_id::EntityId;
 use trail_identity::Identity;
-use trail_jcs::Value;
-use trail_op::{EntityType, OpKind};
-use trail_store::{NewOperation, NewOrigin, Store};
+use trail_op::EntityType;
+use trail_store::Store;
 use trail_task::Draft;
 use trail_testkit::GixFixture;
 
 use crate::{BoxError, CloneConfig, project};
-
-const META: CommitMeta<'static> = CommitMeta {
-    name: "Fixture",
-    email: "fixture@example.com",
-    seconds: 1,
-    message: "Seed a future operation",
-};
 
 struct RecordingConfig<'a> {
     repo: &'a GixFixture,
@@ -170,82 +161,6 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
             .map(|record| record.lamport())
             .collect::<Vec<_>>(),
         [1, 2, 3]
-    );
-}
-
-#[test]
-fn a_missing_entity_stops_the_read() {
-    let repo = GixFixture::new();
-    let session = Session::init(
-        repo.open(),
-        CloneConfig::default(),
-        Rc::new(()),
-        crate::schema(),
-        Box::new(()),
-    )
-    .unwrap();
-    let missing: EntityId = format!("{:0<52}", "a1").parse().unwrap();
-    let payload = trail_payload::encode_create(trail_payload::Create {
-        fields: [
-            (
-                "status".parse().unwrap(),
-                Value::String("NEEDS REVIEW".into()),
-            ),
-            (
-                "title".parse().unwrap(),
-                Value::String("Partial task".into()),
-            ),
-            ("priority".parse().unwrap(), Value::String("MEDIUM".into())),
-            (
-                "reporter".parse().unwrap(),
-                Value::String(missing.to_string()),
-            ),
-            (
-                "assignee".parse().unwrap(),
-                Value::String(missing.to_string()),
-            ),
-        ]
-        .into(),
-        body: String::new(),
-        placement: Some(trail_payload::Placement {
-            kind: "SUBTASK".into(),
-            project: missing,
-            parent: Some(missing),
-        }),
-    })
-    .unwrap();
-    let store = Store::open(repo.open()).unwrap();
-    let mut lock = store.lock(|_| {}).unwrap();
-    let mut txn = lock.txn().unwrap();
-    let task = txn
-        .append(
-            EntityType::Task,
-            None,
-            vec![NewOperation {
-                kind: OpKind::Create,
-                payload,
-                origin: NewOrigin::Command(missing),
-                ts: 100_u64.try_into().unwrap(),
-                resolves: Default::default(),
-            }],
-        )
-        .unwrap()
-        .entity();
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
-    drop(lock);
-
-    let error = session
-        .task_show(&task.to_string().parse().unwrap())
-        .unwrap_err();
-    use std::error::Error as _;
-    assert!(error.to_string().contains(&task.to_string()), "{error}");
-    assert!(
-        error
-            .source()
-            .unwrap()
-            .to_string()
-            .contains(&missing.to_string()),
-        "{error}"
     );
 }
 

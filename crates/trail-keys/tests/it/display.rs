@@ -11,7 +11,7 @@ fn keys_ten_thousand_tasks_quickly() {
     let tasks: Vec<_> = (0..10_000_u32)
         .map(|n| TaskKeyEntry {
             id: EntityId::from(OpId::of(&n.to_le_bytes())),
-            project_key: &project,
+            project_key: Some(&project),
             legacy_keys: &[],
         })
         .collect();
@@ -40,7 +40,7 @@ fn skips_every_prefix_another_tasks_legacy_keys_reserve() {
         first,
         TaskKeyEntry {
             id: id("b"),
-            project_key: &project,
+            project_key: Some(&project),
             legacy_keys: &["APP-abcd".to_owned(), "APP-abcdx".to_owned()],
         },
     ];
@@ -89,7 +89,7 @@ fn batch_and_one_row_keys_agree_when_a_neighbor_prefix_is_reserved() {
 fn task<'a>(prefix: &str, project: &'a ProjectKey) -> TaskKeyEntry<'a> {
     TaskKeyEntry {
         id: id(prefix),
-        project_key: project,
+        project_key: Some(project),
         legacy_keys: &[],
     }
 }

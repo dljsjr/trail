@@ -226,7 +226,7 @@ fn warm_lookup_resolves_the_same_legacy_keys_prefixes_and_failures_as_the_store(
             expected
         );
     }
-    let entries = state.key_entries().unwrap();
+    let entries = state.key_entries();
     for spelling in ["OLD-2", "OTHER-1234"] {
         let reference: TaskRef = spelling.parse().unwrap();
         let expected = DisplayKeys::new(&entries)

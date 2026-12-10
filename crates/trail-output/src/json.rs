@@ -131,6 +131,11 @@ enum ShownRuleConflict<'a> {
         relation: &'a str,
         tasks: Vec<&'a str>,
     },
+    MissingReference {
+        task: &'a str,
+        reference: &'a str,
+        target: String,
+    },
 }
 
 impl<'a> From<&'a RuleConflict> for ShownRuleConflict<'a> {
@@ -147,6 +152,15 @@ impl<'a> From<&'a RuleConflict> for ShownRuleConflict<'a> {
             RuleConflict::Cycle { relation, tasks } => Self::Cycle {
                 relation: relation.as_str(),
                 tasks: tasks.iter().map(|task| task.key.as_str()).collect(),
+            },
+            RuleConflict::MissingReference {
+                task,
+                reference,
+                target,
+            } => Self::MissingReference {
+                task: &task.key,
+                reference: reference.as_str(),
+                target: target.to_string(),
             },
         }
     }

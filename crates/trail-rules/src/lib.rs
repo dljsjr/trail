@@ -114,28 +114,30 @@ pub fn acyclic_relations(schema: &Schema) -> [&RelationType; 2] {
 }
 
 /// Reports current violations without attributing them to any change.
-pub fn active<'a, E>(
+pub fn active<'a>(
     schema: &Schema,
     tasks: impl IntoIterator<Item = TaskFacts<'a>>,
-    mut status_at: impl FnMut(EntityId) -> Result<&'a TaskStatus, E>,
-) -> Result<Vec<Violation>, E> {
+    mut status_at: impl FnMut(EntityId) -> Option<&'a TaskStatus>,
+) -> Vec<Violation> {
     let mut violations = Vec::new();
     let mut graphs =
         acyclic_roles(schema).map(|(relation, peers)| (relation, peers, Graph::default()));
     for task in tasks {
         if let Some(parent) = task.parent
-            && open_subtask(schema, status_at(parent)?, task.status)
+            && status_at(parent).is_some_and(|status| open_subtask(schema, status, task.status))
         {
             violations.push(Violation::OpenSubtask {
                 parent,
                 subtask: task.id,
             });
         }
-        for blocker in blockers_open(schema, task.required_blockers(schema), &mut status_at)? {
-            violations.push(Violation::OpenBlocker {
-                task: task.id,
-                blocker,
-            });
+        for &blocker in task.required_blockers(schema).into_iter().flatten() {
+            if status_at(blocker).is_some_and(|status| !schema.is_closed(status)) {
+                violations.push(Violation::OpenBlocker {
+                    task: task.id,
+                    blocker,
+                });
+            }
         }
         for (_, peers, graph) in &mut graphs {
             for &peer in peers(task).into_iter().flatten() {
@@ -154,5 +156,5 @@ pub fn active<'a, E>(
                 }),
         );
     }
-    Ok(violations)
+    violations
 }

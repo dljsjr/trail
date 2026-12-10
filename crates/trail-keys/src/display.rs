@@ -40,7 +40,7 @@ impl std::error::Error for ResolveError {}
 #[derive(Clone, Copy)]
 pub struct TaskKeyEntry<'a> {
     pub id: EntityId,
-    pub project_key: &'a ProjectKey,
+    pub project_key: Option<&'a ProjectKey>,
     pub legacy_keys: &'a [String],
 }
 
@@ -72,8 +72,9 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
     pub fn resolve_row(&self, reference: &TaskRef) -> Result<&'a R, ResolveError> {
         let (project, prefix) = reference.parts();
         let reference = reference.as_str();
-        let in_project =
-            |task: TaskKeyEntry<'_>| project.is_none_or(|key| task.project_key.as_str() == key);
+        let in_project = |task: TaskKeyEntry<'_>| {
+            project.is_none_or(|key| task.project_key.is_some_and(|p| p.as_str() == key))
+        };
         let full_id = prefix.parse::<EntityId>().ok();
         if let Some(id) = full_id
             && let Some(row) = self.tasks.iter().find(|row| {
@@ -131,13 +132,16 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
     pub fn key_for(&self, row: &R) -> String {
         let task = row.key_entry();
         let encoded = task.id.to_string();
+        let Some(project) = task.project_key else {
+            return encoded;
+        };
         let others = self.tasks.iter().map(TaskKeyRow::key_entry);
         let same_project = others
             .clone()
             .filter(|other| other.id != task.id && other.project_key == task.project_key)
             .map(|other| other.id.to_string());
         let shortest = unique_length(&encoded, same_project);
-        canonical_key(task.project_key.as_str(), &encoded, shortest, |key| {
+        canonical_key(project.as_str(), &encoded, shortest, |key| {
             others.clone().all(|other| {
                 other.id == task.id || !other.legacy_keys.iter().any(|legacy| legacy == key)
             })
@@ -170,10 +174,14 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
         for row in self.tasks {
             let task = row.key_entry();
-            projects
-                .entry(task.project_key.as_str())
-                .or_default()
-                .insert(task.id, row);
+            if let Some(project) = task.project_key {
+                projects
+                    .entry(project.as_str())
+                    .or_default()
+                    .insert(task.id, row);
+            } else if include(task.id) {
+                visit(row, task.id.to_string());
+            }
             for key in task.legacy_keys {
                 legacy_owners.entry(key).or_default().push(task.id);
             }

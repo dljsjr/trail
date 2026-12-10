@@ -31,7 +31,7 @@ impl TaskRelations {
         if wanted.iter().all(|(_, peers)| peers.is_none()) {
             return Ok(None);
         }
-        let entries = state.key_entries()?;
+        let entries = state.key_entries();
         let keys = DisplayKeys::new(&entries);
         let mut assignments = Vec::new();
         let empty = BTreeSet::new();

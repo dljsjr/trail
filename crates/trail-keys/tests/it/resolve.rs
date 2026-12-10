@@ -11,17 +11,17 @@ fn a_unique_legacy_key_wins_over_id_prefixes() {
     let tasks = [
         TaskKeyEntry {
             id: first,
-            project_key: &project,
+            project_key: Some(&project),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: second,
-            project_key: &project,
+            project_key: Some(&project),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: legacy_owner,
-            project_key: &project,
+            project_key: Some(&project),
             legacy_keys: &["TRAIL-1".to_owned()],
         },
     ];
@@ -42,17 +42,17 @@ fn multiple_legacy_owners_and_prefixes_give_one_sorted_list_of_candidates() {
     let legacy = &[reference.to_owned()];
     let sole_legacy = TaskKeyEntry {
         id: id("abcd2"),
-        project_key: &app,
+        project_key: Some(&app),
         legacy_keys: legacy,
     };
     let prefix = TaskKeyEntry {
         id: id("abcd1"),
-        project_key: &app,
+        project_key: Some(&app),
         legacy_keys: &[],
     };
     let second_legacy = TaskKeyEntry {
         id: id("beef"),
-        project_key: &other,
+        project_key: Some(&other),
         legacy_keys: legacy,
     };
 
@@ -83,12 +83,12 @@ fn full_qualified_id_wins_when_shorter_prefixes_are_exhausted() {
     let tasks = [
         TaskKeyEntry {
             id: first,
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: last,
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: std::slice::from_ref(&first_key),
         },
     ];
@@ -105,12 +105,12 @@ fn a_legacy_owner_in_another_project_reserves_a_display_spelling() {
     let tasks = [
         TaskKeyEntry {
             id: id("abcd1"),
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("b"),
-            project_key: &elsewhere,
+            project_key: Some(&elsewhere),
             legacy_keys: &["APP-abcd".to_owned()],
         },
     ];
@@ -132,7 +132,7 @@ fn legacy_keys_follow_the_task_after_a_project_change() {
     let app = "APP".parse().unwrap();
     let tasks = [TaskKeyEntry {
         id: id("ab12"),
-        project_key: &app,
+        project_key: Some(&app),
         legacy_keys: &["OLD-1".to_owned()],
     }];
     let keys = DisplayKeys::new(&tasks);
@@ -154,12 +154,12 @@ fn command_resolves_display_keys_and_shorter_unique_qualified_prefixes() {
     let tasks = [
         TaskKeyEntry {
             id: id("ab1"),
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("ab2"),
-            project_key: &bug,
+            project_key: Some(&bug),
             legacy_keys: &[],
         },
     ];
@@ -186,17 +186,17 @@ fn ambiguous_prefix_lists_every_candidate() {
     let tasks = [
         TaskKeyEntry {
             id: id("a1"),
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("a0"),
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("b"),
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
     ];
@@ -218,12 +218,12 @@ fn command_resolves_a_unique_bare_prefix_or_full_id() {
     let tasks = [
         TaskKeyEntry {
             id: id("a"),
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
         TaskKeyEntry {
             id: id("b"),
-            project_key: &app,
+            project_key: Some(&app),
             legacy_keys: &[],
         },
     ];

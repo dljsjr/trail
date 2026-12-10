@@ -11,8 +11,6 @@ pub enum Error {
     Resolve(#[from] trail_keys::ResolveError),
     #[error("Couldn't give task {0} a key")]
     Unnamed(EntityId),
-    #[error("Couldn't find the key of project {0}")]
-    UnnamedProject(EntityId),
     #[error("Couldn't find the history of task {0}, which Trail's local index had found")]
     MissingIndexedTask(EntityId),
 }
@@ -23,9 +21,7 @@ impl Recover for Error {
             Self::Store(error) => error.recovery(),
             Self::Entity(error) => error.recovery(),
             Self::Resolve(_) => None,
-            Self::Unnamed(_) | Self::UnnamedProject(_) | Self::MissingIndexedTask(_) => {
-                Some(Recovery::Bug)
-            }
+            Self::Unnamed(_) | Self::MissingIndexedTask(_) => Some(Recovery::Bug),
         }
     }
 }

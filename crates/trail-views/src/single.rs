@@ -18,7 +18,7 @@ impl TaskRow<'_> {
     pub fn view(self, schema: &Schema) -> Result<TaskView, Error> {
         let state = self.state;
         let task = &self.read().entity;
-        let entries = state.key_entries()?;
+        let entries = state.key_entries();
         let display = DisplayKeys::new(&entries);
         let key = display.key_for(&self.entry);
         let keys = display.display_keys();
@@ -31,6 +31,7 @@ impl TaskRow<'_> {
             &keys,
             &identities,
             rules.remove(&task.id).unwrap_or_default(),
+            |id| state.project_state().identity(id).is_some(),
         ))
     }
 
@@ -48,25 +49,22 @@ impl State {
         &self,
         task: &Task,
         new_author: Option<(EntityId, IdentityNames<'_>)>,
-    ) -> Result<TaskSummary, Error> {
-        let entry = self.key_entry(task)?;
-        let entries = self.entries_including(entry)?;
+    ) -> TaskSummary {
+        let entry = self.key_entry(task);
+        let entries = self.entries_including(entry);
         let identities = self.identity_names_including(new_author);
         let labels = [task.assignee, task.reporter]
             .into_iter()
             .filter_map(|id| identities.label(id).map(|label| (id, label)))
             .collect();
-        Ok(focused_summary(task, entry, &entries, &labels))
+        focused_summary(task, entry, &entries, &labels)
     }
 
-    fn entries_including<'a>(
-        &'a self,
-        proposed: TaskKeyEntry<'a>,
-    ) -> Result<Vec<TaskKeyEntry<'a>>, Error> {
+    fn entries_including<'a>(&'a self, proposed: TaskKeyEntry<'a>) -> Vec<TaskKeyEntry<'a>> {
         self.tasks()
             .filter(|task| task.id != proposed.id)
             .map(|task| self.key_entry(task))
-            .chain([Ok(proposed)])
+            .chain([proposed])
             .collect()
     }
 }
@@ -91,6 +89,6 @@ fn focused_summary(
 fn project(task: &Task, entry: TaskKeyEntry<'_>) -> Label {
     Label {
         id: task.placement.project,
-        name: Some(entry.project_key.to_string()),
+        name: entry.project_key.map(ToString::to_string),
     }
 }

@@ -322,12 +322,12 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
     let remote_added = id("abcd1");
     let base_entries = [old_peer, retained, added].map(|id| TaskKeyEntry {
         id,
-        project_key: &project,
+        project_key: Some(&project),
         legacy_keys: &[],
     });
     let tip_entries = [old_peer, retained, added, remote_added].map(|id| TaskKeyEntry {
         id,
-        project_key: &project,
+        project_key: Some(&project),
         legacy_keys: &[],
     });
     let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
@@ -370,12 +370,12 @@ fn an_unchanged_peer_keeps_its_starting_id_when_the_tip_reuses_the_spelling() {
     let new = id("abcd1");
     let before = [TaskKeyEntry {
         id: old,
-        project_key: &app,
+        project_key: Some(&app),
         legacy_keys: &[],
     }];
     let after = [
         TaskKeyEntry {
-            project_key: &other,
+            project_key: Some(&other),
             ..before[0]
         },
         TaskKeyEntry {
@@ -403,7 +403,7 @@ fn a_spelling_copied_to_a_different_relation_resolves_at_the_tip() {
     let project = "APP".parse().unwrap();
     let before = [TaskKeyEntry {
         id: id("abcd0"),
-        project_key: &project,
+        project_key: Some(&project),
         legacy_keys: &[],
     }];
     let after = [
@@ -680,7 +680,7 @@ fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
     let project = "APP".parse().unwrap();
     let peers = [TaskKeyEntry {
         id: peer,
-        project_key: &project,
+        project_key: Some(&project),
         legacy_keys: &[],
     }];
     let identities = known(vec![]);

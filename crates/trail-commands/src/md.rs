@@ -94,11 +94,9 @@ impl<C: IdentityConfig> Session<C> {
             .map_err(FileRefusal::from)?;
         self.with_write(|writer, mut txn, state| {
             let schema = writer.schema;
-            let row = state
-                .task_row(draft.id)?
-                .ok_or(FileRefusal::MissingTarget)?;
+            let row = state.task_row(draft.id).ok_or(FileRefusal::MissingTarget)?;
             let read = row.read();
-            let entries = state.key_entries()?;
+            let entries = state.key_entries();
             let keys = DisplayKeys::new(&entries);
             let identities = state.identity_names();
             let tip = row.edit_file(&entries, &identities);

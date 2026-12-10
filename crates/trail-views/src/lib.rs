@@ -14,6 +14,6 @@ pub use cache::{PinnedState, show};
 pub use conflicts::{ConflictSides, ConflictView};
 pub use error::Error;
 pub use file::{task_document, task_markdown};
-pub use rule_conflict::{RuleConflict, RuleTask};
+pub use rule_conflict::{Reference, RuleConflict, RuleTask};
 pub use state::{ProjectState, State, TaskRow};
 pub use view::{FieldValue, Label, ProjectView, StoreView, TaskSummary, TaskView};

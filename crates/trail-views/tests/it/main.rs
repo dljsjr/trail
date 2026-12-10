@@ -212,9 +212,7 @@ fn a_proposed_task_summary_includes_its_author_and_disambiguates_parent_and_peer
     };
     proposed.reporter = author;
 
-    let view = state
-        .proposed_task_summary(&proposed, Some((author, author_names)))
-        .unwrap();
+    let view = state.proposed_task_summary(&proposed, Some((author, author_names)));
 
     assert_eq!(view.reporter.name.as_deref(), Some("Staged Author"));
     assert_eq!(view.id, proposed.id);

@@ -81,8 +81,7 @@ t a init >/dev/null
 t a project create APP --name "App" >/dev/null
 created=$(t a -f json task create -p APP -t "Initial title")
 key=$(printf '%s\n' "$created" | jq -er '.key')
-project=$(t a -f json project create PEER --name Peer)
-project_id=$(printf '%s\n' "$project" | jq -er '.id')
+t a project create PEER --name Peer >/dev/null
 created=$(t a -f json task create -p PEER -t "Unrelated task")
 peer=$(printf '%s\n' "$created" | jq -er '.id')
 
@@ -128,9 +127,8 @@ printf 'Show matched Git in text and JSON and kept the same ref after cache loss
 # A new tip must validate even the log of a task not shown by the command.
 good_tip=$(tip)
 log_path=$(one_log_part "$peer")
-project_log=$(one_log_part "$project_id")
 a cat-file blob "$good_tip:$log_path" >"$work/good-log"
-for kind in newer corrupt dangling; do
+for kind in newer corrupt; do
   case "$kind" in
     newer) change='{"op":"teleport","payload":{}}' ;;
     corrupt) change='{"op":"set_field","payload":{"field":"unlisted","value":"unknown field"}}' ;;
@@ -140,14 +138,10 @@ for kind in newer corrupt dangling; do
   invalid_tip=$(
     export GIT_INDEX_FILE="$work/index"
     a read-tree "$good_tip"
-    if [ "$kind" = dangling ]; then
-      a update-index --force-remove "$project_log"
-    else
-      jq -cS --arg entity "$peer" --argjson change "$change" \
-        '. + {entity: $entity, lamport: 2} + $change' "$work/good-log" >"$work/record"
-      blob=$(cat "$work/good-log" "$work/record" | a hash-object -w --stdin)
-      a update-index --cacheinfo "100644,$blob,$log_path"
-    fi
+    jq -cS --arg entity "$peer" --argjson change "$change" \
+      '. + {entity: $entity, lamport: 2} + $change' "$work/good-log" >"$work/record"
+    blob=$(cat "$work/good-log" "$work/record" | a hash-object -w --stdin)
+    a update-index --cacheinfo "100644,$blob,$log_path"
     tree=$(a write-tree)
     a commit-tree "$tree" -p "$good_tip" -m "Write $kind fixture data"
   )
@@ -164,10 +158,7 @@ for kind in newer corrupt dangling; do
       cmp -s "$work/cold.err" "$work/expected.err" || fail "Expected the update hint for a newer operation"
       ;;
     *)
-      case "$kind" in
-        corrupt) cause="Unknown field \`unlisted\`" ;;
-        dangling) cause="refers to missing project $project_id" ;;
-      esac
+      cause="Unknown field \`unlisted\`"
       if ! grep -qF "Error: Trail data is damaged: the history of item $peer isn't valid" "$work/cold.err" ||
         ! grep -qF "$cause" "$work/cold.err" ||
         grep -qxF 'Hint: Update Trail.' "$work/cold.err"; then

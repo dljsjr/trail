@@ -138,7 +138,7 @@ impl<C: IdentityConfig> Session<C> {
     pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
         let state = State::read(&self.store, &self.schema)?;
         let selected = state.select_task(task)?;
-        Ok(trail_history::history(&state, selected.read())?)
+        Ok(trail_history::history(&state, selected.read()))
     }
 
     pub fn task_show(&self, task: &TaskRef) -> Result<TaskView, Error> {
@@ -158,8 +158,8 @@ impl<C: IdentityConfig> Session<C> {
             .parent
             .map(|reference| resolve_task(&state, reference))
             .transpose()?;
-        let include = |task: &trail_entity::Task, project: &ProjectKey| {
-            filter.project.is_none_or(|key| key == project)
+        let include = |task: &trail_entity::Task, project: Option<&ProjectKey>| {
+            filter.project.is_none_or(|key| Some(key) == project)
                 && filter.status.is_none_or(|wanted| task.status == *wanted)
                 && parent.is_none_or(|id| task.placement.parent == Some(id))
         };
@@ -184,5 +184,5 @@ fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> 
 }
 
 pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {
-    Ok(DisplayKeys::new(&state.key_entries()?).resolve_task(reference)?)
+    Ok(DisplayKeys::new(&state.key_entries()).resolve_task(reference)?)
 }

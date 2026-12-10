@@ -5,7 +5,6 @@ use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_list_index::{IdentityRow, Index, TaskRow};
-use trail_op::EntityType;
 use trail_rules::TaskFacts;
 use trail_schema::Schema;
 
@@ -52,14 +51,6 @@ pub(super) fn identity_row(identity: &Identity) -> IdentityRow {
     }
 }
 
-pub(super) fn contains(index: &Index, ty: EntityType, id: EntityId) -> bool {
-    match ty {
-        EntityType::Task => index.tasks.contains_key(&id),
-        EntityType::Project => index.projects.contains_key(&id),
-        EntityType::Identity => index.identities.contains_key(&id),
-    }
-}
-
 pub(super) struct Lookup<'a> {
     index: &'a Index,
     projects: BTreeMap<EntityId, ProjectKey>,
@@ -98,16 +89,14 @@ impl<'a> Lookup<'a> {
         })
     }
 
-    pub(super) fn key_entries(&self) -> Option<Vec<TaskKeyEntry<'_>>> {
+    pub(super) fn key_entries(&self) -> Vec<TaskKeyEntry<'_>> {
         self.index
             .tasks
             .iter()
-            .map(|(&id, row)| {
-                Some(TaskKeyEntry {
-                    id,
-                    project_key: self.projects.get(&row.project)?,
-                    legacy_keys: &row.legacy_keys,
-                })
+            .map(|(&id, row)| TaskKeyEntry {
+                id,
+                project_key: self.projects.get(&row.project),
+                legacy_keys: &row.legacy_keys,
             })
             .collect()
     }
@@ -132,29 +121,24 @@ impl<'a> Lookup<'a> {
         .labels()
         .collect();
         let violations = trail_rules::active(schema, self.facts.values().copied(), |id| {
-            self.facts
-                .get(&id)
-                .map(|facts| facts.status)
-                .ok_or(Error::Unnamed(id))
-        })?;
+            self.facts.get(&id).map(|facts| facts.status)
+        });
         let conflicts = rule_conflict::labeled(violations, &keys)?
             .remove(&task.id)
             .unwrap_or_default();
         let project = task.placement.project;
-        let label = self
-            .projects
-            .get(&project)
-            .ok_or(Error::UnnamedProject(project))?;
+        let label = self.projects.get(&project);
         Ok(task_view_with_key(
             task,
             key,
             Label {
                 id: project,
-                name: Some(label.to_string()),
+                name: label.map(ToString::to_string),
             },
             &keys,
             &identities,
             conflicts,
+            |id| self.index.identities.contains_key(&id),
         ))
     }
 }

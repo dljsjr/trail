@@ -560,7 +560,7 @@ fn a_reset_or_unusable_base_reads_the_current_tree_in_full() {
 }
 
 #[test]
-fn a_delta_rejects_a_missing_reference_even_when_later_operations_overwrite_it() {
+fn an_overwritten_missing_reference_does_not_stop_a_delta_read() {
     let (trail, _) = with_app();
     let selected = app_task(&trail, "Selected");
     let other = app_task(&trail, "Other task");
@@ -583,19 +583,17 @@ fn a_delta_rejects_a_missing_reference_even_when_later_operations_overwrite_it()
     ];
     append_records(|| trail.backend(), &changed);
 
-    let error = assert_same_git_error(&trail, key);
-    assert!(
-        error.contains(&format!("the history of item {entity}")),
-        "{error}"
+    assert_eq!(
+        trail.json(&["task", "show", key])["rule_conflicts"],
+        serde_json::json!([])
     );
-    assert!(
-        error.contains(&format!("refers to missing identity {missing}")),
-        "{error}"
-    );
+    let shown = trail.json(&["task", "show", other["key"].as_str().unwrap()]);
+    assert_eq!(shown["assignee"]["id"], author);
+    assert_eq!(shown["rule_conflicts"], serde_json::json!([]));
 }
 
 #[test]
-fn removing_a_task_also_rechecks_inactive_references_in_unchanged_logs() {
+fn removing_a_task_does_not_disturb_inactive_references_in_unchanged_logs() {
     let (trail, _) = with_app();
     let target = app_task(&trail, "Selected");
     let history = app_task(&trail, "Has history");
@@ -610,10 +608,46 @@ fn removing_a_task_also_rechecks_inactive_references_in_unchanged_logs() {
         serde_json::json!([])
     );
     trail.ok(&["task", "show", key]);
+    remove_from_tree(&trail, EntityType::Task, former);
+
+    for key in [key, history_id] {
+        assert_eq!(
+            trail.json(&["task", "show", key])["rule_conflicts"],
+            serde_json::json!([])
+        );
+    }
+}
+
+#[test]
+fn missing_project_uses_full_ids_and_warns_in_a_cold_and_warm_show() {
+    let (trail, project) = with_app();
+    let task = app_task(&trail, "Selected");
+    let id = task["id"].as_str().unwrap();
+    let project = project["id"].as_str().unwrap();
+    trail.ok(&["task", "show", id]);
+    remove_from_tree(&trail, EntityType::Project, project);
+
+    for _ in 0..2 {
+        let shown = trail.json(&["task", "show", id]);
+        assert_eq!(shown["key"], id);
+        assert_eq!(shown["project"], project);
+        assert_eq!(
+            shown["rule_conflicts"],
+            serde_json::json!([
+                {"kind":"missing_reference", "task":id, "reference":"project", "target":project}
+            ])
+        );
+    }
+    let warning = format!("Task {id} has a missing project, {project}.");
+    assert!(trail.ok(&["task", "show", id]).contains(&warning));
+    let md = trail.ok(&["md", "show", id]);
+    assert!(md.contains(&format!("# {warning}")), "{md}");
+    assert!(md.contains(&format!("project: {project}\n")), "{md}");
+}
+
+fn remove_from_tree(trail: &Trail, ty: EntityType, id: &str) {
     let tip = trail.git(&["rev-parse", DATA]);
-    let path = entity_path(EntityType::Task, former.parse().unwrap())
-        .components()
-        .join("/");
+    let path = entity_path(ty, id.parse().unwrap()).components().join("/");
     let index = trail.fixture.root().join("private-index");
     let edit_tree = |args: &[&str]| {
         let mut command = trail.fixture.command("git", &trail.dir);
@@ -631,19 +665,9 @@ fn removing_a_task_also_rechecks_inactive_references_in_unchanged_logs() {
         "-p",
         &tip,
         "-m",
-        "Remove historical peer",
+        "Remove fixture entity",
     ]);
     trail.git(&["update-ref", DATA, &broken, &tip]);
-
-    let error = assert_same_git_error(&trail, key);
-    assert!(
-        error.contains(&format!("the history of item {history_id}")),
-        "{error}"
-    );
-    assert!(
-        error.contains(&format!("refers to missing task {former}")),
-        "{error}"
-    );
 }
 
 #[test]

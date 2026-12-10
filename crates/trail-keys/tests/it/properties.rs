@@ -53,7 +53,7 @@ fn every_display_key_is_unique_and_resolves_to_its_task(tc: TestCase) {
         .zip(&legacy)
         .map(|((id, project, _), legacy_keys)| TaskKeyEntry {
             id: *id,
-            project_key: &projects[*project],
+            project_key: Some(&projects[*project]),
             legacy_keys,
         })
         .collect();

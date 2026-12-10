@@ -141,7 +141,7 @@ pub(crate) fn introduced(
     let Some(violation) = proposal.first_violation()? else {
         return Ok(None);
     };
-    let entries = before.key_entries()?;
+    let entries = before.key_entries();
     let display = DisplayKeys::new(&entries);
     violation
         .refusal(schema, |id| {

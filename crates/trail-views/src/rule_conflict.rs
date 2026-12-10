@@ -7,8 +7,9 @@ use std::{
 use trail_id::EntityId;
 use trail_payload::RelationType;
 use trail_rules::Violation;
+use trail_schema::UNASSIGNED;
 
-use crate::Error;
+use crate::{Error, TaskSummary};
 
 /// A participant in a rule conflict, with its current display key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +18,29 @@ pub struct RuleTask {
     pub key: String,
 }
 
-/// A current workflow violation, with the display keys of the tasks involved.
+/// The part of a task that references a missing item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reference {
+    Project,
+    Parent,
+    Assignee,
+    Reporter,
+    Relation(RelationType),
+}
+
+impl Reference {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Project => "project",
+            Self::Parent => "parent",
+            Self::Assignee => "assignee",
+            Self::Reporter => "reporter",
+            Self::Relation(relation) => relation.as_str(),
+        }
+    }
+}
+
+/// A current workflow violation or a missing reference on a task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleConflict {
     OpenSubtask {
@@ -31,6 +54,11 @@ pub enum RuleConflict {
     Cycle {
         relation: RelationType,
         tasks: Arc<[RuleTask]>,
+    },
+    MissingReference {
+        task: RuleTask,
+        reference: Reference,
+        target: EntityId,
     },
 }
 
@@ -48,6 +76,7 @@ impl RuleConflict {
                 &[][..],
             ),
             Self::Cycle { tasks, .. } => (None, None, tasks.as_ref()),
+            Self::MissingReference { task, .. } => (Some(task), None, &[][..]),
         };
         [first, second].into_iter().flatten().chain(group)
     }
@@ -57,6 +86,7 @@ impl RuleConflict {
             Self::OpenSubtask { .. } => (0, None),
             Self::OpenBlocker { .. } => (1, None),
             Self::Cycle { relation, .. } => (2, Some(relation)),
+            Self::MissingReference { .. } => (3, None),
         }
     }
 }
@@ -84,8 +114,67 @@ impl Display for RuleConflict {
                 }
                 f.write_str(".")
             }
+            Self::MissingReference {
+                task,
+                reference,
+                target,
+            } => {
+                if task.key.contains('-') {
+                    write!(f, "Task `{}`", task.key)?;
+                } else {
+                    write!(f, "Task {}", task.key)?;
+                }
+                match reference {
+                    Reference::Relation(relation) => {
+                        write!(f, " links to a missing task in `{relation}`, {target}.")
+                    }
+                    _ => write!(f, " has a missing {}, {target}.", reference.as_str()),
+                }
+            }
         }
     }
+}
+
+pub(crate) fn missing_references(
+    summary: &TaskSummary,
+    has_identity: impl Fn(EntityId) -> bool,
+) -> impl Iterator<Item = RuleConflict> + '_ {
+    let missing =
+        |reference, id| (id != UNASSIGNED && !has_identity(id)).then_some((reference, id));
+    let mut references: Vec<_> = [
+        summary
+            .project
+            .name
+            .is_none()
+            .then_some((Reference::Project, summary.project.id)),
+        summary
+            .parent
+            .as_ref()
+            .filter(|parent| parent.name.is_none())
+            .map(|parent| (Reference::Parent, parent.id)),
+        missing(Reference::Assignee, summary.assignee.id),
+        missing(Reference::Reporter, summary.reporter.id),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(summary.relations.iter().flat_map(|(relation, peers)| {
+        peers
+            .iter()
+            .filter(|peer| peer.name.is_none())
+            .map(|peer| (Reference::Relation(relation.clone()), peer.id))
+    }))
+    .collect();
+    references.sort_unstable_by(|(a, a_id), (b, b_id)| (a.as_str(), a_id).cmp(&(b.as_str(), b_id)));
+    references
+        .into_iter()
+        .map(|(reference, target)| RuleConflict::MissingReference {
+            task: RuleTask {
+                id: summary.id,
+                key: summary.key.clone(),
+            },
+            reference,
+            target,
+        })
 }
 
 pub(crate) fn involves(violation: &Violation, mut includes: impl FnMut(EntityId) -> bool) -> bool {

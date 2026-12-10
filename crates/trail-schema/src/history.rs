@@ -65,7 +65,7 @@ struct Reference {
     target: EntityId,
 }
 
-/// A complete history with valid field values and references.
+/// A complete history with valid field values.
 #[derive(Debug)]
 pub struct History<F = ()> {
     log: Log,
@@ -141,6 +141,10 @@ impl<F> CheckedLog<F> {
             },
             references: self.references,
         }
+    }
+
+    pub fn into_history(self) -> History<F> {
+        self.history
     }
 
     pub fn check_references(

@@ -338,13 +338,13 @@ impl<C: IdentityConfig> Session<C> {
             let command = match plan {
                 TaskPlan::Write(command) => command,
                 TaskPlan::Unchanged(task) => {
-                    return Ok(state.proposed_task_summary(task, None)?);
+                    return Ok(state.proposed_task_summary(task, None));
                 }
             };
             let author = load_author(txn.staging(), cached)?;
             let origin = NewOrigin::Command(author.id);
             let task = writer.commit_task(txn, state, command, &author, origin, ts)?;
-            Ok(state.proposed_task_summary(&task, author.new_name())?)
+            Ok(state.proposed_task_summary(&task, author.new_name()))
         })
     }
 }

@@ -3,7 +3,7 @@ use trail_jcs::Value;
 use trail_nonce::Nonce;
 use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
 use trail_payload::{Payload, Relation, encode_create, encode_relation, encode_set_field};
-use trail_schema::{UNASSIGNED, fields};
+use trail_schema::fields;
 use trail_testkit::append_records;
 
 use crate::{
@@ -215,85 +215,54 @@ fn assert_damage(result: crate::Run, id: EntityId, target: EntityId) {
 }
 
 #[test]
-fn an_old_assignee_that_never_existed_is_damage() {
+fn a_task_warns_about_each_current_missing_reference_even_if_the_wrong_type_exists() {
     let trail = Trail::initialized();
     let key = new_task(&trail, "First");
     let task = Task::read(&trail, &key);
+    let identity = task.author;
+    let create = task.placement(|placement| placement.parent = Some(identity));
+    let task = Task {
+        id: create.entity(),
+        author: identity,
+        create,
+    };
+    let peer = encode_relation(Relation {
+        relation: "related".parse().unwrap(),
+        peer: identity,
+    })
+    .unwrap();
     append_records(
         || trail.backend(),
         &[
+            task.create.clone(),
             task.set_identity(fields::ASSIGNEE, missing(), 2),
-            task.set_identity(fields::ASSIGNEE, UNASSIGNED, 3),
+            task.set_identity(fields::REPORTER, task.id, 3),
+            task.change(OpKind::AddRelation, peer, task.author, 4),
         ],
     );
 
-    assert_damage(trail.run(&["task", "show", &key]), task.id, missing());
-}
-
-#[test]
-fn a_reference_to_an_entity_of_the_wrong_type_is_damage() {
-    enum Case {
-        Author,
-        Reporter,
-        Parent,
-        Project,
-        AddRelation,
-        RemoveRelation,
+    let id = task.id.to_string();
+    let identity = identity.to_string();
+    for _ in 0..2 {
+        let shown = trail.json(&["task", "show", &id]);
+        let key = shown["key"].as_str().unwrap();
+        let missing = missing().to_string();
+        assert_eq!(shown["parent"], identity);
+        assert_eq!(shown["related"], serde_json::json!([identity]));
+        assert_eq!(shown["assignee"], serde_json::json!({"id": missing}));
+        assert_eq!(shown["reporter"], serde_json::json!({"id": id}));
+        assert_eq!(
+            shown["rule_conflicts"],
+            serde_json::json!([
+                {"kind":"missing_reference", "task":key, "reference":"assignee", "target":missing},
+                {"kind":"missing_reference", "task":key, "reference":"parent", "target":identity},
+                {"kind":"missing_reference", "task":key, "reference":"related", "target":identity},
+                {"kind":"missing_reference", "task":key, "reference":"reporter", "target":id},
+            ])
+        );
     }
-    for case in [
-        Case::Author,
-        Case::Reporter,
-        Case::Parent,
-        Case::Project,
-        Case::AddRelation,
-        Case::RemoveRelation,
-    ] {
-        let trail = Trail::initialized();
-        let key = new_task(&trail, "First");
-        let task = Task::read(&trail, &key);
-        let identity_where_a_task_belongs = task.author;
-        let task_where_an_identity_belongs = task.id;
-        let relation = || {
-            encode_relation(Relation {
-                relation: "related".parse().unwrap(),
-                peer: identity_where_a_task_belongs,
-            })
-            .unwrap()
-        };
-        let (damage, target) = match case {
-            Case::Author => (
-                task.change(
-                    OpKind::SetBody,
-                    trail_payload::encode_set_body("Body".into()).unwrap(),
-                    task_where_an_identity_belongs,
-                    2,
-                ),
-                task_where_an_identity_belongs,
-            ),
-            Case::Reporter => (
-                task.set_identity(fields::REPORTER, task_where_an_identity_belongs, 2),
-                task_where_an_identity_belongs,
-            ),
-            Case::Parent => (
-                task.placement(|p| p.parent = Some(identity_where_a_task_belongs)),
-                identity_where_a_task_belongs,
-            ),
-            Case::Project => (
-                task.placement(|p| p.project = identity_where_a_task_belongs),
-                identity_where_a_task_belongs,
-            ),
-            Case::AddRelation => (
-                task.change(OpKind::AddRelation, relation(), task.author, 2),
-                identity_where_a_task_belongs,
-            ),
-            Case::RemoveRelation => (
-                task.change(OpKind::RemoveRelation, relation(), task.author, 2),
-                identity_where_a_task_belongs,
-            ),
-        };
-        let id = damage.entity();
-        append_records(|| trail.backend(), &[damage]);
-
-        assert_damage(trail.run(&["task", "show", &id.to_string()]), id, target);
-    }
+    assert_eq!(
+        trail.json(&["task", "show", &key])["rule_conflicts"],
+        serde_json::json!([])
+    );
 }
