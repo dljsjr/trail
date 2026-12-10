@@ -1863,9 +1863,13 @@ dependencies = [
 name = "trail-cache"
 version = "0.0.0"
 dependencies = [
+ "blake3",
+ "thiserror",
+ "trail-atomic-write",
  "trail-backend-gix",
  "trail-entity",
  "trail-id",
+ "trail-jcs",
  "trail-keys",
  "trail-log",
  "trail-nonce",
@@ -1873,6 +1877,7 @@ dependencies = [
  "trail-one-line",
  "trail-op",
  "trail-payload",
+ "trail-recovery",
  "trail-schema",
  "trail-store",
  "trail-task",

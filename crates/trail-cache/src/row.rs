@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::{CheckedField, Identity, Placement, Project, Task, TaskConflict};
+use trail_entity::{Identity, Placement, Project, Task, TaskConflict};
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
-use trail_log::{ConflictValues, Log, OpenConflict, Values};
 use trail_object_id::ObjectId;
 use trail_one_line::{OneLine, Title};
 use trail_op::{EntityType, Timestamp};
@@ -15,12 +14,7 @@ use trail_store::StoredLog;
 pub struct Row {
     pub id: EntityId,
     pub log_tree: ObjectId,
-    pub highest_lamport: u64,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
     pub data: RowData,
-    pub relations: BTreeMap<RelationType, BTreeSet<EntityId>>,
-    pub conflicts: Vec<TaskConflict>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,7 +25,7 @@ pub enum RowData {
 }
 
 impl Row {
-    pub fn kind(&self) -> EntityType {
+    pub(crate) fn kind(&self) -> EntityType {
         match self.data {
             RowData::Task(_) => EntityType::Task,
             RowData::Project(_) => EntityType::Project,
@@ -61,108 +55,68 @@ impl Projected {
         stored: StoredLog,
     ) -> Result<Self, trail_entity::Error> {
         let log_tree = stored.object_id();
-        let highest_lamport = stored.records.last().lamport();
-        let entity = stored.entity;
+        let id = stored.entity;
         let records = stored.records;
-        Ok(match kind {
+        let (data, body) = match kind {
             EntityType::Project => {
-                let checked = trail_entity::project(schema, entity, records)?;
                 let Project {
+                    id: _,
                     key,
                     name,
                     description,
                     when_to_read,
                     status,
                     body,
-                    ..
-                } = checked.entity;
-                let data = RowData::Project(ProjectRow {
+                    created_at,
+                    updated_at,
+                } = trail_entity::project(schema, id, records)?.entity;
+                let project = ProjectRow {
                     key,
                     name,
                     description,
                     when_to_read,
                     status,
-                });
-                Self::other(
-                    log_tree,
-                    highest_lamport,
-                    checked.log.log(),
-                    data,
-                    Some(body),
-                )
+                    created_at,
+                    updated_at,
+                };
+                (RowData::Project(project), Some(body))
             }
-            EntityType::Identity => {
-                let checked = trail_entity::identity(schema, entity, records)?;
-                Self::other(
-                    log_tree,
-                    highest_lamport,
-                    checked.log.log(),
-                    RowData::Identity(checked.entity),
-                    None,
-                )
-            }
+            EntityType::Identity => (
+                RowData::Identity(trail_entity::identity(schema, id, records)?.entity),
+                None,
+            ),
             EntityType::Task => {
-                let checked = trail_entity::task(schema, entity, records)?;
-                Self::task(log_tree, highest_lamport, checked.entity)
+                let (task, body) = TaskRow::split(trail_entity::task(schema, id, records)?.entity);
+                (RowData::Task(Box::new(task)), Some(body))
             }
+        };
+        Ok(Self {
+            row: Row { id, log_tree, data },
+            body,
         })
     }
+}
 
-    fn other(
-        log_tree: ObjectId,
-        highest_lamport: u64,
-        log: &Log,
-        data: RowData,
-        body: Option<String>,
-    ) -> Self {
-        let mut relations = BTreeMap::<_, BTreeSet<_>>::new();
-        for relation in log.relations() {
-            relations
-                .entry(relation.relation)
-                .or_default()
-                .insert(relation.peer);
-        }
-        let conflicts = log
-            .open_conflicts()
-            .map(|open| {
-                let values = match &open.display.values {
-                    ConflictValues::Field { name, values } => {
-                        let typed = |value: &Option<_>| value.clone().map(CheckedField::Value);
-                        ConflictValues::Field {
-                            name: name.clone(),
-                            values: Values {
-                                base: typed(&values.base),
-                                sides: values.sides.map_ref(|_, value| typed(value)),
-                            },
-                        }
-                    }
-                    ConflictValues::Body(values) => ConflictValues::Body(values.clone()),
-                };
-                OpenConflict {
-                    id: open.display.id,
-                    base_rank: open.display.base_rank,
-                    values,
-                }
-            })
-            .collect();
-        Self {
-            row: Row {
-                id: log.entity(),
-                log_tree,
-                highest_lamport,
-                created_at: log.created_at(),
-                updated_at: log.updated_at(),
-                data,
-                relations,
-                conflicts,
-            },
-            body,
-        }
-    }
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskRow {
+    pub placement: Placement,
+    pub title: Title,
+    pub status: TaskStatus,
+    pub priority: TaskPriority,
+    pub resolution: Option<TaskResolution>,
+    pub assignee: EntityId,
+    pub reporter: EntityId,
+    pub legacy_keys: Option<Vec<String>>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub relations: BTreeMap<RelationType, BTreeSet<EntityId>>,
+    pub conflicts: Vec<TaskConflict>,
+}
 
-    fn task(log_tree: ObjectId, highest_lamport: u64, task: Task) -> Self {
+impl TaskRow {
+    fn split(task: Task) -> (Self, String) {
         let Task {
-            id,
+            id: _,
             placement,
             title,
             status,
@@ -177,42 +131,24 @@ impl Projected {
             created_at,
             updated_at,
         } = task;
-        let data = RowData::Task(Box::new(TaskRow {
-            placement,
-            title,
-            status,
-            priority,
-            resolution,
-            assignee,
-            reporter,
-            legacy_keys,
-        }));
-        Self {
-            row: Row {
-                id,
-                log_tree,
-                highest_lamport,
+        (
+            Self {
+                placement,
+                title,
+                status,
+                priority,
+                resolution,
+                assignee,
+                reporter,
+                legacy_keys,
                 created_at,
                 updated_at,
-                data,
                 relations,
                 conflicts,
             },
-            body: Some(body),
-        }
+            body,
+        )
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskRow {
-    pub placement: Placement,
-    pub title: Title,
-    pub status: TaskStatus,
-    pub priority: TaskPriority,
-    pub resolution: Option<TaskResolution>,
-    pub assignee: EntityId,
-    pub reporter: EntityId,
-    pub legacy_keys: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -222,6 +158,8 @@ pub struct ProjectRow {
     pub description: Option<OneLine>,
     pub when_to_read: Option<OneLine>,
     pub status: Option<ProjectStatus>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[cfg(test)]

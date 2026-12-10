@@ -66,7 +66,7 @@ fn a_checked_task_has_a_compact_row_and_a_separate_body() {
 }
 
 #[test]
-fn a_row_records_its_log_tree_and_the_last_lamport_time() {
+fn a_row_is_keyed_to_the_exact_log_tree() {
     let schema = Schema::format_1();
     let create = create(&schema);
     let id = create.entity();
@@ -94,7 +94,6 @@ fn a_row_records_its_log_tree_and_the_last_lamport_time() {
     let projected = Projected::read(&schema, EntityType::Task, stored).unwrap();
 
     assert_eq!(projected.row().log_tree, tree);
-    assert_eq!(projected.row().highest_lamport, 7);
     assert_eq!(projected.body(), Some("Changed\n"));
 }
 
@@ -125,6 +124,99 @@ fn an_identity_row_keeps_its_names_and_needs_no_body_record() {
     assert_eq!(identity.name.as_str(), "Cache Example");
     assert_eq!(identity.aliases, ["C. Example"]);
     assert_eq!(projected.body(), None);
+}
+
+#[test]
+fn encoded_rows_keep_the_projection_but_not_the_body() {
+    use crate::codec;
+
+    let schema = Schema::format_1();
+    let stored = stored(&[create(&schema)]);
+    let projected = Projected::read(&schema, EntityType::Task, stored).unwrap();
+
+    let bytes = codec::encode(projected.row()).unwrap();
+
+    assert!(!bytes.windows(5).any(|window| window == b"Body\n"));
+    assert_eq!(codec::decode(&schema, &bytes).unwrap(), *projected.row());
+}
+
+#[test]
+fn encoded_rows_preserve_conflict_bases_and_distinct_ordered_sides() {
+    use trail_jcs::Value;
+    use trail_payload::{Conflict, ConflictPart, encode_concurrent_conflict, encode_set_field};
+
+    let schema = Schema::format_1();
+    for part in [
+        ConflictPart::Field(trail_schema::fields::TITLE),
+        ConflictPart::Body,
+    ] {
+        let create = create(&schema);
+        let id = create.entity();
+        let record = |lamport: u64, kind, origin, payload| {
+            Operation::new(
+                EntityType::Task,
+                kind,
+                Subject::Change(id),
+                origin,
+                OperationData {
+                    lamport: lamport.try_into().unwrap(),
+                    resolves: BTreeSet::new(),
+                    ts: (lamport * 1_000).try_into().unwrap(),
+                    payload,
+                },
+            )
+            .unwrap()
+            .encode()
+            .unwrap()
+        };
+        let change = |lamport, content: &str| {
+            let (kind, payload) = match &part {
+                ConflictPart::Field(name) => (
+                    OpKind::SetField,
+                    encode_set_field(name.clone(), Value::String(content.into())).unwrap(),
+                ),
+                ConflictPart::Body => (OpKind::SetBody, encode_set_body(content.into()).unwrap()),
+            };
+            record(
+                lamport,
+                kind,
+                Origin::Command {
+                    nonce: Nonce::generate().unwrap(),
+                    author: Author::Identity(EntityId::from_bytes([2; 32])),
+                },
+                payload,
+            )
+        };
+        let left = change(2, "ours");
+        let right = change(3, "theirs");
+        let payload = encode_concurrent_conflict(
+            id,
+            &Conflict {
+                parents: vec![left.id(), right.id()],
+                base: create.id(),
+                part,
+            },
+        )
+        .unwrap();
+        let observation = record(4, OpKind::Conflict, Origin::Merge, payload);
+        let projected = Projected::read(
+            &schema,
+            EntityType::Task,
+            stored(&[create, left, right, observation]),
+        )
+        .unwrap();
+        let RowData::Task(task) = &projected.row().data else {
+            panic!("expected task data");
+        };
+        assert_eq!(task.conflicts.len(), 1);
+
+        let bytes = crate::codec::encode(projected.row()).unwrap();
+
+        assert_eq!(
+            crate::codec::decode(&schema, &bytes).unwrap(),
+            *projected.row()
+        );
+    }
 }
 
 fn stored(records: &[Record]) -> StoredLog {

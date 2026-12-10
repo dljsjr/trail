@@ -14,8 +14,13 @@ layer = "domain"
 workspace = true
 
 [dependencies]
+blake3.workspace = true
+thiserror.workspace = true
+trail-atomic-write = { path = "../trail-atomic-write" }
+trail-recovery = { path = "../trail-recovery" }
 trail-entity = { path = "../trail-entity" }
 trail-id = { path = "../trail-id" }
+trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-log = { path = "../trail-log" }
 trail-object-id = { path = "../trail-object-id" }

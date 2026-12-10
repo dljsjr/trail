@@ -19,7 +19,11 @@ impl OpId {
         OpId(*hasher.finalize().as_bytes())
     }
 
-    pub fn as_bytes(&self) -> &[u8; 32] {
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub const fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
 }
@@ -55,6 +59,10 @@ pub struct EntityId(OpId);
 impl EntityId {
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(OpId(bytes))
+    }
+
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        self.0.as_bytes()
     }
 }
 
