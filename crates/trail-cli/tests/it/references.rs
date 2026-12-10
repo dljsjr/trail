@@ -263,6 +263,35 @@ fn a_missing_blocker_does_not_stop_review() {
 }
 
 #[test]
+fn update_and_markdown_edit_can_remove_a_missing_relation_peer() {
+    let trail = Trail::initialized();
+    let key = new_task(&trail, "First");
+    let task = Task::read(&trail, &key);
+    for (lamport, markdown) in [(2, false), (4, true)] {
+        append_records(
+            || trail.backend(),
+            &[task.add_peer("blocked_by", missing(), lamport)],
+        );
+        assert_eq!(
+            trail.json(&["task", "show", &key])["rule_conflicts"][0]["reference"],
+            "blocked_by"
+        );
+        if markdown {
+            let draft = trail.ok(&["md", "show", &key]);
+            let link = format!("blocked_by:\n  - \"{}\"\n", missing());
+            assert!(draft.contains(&link), "{draft}");
+            let edited = crate::task_files::edit_to(&trail, &key, &draft.replace(&link, ""));
+            assert_eq!(edited.code, 0, "{}", edited.stderr);
+        } else {
+            trail.ok(&["task", "update", &key, "--blocked-by", ""]);
+        }
+        let shown = trail.json(&["task", "show", &key]);
+        assert_eq!(shown["blocked_by"], serde_json::json!([]));
+        assert_eq!(shown["rule_conflicts"], serde_json::json!([]));
+    }
+}
+
+#[test]
 fn a_missing_dependency_does_not_stop_adding_an_incoming_link() {
     let trail = Trail::initialized();
     let first = new_task(&trail, "First");

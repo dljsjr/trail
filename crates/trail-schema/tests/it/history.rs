@@ -204,6 +204,60 @@ fn a_stored_reporter_cannot_be_unassigned() {
 }
 
 #[test]
+fn unassigned_cannot_name_a_project_parent_or_peer() {
+    let schema = Schema::format_1();
+    let task = task();
+    let trail_payload::Payload::Create(create) = trail_payload::decode(task.operation()).unwrap()
+    else {
+        panic!("expected a create");
+    };
+    for (project, parent, expected) in [
+        (UNASSIGNED, None, EntityType::Project),
+        (id(1), Some(UNASSIGNED), EntityType::Task),
+    ] {
+        let record = operation(
+            EntityType::Task,
+            Subject::Create,
+            OpKind::Create,
+            1,
+            encode_create(Create {
+                fields: create.fields.clone(),
+                body: String::new(),
+                placement: Some(Placement {
+                    kind: "TASK".into(),
+                    project,
+                    parent,
+                }),
+            })
+            .unwrap(),
+        );
+        assert!(matches!(
+            schema.read_log(EntityType::Task, record.entity(), ordered([record])),
+            Err(LogError::ReservedReference { kind, .. }) if kind == expected
+        ));
+    }
+    for kind in [OpKind::AddRelation, OpKind::RemoveRelation] {
+        let payload = encode_relation(Relation {
+            relation: "related".parse().unwrap(),
+            peer: UNASSIGNED,
+        })
+        .unwrap();
+        let edit = change(&task, kind, payload);
+        assert!(matches!(
+            schema.read_log(
+                EntityType::Task,
+                task.entity(),
+                ordered([task.clone(), edit])
+            ),
+            Err(LogError::ReservedReference {
+                kind: EntityType::Task,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
 fn reference_checks_keep_an_assignee_that_a_later_edit_replaced() {
     let schema = Schema::format_1();
     let task = task();
@@ -325,7 +379,7 @@ fn missing_placement_is_reported_before_missing_field_identities_of_the_same_cha
 }
 
 #[test]
-fn membership_checks_authors_placement_and_historical_values_in_order() {
+fn membership_checks_authors_placement_identity_values_and_added_peers_in_order() {
     let task = task();
     let entity = task.entity();
     let assignee = id(2);
@@ -339,19 +393,27 @@ fn membership_checks_authors_placement_and_historical_values_in_order() {
         )
         .unwrap(),
     );
-    let remove = operation(
-        EntityType::Task,
-        Subject::Change(entity),
-        OpKind::RemoveRelation,
-        3,
-        encode_relation(Relation {
-            relation: "related".parse().unwrap(),
-            peer,
-        })
-        .unwrap(),
-    );
+    let peer_op = |kind, peer, time| {
+        operation(
+            EntityType::Task,
+            Subject::Change(entity),
+            kind,
+            time,
+            encode_relation(Relation {
+                relation: "related".parse().unwrap(),
+                peer,
+            })
+            .unwrap(),
+        )
+    };
+    let add = peer_op(OpKind::AddRelation, peer, 3);
+    let remove = peer_op(OpKind::RemoveRelation, id(4), 4);
     let log = Schema::format_1()
-        .read_log(EntityType::Task, entity, ordered([remove, task, assign]))
+        .read_log(
+            EntityType::Task,
+            entity,
+            ordered([remove, task, add, assign]),
+        )
         .unwrap();
     let mut seen = Vec::new();
 
@@ -372,6 +434,7 @@ fn membership_checks_authors_placement_and_historical_values_in_order() {
             (Identity, assignee),
             (Identity, id(0)),
             (Task, peer),
+            (Identity, id(0)),
         ]
     );
 }

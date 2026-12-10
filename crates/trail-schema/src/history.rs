@@ -19,6 +19,8 @@ pub enum LogError {
     ReservedEntity,
     #[error("Change {operation} names the reserved `UNASSIGNED` identity as its author")]
     ReservedAuthor { operation: OpId },
+    #[error("Change {operation} names the reserved `UNASSIGNED` identity as a {kind}", kind = .kind.as_str())]
+    ReservedReference { operation: OpId, kind: EntityType },
     #[error("Change {operation} refers to missing {kind} {target}", kind = .kind.as_str())]
     MissingReference {
         operation: OpId,
@@ -219,6 +221,16 @@ impl EntryProof<'_> {
         });
     }
 
+    fn reject_reserved(&self, kind: EntityType, target: EntityId) -> Result<(), LogError> {
+        if target == UNASSIGNED {
+            return Err(LogError::ReservedReference {
+                operation: self.operation,
+                kind,
+            });
+        }
+        Ok(())
+    }
+
     fn identity(&mut self, name: &FieldName, id: EntityId) {
         self.identities
             .entry(self.operation)
@@ -367,8 +379,10 @@ impl Schema {
             .stored_task_kind(&placement.kind)
             .cloned()
             .ok_or_else(|| proof.invalid(FieldError::UnknownKind(placement.kind.clone())))?;
+        proof.reject_reserved(EntityType::Project, placement.project)?;
         proof.reference(EntityType::Project, placement.project);
         if let Some(parent) = placement.parent {
+            proof.reject_reserved(EntityType::Task, parent)?;
             proof.reference(EntityType::Task, parent);
         }
         let fields = proof.create_fields::<TaskFields>(self, &create.fields)?;
@@ -395,8 +409,7 @@ impl Schema {
                 Payload::SetField { field, value } => (field, Some(value)),
                 Payload::UnsetField { field } => (field, None),
                 payload => {
-                    self.check_parts(entity_type, payload, &mut proof)
-                        .map_err(|source| proof.invalid(source))?;
+                    self.check_parts(entity_type, payload, &mut proof)?;
                     continue;
                 }
             };
@@ -413,12 +426,17 @@ impl Schema {
         entity_type: EntityType,
         payload: &Payload,
         proof: &mut EntryProof<'_>,
-    ) -> Result<(), FieldError> {
-        match payload {
+    ) -> Result<(), LogError> {
+        let fields = match payload {
             Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
-                self.check_relation(&relation.relation)?;
-                proof.reference(EntityType::Task, relation.peer);
-                Ok(())
+                self.check_relation(&relation.relation)
+                    .map_err(|source| proof.invalid(source))?;
+                proof.reject_reserved(EntityType::Task, relation.peer)?;
+                // A removal can repair a reference to a missing task.
+                if matches!(payload, Payload::AddRelation(_)) {
+                    proof.reference(EntityType::Task, relation.peer);
+                }
+                return Ok(());
             }
             Payload::Conflict(conflict) => match &conflict.part {
                 ConflictPart::Body => Ok(()),
@@ -439,7 +457,8 @@ impl Schema {
             | Payload::SetField { .. }
             | Payload::UnsetField { .. }
             | Payload::SetBody(_) => Ok(()),
-        }
+        };
+        fields.map_err(|source| proof.invalid(source))
     }
 
     fn check_relation(&self, relation: &RelationType) -> Result<(), FieldError> {
