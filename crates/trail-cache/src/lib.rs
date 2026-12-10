@@ -4,6 +4,7 @@ mod cache;
 mod codec;
 mod edges;
 mod files;
+mod legacy;
 mod row;
 
 pub use cache::{Cache, Doubt, Error, IdPrefix, InvalidIdPrefix, Warning, WriteAccess};

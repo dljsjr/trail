@@ -21,19 +21,25 @@ pub(crate) struct Edges(Vec<Edge>);
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Edge {
     target: EntityId,
-    // None is the parent-link variant, not a relation name.
-    relation: Option<RelationType>,
+    kind: Kind,
     source: EntityId,
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Parent,
+    Relation(RelationType),
+}
+
 impl Edge {
+    const WIDTH: usize = 32 + 1 + 8 + 32;
+
     fn key(&self) -> (EntityId, EdgeKind<'_>) {
-        (
-            self.target,
-            self.relation
-                .as_ref()
-                .map_or(EdgeKind::Parent, EdgeKind::Relation),
-        )
+        let query = match &self.kind {
+            Kind::Parent => EdgeKind::Parent,
+            Kind::Relation(name) => EdgeKind::Relation(name),
+        };
+        (self.target, query)
     }
 }
 
@@ -45,7 +51,7 @@ impl Edges {
         if let Some(target) = task.placement.parent {
             self.0.push(Edge {
                 target,
-                relation: None,
+                kind: Kind::Parent,
                 source: row.id,
             });
         }
@@ -53,7 +59,7 @@ impl Edges {
             .extend(task.relations.iter().flat_map(|(relation, peers)| {
                 peers.iter().map(|&target| Edge {
                     target,
-                    relation: Some(relation.clone()),
+                    kind: Kind::Relation(relation.clone()),
                     source: row.id,
                 })
             }));
@@ -82,7 +88,10 @@ impl Edges {
         let names: Vec<_> = self
             .0
             .iter()
-            .filter_map(|edge| edge.relation.as_ref())
+            .filter_map(|edge| match &edge.kind {
+                Kind::Parent => None,
+                Kind::Relation(name) => Some(name),
+            })
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -93,12 +102,12 @@ impl Edges {
         }
         for edge in &self.0 {
             p.entity(edge.target);
-            match &edge.relation {
-                None => {
+            match &edge.kind {
+                Kind::Parent => {
                     p.byte(0);
                     p.number(0);
                 }
-                Some(name) => {
+                Kind::Relation(name) => {
                     p.byte(1);
                     p.number(names.partition_point(|candidate| *candidate < name) as u64);
                 }
@@ -120,7 +129,7 @@ impl Edges {
         if !names.windows(2).all(|pair| pair[0] < pair[1]) {
             return None;
         }
-        let (records, []) = p.0.as_chunks::<73>() else {
+        let (records, []) = p.0.as_chunks::<{ Edge::WIDTH }>() else {
             return None;
         };
         let edges: Vec<_> = records
@@ -130,14 +139,14 @@ impl Edges {
                 let target = p.entity()?;
                 let variant = p.byte()?;
                 let name = p.number()?;
-                let relation = match (variant, name) {
-                    (0, 0) => None,
-                    (1, name) => Some((*names.get(usize::try_from(name).ok()?)?).clone()),
+                let kind = match (variant, name) {
+                    (0, 0) => Kind::Parent,
+                    (1, name) => Kind::Relation((*names.get(usize::try_from(name).ok()?)?).clone()),
                     _ => return None,
                 };
                 Some(Edge {
                     target,
-                    relation,
+                    kind,
                     source: p.entity()?,
                 })
             })
@@ -146,5 +155,38 @@ impl Edges {
             .windows(2)
             .all(|pair| pair[0] < pair[1])
             .then_some(Self(edges))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edges_refuse_unknown_tags_nonzero_padding_and_reversed_records() {
+        let schema = Schema::format_1();
+        let target = EntityId::from_bytes([1; 32]);
+        let table = Edges(vec![
+            Edge {
+                target,
+                kind: Kind::Parent,
+                source: EntityId::from_bytes([2; 32]),
+            },
+            Edge {
+                target,
+                kind: Kind::Parent,
+                source: EntityId::from_bytes([3; 32]),
+            },
+        ]);
+        let encoded = table.encode();
+        assert!(Edges::decode(&schema, &encoded).is_some());
+        for position in [8 + 32, 8 + 32 + 1] {
+            let mut bytes = encoded.clone();
+            bytes[position] = 2;
+            assert!(Edges::decode(&schema, &bytes).is_none());
+        }
+        let mut reversed = encoded;
+        reversed[8..].rotate_left(Edge::WIDTH);
+        assert!(Edges::decode(&schema, &reversed).is_none());
     }
 }

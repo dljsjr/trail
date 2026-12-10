@@ -1864,6 +1864,7 @@ name = "trail-cache"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "hegeltest",
  "thiserror",
  "trail-atomic-write",
  "trail-backend-gix",

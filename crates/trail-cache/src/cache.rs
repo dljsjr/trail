@@ -8,10 +8,11 @@ use trail_schema::Schema;
 use trail_store::{Diff, Head, Joined, Locked, LogDelta, Store};
 
 use crate::{
-    EdgeKind, Projected, Row,
+    EdgeKind, Projected, Row, RowData,
     codec::{self, Pack, Unpack},
     edges::Edges,
     files::{self, Digest, Root, Span, Stream, StreamName, Table},
+    legacy::LegacyKeys,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -102,6 +103,7 @@ pub struct Cache<'schema> {
     tree: ObjectId,
     ids: Vec<IdEntry>,
     edges: Edges,
+    legacy: LegacyKeys,
     rows: Stream,
     bodies: Stream,
 }
@@ -172,6 +174,7 @@ impl<'schema> Cache<'schema> {
             return None;
         }
         let edges = Edges::decode(schema, &root.table(dir, Table::Edges)?)?;
+        let legacy = LegacyKeys::decode(&root.table(dir, Table::Legacy)?)?;
         let rows = Stream::open(dir, StreamName::Rows, root.generation, root.rows)?;
         let bodies = Stream::open(dir, StreamName::Bodies, root.generation, root.bodies)?;
         Some(Self {
@@ -179,6 +182,7 @@ impl<'schema> Cache<'schema> {
             tree,
             ids,
             edges,
+            legacy,
             rows,
             bodies,
         })
@@ -204,6 +208,7 @@ impl<'schema> Cache<'schema> {
         }
         image.ids.sort_unstable_by_key(|entry| entry.id);
         image.edges.sort();
+        image.legacy.sort();
         if let Err(error) = image.save(&head.cache_dir(), head.tree()) {
             warn(&Warning(error));
         }
@@ -212,6 +217,7 @@ impl<'schema> Cache<'schema> {
             tree: head.tree(),
             ids: image.ids,
             edges: image.edges,
+            legacy: image.legacy,
             rows: Stream::memory(image.rows),
             bodies: Stream::memory(image.bodies),
         })
@@ -237,13 +243,18 @@ impl<'schema> Cache<'schema> {
             .transpose()
     }
 
-    pub fn prefix(&self, prefix: IdPrefix) -> impl Iterator<Item = EntityId> + '_ {
+    pub fn prefix(
+        &self,
+        kind: EntityType,
+        prefix: IdPrefix,
+    ) -> impl Iterator<Item = EntityId> + '_ {
         let start = self.ids.partition_point(|entry| entry.id < prefix.lower);
         let end = self.ids.partition_point(|entry| entry.id <= prefix.upper);
         self.ids
             .get(start..end)
             .into_iter()
             .flatten()
+            .filter(move |entry| entry.kind == kind)
             .map(|entry| entry.id)
     }
 
@@ -256,6 +267,28 @@ impl<'schema> Cache<'schema> {
             .iter()
             .filter(move |entry| entry.kind == kind)
             .map(|entry| entry.id)
+    }
+
+    pub fn legacy_key<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> impl Iterator<Item = Result<EntityId, Doubt>> + 'a {
+        self.legacy.candidates(key).filter_map(move |id| {
+            let row = self.row(id).and_then(|row| row.ok_or(Doubt));
+            match row {
+                Ok(Row {
+                    data: RowData::Task(row),
+                    ..
+                }) => {
+                    // The digest finds candidates. Only the complete key establishes a match.
+                    row.legacy_keys?
+                        .binary_search_by(|candidate| candidate.as_str().cmp(key))
+                        .ok()
+                        .map(|_| Ok(id))
+                }
+                _ => Some(Err(Doubt)),
+            }
+        })
     }
 
     pub fn edges_in<'a>(
@@ -292,6 +325,7 @@ impl<'schema> Cache<'schema> {
 struct Image {
     ids: Vec<IdEntry>,
     edges: Edges,
+    legacy: LegacyKeys,
     rows: Vec<u8>,
     bodies: Vec<u8>,
 }
@@ -301,6 +335,7 @@ impl Image {
         let row = projected.row();
         let bytes = codec::encode(row).ok_or(Error::Build)?;
         self.edges.add(row);
+        self.legacy.add(row);
         self.ids.push(IdEntry {
             id: row.id,
             kind: row.kind(),
@@ -333,7 +368,7 @@ impl Image {
             generation,
             self.rows.len() as u64,
             self.bodies.len() as u64,
-            [&ids.0, &self.edges.encode()],
+            [&ids.0, &self.edges.encode(), &self.legacy.encode()],
         )
     }
 }

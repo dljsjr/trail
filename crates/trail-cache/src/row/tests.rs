@@ -119,7 +119,7 @@ fn a_project_row_keeps_its_key_and_leaves_its_body_apart() {
 #[test]
 fn an_identity_row_keeps_its_names_and_needs_no_body_record() {
     let schema = Schema::format_1();
-    let create = Record::parse(br#"{"lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{"aliases":["C. Example"],"name":"Cache Example"}},"source":"command","ts":1,"type":"identity","v":1}"#).unwrap();
+    let create = Record::parse(br#"{"lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{"aliases":["C. Example"],"email":"cache@example.com","name":"Cache Example"}},"source":"command","ts":1,"type":"identity","v":1}"#).unwrap();
 
     let projected = Projected::read(&schema, EntityType::Identity, stored(&[create])).unwrap();
 

@@ -13,15 +13,17 @@ const COMPATIBILITY: &[u8] = b"4b1f3644-0a2d-4322-b701-e217d4cbe5c2\n";
 pub(crate) enum Table {
     Ids,
     Edges,
+    Legacy,
 }
 
 impl Table {
-    const ALL: [Self; 2] = [Self::Ids, Self::Edges];
+    const ALL: [Self; 3] = [Self::Ids, Self::Edges, Self::Legacy];
 
     fn filename(self) -> &'static str {
         match self {
             Self::Ids => "ids",
             Self::Edges => "edges",
+            Self::Legacy => "legacy",
         }
     }
 
@@ -29,6 +31,7 @@ impl Table {
         match self {
             Self::Ids => b"trail-cache-ids 1\n",
             Self::Edges => b"trail-cache-edges 1\n",
+            Self::Legacy => b"trail-cache-legacy 1\n",
         }
     }
 }

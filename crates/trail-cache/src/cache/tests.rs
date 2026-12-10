@@ -108,7 +108,39 @@ fn a_prefix_range_finds_the_same_ids_as_text_matching() {
 
     for len in 1..=text.len() {
         let prefix = text.get(..len).unwrap().parse().unwrap();
-        assert_eq!(built.prefix(prefix).collect::<Vec<_>>(), [id]);
+        assert_eq!(
+            built
+                .prefix(EntityType::Project, prefix)
+                .collect::<Vec<_>>(),
+            [id]
+        );
+    }
+}
+
+#[hegel::test(test_cases = 100)]
+fn prefix_bounds_agree_with_text_matching_for_neighboring_ids(tc: hegel::TestCase) {
+    use hegel::generators as gs;
+
+    let raw: [u8; 32] = tc
+        .draw(gs::binary().min_size(32).max_size(32))
+        .try_into()
+        .unwrap();
+    let flip = tc.draw(gs::integers::<usize>().max_value(255));
+    let id = EntityId::from_bytes(raw);
+    let mut neighbor = raw;
+    neighbor[flip / 8] ^= 1 << (7 - flip % 8);
+    let neighbor = EntityId::from_bytes(neighbor);
+    let reference = id.to_string();
+    for length in 1..=reference.len() {
+        let prefix = &reference[..length];
+        let bounds: IdPrefix = prefix.parse().unwrap();
+        for candidate in [id, neighbor] {
+            assert_eq!(
+                bounds.lower <= candidate && candidate <= bounds.upper,
+                candidate.to_string().starts_with(prefix),
+                "candidate {candidate} against prefix {prefix}"
+            );
+        }
     }
 }
 
@@ -289,13 +321,14 @@ fn structurally_invalid_ids_are_rejected_even_with_matching_table_checksums() {
             table[33..41].copy_from_slice(&u64::MAX.to_le_bytes());
         }
         let edges = root.table(&dir, Table::Edges).unwrap();
+        let legacy = root.table(&dir, Table::Legacy).unwrap();
         files::publish_root(
             &dir,
             root.tree,
             root.generation,
             root.rows,
             root.bodies,
-            [&table, &edges],
+            [&table, &edges, &legacy],
         )
         .unwrap();
 
@@ -329,13 +362,14 @@ fn a_valid_record_for_a_different_id_or_type_is_not_the_indexed_row() {
         let mut ids = Pack::default();
         entry.write(&mut ids);
         let edges = root.table(&dir, Table::Edges).unwrap();
+        let legacy = root.table(&dir, Table::Legacy).unwrap();
         files::publish_root(
             &dir,
             root.tree,
             root.generation,
             data.len() as u64,
             root.bodies,
-            [&ids.0, &edges],
+            [&ids.0, &edges, &legacy],
         )
         .unwrap();
 
@@ -372,4 +406,43 @@ fn a_write_failure_warns_once_and_preserves_the_checked_view() {
     assert_eq!(warnings, 1);
     assert_eq!(rebuilt.row(id).unwrap(), expected);
     assert_eq!(rebuilt.body(id).unwrap().as_deref(), Some("Project body"));
+}
+
+#[test]
+fn legacy_keys_keep_arbitrary_strings_and_all_tasks_that_claim_one() {
+    let schema = Schema::format_1();
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let key = format!("OLD-{}", "é".repeat(128));
+    let mut ids = Vec::new();
+    for title in ["First", "Second"] {
+        let create = task(&schema, title, None);
+        let id = create.entity();
+        let assignment = change(
+            Subject::Change(id),
+            OpKind::SetField,
+            2,
+            encode_set_field(
+                trail_schema::fields::LEGACY_KEYS,
+                Value::Array(vec![Value::String(key.clone())]),
+            )
+            .unwrap(),
+        );
+        append_records(|| repo.open(), &[create, assignment]);
+        ids.push(id);
+    }
+    ids.sort_unstable();
+    let lock = store.lock(|_| {}).unwrap();
+    Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+
+    let cache = Cache::open(&store.head().unwrap(), &schema).unwrap();
+
+    assert_eq!(
+        cache
+            .legacy_key(&key)
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap(),
+        ids
+    );
+    assert_eq!(cache.legacy_key("OLD-").count(), 0);
 }
