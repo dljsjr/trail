@@ -101,6 +101,86 @@ fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
 }
 
 #[test]
+fn entity_history_does_not_read_an_unrelated_log() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let (before, created) = commit(&store, vec![(None, vec![create()]), (None, vec![create()])]);
+    let target = created[0].entity();
+    let unrelated = created[1].entity();
+    let (after, appended) = commit(
+        &store,
+        vec![
+            (Some(target), vec![body("a")]),
+            (Some(unrelated), vec![body("b")]),
+        ],
+    );
+    let tree = store.snapshot().unwrap().log_id(TASKS, unrelated).unwrap();
+    let chunks = repo.open().tree(tree).unwrap();
+    let [chunk] = chunks.as_slice() else {
+        panic!("expected one history part");
+    };
+    remove_object(&repo, chunk.id);
+
+    let added = store.with_entity_history(TASKS, target, |mut history| {
+        let before = history.commit(before).unwrap().log.unwrap();
+        let after = history.commit(after).unwrap().log.unwrap();
+        history.additions(before, after).unwrap()
+    });
+
+    assert_eq!(added, [appended[0].id()].into());
+}
+
+#[test]
+fn membership_reads_the_middle_history_part_even_at_its_first_record() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let (_, created) = commit(&store, vec![(None, vec![create()])]);
+    let task = created[0].entity();
+    let large = "x".repeat(65_536);
+    let (tip, later) = commit(
+        &store,
+        vec![(
+            Some(task),
+            vec![body(&large), body("short"), body(&large), body(&large)],
+        )],
+    );
+    let tree = store.snapshot().unwrap().log_id(TASKS, task).unwrap();
+    let chunks = repo.open().tree(tree).unwrap();
+    let [earlier, _, after] = chunks.as_slice() else {
+        panic!("expected three history parts");
+    };
+    remove_object(&repo, earlier.id);
+    remove_object(&repo, after.id);
+
+    store.with_entity_history(TASKS, task, |mut history| {
+        let log = history.commit(tip).unwrap().log.unwrap();
+        for record in &later[1..=2] {
+            assert!(history.contains(log, record).unwrap());
+        }
+    });
+}
+
+#[test]
+fn a_checked_tip_can_answer_membership_without_reopening_its_blob() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let (tip, created) = commit(&store, vec![(None, vec![create(), body("checked")])]);
+    let task = created[0].entity();
+    let log = store.snapshot().unwrap().log(TASKS, task).unwrap().unwrap();
+    let chunks = repo.open().tree(log.object_id()).unwrap();
+    let [chunk] = chunks.as_slice() else {
+        panic!("expected one history part");
+    };
+    remove_object(&repo, chunk.id);
+
+    store.with_entity_history(TASKS, task, |mut history| {
+        history.seed(&log).unwrap();
+        let tree = history.commit(tip).unwrap().log.unwrap();
+        assert!(history.contains(tree, log.records.last()).unwrap());
+    });
+}
+
+#[test]
 fn a_diff_of_loaded_trees_does_not_read_their_commits_again() {
     let repo = GixFixture::new();
     let store = store(&repo);

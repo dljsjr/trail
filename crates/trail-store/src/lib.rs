@@ -9,6 +9,7 @@ use trail_op::{OpKind, Record};
 use trail_recovery::{Classified, Recover, Recovery};
 
 mod added;
+mod history;
 mod integration;
 mod log_reads;
 mod shared;
@@ -18,6 +19,7 @@ mod transaction;
 mod tree_edits;
 
 pub use added::{HistoryCommit, HistoryReader, HistoryTree};
+pub use history::{EntityCommit, EntityHistory, EntityLog};
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use log_reads::LogReads;
 pub use snapshot::{Head, LogChange, LogLocation, Snapshot, StoredLog};

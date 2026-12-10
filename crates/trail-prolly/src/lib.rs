@@ -118,6 +118,19 @@ impl Log {
         index::arrange(chunks(records.iter()))
     }
 
+    /// IDs in each checked chunk, without copying its bytes.
+    pub fn chunk_members(
+        records: &OrderedRecords,
+    ) -> impl Iterator<Item = (ChunkName, Vec<OpId>)> + '_ {
+        let mut records = records.iter().peekable();
+        std::iter::from_fn(move || {
+            let name = name_of(records.peek()?);
+            let mut ids = Vec::new();
+            consume_chunk(0, &mut records, |record| ids.push(record.id()));
+            Some((name, ids))
+        })
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
@@ -195,10 +208,21 @@ pub fn read_chunk(name: &ChunkName, bytes: &[u8]) -> Result<Vec<Record>, Error> 
 }
 
 fn fill_chunk<'a>(bytes: &mut Vec<u8>, records: &mut impl Iterator<Item = &'a Record>) {
-    for record in records {
+    consume_chunk(bytes.len(), records, |record| {
         bytes.extend_from_slice(record.as_bytes());
         bytes.push(b'\n');
-        if chunk::ends_after(record.id(), bytes.len()) {
+    });
+}
+
+fn consume_chunk<'a>(
+    mut bytes: usize,
+    records: &mut impl Iterator<Item = &'a Record>,
+    mut visit: impl FnMut(&'a Record),
+) {
+    for record in records {
+        bytes += record.as_bytes().len() + 1;
+        visit(record);
+        if chunk::ends_after(record.id(), bytes) {
             break;
         }
     }

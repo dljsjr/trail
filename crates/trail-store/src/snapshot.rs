@@ -398,7 +398,7 @@ struct ChangedDirectory {
     new: ObjectId,
 }
 
-fn named<'a>(entries: &'a [Entry], name: &[u8]) -> Option<&'a Entry> {
+pub(crate) fn named<'a>(entries: &'a [Entry], name: &[u8]) -> Option<&'a Entry> {
     entries
         .binary_search_by(|entry| entry.name.as_slice().cmp(name))
         .ok()
@@ -450,7 +450,7 @@ fn scan_directories(
         .collect())
 }
 
-fn require_directory(tree: ObjectId, entry: &Entry) -> Result<(), Error> {
+pub(crate) fn require_directory(tree: ObjectId, entry: &Entry) -> Result<(), Error> {
     if entry.mode == TREE_MODE {
         Ok(())
     } else {
@@ -462,7 +462,7 @@ fn require_directory(tree: ObjectId, entry: &Entry) -> Result<(), Error> {
     }
 }
 
-fn entries(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Entry>, Error> {
+pub(crate) fn entries(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Entry>, Error> {
     let entries = objects.tree(tree)?;
     if entries.is_empty() {
         return Err(Error::EmptyTree(tree));

@@ -126,13 +126,13 @@ pub(crate) fn added(objects: &Objects<'_>, log: &ChangedLog) -> Result<Vec<Recor
 }
 
 /// The history parts that only one of two log trees holds.
-struct Differing {
-    fresh: Vec<Child>,
-    stale: Vec<Child>,
+pub(crate) struct Differing {
+    pub fresh: Vec<Child>,
+    pub stale: Vec<Child>,
 }
 
 /// A subtree that both logs hold is not read, at whatever level it is.
-fn differing_chunks(
+pub(crate) fn differing_chunks(
     objects: &Objects<'_>,
     old: Option<ObjectId>,
     new: ObjectId,
@@ -238,7 +238,7 @@ pub(crate) fn tail(backend: &Git, entity: EntityId, root: ObjectId) -> Result<Ta
     read().map_err(|source| log_error(entity, root, source))
 }
 
-fn log_error(entity: EntityId, tree: ObjectId, source: Error) -> Error {
+pub(crate) fn log_error(entity: EntityId, tree: ObjectId, source: Error) -> Error {
     match source {
         Error::Newer(_) => source,
         source => Error::InvalidLog {
@@ -249,7 +249,7 @@ fn log_error(entity: EntityId, tree: ObjectId, source: Error) -> Error {
     }
 }
 
-fn read_node(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Child>, Error> {
+pub(crate) fn read_node(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Child>, Error> {
     objects
         .tree(tree)?
         .into_iter()
