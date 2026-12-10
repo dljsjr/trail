@@ -166,7 +166,7 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
         .unwrap();
     let participant = RuleTask {
         id: looped,
-        key: shown.summary.key.clone(),
+        key: Some(shown.summary.key.clone()),
     };
     assert_eq!(
         shown.rule_conflicts,

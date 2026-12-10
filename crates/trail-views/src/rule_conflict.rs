@@ -1,10 +1,12 @@
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     fmt::{self, Display, Formatter},
     sync::Arc,
 };
 
 use trail_id::EntityId;
+use trail_op::EntityType;
 use trail_payload::RelationType;
 use trail_rules::Violation;
 use trail_schema::UNASSIGNED;
@@ -15,7 +17,24 @@ use crate::{Error, TaskSummary};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleTask {
     pub id: EntityId,
-    pub key: String,
+    pub key: Option<String>,
+}
+
+impl RuleTask {
+    pub fn key_or_id(&self) -> Cow<'_, str> {
+        self.key
+            .as_deref()
+            .map_or_else(|| Cow::Owned(self.id.to_string()), Cow::Borrowed)
+    }
+}
+
+impl Display for RuleTask {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match &self.key {
+            Some(key) => write!(f, "`{key}`"),
+            None => write!(f, "{}", self.id),
+        }
+    }
 }
 
 /// The part of a task that references a missing item.
@@ -94,23 +113,22 @@ impl RuleConflict {
 impl Display for RuleConflict {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OpenSubtask { parent, subtask } => write!(
-                f,
-                "Task `{}` is complete while subtask `{}` is open.",
-                parent.key, subtask.key,
-            ),
-            Self::OpenBlocker { task, blocker } => write!(
-                f,
-                "Task `{}` has an open blocker, `{}`.",
-                task.key, blocker.key,
-            ),
+            Self::OpenSubtask { parent, subtask } => {
+                write!(
+                    f,
+                    "Task {parent} is complete while subtask {subtask} is open."
+                )
+            }
+            Self::OpenBlocker { task, blocker } => {
+                write!(f, "Task {task} has an open blocker, {blocker}.")
+            }
             Self::Cycle { relation, tasks } => {
                 write!(f, "A `{relation}` cycle includes ")?;
                 for (index, task) in tasks.iter().enumerate() {
                     if index != 0 {
                         f.write_str(", ")?;
                     }
-                    write!(f, "`{}`", task.key)?;
+                    write!(f, "{task}")?;
                 }
                 f.write_str(".")
             }
@@ -118,59 +136,66 @@ impl Display for RuleConflict {
                 task,
                 reference,
                 target,
-            } => {
-                if task.key.contains('-') {
-                    write!(f, "Task `{}`", task.key)?;
-                } else {
-                    write!(f, "Task {}", task.key)?;
+            } => match reference {
+                Reference::Relation(relation) => {
+                    write!(
+                        f,
+                        "Task {task} links to a missing task in `{relation}`, {target}."
+                    )
                 }
-                match reference {
-                    Reference::Relation(relation) => {
-                        write!(f, " links to a missing task in `{relation}`, {target}.")
-                    }
-                    _ => write!(f, " has a missing {}, {target}.", reference.as_str()),
-                }
-            }
+                _ => write!(
+                    f,
+                    "Task {task} has a missing {}, {target}.",
+                    reference.as_str()
+                ),
+            },
         }
     }
 }
 
 pub(crate) fn missing_references(
     summary: &TaskSummary,
-    has_identity: impl Fn(EntityId) -> bool,
+    contains: impl Fn(EntityType, EntityId) -> bool,
 ) -> impl Iterator<Item = RuleConflict> + '_ {
-    let missing =
-        |reference, id| (id != UNASSIGNED && !has_identity(id)).then_some((reference, id));
+    let missing = |ty, reference, id| (!contains(ty, id)).then_some((reference, id));
+    let has_project = contains(EntityType::Project, summary.project.id);
     let mut references: Vec<_> = [
-        summary
-            .project
-            .name
-            .is_none()
-            .then_some((Reference::Project, summary.project.id)),
+        (!has_project).then_some((Reference::Project, summary.project.id)),
         summary
             .parent
             .as_ref()
-            .filter(|parent| parent.name.is_none())
-            .map(|parent| (Reference::Parent, parent.id)),
-        missing(Reference::Assignee, summary.assignee.id),
-        missing(Reference::Reporter, summary.reporter.id),
+            .and_then(|parent| missing(EntityType::Task, Reference::Parent, parent.id)),
+        (summary.assignee.id != UNASSIGNED)
+            .then(|| {
+                missing(
+                    EntityType::Identity,
+                    Reference::Assignee,
+                    summary.assignee.id,
+                )
+            })
+            .flatten(),
+        missing(
+            EntityType::Identity,
+            Reference::Reporter,
+            summary.reporter.id,
+        ),
     ]
     .into_iter()
     .flatten()
     .chain(summary.relations.iter().flat_map(|(relation, peers)| {
         peers
             .iter()
-            .filter(|peer| peer.name.is_none())
+            .filter(|peer| !contains(EntityType::Task, peer.id))
             .map(|peer| (Reference::Relation(relation.clone()), peer.id))
     }))
     .collect();
     references.sort_unstable_by(|(a, a_id), (b, b_id)| (a.as_str(), a_id).cmp(&(b.as_str(), b_id)));
     references
         .into_iter()
-        .map(|(reference, target)| RuleConflict::MissingReference {
+        .map(move |(reference, target)| RuleConflict::MissingReference {
             task: RuleTask {
                 id: summary.id,
-                key: summary.key.clone(),
+                key: has_project.then(|| summary.key.clone()),
             },
             reference,
             target,
@@ -188,10 +213,14 @@ pub(crate) fn involves(violation: &Violation, mut includes: impl FnMut(EntityId)
 pub(crate) fn labeled(
     violations: impl IntoIterator<Item = Violation>,
     keys: &BTreeMap<EntityId, impl AsRef<str>>,
+    has_project_key: impl Fn(EntityId) -> bool,
 ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
     let label = |id| -> Result<RuleTask, Error> {
-        let key = keys.get(&id).ok_or(Error::Unnamed(id))?.as_ref().to_owned();
-        Ok(RuleTask { id, key })
+        let key = keys.get(&id).ok_or(Error::Unnamed(id))?;
+        Ok(RuleTask {
+            id,
+            key: has_project_key(id).then(|| key.as_ref().to_owned()),
+        })
     };
     let mut labeled = violations
         .into_iter()
@@ -210,7 +239,7 @@ pub(crate) fn labeled(
                         .into_iter()
                         .map(label)
                         .collect::<Result<Vec<_>, _>>()?;
-                    tasks.sort_by(|a, b| a.key.cmp(&b.key));
+                    tasks.sort_by(|a, b| a.key_or_id().cmp(&b.key_or_id()));
                     RuleConflict::Cycle {
                         relation,
                         tasks: tasks.into(),
@@ -222,8 +251,8 @@ pub(crate) fn labeled(
     labeled.sort_by(|a, b| {
         a.sort_prefix().cmp(&b.sort_prefix()).then_with(|| {
             a.tasks()
-                .map(|task| &task.key)
-                .cmp(b.tasks().map(|task| &task.key))
+                .map(RuleTask::key_or_id)
+                .cmp(b.tasks().map(RuleTask::key_or_id))
         })
     });
     let mut by_task = BTreeMap::<_, Vec<_>>::new();

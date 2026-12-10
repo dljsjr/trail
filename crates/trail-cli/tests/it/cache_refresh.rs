@@ -645,6 +645,33 @@ fn missing_project_uses_full_ids_and_warns_in_a_cold_and_warm_show() {
     assert!(md.contains(&format!("project: {project}\n")), "{md}");
 }
 
+#[test]
+fn a_rule_conflict_prints_full_ids_without_key_quotes_when_the_project_is_missing() {
+    let (trail, project) = with_app();
+    let parent = app_task(&trail, "Parent");
+    let parent_id = parent["id"].as_str().unwrap();
+    let child = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", parent_id,
+    ]);
+    let child_id = child["id"].as_str().unwrap();
+    append_records(
+        || trail.backend(),
+        &[set_field(
+            EntityType::Task,
+            parent_id.parse().unwrap(),
+            parent["reporter"]["id"].as_str().unwrap().parse().unwrap(),
+            "status",
+            "COMPLETE",
+            2,
+        )],
+    );
+    remove_from_tree(&trail, EntityType::Project, project["id"].as_str().unwrap());
+
+    let shown = trail.ok(&["task", "show", parent_id]);
+    let warning = format!("Task {parent_id} is complete while subtask {child_id} is open.");
+    assert!(shown.contains(&warning), "{shown}");
+}
+
 fn remove_from_tree(trail: &Trail, ty: EntityType, id: &str) {
     let tip = trail.git(&["rev-parse", DATA]);
     let path = entity_path(ty, id.parse().unwrap()).components().join("/");

@@ -1,7 +1,7 @@
 //! The shape of each result in JSON. A single value that doesn't exist has no
 //! key. A collection is always there, as an array or an object that may be empty.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{borrow::Cow, collections::BTreeMap, path::Path};
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
@@ -120,19 +120,19 @@ pub fn task_show<'a>(view: &'a TaskView, schema: &Schema) -> ShownTask<'a> {
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum ShownRuleConflict<'a> {
     OpenSubtask {
-        parent: &'a str,
-        subtask: &'a str,
+        parent: Cow<'a, str>,
+        subtask: Cow<'a, str>,
     },
     OpenBlocker {
-        task: &'a str,
-        blocker: &'a str,
+        task: Cow<'a, str>,
+        blocker: Cow<'a, str>,
     },
     Cycle {
         relation: &'a str,
-        tasks: Vec<&'a str>,
+        tasks: Vec<Cow<'a, str>>,
     },
     MissingReference {
-        task: &'a str,
+        task: Cow<'a, str>,
         reference: &'a str,
         target: String,
     },
@@ -142,23 +142,23 @@ impl<'a> From<&'a RuleConflict> for ShownRuleConflict<'a> {
     fn from(conflict: &'a RuleConflict) -> Self {
         match conflict {
             RuleConflict::OpenSubtask { parent, subtask } => Self::OpenSubtask {
-                parent: &parent.key,
-                subtask: &subtask.key,
+                parent: parent.key_or_id(),
+                subtask: subtask.key_or_id(),
             },
             RuleConflict::OpenBlocker { task, blocker } => Self::OpenBlocker {
-                task: &task.key,
-                blocker: &blocker.key,
+                task: task.key_or_id(),
+                blocker: blocker.key_or_id(),
             },
             RuleConflict::Cycle { relation, tasks } => Self::Cycle {
                 relation: relation.as_str(),
-                tasks: tasks.iter().map(|task| task.key.as_str()).collect(),
+                tasks: tasks.iter().map(|task| task.key_or_id()).collect(),
             },
             RuleConflict::MissingReference {
                 task,
                 reference,
                 target,
             } => Self::MissingReference {
-                task: &task.key,
+                task: task.key_or_id(),
                 reference: reference.as_str(),
                 target: target.to_string(),
             },

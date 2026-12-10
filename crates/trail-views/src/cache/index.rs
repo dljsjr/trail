@@ -5,6 +5,7 @@ use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_list_index::{IdentityRow, Index, TaskRow};
+use trail_op::EntityType;
 use trail_rules::TaskFacts;
 use trail_schema::Schema;
 
@@ -123,9 +124,14 @@ impl<'a> Lookup<'a> {
         let violations = trail_rules::active(schema, self.facts.values().copied(), |id| {
             self.facts.get(&id).map(|facts| facts.status)
         });
-        let conflicts = rule_conflict::labeled(violations, &keys)?
-            .remove(&task.id)
-            .unwrap_or_default();
+        let conflicts = rule_conflict::labeled(violations, &keys, |id| {
+            self.index
+                .tasks
+                .get(&id)
+                .is_some_and(|task| self.projects.contains_key(&task.project))
+        })?
+        .remove(&task.id)
+        .unwrap_or_default();
         let project = task.placement.project;
         let label = self.projects.get(&project);
         Ok(task_view_with_key(
@@ -138,7 +144,11 @@ impl<'a> Lookup<'a> {
             &keys,
             &identities,
             conflicts,
-            |id| self.index.identities.contains_key(&id),
+            |kind, id| match kind {
+                EntityType::Task => self.index.tasks.contains_key(&id),
+                EntityType::Project => self.projects.contains_key(&id),
+                EntityType::Identity => self.index.identities.contains_key(&id),
+            },
         ))
     }
 }

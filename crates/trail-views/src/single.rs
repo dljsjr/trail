@@ -31,7 +31,7 @@ impl TaskRow<'_> {
             &keys,
             &identities,
             rules.remove(&task.id).unwrap_or_default(),
-            |id| state.project_state().identity(id).is_some(),
+            |kind, id| state.contains(kind, id),
         ))
     }
 

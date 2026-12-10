@@ -266,7 +266,7 @@ impl State {
                     &keys,
                     &identities,
                     rule_conflicts.remove(&task.id).unwrap_or_default(),
-                    |id| self.catalog.identities.contains_key(&id),
+                    |kind, id| self.contains(kind, id),
                 )
             })
             .collect())
@@ -285,7 +285,19 @@ impl State {
         let relevant = violations
             .into_iter()
             .filter(|violation| rule_conflict::involves(violation, &includes));
-        rule_conflict::labeled(relevant, keys)
+        rule_conflict::labeled(relevant, keys, |id| {
+            self.task(id)
+                .and_then(|read| self.project_key(read.entity.placement.project))
+                .is_some()
+        })
+    }
+
+    pub(crate) fn contains(&self, kind: EntityType, id: EntityId) -> bool {
+        match kind {
+            EntityType::Task => self.tasks.contains_key(&id),
+            EntityType::Project => self.catalog.projects.contains_key(&id),
+            EntityType::Identity => self.catalog.identities.contains_key(&id),
+        }
     }
 
     /// What each identity can be called, for reading and writing references.
@@ -368,10 +380,10 @@ pub(crate) fn task_view_with_key(
     keys: &BTreeMap<EntityId, impl AsRef<str>>,
     identities: &BTreeMap<EntityId, String>,
     mut rule_conflicts: Vec<RuleConflict>,
-    has_identity: impl Fn(EntityId) -> bool,
+    contains: impl Fn(EntityType, EntityId) -> bool,
 ) -> TaskView {
     let summary = task_summary_with_key(task, key, project, keys, identities);
-    rule_conflicts.extend(rule_conflict::missing_references(&summary, has_identity));
+    rule_conflicts.extend(rule_conflict::missing_references(&summary, contains));
     TaskView {
         summary,
         legacy_keys: task.legacy_keys.clone(),
