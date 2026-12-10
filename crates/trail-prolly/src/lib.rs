@@ -107,10 +107,15 @@ impl Log {
             }
         }
         let records = order_for_read(records)?;
-        if index::arrange(chunks(records.iter()))? != entries {
+        if Self::canonical_entries(&records)? != entries {
             return Err(Error::NonCanonical);
         }
         Ok(records)
+    }
+
+    /// Reconstructs storage entries from records already in log order.
+    pub fn canonical_entries(records: &OrderedRecords) -> Result<Vec<Entry>, Error> {
+        index::arrange(chunks(records.iter()))
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -128,7 +133,7 @@ impl Log {
 
 pub(crate) fn read_checked_chunk(name: &ChunkName, bytes: &[u8]) -> Result<OrderedRecords, Error> {
     let records = order_for_read(read_chunk(name, bytes)?)?;
-    let canonical = index::arrange(chunks(records.iter()))?;
+    let canonical = Log::canonical_entries(&records)?;
     if !matches!(canonical.as_slice(), [Entry::Chunk { name: arranged, bytes: contents }]
         if arranged == name && contents.as_slice() == bytes)
     {

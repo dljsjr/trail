@@ -120,8 +120,7 @@ fn check_local_history(
         };
         match &mut reads {
             Some(reads) => {
-                for read in reads.logs(snapshot, ty)? {
-                    let log = read.stored();
+                for log in reads.logs(snapshot, ty)? {
                     check(log.entity, log.records.clone())?;
                 }
             }

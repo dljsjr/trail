@@ -24,8 +24,10 @@ pub(crate) struct Child {
 /// without writing them again.
 pub(crate) struct ReusableParts {
     entries: Vec<Entry>,
-    by_name: BTreeMap<ChunkName, Vec<Part>>,
+    by_name: PartIndex,
 }
+
+type PartIndex = BTreeMap<ChunkName, Vec<Part>>;
 
 struct Part {
     id: ObjectId,
@@ -48,44 +50,65 @@ impl ReusableParts {
     }
 }
 
-pub(crate) fn read_for_merge(
-    backend: &Git,
-    entity: EntityId,
+/// Reconstructs the parts from a checked log's records and reads only their IDs.
+pub(crate) fn reusable_parts(backend: &Git, log: &StoredLog) -> Result<ReusableParts, Error> {
+    let build = || -> Result<_, Error> {
+        let entries = Log::canonical_entries(&log.records)?;
+        let mut by_name = PartIndex::new();
+        collect_parts(
+            &backend.objects(),
+            log.tree,
+            &entries,
+            &mut Vec::new(),
+            &mut by_name,
+        )?;
+        Ok(ReusableParts { entries, by_name })
+    };
+    build().map_err(|source| log_error(log.entity, log.tree, source))
+}
+
+fn collect_parts(
+    objects: &Objects<'_>,
     tree: ObjectId,
-) -> Result<(StoredLog, ReusableParts), Error> {
-    let mut by_name = BTreeMap::<_, Vec<_>>::new();
-    let (log, entries) = read_seeing(backend, entity, tree, &mut |id, entry, parents, offset| {
-        by_name.entry(entry.name().clone()).or_default().push(Part {
-            id,
-            parents: parents.to_vec(),
+    entries: &[Entry],
+    parents: &mut Vec<usize>,
+    by_name: &mut PartIndex,
+) -> Result<(), Error> {
+    let children = read_node(objects, tree)?;
+    if children.len() != entries.len() {
+        return Err(trail_prolly::Error::NonCanonical.into());
+    }
+    for (offset, (child, entry)) in children.into_iter().zip(entries).enumerate() {
+        if &child.name != entry.name() {
+            return Err(trail_prolly::Error::NonCanonical.into());
+        }
+        match (child.kind, entry) {
+            (Kind::Chunk, Entry::Chunk { .. }) => {}
+            (Kind::Index, Entry::Index { entries, .. }) => {
+                parents.push(offset);
+                collect_parts(objects, child.id, entries, parents, by_name)?;
+                parents.pop();
+            }
+            _ => return Err(trail_prolly::Error::NonCanonical.into()),
+        }
+        by_name.entry(child.name).or_default().push(Part {
+            id: child.id,
+            parents: parents.clone(),
             offset,
         });
-    })?;
-    Ok((log, ReusableParts { entries, by_name }))
+    }
+    Ok(())
 }
 
 pub(crate) fn read(backend: &Git, entity: EntityId, tree: ObjectId) -> Result<StoredLog, Error> {
-    read_seeing(backend, entity, tree, &mut |_, _, _, _| {}).map(|(log, _)| log)
-}
-
-/// Reads a log and shows `seen` each part with its position in the input tree.
-fn read_seeing(
-    backend: &Git,
-    entity: EntityId,
-    tree: ObjectId,
-    seen: &mut impl FnMut(ObjectId, &Entry, &[usize], usize),
-) -> Result<(StoredLog, Vec<Entry>), Error> {
-    let mut read = || -> Result<_, Error> {
-        let entries = read_entries(&backend.objects(), tree, &mut Vec::new(), seen)?;
+    let read = || -> Result<_, Error> {
+        let entries = read_entries(&backend.objects(), tree)?;
         let records = Log::read(&entries)?;
-        Ok((
-            StoredLog {
-                entity,
-                records,
-                tree,
-            },
-            entries,
-        ))
+        Ok(StoredLog {
+            entity,
+            records,
+            tree,
+        })
     };
     read().map_err(|source| log_error(entity, tree, source))
 }
@@ -175,33 +198,20 @@ fn records(objects: &Objects<'_>, chunks: &[Child]) -> Result<Vec<Record>, Error
     Ok(records)
 }
 
-fn read_entries(
-    objects: &Objects<'_>,
-    tree: ObjectId,
-    parents: &mut Vec<usize>,
-    seen: &mut impl FnMut(ObjectId, &Entry, &[usize], usize),
-) -> Result<Vec<Entry>, Error> {
+fn read_entries(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Entry>, Error> {
     read_node(objects, tree)?
         .into_iter()
-        .enumerate()
-        .map(|(offset, child)| {
-            let entry = match child.kind {
+        .map(|child| {
+            Ok(match child.kind {
                 Kind::Chunk => Entry::Chunk {
                     name: child.name,
                     bytes: objects.blob(child.id)?,
                 },
-                Kind::Index => {
-                    parents.push(offset);
-                    let entries = read_entries(objects, child.id, parents, seen)?;
-                    parents.pop();
-                    Entry::Index {
-                        name: child.name,
-                        entries,
-                    }
-                }
-            };
-            seen(child.id, &entry, parents, offset);
-            Ok(entry)
+                Kind::Index => Entry::Index {
+                    name: child.name,
+                    entries: read_entries(objects, child.id)?,
+                },
+            })
         })
         .collect()
 }
@@ -277,7 +287,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_part_that_was_read_is_found_again_without_reading_it() {
+    fn a_checked_log_supplies_reusable_parts_without_reopening_its_chunks() {
         let repo = GixFixture::new();
         let backend = repo.open();
         let guard = backend.lock(|_| {}).unwrap();
@@ -302,9 +312,11 @@ mod tests {
                 }],
             )
             .unwrap();
-        let (_, reusable) = read_for_merge(&backend, entity, tree).unwrap();
+        let checked = read(&backend, entity, tree).unwrap();
         let hex = blob.to_string();
         std::fs::remove_file(repo.path().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();
+
+        let reusable = reusable_parts(&backend, &checked).unwrap();
 
         assert_eq!(reusable.find(part), Some(blob));
     }

@@ -169,7 +169,7 @@ pub(crate) fn check_brought(
     for (ty, entity, tree) in candidate.locations() {
         if base.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
             let log = reads.read(candidate.backend, entity, tree)?;
-            judge(observer, candidate, ty, log.stored())?;
+            judge(observer, candidate, ty, &log)?;
         }
     }
     Ok(())
@@ -206,14 +206,14 @@ fn union(
         let parents = [kind, first, second];
         let Some(old) = change.old else {
             let theirs = reads.read(backend, change.entity, change.new)?;
-            judge(merge, remote, ty, theirs.stored())?;
+            judge(merge, remote, ty, &theirs)?;
             edits.descend(parents)?.keep_tree(leaf, change.new);
             continue;
         };
         let local = reads.read(backend, change.entity, old)?;
         let brought = reads.read(backend, change.entity, change.new)?;
-        let our_records = &local.stored().records;
-        let their_records = &brought.stored().records;
+        let our_records = &local.records;
+        let their_records = &brought.records;
         let our_ids: BTreeSet<_> = our_records.iter().map(Record::id).collect();
         let their_ids: BTreeSet<_> = their_records.iter().map(Record::id).collect();
         let their_additions: BTreeSet<_> = their_ids.difference(&our_ids).copied().collect();
@@ -222,7 +222,7 @@ fn union(
         }
         // Judged as the remote holds it, so that damage in it isn't reported
         // as a failure to combine.
-        judge(merge, remote, ty, brought.stored())?;
+        judge(merge, remote, ty, &brought)?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
             edits.descend(parents)?.keep_tree(leaf, change.new);
@@ -256,8 +256,10 @@ fn union(
         let united = Log::build(ours)?;
         let target = edits.descend(parents.into_iter().chain([leaf]))?;
         target.replace();
+        let local_parts = stored_log::reusable_parts(backend, &local)?;
+        let brought_parts = stored_log::reusable_parts(backend, &brought)?;
         stage(
-            [&local.parts, &brought.parts],
+            [&local_parts, &brought_parts],
             target,
             united.into_entries(),
         )?;
