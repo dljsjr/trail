@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap};
 
 use serde::{
     Serialize, Serializer,
@@ -133,6 +133,10 @@ impl IntoIterator for Object {
 
 fn in_canonical_order(members: impl IntoIterator<Item = (String, Value)>) -> Vec<(String, Value)> {
     let mut members: Vec<_> = members.into_iter().collect();
-    members.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+    members.sort_by(|(a, _), (b, _)| member_order(a, b));
     members
+}
+
+pub(crate) fn member_order(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
 }

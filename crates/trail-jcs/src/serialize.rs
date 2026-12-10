@@ -1,16 +1,5 @@
 use crate::depth::enter;
-use crate::{Error, Number, Object, Value, parse};
-
-/// Parses `input` like [`parse`] and requires it to be the canonical
-/// serialization of the value it holds.
-pub fn parse_canonical(input: &[u8]) -> Result<Value, Error> {
-    let value = parse(input)?;
-    // The parser has already checked the depth of every container.
-    if serialized(&value).as_bytes() != input {
-        return Err(Error::NotCanonical);
-    }
-    Ok(value)
-}
+use crate::{Error, Number, Object, Value};
 
 /// The canonical bytes of `value`: its RFC 8785 serialization in UTF-8. Fails
 /// when `value` nests deeper than [`MAX_DEPTH`].
@@ -105,23 +94,35 @@ fn write_object(out: &mut String, object: &Object) {
 }
 
 fn write_number(out: &mut String, number: Number) {
-    out.push_str(ryu_js::Buffer::new().format_finite(number.as_f64()));
+    out.push_str(number_text(&mut ryu_js::Buffer::new(), number));
+}
+
+pub(crate) fn number_text(buffer: &mut ryu_js::Buffer, number: Number) -> &str {
+    buffer.format_finite(number.as_f64())
 }
 
 fn write_string(out: &mut String, text: &str) {
     out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{0}'..='\u{1f}' => out.push_str(&format!("\\u{:04x}", u32::from(c))),
-            c => out.push(c),
+    for ch in text.chars() {
+        if let Some(escape) = string_escape(ch) {
+            out.push_str(escape);
+        } else {
+            out.push(ch);
         }
     }
     out.push('"');
+}
+
+pub(crate) fn string_escape(ch: char) -> Option<&'static str> {
+    const CONTROL: [&str; 32] = [
+        r"\u0000", r"\u0001", r"\u0002", r"\u0003", r"\u0004", r"\u0005", r"\u0006", r"\u0007",
+        r"\b", r"\t", r"\n", r"\u000b", r"\f", r"\r", r"\u000e", r"\u000f", r"\u0010", r"\u0011",
+        r"\u0012", r"\u0013", r"\u0014", r"\u0015", r"\u0016", r"\u0017", r"\u0018", r"\u0019",
+        r"\u001a", r"\u001b", r"\u001c", r"\u001d", r"\u001e", r"\u001f",
+    ];
+    match ch {
+        '"' => Some("\\\""),
+        '\\' => Some("\\\\"),
+        _ => CONTROL.get(ch as usize).copied(),
+    }
 }
