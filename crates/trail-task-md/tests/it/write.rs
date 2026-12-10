@@ -31,7 +31,6 @@ fn task() -> TaskFile {
         relations: Default::default(),
         body: String::new(),
         body_block: None,
-        rule_notes: vec![],
     }
 }
 
@@ -46,7 +45,7 @@ fn a_field_conflict_is_written_in_field_order_even_if_the_projected_value_is_abs
         .into(),
         ..task()
     };
-    assert!(file.write().unwrap().contains(
+    assert!(file.render(&[]).unwrap().text.contains(
         "\
 assignee: Someone
 <<<<<<< conflict field priority: side 1 of 2
@@ -77,9 +76,11 @@ fn generated_rule_notes_cannot_change_the_values_or_conflict_blocks() {
     let mut file = task();
     file.fields
         .insert(field("priority"), priority_block(Some("LOW")));
-    let plain = file.write().unwrap();
-    file.rule_notes = vec!["Open subtask.\rtitle: New title\r\n---\n<<<<<<< marker".into()];
-    let annotated = file.write().unwrap();
+    let plain = file.render(&[]).unwrap().text;
+    let annotated = file
+        .render(&["Open subtask.\rtitle: New title\r\n---\n<<<<<<< marker".into()])
+        .unwrap()
+        .text;
 
     let last_marker = annotated.find(">>>>>>> conflict field priority").unwrap();
     let first_note = annotated.find("# Rule conflicts (generated):").unwrap();
@@ -108,7 +109,7 @@ fn a_diff3_body_block_replaces_the_body_and_writes_empty_and_trailing_lines() {
         }),
         ..task()
     };
-    assert!(file.write().unwrap().ends_with(
+    assert!(file.render(&[]).unwrap().text.ends_with(
         "\
 ---\n\n<<<<<<< conflict body: side 1 of 2
 First
@@ -134,7 +135,7 @@ fn a_three_sided_block_has_the_base_after_the_first_side() {
         }),
         ..task()
     };
-    assert!(file.write().unwrap().ends_with(
+    assert!(file.render(&[]).unwrap().text.ends_with(
         "\
 ---\n\n<<<<<<<<<< conflict body
 ++++++++++ side 1 of 3
@@ -167,7 +168,7 @@ fn a_task_file_holds_its_frontmatter_relations_and_body() {
     };
 
     assert_eq!(
-        file.write().unwrap(),
+        file.render(&[]).unwrap().text,
         "---
 title: Import progress indicator
 project: APP
@@ -196,8 +197,9 @@ fn a_subtask_shows_its_parent_after_its_kind() {
     };
 
     assert!(
-        file.write()
+        file.render(&[])
             .unwrap()
+            .text
             .contains("kind: SUBTASK\nparent: APP-k3x9\ncreated_at")
     );
 }
@@ -218,15 +220,16 @@ fn relations_are_sorted_by_type_with_peers_as_given_and_empty_ones_are_left_out(
     };
 
     assert!(
-        file.write()
+        file.render(&[])
             .unwrap()
+            .text
             .ends_with("depends_on:\n  - APP-z\nrelated:\n  - APP-b\n  - APP-a\n---\n")
     );
 }
 
 #[test]
 fn a_task_without_a_body_has_no_body_part() {
-    assert!(task().write().unwrap().ends_with("Z\n---\n"));
+    assert!(task().render(&[]).unwrap().text.ends_with("Z\n---\n"));
 }
 
 #[test]
@@ -236,7 +239,12 @@ fn the_writer_adds_one_line_feed_after_the_body() {
         ..task()
     };
 
-    assert!(file.write().unwrap().ends_with("Z\n---\n\na\n\nb\n\n"));
+    assert!(
+        file.render(&[])
+            .unwrap()
+            .text
+            .ends_with("Z\n---\n\na\n\nb\n\n")
+    );
 }
 
 #[test]
@@ -251,7 +259,7 @@ fn written_plain_bodies_and_block_sides_read_the_same_line_endings() {
     };
     let schema = trail_schema::Schema::format_1();
     let read = |file: &TaskFile| {
-        let rendered = file.render().unwrap();
+        let rendered = file.render(&[]).unwrap();
         trail_task_md::parse_task(&rendered.text, &schema, rendered.body_width)
             .unwrap()
             .body
@@ -286,8 +294,9 @@ fn times_are_written_in_utc_to_the_millisecond() {
             created_at: millis.try_into().unwrap(),
             ..task()
         };
-        file.write()
+        file.render(&[])
             .unwrap()
+            .text
             .lines()
             .find_map(|line| line.strip_prefix("created_at: ").map(str::to_owned))
             .unwrap()
@@ -309,7 +318,7 @@ fn a_value_nested_too_deep_is_refused() {
     };
 
     assert!(matches!(
-        file.write(),
+        file.render(&[]).map(|markdown| markdown.text),
         Err(Error::UnwritableValue { key, .. }) if key == "deep"
     ));
 }
@@ -319,8 +328,9 @@ fn field_line(value: Value) -> String {
         fields: [(field("note"), shown(value))].into(),
         ..task()
     };
-    file.write()
+    file.render(&[])
         .unwrap()
+        .text
         .lines()
         .find_map(|line| line.strip_prefix("note: ").map(str::to_owned))
         .unwrap()
@@ -394,7 +404,7 @@ fn other_values_are_written_as_one_line_of_canonical_json() {
 
 #[test]
 fn a_part_without_a_value_has_no_line() {
-    let text = task().write().unwrap();
+    let text = task().render(&[]).unwrap().text;
 
     assert!(text.starts_with("---\ntitle: "), "{text}");
     assert!(!text.contains("note"), "{text}");

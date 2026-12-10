@@ -80,6 +80,10 @@ fn batch_and_one_row_keys_agree_when_a_neighbor_prefix_is_reserved() {
             (reserved.id, "OTHER-b000".to_owned()),
         ]
     );
+    assert_eq!(
+        display.keys_matching(|id| id == first.id),
+        [(first.id, "APP-abcdx10".to_owned())].into()
+    );
 }
 
 fn task<'a>(prefix: &str, project: &'a ProjectKey) -> TaskKeyEntry<'a> {

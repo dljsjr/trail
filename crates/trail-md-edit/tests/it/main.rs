@@ -95,7 +95,6 @@ pub fn written(
         relations,
         body,
         body_block,
-        rule_notes: Vec::new(),
     }
 }
 

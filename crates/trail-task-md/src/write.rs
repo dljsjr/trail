@@ -41,7 +41,6 @@ pub struct TaskFile {
     pub relations: BTreeMap<RelationType, Vec<SpelledId>>,
     pub body: String,
     pub body_block: Option<BlockValues<String>>,
-    pub rule_notes: Vec<String>,
 }
 
 pub struct Markdown {
@@ -50,11 +49,7 @@ pub struct Markdown {
 }
 
 impl TaskFile {
-    pub fn write(&self) -> Result<String, Error> {
-        Ok(self.render()?.text)
-    }
-
-    pub fn render(&self) -> Result<Markdown, Error> {
+    pub fn render(&self, rule_notes: &[String]) -> Result<Markdown, Error> {
         let mut text = String::from("---\n");
         if let Some(title) = self.fields.get(&fields::TITLE) {
             text.push_str(&write_field(&fields::TITLE, title)?);
@@ -81,7 +76,7 @@ impl TaskFile {
                 text.push_str(&format!("  - {item}\n"));
             }
         }
-        write_rule_notes(&mut text, &self.rule_notes);
+        write_rule_notes(&mut text, rule_notes);
         text.push_str("---\n");
         let (body, body_width) = if let Some(block) = &self.body_block {
             let sides = block.sides.map_ref(|side| body::write(side));

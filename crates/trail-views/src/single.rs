@@ -2,13 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_entity::Task;
 use trail_id::EntityId;
-use trail_identity_labels::IdentityNames;
+use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_schema::Schema;
+use trail_task_md::TaskFile;
 
 use crate::{
     Error, Label, State, TaskRow, TaskSummary, TaskView,
-    state::{task_summary_with_key, task_view_with_key},
+    conflicts::labeled,
+    file::task_file,
+    state::{task_peers, task_summary_with_key, task_view_with_key},
 };
 
 impl TaskRow<'_> {
@@ -30,6 +33,14 @@ impl TaskRow<'_> {
             rules.remove(&task.id).unwrap_or_default(),
         ))
     }
+
+    pub fn edit_file(self, entries: &[TaskKeyEntry<'_>], identities: &Identities<'_>) -> TaskFile {
+        let task = &self.read().entity;
+        let labels = identities.labels().collect();
+        let summary = focused_summary(task, self.entry, entries, &labels);
+        let conflicts = labeled(&task.conflicts, &labels);
+        task_file(&summary, task.legacy_keys.as_deref(), &conflicts)
+    }
 }
 
 impl State {
@@ -40,32 +51,12 @@ impl State {
     ) -> Result<TaskSummary, Error> {
         let entry = self.key_entry(task)?;
         let entries = self.entries_including(entry)?;
-        let display = DisplayKeys::new(&entries);
-        let key = display.key_for(&entry);
-        let peers: BTreeSet<_> = task
-            .relations
-            .values()
-            .flatten()
-            .copied()
-            .chain(task.placement.parent)
-            .collect();
-        let keys = entries
-            .iter()
-            .filter(|entry| peers.contains(&entry.id))
-            .map(|entry| (entry.id, display.key_for(entry)))
-            .collect::<BTreeMap<_, _>>();
         let identities = self.identity_names_including(new_author);
         let labels = [task.assignee, task.reporter]
             .into_iter()
             .filter_map(|id| identities.label(id).map(|label| (id, label)))
             .collect();
-        Ok(task_summary_with_key(
-            task,
-            &key,
-            project(task, entry),
-            &keys,
-            &labels,
-        ))
+        Ok(focused_summary(task, entry, &entries, &labels))
     }
 
     fn entries_including<'a>(
@@ -78,6 +69,23 @@ impl State {
             .chain([Ok(proposed)])
             .collect()
     }
+}
+
+fn focused_summary(
+    task: &Task,
+    entry: TaskKeyEntry<'_>,
+    entries: &[TaskKeyEntry<'_>],
+    identities: &BTreeMap<EntityId, String>,
+) -> TaskSummary {
+    let display = DisplayKeys::new(entries);
+    let key = display.key_for(&entry);
+    let peers: BTreeSet<_> = task_peers(task).collect();
+    let keys = entries
+        .iter()
+        .filter(|entry| peers.contains(&entry.id))
+        .map(|entry| (entry.id, display.key_for(entry)))
+        .collect();
+    task_summary_with_key(task, &key, project(task, entry), &keys, identities)
 }
 
 fn project(task: &Task, entry: TaskKeyEntry<'_>) -> Label {

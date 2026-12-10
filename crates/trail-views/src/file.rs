@@ -2,16 +2,30 @@ use std::collections::BTreeMap;
 
 use trail_jcs::Value;
 use trail_schema::fields;
-use trail_task_md::{BlockValues, FieldLine, SpelledId, TaskFile, WrittenValue};
+use trail_task_md::{BlockValues, FieldLine, Markdown, SpelledId, TaskFile, WrittenValue};
 
-use crate::{ConflictView, FieldValue, Label, TaskView};
+use crate::{ConflictView, FieldValue, Label, TaskSummary, TaskView};
 
 pub fn task_markdown(task: &TaskView) -> Result<String, trail_task_md::Error> {
-    task_file(task).write()
+    Ok(task_document(task)?.1.text)
 }
 
-pub fn task_file(view: &TaskView) -> TaskFile {
-    let task = &view.summary;
+pub fn task_document(view: &TaskView) -> Result<(TaskFile, Markdown), trail_task_md::Error> {
+    let file = task_file(&view.summary, view.legacy_keys.as_deref(), &view.conflicts);
+    let notes: Vec<_> = view
+        .rule_conflicts
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let markdown = file.render(&notes)?;
+    Ok((file, markdown))
+}
+
+pub(crate) fn task_file(
+    task: &TaskSummary,
+    legacy_keys: Option<&[String]>,
+    conflicts: &[ConflictView],
+) -> TaskFile {
     let mut fields: BTreeMap<_, _> = [
         (fields::TITLE, Some(text(task.title.as_str()))),
         (
@@ -27,7 +41,7 @@ pub fn task_file(view: &TaskView) -> TaskFile {
         (fields::REPORTER, Some(identity(&task.reporter))),
         (
             fields::LEGACY_KEYS,
-            view.legacy_keys.as_ref().map(|keys| {
+            legacy_keys.map(|keys| {
                 WrittenValue::Json(Value::Array(
                     keys.iter().cloned().map(Value::String).collect(),
                 ))
@@ -38,7 +52,7 @@ pub fn task_file(view: &TaskView) -> TaskFile {
     .filter_map(|(name, value)| Some((name, FieldLine::Plain(value?))))
     .collect();
     let mut body_block = None;
-    for conflict in &view.conflicts {
+    for conflict in conflicts {
         match conflict {
             ConflictView::Field { name, values } => {
                 let show = |value: &Option<FieldValue>| {
@@ -77,11 +91,6 @@ pub fn task_file(view: &TaskView) -> TaskFile {
             .collect(),
         body: task.body.clone(),
         body_block,
-        rule_notes: view
-            .rule_conflicts
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
     }
 }
 

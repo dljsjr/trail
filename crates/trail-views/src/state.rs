@@ -200,22 +200,36 @@ impl State {
         include: impl Fn(&Task, &ProjectKey) -> bool,
     ) -> Result<Vec<TaskSummary>, Error> {
         let rows = self.task_rows()?;
-        let named = named_rows(&rows);
-        let keys = names_by_id(&named);
-        let identities = self.identity_labels();
-        Ok(named
+        let selected: Vec<_> = rows
             .iter()
-            .filter(|(row, _)| include(&row.read().entity, row.entry.project_key))
-            .map(|(row, key)| {
-                task_summary_with_key(
-                    &row.read().entity,
+            .filter(|row| include(&row.read().entity, row.entry.project_key))
+            .collect();
+        if selected.is_empty() {
+            return Ok(Vec::new());
+        }
+        let wanted: BTreeSet<_> = selected
+            .iter()
+            .flat_map(|row| {
+                let task = &row.read().entity;
+                std::iter::once(task.id).chain(task_peers(task))
+            })
+            .collect();
+        let keys = DisplayKeys::new(&rows).keys_matching(|id| wanted.contains(&id));
+        let identities = self.identity_labels();
+        selected
+            .into_iter()
+            .map(|row| {
+                let task = &row.read().entity;
+                let key = keys.get(&task.id).ok_or(Error::Unnamed(task.id))?;
+                Ok(task_summary_with_key(
+                    task,
                     key,
                     row.project_label(),
                     &keys,
                     &identities,
-                )
+                ))
             })
-            .collect())
+            .collect()
     }
 
     pub fn task_views(
@@ -320,6 +334,14 @@ pub(crate) fn identity_names<'a>(
             },
         )])
         .collect()
+}
+
+pub(crate) fn task_peers(task: &Task) -> impl Iterator<Item = EntityId> + '_ {
+    task.relations
+        .values()
+        .flatten()
+        .copied()
+        .chain(task.placement.parent)
 }
 
 fn named_rows<'a>(rows: &'a [TaskRow<'a>]) -> Vec<(&'a TaskRow<'a>, String)> {

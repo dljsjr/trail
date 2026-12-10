@@ -129,12 +129,11 @@ fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> Task
         .into(),
         body: String::new(),
         body_block: None,
-        rule_notes: vec![],
     }
 }
 
 fn read_back(file: &TaskFile) -> ParsedFile {
-    let text = file.write().unwrap();
+    let text = file.render(&[]).unwrap().text;
     parse(&text).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
@@ -204,7 +203,10 @@ fn json_values_read_back_unchanged() {
 fn writing_a_task_file_twice_produces_the_same_bytes() {
     let file = task_file_with("a", Some(string("b")), vec!["x".to_owned(), "y".to_owned()]);
 
-    assert_eq!(file.write().unwrap(), file.write().unwrap());
+    assert_eq!(
+        file.render(&[]).unwrap().text,
+        file.render(&[]).unwrap().text
+    );
 }
 
 fn text() -> impl PrintableGenerator<String> {
@@ -269,7 +271,7 @@ fn generated_body_blocks_read_back_the_same_sides_with_longer_markers(tc: TestCa
     };
     file.body_block = Some(block.clone());
 
-    let rendered = file.render().unwrap();
+    let rendered = file.render(&[]).unwrap();
     let read = trail_task_md::parse_task(&rendered.text, &Schema::format_1(), rendered.body_width)
         .unwrap();
     assert_eq!(read.body, Body::Block(block));
@@ -293,7 +295,7 @@ fn invalid_peer_spellings_are_preserved_in_yaml_and_refused_as_references(tc: Te
         peers.iter().cloned().map(spelled).collect(),
     )]
     .into();
-    let bytes = file.write().unwrap();
+    let bytes = file.render(&[]).unwrap().text;
     let yaml = bytes
         .strip_prefix("---\n")
         .unwrap()
@@ -361,7 +363,6 @@ fn any_task_file_reads_back_unchanged(tc: TestCase) {
         .into(),
         body: body.clone(),
         body_block: None,
-        rule_notes: vec![],
     };
 
     let read = read_back(&file);

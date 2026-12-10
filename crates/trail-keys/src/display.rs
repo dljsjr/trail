@@ -145,14 +145,27 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
     }
 
     pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
+        self.keys_matching(|_| true)
+    }
+
+    pub fn for_each_key(&self, visit: impl FnMut(&'a R, String)) {
+        self.for_each_key_matching(|_| true, visit);
+    }
+
+    /// Names only the requested rows, but accounts for every row and alias.
+    pub fn keys_matching(&self, include: impl Fn(EntityId) -> bool) -> BTreeMap<EntityId, String> {
         let mut keys = BTreeMap::new();
-        self.for_each_key(|row, key| {
+        self.for_each_key_matching(include, |row, key| {
             keys.insert(row.key_entry().id, key);
         });
         keys
     }
 
-    pub fn for_each_key(&self, mut visit: impl FnMut(&'a R, String)) {
+    fn for_each_key_matching(
+        &self,
+        include: impl Fn(EntityId) -> bool,
+        mut visit: impl FnMut(&'a R, String),
+    ) {
         let mut projects: BTreeMap<&str, BTreeMap<EntityId, &R>> = BTreeMap::new();
         let mut legacy_owners: HashMap<&str, Vec<EntityId>> = HashMap::new();
         for row in self.tasks {
@@ -167,6 +180,9 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
         }
         for (project, group) in projects {
             for_each_unique_prefix(group, |id, encoded, shortest, row| {
+                if !include(id) {
+                    return;
+                }
                 let key = canonical_key(project, encoded, shortest, |key| {
                     legacy_owners
                         .get(key)

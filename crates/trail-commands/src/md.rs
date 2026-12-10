@@ -3,7 +3,7 @@ use trail_keys::{DisplayKeys, TaskRef};
 use trail_md_edit::EditRefusal;
 use trail_store::NewOrigin;
 use trail_task_md::{Markdown, TaskFile};
-use trail_views::{State, TaskView, task_file};
+use trail_views::{State, TaskView, task_document};
 
 use crate::{
     Error, IdentityConfig, Session, now,
@@ -72,8 +72,7 @@ impl<C> Session<C> {
     pub fn md_draft(&self, task: &TaskRef) -> Result<MdDraft, Error> {
         let state = State::read(&self.store, &self.schema)?;
         let view = state.select_task(task)?.view(&self.schema)?;
-        let base = task_file(&view);
-        let markdown = base.render().map_err(|source| Error::WriteMarkdown {
+        let (base, markdown) = task_document(&view).map_err(|source| Error::WriteMarkdown {
             key: view.summary.key,
             source,
         })?;
@@ -99,15 +98,16 @@ impl<C: IdentityConfig> Session<C> {
                 .task_row(draft.id)?
                 .ok_or(FileRefusal::MissingTarget)?;
             let read = row.read();
-            let view = row.view(schema)?;
             let entries = state.key_entries()?;
             let keys = DisplayKeys::new(&entries);
+            let identities = state.identity_names();
+            let tip = row.edit_file(&entries, &identities);
             let changes = trail_md_edit::compare(
                 &edited,
                 &draft.base,
-                &task_file(&view),
+                &tip,
                 |reference| keys.resolve_task(reference),
-                &state.identity_names(),
+                &identities,
                 schema,
             )
             .map_err(FileRefusal::from)?;

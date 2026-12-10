@@ -1,7 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use trail_entity::Task;
 use trail_id::EntityId;
+use trail_keys::DisplayKeys;
 use trail_payload::RelationType;
 use trail_schema::{Schema, TaskStatus};
 use trail_views::State;
@@ -90,9 +91,8 @@ impl Violation {
     fn refusal(
         self,
         schema: &Schema,
-        keys: &BTreeMap<EntityId, String>,
+        key: impl Fn(EntityId) -> Result<String, Error>,
     ) -> Result<RuleRefusal, Error> {
-        let key = |id| keys.get(&id).cloned().ok_or(Error::Unlisted(id));
         Ok(match self {
             Self::OpenSubtask { parent, subtask } => RuleRefusal::OpenSubtask {
                 parent: key(parent)?,
@@ -138,10 +138,20 @@ pub(crate) fn introduced(
         before,
         changed,
     };
-    proposal
-        .first_violation()?
-        .map(|violation| violation.refusal(schema, &before.task_keys()?))
-        .transpose()
+    let Some(violation) = proposal.first_violation()? else {
+        return Ok(None);
+    };
+    let entries = before.key_entries()?;
+    let display = DisplayKeys::new(&entries);
+    violation
+        .refusal(schema, |id| {
+            let entry = entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .ok_or(Error::Unlisted(id))?;
+            Ok(display.key_for(entry))
+        })
+        .map(Some)
 }
 
 struct Proposal<'a> {
@@ -239,12 +249,14 @@ impl Proposal<'_> {
 
     fn check_cycles(&self) -> Result<Option<Violation>, Error> {
         let changed = self.changed.id;
+        let Some(previous) = self.previous(changed) else {
+            // A new task can only link to existing tasks. Its ID has no incoming edges.
+            return Ok(None);
+        };
         for relation in trail_rules::acyclic_relations(self.schema) {
-            let previous = self
-                .previous(changed)
-                .and_then(|old| old.relations.get(relation));
+            let old_peers = previous.relations.get(relation);
             for &peer in self.changed.relations.get(relation).into_iter().flatten() {
-                if previous.is_some_and(|peers| peers.contains(&peer)) {
+                if old_peers.is_some_and(|peers| peers.contains(&peer)) {
                     continue;
                 }
                 if self.reaches(peer, changed, relation)? {
