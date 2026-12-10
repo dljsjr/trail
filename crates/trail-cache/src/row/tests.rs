@@ -2,9 +2,7 @@
 
 use trail_backend_gix::CommitMeta;
 use trail_nonce::Nonce;
-use trail_op::{
-    Author, EntityType, OpKind, Operation, OperationData, OrderedRecords, Origin, Subject,
-};
+use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
 use trail_payload::{encode_create, encode_set_body};
 use trail_schema::Schema;
 use trail_store::Store;
@@ -55,14 +53,16 @@ fn a_checked_task_has_a_compact_row_and_a_separate_body() {
     let create = create(&schema);
     let id = create.entity();
     let project = EntityId::from_bytes([1; 32]);
-    let checked = trail_entity::task(&schema, id, OrderedRecords::new([create]).unwrap()).unwrap();
+    let stored = stored(&[create]);
+    let projected = Projected::read(&schema, EntityType::Task, stored).unwrap();
 
-    let (row, body) = TaskRow::split(checked.entity);
-
-    assert_eq!(row.id, id);
-    assert_eq!(row.title.as_str(), "Café");
-    assert_eq!(row.placement.project, project);
-    assert_eq!(body, "Body\n");
+    assert_eq!(projected.row().id, id);
+    let RowData::Task(task) = &projected.row().data else {
+        panic!("expected task data");
+    };
+    assert_eq!(task.title.as_str(), "Café");
+    assert_eq!(task.placement.project, project);
+    assert_eq!(projected.body(), Some("Body\n"));
 }
 
 #[test]
@@ -88,16 +88,54 @@ fn a_row_records_its_log_tree_and_the_last_lamport_time() {
     .unwrap()
     .encode()
     .unwrap();
-    let fixture = GixFixture::new();
-    let store = Store::init(fixture.open(), &META, |_| {}, &mut ()).unwrap();
-    append_records(|| fixture.open(), &[create, later]);
-    let snapshot = store.snapshot().unwrap();
-    let stored = snapshot.log(EntityType::Task, id).unwrap().unwrap();
+    let stored = stored(&[create, later]);
     let tree = stored.object_id();
 
-    let projected = Projected::read_task(&schema, stored).unwrap();
+    let projected = Projected::read(&schema, EntityType::Task, stored).unwrap();
 
     assert_eq!(projected.row().log_tree, tree);
     assert_eq!(projected.row().highest_lamport, 7);
-    assert_eq!(projected.body(), "Changed\n");
+    assert_eq!(projected.body(), Some("Changed\n"));
+}
+
+#[test]
+fn a_project_row_keeps_its_key_and_leaves_its_body_apart() {
+    let schema = Schema::format_1();
+    let create = Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"body":"Project body","fields":{"key":"APP","name":"Application"}},"source":"command","ts":1,"type":"project","v":1}"#).unwrap();
+
+    let projected = Projected::read(&schema, EntityType::Project, stored(&[create])).unwrap();
+
+    let RowData::Project(project) = &projected.row().data else {
+        panic!("expected project data");
+    };
+    assert_eq!(project.key.as_str(), "APP");
+    assert_eq!(projected.body(), Some("Project body"));
+}
+
+#[test]
+fn an_identity_row_keeps_its_names_and_needs_no_body_record() {
+    let schema = Schema::format_1();
+    let create = Record::parse(br#"{"lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{"aliases":["C. Example"],"name":"Cache Example"}},"source":"command","ts":1,"type":"identity","v":1}"#).unwrap();
+
+    let projected = Projected::read(&schema, EntityType::Identity, stored(&[create])).unwrap();
+
+    let RowData::Identity(identity) = &projected.row().data else {
+        panic!("expected identity data");
+    };
+    assert_eq!(identity.name.as_str(), "Cache Example");
+    assert_eq!(identity.aliases, ["C. Example"]);
+    assert_eq!(projected.body(), None);
+}
+
+fn stored(records: &[Record]) -> StoredLog {
+    let fixture = GixFixture::new();
+    let store = Store::init(fixture.open(), &META, |_| {}, &mut ()).unwrap();
+    append_records(|| fixture.open(), records);
+    let record = records.first().unwrap();
+    store
+        .snapshot()
+        .unwrap()
+        .log(record.entity_type(), record.entity())
+        .unwrap()
+        .unwrap()
 }

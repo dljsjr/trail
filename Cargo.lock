@@ -1866,6 +1866,8 @@ dependencies = [
  "trail-backend-gix",
  "trail-entity",
  "trail-id",
+ "trail-keys",
+ "trail-log",
  "trail-nonce",
  "trail-object-id",
  "trail-one-line",

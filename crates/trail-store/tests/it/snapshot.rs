@@ -253,10 +253,19 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
         if case == "mode" {
             assert!(matches!(store.head(), Err(Error::TreeMode { .. })));
         } else {
+            let head = store.head().unwrap();
             assert!(
-                store.head().unwrap().changed_since(before).is_none(),
+                head.changed_since(before).is_none(),
                 "accepted delta for changed {case}: {tree}"
             );
+            if case == "entity" {
+                let Diff::Changes(changes) = head.diff_since(Some(before)).unwrap() else {
+                    panic!("the base tree is present");
+                };
+                assert!(
+                    matches!(changes.as_slice(), [LogDelta::Remove(EntityType::Project, id)] if id.to_string() == path[3])
+                );
+            }
         }
     }
 }
@@ -296,6 +305,86 @@ fn a_diff_reports_removals_even_when_the_whole_type_left_the_tree() {
     assert!(
         matches!(changes.as_slice(), [LogDelta::Remove(EntityType::Project, id)] if *id == entity)
     );
+}
+
+#[test]
+fn a_diff_without_a_base_lists_every_log() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let records = [project(), project_at(1)];
+    for record in &records {
+        append_records(|| repo.open(), std::slice::from_ref(record));
+    }
+
+    let Diff::Changes(changes) = store.head().unwrap().diff_since(None).unwrap() else {
+        panic!("an empty base needs no tree read");
+    };
+
+    let mut ids: Vec<_> = changes
+        .into_iter()
+        .map(|change| match change {
+            LogDelta::Upsert(log) => log.entity(),
+            LogDelta::Remove(..) => panic!("an empty base has no removals"),
+        })
+        .collect();
+    ids.sort_unstable();
+    let mut expected = records.map(|record| record.entity());
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+}
+
+#[test]
+fn a_missing_base_root_is_unavailable() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+
+    assert!(matches!(
+        store.head().unwrap().diff_since(Some([9; 20].into())),
+        Ok(Diff::UnavailableBase)
+    ));
+}
+
+#[test]
+fn an_unreadable_subtree_errors_at_the_target_but_only_invalidates_a_base() {
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let good = store.head().unwrap();
+    let guard = backend.lock(|_| {}).unwrap();
+    let missing: ObjectId = [9; 20].into();
+    let mut entries = backend.tree(good.tree()).unwrap();
+    entries.push(Entry {
+        name: b"task".to_vec(),
+        id: missing,
+        mode: TREE_MODE,
+    });
+    let bad_root = backend.write_tree(&guard, entries).unwrap();
+    let bad_commit = backend
+        .write_commit(
+            &guard,
+            Commit {
+                tree: bad_root,
+                parents: vec![],
+            },
+            &META,
+        )
+        .unwrap();
+    assert_eq!(
+        backend
+            .compare_and_swap(&guard, Some(good.tip()), bad_commit)
+            .unwrap(),
+        Swap::Moved
+    );
+
+    let bad = store.head().unwrap();
+    assert!(matches!(
+        bad.diff_since(Some(good.tree())),
+        Err(Error::Backend(_))
+    ));
+    assert!(matches!(
+        good.diff_since(Some(bad.tree())),
+        Ok(Diff::UnavailableBase)
+    ));
 }
 
 fn without_entry(backend: &Git, guard: &Guard, tree: ObjectId, path: &[&str]) -> ObjectId {

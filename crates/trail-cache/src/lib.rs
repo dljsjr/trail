@@ -2,4 +2,4 @@
 
 mod row;
 
-pub use row::{Projected, Row, TaskRow};
+pub use row::{ProjectRow, Projected, Row, RowData, TaskRow};
