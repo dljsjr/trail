@@ -1860,6 +1860,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-cache"
+version = "0.0.0"
+dependencies = [
+ "trail-entity",
+ "trail-id",
+ "trail-nonce",
+ "trail-object-id",
+ "trail-one-line",
+ "trail-op",
+ "trail-payload",
+ "trail-schema",
+ "trail-task",
+]
+
+[[package]]
 name = "trail-cache-file"
 version = "0.0.0"
 dependencies = [
