@@ -150,6 +150,35 @@ fn equal_tip_sync_checks_each_local_history_without_building_a_lookup_index() {
 }
 
 #[test]
+fn merge_reuses_the_local_history_reads_and_checks_the_combined_history_once() {
+    let (local, _) = with_app();
+    let selected = app_task(&local, "Selected");
+    let untouched = app_task(&local, "Untouched");
+    let peer = unjoined_peer(&local);
+    peer.ok(&["sync"]);
+    let id = selected["id"].as_str().unwrap();
+    local.ok(&["task", "update", id, "--priority", "HIGH"]);
+    peer.ok(&["task", "update", id, "--title", "From sync"]);
+    peer.ok(&["sync", "--push"]);
+    let ours = chunk_id(&local, DATA, id);
+    let theirs = chunk_id(&peer, DATA, id);
+    let untouched = chunk_id(&local, DATA, untouched["id"].as_str().unwrap());
+
+    let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
+
+    let combined = chunk_id(&local, DATA, id);
+    // Causality walks the incoming tip before the index walks the merge.
+    // The newly written object is also opened for durability and read-back.
+    assert_eq!(
+        [untouched, ours, theirs, combined].map(|chunk| read_count(&trace, &chunk)),
+        [1, 2, 3, 4]
+    );
+    let shown = local.json(&["task", "show", id]);
+    assert_eq!(shown["priority"], "HIGH");
+    assert_eq!(shown["title"], "From sync");
+}
+
+#[test]
 fn joining_a_store_warms_only_the_lookup_index_before_the_first_show() {
     let (seed, project) = with_app();
     let task = app_task(&seed, "Selected");

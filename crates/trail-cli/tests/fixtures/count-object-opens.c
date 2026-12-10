@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void record_object(const char *path, int flags) {
+static void record_object(const char *path, int flags, int fd) {
 #ifdef __APPLE__
     const char *program = getprogname();
 #else
@@ -17,7 +17,7 @@ static void record_object(const char *path, int flags) {
 #endif
     const char *file = getenv("TRAIL_TEST_OBJECT_READS");
     const char *object = strstr(path, "/objects/");
-    if (!file || !object || (flags & O_ACCMODE) != O_RDONLY || strcmp(program, "trail") != 0) {
+    if (fd < 0 || !file || !object || (flags & O_ACCMODE) != O_RDONLY || strcmp(program, "trail") != 0) {
         return;
     }
     FILE *out = fopen(file, "a");
@@ -34,8 +34,9 @@ static int intercept_open(const char *path, int flags, ...) {
     va_start(args, flags);
     int mode = (flags & O_CREAT) ? va_arg(args, int) : 0;
     va_end(args);
-    record_object(path, flags);
-    return open(path, flags, mode);
+    int fd = open(path, flags, mode);
+    record_object(path, flags, fd);
+    return fd;
 }
 __attribute__((used, section("__DATA,__interpose")))
 static const struct { const void *replacement, *original; } entry = {intercept_open, open};
@@ -47,8 +48,9 @@ static const struct { const void *replacement, *original; } entry = {intercept_o
         int mode = (flags & O_CREAT) ? va_arg(args, int) : 0; \
         va_end(args); \
         int (*next)(const char *, int, ...) = dlsym(RTLD_NEXT, #name); \
-        record_object(path, flags); \
-        return next(path, flags, mode); \
+        int fd = next(path, flags, mode); \
+        record_object(path, flags, fd); \
+        return fd; \
     }
 INTERCEPT(open)
 INTERCEPT(open64)
