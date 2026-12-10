@@ -24,6 +24,8 @@ pub fn id(n: u8) -> String {
 pub struct Past(pub HashMap<OpId, HashSet<OpId>>);
 
 impl Causality for Past {
+    type Error = NotIntroduced;
+
     fn precedes(&self, a: &Record, b: &Record) -> Result<bool, NotIntroduced> {
         let past = |record: &Record| self.0.get(&record.id()).ok_or(NotIntroduced(record.id()));
         past(a)?;

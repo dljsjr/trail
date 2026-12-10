@@ -6,6 +6,8 @@ use trail_recovery::{Recover, Recovery};
 use trail_schema::{LogError, Schema};
 use trail_store::{MergeLog, MergeObserver, Snapshot, Store, StoredLog};
 
+use crate::causality::TreeOrder;
+
 /// Why a brought log can't be judged or combined.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum DetectorError {
@@ -73,11 +75,11 @@ impl<F: Fn(&SaveError) + Clone + 'static> MergeObserver for Detector<'_, F> {
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, DetectorError> {
         let ordered = OrderedRecords::new(log.records.iter().cloned()).map_err(LogError::from)?;
         let merged = self.schema.read_log(log.entity_type, log.entity, ordered)?;
-        let causality = self.index(store)?.causality(store, log.tips)?;
-        Ok(trail_conflict_detect::detect(
-            merged.log(),
-            log.added,
-            &causality,
-        )?)
+        Ok(
+            store.with_entity_history(log.entity_type, log.entity, |history| {
+                let causality = TreeOrder::new(history, &log);
+                trail_conflict_detect::detect(merged.log(), log.added, &causality)
+            })?,
+        )
     }
 }

@@ -167,11 +167,11 @@ fn merge_reuses_the_local_history_reads_and_checks_the_combined_history_once() {
     let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
 
     let combined = chunk_id(&local, DATA, id);
-    // Causality walks the incoming tip before the index walks the merge.
+    // The operation index walks the merge after normal validation.
     // The newly written object is also opened for durability and read-back.
     assert_eq!(
         [untouched, ours, theirs, combined].map(|chunk| read_count(&trace, &chunk)),
-        [1, 2, 3, 4]
+        [1, 2, 2, 4]
     );
     let shown = local.json(&["task", "show", id]);
     assert_eq!(shown["priority"], "HIGH");

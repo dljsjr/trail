@@ -79,6 +79,7 @@ pub struct MergeLog<'a> {
     pub entity_type: EntityType,
     pub entity: EntityId,
     pub tips: [ObjectId; 2],
+    pub inputs: [&'a StoredLog; 2],
     /// The records of both sides, in no particular order.
     pub records: &'a [Record],
     pub added: [&'a BTreeSet<OpId>; 2],
@@ -242,6 +243,7 @@ fn union(
                     entity_type: ty,
                     entity: change.entity,
                     tips: [left.tip(), remote.tip()],
+                    inputs: [&local, &brought],
                     records: &ours,
                     added: [&our_additions, &their_additions],
                 },

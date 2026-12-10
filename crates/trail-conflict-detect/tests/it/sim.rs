@@ -108,6 +108,8 @@ impl Order<'_> {
 }
 
 impl Causality for Order<'_> {
+    type Error = NotIntroduced;
+
     fn precedes(&self, a: &Record, b: &Record) -> Result<bool, NotIntroduced> {
         let of_a = self.introducers(a)?;
         let log_order = |r: &Record| (r.lamport(), r.id());

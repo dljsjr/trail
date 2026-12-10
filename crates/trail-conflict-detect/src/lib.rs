@@ -12,7 +12,7 @@ use trail_payload::{
     Assignment, AssignmentRef, Conflict, ConflictPart, Part, PartValueRef, Payload, Resolve,
     Target, encode_assignment, encode_concurrent_conflict, encode_resolve,
 };
-use trail_recovery::{Recover, Recovery};
+use trail_recovery::{Classified, Recover, Recovery};
 
 mod causality;
 
@@ -21,7 +21,7 @@ pub use causality::{Causality, NotIntroduced};
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Causality(#[from] NotIntroduced),
+    Causality(Classified),
     #[error("No change comes before every side of `{part}` in item {entity}")]
     NoBase { entity: EntityId, part: Part },
     #[error(
@@ -37,7 +37,8 @@ pub enum Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::Causality(_) | Self::NoBase { .. } => Some(Recovery::Bug),
+            Self::Causality(error) => error.recovery(),
+            Self::NoBase { .. } => Some(Recovery::Bug),
             Self::Encode(_) | Self::Lamport(_) | Self::UnwrittenMergeValue { .. } => None,
         }
     }
@@ -303,14 +304,14 @@ fn is_stale(
     let base = open.base().record();
     for head in heads.iter() {
         let head = head.entry.record();
-        if !causality.precedes(base, head)? {
+        if !precedes(causality, base, head)? {
             return Ok(true);
         }
         if open.parents().any(|entry| entry.record().id() == head.id()) {
             continue;
         }
         for parent in open.parents() {
-            if causality.precedes(parent.record(), head)? {
+            if precedes(causality, parent.record(), head)? {
                 return Ok(true);
             }
         }
@@ -372,14 +373,14 @@ fn heads<'a, 'log>(
     // operations are followed by a head that is already known.
     'next: for candidate in on.iter().rev().skip(1) {
         for head in heads.iter() {
-            if precedes(causality, candidate, head)? {
+            if precedes(causality, candidate.entry.record(), head.entry.record())? {
                 continue 'next;
             }
         }
         // A head can precede a candidate only in a history that was rewritten.
         let mut kept = NonEmpty::new(candidate);
         for head in heads {
-            if !precedes(causality, head, candidate)? {
+            if !precedes(causality, head.entry.record(), candidate.entry.record())? {
                 kept.push(head);
             }
         }
@@ -397,7 +398,7 @@ fn base<'a, 'log>(
 ) -> Result<Option<&'a Setting<'log>>, Error> {
     'next: for candidate in on.iter().rev() {
         for head in heads.iter() {
-            if !precedes(causality, candidate, head)? {
+            if !precedes(causality, candidate.entry.record(), head.entry.record())? {
                 continue 'next;
             }
         }
@@ -406,6 +407,8 @@ fn base<'a, 'log>(
     Ok(None)
 }
 
-fn precedes(causality: &impl Causality, a: &Setting, b: &Setting) -> Result<bool, Error> {
-    Ok(causality.precedes(a.entry.record(), b.entry.record())?)
+fn precedes(causality: &impl Causality, a: &Record, b: &Record) -> Result<bool, Error> {
+    causality
+        .precedes(a, b)
+        .map_err(|error| Error::Causality(error.into()))
 }

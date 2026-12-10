@@ -2,6 +2,7 @@
 //! in by the schema, finds the conflicts that a merge makes, and keeps the
 //! operation index up with the refs.
 
+mod causality;
 mod detector;
 
 use std::{fmt::Display, path::PathBuf};

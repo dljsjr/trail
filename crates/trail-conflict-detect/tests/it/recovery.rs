@@ -9,7 +9,7 @@ fn a_history_that_conflict_detection_cannot_explain_is_a_bug() {
     let entity: EntityId = "0".repeat(52).parse().unwrap();
     let operation = "0".repeat(52).parse().unwrap();
     let bugs = [
-        Error::Causality(NotIntroduced(operation)),
+        Error::Causality(NotIntroduced(operation).into()),
         Error::NoBase {
             entity,
             part: Part::Body,

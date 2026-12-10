@@ -294,6 +294,8 @@ impl History<'_> {
 }
 
 impl Causality for History<'_> {
+    type Error = NotIntroduced;
+
     fn precedes(&self, a: &Record, b: &Record) -> Result<bool, NotIntroduced> {
         let (of_a, mut of_b) = (self.introducers(a)?, self.introducers(b)?);
         let first_in_log_order = a.log_order() < b.log_order();
