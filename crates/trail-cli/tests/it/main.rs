@@ -34,6 +34,31 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 use trail_testkit::Fixture;
 
+fn compile_preload(fixture: &Fixture, scratch: &Path, source: &str) -> (&'static str, PathBuf) {
+    let library = scratch.join("interpose.so");
+    let path = scratch.join("interpose.c");
+    std::fs::write(&path, source).unwrap();
+    let (preload, flags): (_, &[_]) = if cfg!(target_os = "macos") {
+        ("DYLD_INSERT_LIBRARIES", &["-dynamiclib"])
+    } else {
+        ("LD_PRELOAD", &["-shared", "-fPIC", "-ldl"])
+    };
+    let compile = fixture
+        .command("cc", scratch)
+        .arg(&path)
+        .args(flags)
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    (preload, library)
+}
+
 pub struct Trail {
     pub fixture: Fixture,
     pub dir: PathBuf,

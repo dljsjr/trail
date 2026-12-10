@@ -11,7 +11,7 @@ use trail_nonce::Nonce;
 use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
 use trail_testkit::{append_records, append_unchecked_record};
 
-use crate::{Run, Trail, sync::bare_remote};
+use crate::{Run, Trail, compile_preload, sync::bare_remote};
 
 const DATA: &str = "refs/trail/data";
 
@@ -68,28 +68,11 @@ fn chunk_id(trail: &Trail, rev: &str, entity: &str) -> String {
 
 fn trace_sync(trail: &Trail, expected: &str) -> String {
     let scratch = tempfile::tempdir_in(trail.fixture.root()).unwrap();
-    let library = scratch.path().join("count.so");
-    let source = scratch.path().join("count.c");
     let log = scratch.path().join("reads");
-    fs::write(&source, include_str!("../fixtures/count-object-opens.c")).unwrap();
-    let (preload, flags): (_, &[_]) = if cfg!(target_os = "macos") {
-        ("DYLD_INSERT_LIBRARIES", &["-dynamiclib"])
-    } else {
-        ("LD_PRELOAD", &["-shared", "-fPIC", "-ldl"])
-    };
-    let compile = trail
-        .fixture
-        .command("cc", scratch.path())
-        .arg(&source)
-        .args(flags)
-        .arg("-o")
-        .arg(&library)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
+    let (preload, library) = compile_preload(
+        &trail.fixture,
+        scratch.path(),
+        include_str!("../fixtures/count-object-opens.c"),
     );
 
     // Keep even the fetched objects loose so their paths appear in the trace.
@@ -127,6 +110,43 @@ fn adoption_reuses_the_checked_history_for_local_checks_and_the_lookup_index() {
 
     // One read of the history and one separate operation-index walk.
     assert_eq!(read_count(&trace, &chunk), 2);
+}
+
+#[test]
+fn fast_forward_reuses_both_unchanged_and_incoming_histories() {
+    let (local, _) = with_app();
+    let selected = app_task(&local, "Selected");
+    let untouched = app_task(&local, "Untouched");
+    let peer = unjoined_peer(&local);
+    peer.ok(&["sync"]);
+    let selected_id = selected["id"].as_str().unwrap();
+    peer.ok(&["task", "update", selected_id, "--title", "From sync"]);
+    peer.ok(&["sync", "--push"]);
+    let incoming = chunk_id(&peer, DATA, selected_id);
+    let untouched = chunk_id(&local, DATA, untouched["id"].as_str().unwrap());
+
+    let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
+
+    assert_eq!(read_count(&trace, &untouched), 1);
+    // The operation index also reads each changed chunk.
+    assert_eq!(read_count(&trace, &incoming), 2);
+}
+
+#[test]
+fn equal_tip_sync_checks_each_local_history_without_building_a_lookup_index() {
+    let (local, _) = with_app();
+    let selected = app_task(&local, "Selected");
+    let selected = chunk_id(&local, DATA, selected["id"].as_str().unwrap());
+    bare_remote(&local, "origin");
+    local.ok(&["sync", "--push"]);
+
+    let trace = trace_sync(
+        &local,
+        "Trail data is up to date with Git remote `origin`.\n",
+    );
+
+    assert_eq!(read_count(&trace, &selected), 1);
+    assert!(!local.dir.join(".git/trail/cache/index").exists());
 }
 
 #[test]

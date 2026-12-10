@@ -139,7 +139,10 @@ impl Histories {
         integrate(
             &lock,
             &[source],
-            &Schema::format_1(),
+            trail_integration::CheckedReads {
+                schema: &Schema::format_1(),
+                histories: &mut Default::default(),
+            },
             self.fixture.root().to_owned(),
             |error| panic!("{error}"),
             &mut (),
@@ -178,7 +181,10 @@ fn the_join_holds_the_writer_lock_while_saving_the_history_index() {
     let (store, joined) = trail_integration::open_or_join::<std::convert::Infallible>(
         backend(&history.repository),
         &source,
-        &Schema::format_1(),
+        trail_integration::CheckedReads {
+            schema: &Schema::format_1(),
+            histories: &mut Default::default(),
+        },
         state,
         {
             let lock = std::rc::Rc::clone(&lock);
@@ -192,7 +198,6 @@ fn the_join_holds_the_writer_lock_while_saving_the_history_index() {
             }
         },
         |_| {},
-        &mut Default::default(),
     )
     .unwrap();
 

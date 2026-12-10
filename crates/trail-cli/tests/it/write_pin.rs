@@ -1,6 +1,6 @@
 use std::fs;
 
-use crate::{Run, Trail};
+use crate::{Run, Trail, compile_preload};
 
 const DATA: &str = "refs/trail/data";
 
@@ -36,27 +36,10 @@ fn a_write_cannot_publish_on_a_tip_that_its_rules_did_not_check() {
     let scratch = trail.fixture.root();
     let prepared = scratch.join("incoming-ref");
     fs::write(&prepared, format!("{incoming}\n")).unwrap();
-    let library = scratch.join("advance-ref.so");
-    let source = scratch.join("advance-ref.c");
-    fs::write(&source, include_str!("../fixtures/advance-ref-on-open.c")).unwrap();
-    let (preload, flags): (_, &[_]) = if cfg!(target_os = "macos") {
-        ("DYLD_INSERT_LIBRARIES", &["-dynamiclib"])
-    } else {
-        ("LD_PRELOAD", &["-shared", "-fPIC", "-ldl"])
-    };
-    let compile = trail
-        .fixture
-        .command("cc", scratch)
-        .arg(&source)
-        .args(flags)
-        .arg("-o")
-        .arg(&library)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
+    let (preload, library) = compile_preload(
+        &trail.fixture,
+        scratch,
+        include_str!("../fixtures/advance-ref-on-open.c"),
     );
 
     let mut write = trail

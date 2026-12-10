@@ -105,6 +105,7 @@ impl Locked<'_> {
         tracking: ObjectId,
         merge: &mut impl MergeObserver,
         moved: &mut dyn RefObserver,
+        reads: &mut LogReads,
     ) -> Result<Integration<'_>, Error> {
         let local = self.store.tip()?;
         let backend = &self.store.backend;
@@ -122,7 +123,7 @@ impl Locked<'_> {
         }
         if base == Some(local) {
             let remote = right.snapshot()?;
-            check_brought(&remote, Some(&left.snapshot()?), merge, None)?;
+            check_brought(&remote, Some(&left.snapshot()?), merge, reads)?;
             return self
                 .advance(local, tracking, moved)
                 .map(Integration::FastForwarded);
@@ -161,26 +162,14 @@ pub(crate) fn check_brought(
     candidate: &Snapshot<'_>,
     previous: Option<&Snapshot<'_>>,
     observer: &mut impl MergeObserver,
-    mut reads: Option<&mut LogReads>,
+    reads: &mut LogReads,
 ) -> Result<(), Error> {
     // A removed entity can invalidate a reference in a log that did not change.
     let base = previous.filter(|prior| candidate.contains_all_from(prior));
     for (ty, entity, tree) in candidate.locations() {
         if base.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
-            match &mut reads {
-                Some(reads) => judge(
-                    observer,
-                    candidate,
-                    ty,
-                    reads.read(candidate.backend, entity, tree)?.as_ref(),
-                )?,
-                None => judge(
-                    observer,
-                    candidate,
-                    ty,
-                    &stored_log::read(candidate.backend, entity, tree)?,
-                )?,
-            }
+            let log = reads.read(candidate.backend, entity, tree)?;
+            judge(observer, candidate, ty, &log)?;
         }
     }
     Ok(())

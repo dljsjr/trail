@@ -7,7 +7,7 @@ use std::{
 
 use trail_commands::{Diagnostics, Session, SyncReport};
 use trail_git_config::{GitConfig, SyncRemotes};
-use trail_integration::SyncSource;
+use trail_integration::{CheckedReads, SyncSource};
 use trail_layout::RemoteName;
 use trail_repository::Checked;
 use trail_schema::Schema;
@@ -69,11 +69,13 @@ pub fn sync(
     let (store, joined) = trail_integration::open_or_join(
         backend,
         joining,
-        &schema,
+        CheckedReads {
+            schema: &schema,
+            histories: &mut reads,
+        },
         directory.clone(),
         report,
         progress,
-        &mut reads,
     )
     .map_err(trail_commands::Error::from)?;
     let observer = recorder(&checked, &diagnostics);

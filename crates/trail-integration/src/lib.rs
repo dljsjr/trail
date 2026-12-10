@@ -32,23 +32,27 @@ pub enum Error<E> {
     Author(E),
 }
 
+pub struct CheckedReads<'a> {
+    pub schema: &'a Schema,
+    pub histories: &'a mut LogReads,
+}
+
 pub fn open_or_join<E>(
     backend: Git,
     source: &SyncSource,
-    schema: &Schema,
+    reads: CheckedReads<'_>,
     index_dir: PathBuf,
     report: impl Fn(&SaveError) + Clone + 'static,
     waiting: impl Fn(&dyn Display),
-    reads: &mut LogReads,
 ) -> Result<(Store, bool), Error<E>> {
-    let mut detector = Detector::new(schema, index_dir, report);
+    let mut detector = Detector::new(reads.schema, index_dir, report);
     match Store::open_or_join(
         backend,
         &source.remote,
         source.tracking,
         waiting,
         &mut detector,
-        reads,
+        reads.histories,
     )? {
         Opened::Existing(store) => Ok((store, false)),
         Opened::Joined(joined) => {
@@ -64,19 +68,19 @@ pub fn open_or_join<E>(
 pub fn integrate<'source, E>(
     lock: &Locked<'_>,
     sources: impl IntoIterator<Item = &'source SyncSource>,
-    schema: &Schema,
+    reads: CheckedReads<'_>,
     index_dir: PathBuf,
     report: impl Fn(&SaveError) + Clone + 'static,
     observer: &mut dyn RefObserver,
     mut author: impl FnMut() -> Result<MergeAuthor, E>,
 ) -> Result<usize, Error<E>> {
     let store = lock.store();
-    let mut detector = Detector::new(schema, index_dir, report);
+    let mut detector = Detector::new(reads.schema, index_dir, report);
     let mut signature = None;
     let mut changed_refs = 0;
     for source in sources {
         let Some(tip) = source.tracking else { continue };
-        let receipt = match lock.integrate(tip, &mut detector, observer)? {
+        let receipt = match lock.integrate(tip, &mut detector, observer, reads.histories)? {
             Integration::Unchanged => continue,
             Integration::FastForwarded(receipt) => receipt,
             Integration::Diverged(merge) => {

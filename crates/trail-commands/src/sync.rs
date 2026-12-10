@@ -1,7 +1,7 @@
 use std::{path::PathBuf, rc::Rc};
 
 use trail_config::PushPermit;
-use trail_integration::SyncSource;
+use trail_integration::{CheckedReads, SyncSource};
 use trail_layout::RemoteName;
 use trail_op::EntityType;
 use trail_schema::Schema;
@@ -67,11 +67,22 @@ impl<C: IdentityConfig> Session<C> {
                 store.compare_config(&push.remote, push.tracking)?,
             ));
         }
-        check_local_history(&store.snapshot()?, schema, joined.then_some(&mut reads))?;
+        let local = store.snapshot()?;
+        let may_integrate = sources
+            .clone()
+            .any(|source| source.tracking.is_some_and(|tip| tip != local.tip()));
+        check_local_history(
+            &local,
+            schema,
+            (joined || may_integrate).then_some(&mut reads),
+        )?;
         let changed_refs = trail_integration::integrate(
             &lock,
             sources,
-            schema,
+            CheckedReads {
+                schema,
+                histories: &mut reads,
+            },
             index_dir,
             {
                 let diagnostics = Rc::clone(diagnostics);
@@ -101,22 +112,26 @@ fn check_local_history(
     mut reads: Option<&mut LogReads>,
 ) -> Result<(), Error> {
     for ty in [EntityType::Identity, EntityType::Project, EntityType::Task] {
-        let logs = match &mut reads {
-            Some(reads) => reads
-                .logs(snapshot, ty)?
-                .into_iter()
-                .map(Rc::unwrap_or_clone)
-                .collect(),
-            None => snapshot.logs(ty)?,
-        };
-        for StoredLog {
-            entity, records, ..
-        } in logs
-        {
+        let check = |entity, records| {
             schema
                 .read_log(ty, entity, records)
                 .and_then(|log| log.check_references(|kind, id| snapshot.contains(kind, id)))
-                .map_err(|source| trail_entity::Error::Log { entity, source })?;
+                .map_err(|source| trail_entity::Error::Log { entity, source })
+        };
+        match &mut reads {
+            Some(reads) => {
+                for log in reads.logs(snapshot, ty)? {
+                    check(log.entity, log.records.clone())?;
+                }
+            }
+            None => {
+                for StoredLog {
+                    entity, records, ..
+                } in snapshot.logs(ty)?
+                {
+                    check(entity, records)?;
+                }
+            }
         }
     }
     Ok(())

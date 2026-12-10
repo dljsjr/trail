@@ -325,7 +325,7 @@ impl Store {
         let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
         let store = Self { backend };
         let candidate = Head::read(&store.backend, id)?.snapshot()?;
-        integration::check_brought(&candidate, None, merge, Some(reads))?;
+        integration::check_brought(&candidate, None, merge, reads)?;
         move_ref(
             &store.backend,
             &lock,
