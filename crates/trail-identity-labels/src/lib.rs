@@ -1,7 +1,7 @@
 //! How a reference to an identity is spelled: one rule reads a spelling, and a
 //! writer only writes what that rule gives back.
 
-use std::{borrow::Cow, collections::BTreeMap};
+use std::collections::BTreeMap;
 
 use trail_id::EntityId;
 use trail_keys::{MIN_KEY_LENGTH, label_or_id};
@@ -20,8 +20,7 @@ pub struct Identities<'a> {
 
 struct NamedIdentity<'a> {
     encoded: String,
-    name: Cow<'a, str>,
-    aliases: Vec<Cow<'a, str>>,
+    names: IdentityNames<'a>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -49,14 +48,7 @@ impl<'a> FromIterator<(EntityId, IdentityNames<'a>)> for Identities<'a> {
             .into_iter()
             .map(|(id, names)| {
                 let encoded = id.to_string();
-                (
-                    id,
-                    NamedIdentity {
-                        encoded,
-                        name: Cow::Borrowed(names.name),
-                        aliases: names.aliases.into_iter().map(Cow::Borrowed).collect(),
-                    },
-                )
+                (id, NamedIdentity { encoded, names })
             })
             .collect();
         Self { known }
@@ -64,28 +56,6 @@ impl<'a> FromIterator<(EntityId, IdentityNames<'a>)> for Identities<'a> {
 }
 
 impl Identities<'_> {
-    pub fn into_owned(self) -> Identities<'static> {
-        let known = self
-            .known
-            .into_iter()
-            .map(|(id, row)| {
-                (
-                    id,
-                    NamedIdentity {
-                        encoded: row.encoded,
-                        name: Cow::Owned(row.name.into_owned()),
-                        aliases: row
-                            .aliases
-                            .into_iter()
-                            .map(|alias| Cow::Owned(alias.into_owned()))
-                            .collect(),
-                    },
-                )
-            })
-            .collect();
-        Identities { known }
-    }
-
     /// A full ID names only itself, even if another identity uses it as a name.
     pub fn resolve(&self, spelling: &str) -> Result<EntityId, LookupRefusal> {
         let query = match Lookup::parse(spelling) {
@@ -130,7 +100,7 @@ impl Identities<'_> {
     }
 
     fn label_for(&self, id: EntityId, row: &NamedIdentity<'_>) -> Option<String> {
-        let name = row.name.as_ref();
+        let name = row.names.name;
         if self.calls_only(name, id) {
             return Some(name.to_owned());
         }
@@ -181,13 +151,10 @@ struct NameLookup<'a> {
 
 impl NameLookup<'_> {
     fn matches(&self, row: &NamedIdentity<'_>) -> bool {
-        row.name == self.literal
-            || row
-                .aliases
-                .iter()
-                .any(|alias| alias.as_ref() == self.literal)
-            || self
-                .qualified
-                .is_some_and(|(name, prefix)| row.name == name && row.encoded.starts_with(prefix))
+        row.names.name == self.literal
+            || row.names.aliases.contains(&self.literal)
+            || self.qualified.is_some_and(|(name, prefix)| {
+                row.names.name == name && row.encoded.starts_with(prefix)
+            })
     }
 }

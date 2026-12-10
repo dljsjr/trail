@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, LookupRefusal};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, ResolveError, TaskKeyEntry, TaskKeyRow, TaskRef};
+use trail_keys::{DisplayKeys, ResolveError, TaskKeyRow, TaskRef};
 use trail_op::{EntityType, Timestamp};
 use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, TaskResolution, TaskStatus, fields};
@@ -106,29 +106,20 @@ impl From<DraftChange> for Assignment {
     }
 }
 
-/// What one snapshot showed, and how it names task references.
-pub struct Written<'a, R = TaskKeyEntry<'a>> {
-    pub file: TaskFile,
-    pub tasks: DisplayKeys<'a, R>,
-}
-
 /// Edits differ from both the starting document and the current task.
 pub fn compare(
     edited: &ParsedFile,
-    base: &Written<'_, impl TaskKeyRow>,
-    tip: &Written<'_, impl TaskKeyRow>,
+    base: &TaskFile,
+    tip: &TaskFile,
+    tasks: &DisplayKeys<'_, impl TaskKeyRow>,
     identities: &Identities<'_>,
     schema: &Schema,
 ) -> Result<DraftEdits, EditRefusal> {
-    let written = [&base.file, &tip.file];
-    refuse_changed_blocks(edited, &base.file)?;
+    let written = [base, tip];
+    refuse_changed_blocks(edited, base)?;
     refuse_fixed_changes(edited, written)?;
     let mut edits = Vec::new();
-    let names: BTreeSet<_> = edited
-        .fields
-        .keys()
-        .chain(base.file.fields.keys())
-        .collect();
+    let names: BTreeSet<_> = edited.fields.keys().chain(base.fields.keys()).collect();
     for field in names {
         let value = match edited.fields.get(field) {
             Some(FieldLine::Plain(value)) => Some(value),
@@ -139,10 +130,7 @@ pub fn compare(
         edits.extend(field_edit(field, value, shown, identities, schema)?);
     }
     edits.extend(relation_edits(edited, written, |reference| {
-        match base.tasks.resolve_task(reference) {
-            Err(ResolveError::NotFound(_)) => tip.tasks.resolve_task(reference),
-            result => result,
-        }
+        tasks.resolve_task(reference)
     })?);
     if let Body::Plain(text) = &edited.body
         && !written
@@ -277,9 +265,17 @@ fn relation_edits(
         .iter()
         .flat_map(|(relation, peers)| peers.iter().map(move |peer| (relation, peer)))
         .map(|(relation, peer)| {
+            // A spelling left as written still denotes that peer, even if
+            // the same spelling now resolves differently.
+            let shown = written.iter().find_map(|file| {
+                file.relations
+                    .get(relation)?
+                    .iter()
+                    .find(|shown| shown.spelling == peer.as_str())
+            });
             Ok(Relation {
                 relation: relation.clone(),
-                peer: resolve(peer)?,
+                peer: shown.map_or_else(|| resolve(peer), |shown| Ok(shown.id))?,
             })
         })
         .collect::<Result<_, ResolveError>>()?;

@@ -1,7 +1,6 @@
 use trail_id::EntityId;
-use trail_identity_labels::Identities;
-use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, TaskKeyRow, TaskRef};
-use trail_md_edit::{EditRefusal, Written};
+use trail_keys::{DisplayKeys, TaskRef};
+use trail_md_edit::EditRefusal;
 use trail_op::EntityType;
 use trail_store::NewOrigin;
 use trail_task_md::{Markdown, TaskFile};
@@ -37,8 +36,6 @@ pub struct MdDraft {
     id: EntityId,
     markdown: Markdown,
     base: TaskFile,
-    keys: Vec<StartingKey>,
-    identities: Identities<'static>,
 }
 
 impl MdDraft {
@@ -84,19 +81,16 @@ impl<C> Session<C> {
 
     pub fn md_draft(&self, task: &TaskRef) -> Result<MdDraft, Error> {
         let state = State::read(&self.store, &self.schema)?;
-        let (view, names) = state.select_task(task)?.view_and_names(&self.schema)?;
+        let view = state.select_task(task)?.view(&self.schema)?;
         let base = task_file(&view);
         let markdown = base.render().map_err(|source| Error::WriteMarkdown {
             key: view.key,
             source,
         })?;
-        let keys = names.keys.into_iter().map(StartingKey::from).collect();
         Ok(MdDraft {
             id: view.id,
             markdown,
             base,
-            keys,
-            identities: names.identities.into_owned(),
         })
     }
 }
@@ -115,17 +109,17 @@ impl<C: IdentityConfig> Session<C> {
                 .task_row(draft.id)?
                 .ok_or(FileRefusal::MissingTarget)?;
             let read = row.read();
-            let (view, names) = row.view_and_names(schema)?;
-            let base = Written {
-                file: draft.base,
-                tasks: DisplayKeys::new(&draft.keys),
-            };
-            let tip = Written {
-                file: task_file(&view),
-                tasks: DisplayKeys::new(&names.keys),
-            };
-            let changes = trail_md_edit::compare(&edited, &base, &tip, &draft.identities, schema)
-                .map_err(FileRefusal::from)?;
+            let view = row.view(schema)?;
+            let entries = state.key_entries()?;
+            let changes = trail_md_edit::compare(
+                &edited,
+                &draft.base,
+                &task_file(&view),
+                &DisplayKeys::new(&entries),
+                &state.identity_names(),
+                schema,
+            )
+            .map_err(FileRefusal::from)?;
             if changes.is_empty() {
                 return Ok(());
             }
@@ -158,30 +152,4 @@ pub(crate) fn task_markdown(view: &TaskView) -> Result<String, Error> {
         key: view.key.clone(),
         source,
     })
-}
-
-struct StartingKey {
-    id: EntityId,
-    project: ProjectKey,
-    legacy_keys: Vec<String>,
-}
-
-impl From<TaskKeyEntry<'_>> for StartingKey {
-    fn from(entry: TaskKeyEntry<'_>) -> Self {
-        Self {
-            id: entry.id,
-            project: entry.project_key.clone(),
-            legacy_keys: entry.legacy_keys.to_vec(),
-        }
-    }
-}
-
-impl TaskKeyRow for StartingKey {
-    fn key_entry(&self) -> TaskKeyEntry<'_> {
-        TaskKeyEntry {
-            id: self.id,
-            project_key: &self.project,
-            legacy_keys: &self.legacy_keys,
-        }
-    }
 }

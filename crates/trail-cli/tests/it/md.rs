@@ -147,6 +147,58 @@ fn editing_the_body_keeps_a_priority_written_while_the_editor_is_open() {
 }
 
 #[test]
+fn a_typed_key_that_became_ambiguous_refuses_and_keeps_the_draft() {
+    let (trail, key) = task_board();
+    let peers = ["First peer", "Second peer"].map(|title| {
+        trail.json(&["task", "create", "-p", "APP", "-t", title])["key"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let give_alias = |peer: &str| {
+        let document = trail.ok(&["md", "show", peer]);
+        let edited = document.replacen("---\n", "---\nlegacy_keys: [OLD-1]\n", 1);
+        let run = crate::task_files::edit_to(&trail, peer, &edited);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    };
+    give_alias(&peers[0]);
+    let start = data_tip(&trail);
+    give_alias(&peers[1]);
+    let ambiguous = data_tip(&trail);
+    trail.git(&["update-ref", "refs/trail/data", &start]);
+    let original = trail.ok(&["md", "show", &key]);
+    let edited = original.replacen("---\n", "---\nrelated: [OLD-1]\n", 1);
+    let replacement = trail.fixture.root().join("edited.md");
+    fs::write(&replacement, &edited).unwrap();
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        git update-ref refs/trail/data "$AMBIGUOUS"
+        cat "$REPLACEMENT" >"$1"
+        "#,
+    );
+    command
+        .env("AMBIGUOUS", &ambiguous)
+        .env("REPLACEMENT", replacement);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    let saved = crate::task_files::saved_draft(&run);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Error: Couldn't finish editing task `{key}`\nCaused by: More than one task matches `OLD-1`\nHint: Find the draft at {}.\n",
+            saved.display()
+        )
+    );
+    assert_eq!(fs::read_to_string(saved).unwrap(), edited);
+    assert_eq!(data_tip(&trail), ambiguous);
+}
+
+#[test]
 fn a_reference_made_stale_while_editing_refuses_and_keeps_the_draft() {
     let (trail, key) = task_board();
     let rewind = data_tip(&trail);
@@ -175,7 +227,7 @@ fn a_reference_made_stale_while_editing_refuses_and_keeps_the_draft() {
     assert_eq!(
         run.stderr,
         format!(
-            "Error: Couldn't finish editing task `{key}`\nCaused by: The draft refers to a task that no longer exists\nHint: Find the draft at {draft_path}.\n"
+            "Error: Couldn't finish editing task `{key}`\nCaused by: No task matches `{peer}`\nHint: Find the draft at {draft_path}.\n"
         )
     );
     assert!(
@@ -184,6 +236,39 @@ fn a_reference_made_stale_while_editing_refuses_and_keeps_the_draft() {
             .contains(&format!("related:\n  - {peer}\n"))
     );
     assert_eq!(data_tip(&trail), rewind);
+}
+
+#[test]
+fn a_typed_identity_can_be_added_while_the_editor_is_open() {
+    let (trail, key) = task_board();
+    let start = data_tip(&trail);
+    let author = trail.git(&["config", "trail.identity"]);
+    trail.git(&["config", "user.name", "Late Author"]);
+    trail.git(&["config", "user.email", "late@example.com"]);
+    trail.git(&["config", "--unset", "trail.identity"]);
+    trail.ok(&["task", "create", "-p", "APP", "-t", "Another task"]);
+    let late_author = trail.git(&["config", "trail.identity"]);
+    let later_tip = data_tip(&trail);
+    trail.git(&["config", "trail.identity", &author]);
+    trail.git(&["update-ref", "refs/trail/data", &start]);
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        git update-ref refs/trail/data "$LATER_TIP"
+        sed 's/^assignee: UNASSIGNED$/assignee: Late Author/' "$1" >"$1.new"
+        mv "$1.new" "$1"
+        "#,
+    );
+    command.env("LATER_TIP", later_tip);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    assert_eq!(run.stderr, "");
+    let shown = trail.json(&["task", "show", &key]);
+    assert_eq!(shown["assignee"]["id"], late_author);
 }
 
 #[test]
@@ -218,7 +303,7 @@ fn an_identity_made_stale_while_editing_has_an_identity_refusal() {
     assert_eq!(
         run.stderr,
         format!(
-            "Error: Couldn't finish editing task `{key}`\nCaused by: The draft refers to an identity that no longer exists\nHint: Find the draft at {draft_path}.\n"
+            "Error: Couldn't finish editing task `{key}`\nCaused by: No identity matches `Late Author`\nHint: Find the draft at {draft_path}.\n"
         )
     );
     assert!(

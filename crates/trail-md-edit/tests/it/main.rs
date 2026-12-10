@@ -7,7 +7,7 @@ use trail_id::EntityId;
 use trail_identity_labels::{Candidate, Identities, IdentityNames, LookupRefusal};
 use trail_jcs::Value;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
-use trail_md_edit::{EditRefusal, Written};
+use trail_md_edit::EditRefusal;
 use trail_payload::{Assignment, Relation};
 use trail_schema::{Schema, fields};
 use trail_task_md::{
@@ -19,11 +19,11 @@ pub fn known(identities: Vec<(EntityId, IdentityNames<'_>)>) -> Identities<'_> {
 }
 
 /// Build a generated input from the named values supplied by a test fixture.
-pub fn written<'a>(
+pub fn written(
     file: &ParsedFile,
-    tasks: &'a [TaskKeyEntry<'a>],
+    tasks: &[TaskKeyEntry<'_>],
     identities: &Identities<'_>,
-) -> Written<'a> {
+) -> TaskFile {
     let tasks = DisplayKeys::new(tasks);
     let schema = Schema::format_1();
     let fields = file
@@ -85,40 +85,45 @@ pub fn written<'a>(
         Body::Plain(body) => (body.clone(), None),
         Body::Block(block) => (String::new(), Some(block.clone())),
     };
-    Written {
-        file: TaskFile {
-            project: file.placement.project.as_ref().unwrap().as_str().to_owned(),
-            kind: file.placement.kind.clone().unwrap(),
-            parent: file.placement.parent.as_ref().map(ToString::to_string),
-            fields,
-            created_at: instant,
-            updated_at: instant,
-            relations,
-            body,
-            body_block,
-            rule_notes: Vec::new(),
-        },
-        tasks,
+    TaskFile {
+        project: file.placement.project.as_ref().unwrap().as_str().to_owned(),
+        kind: file.placement.kind.clone().unwrap(),
+        parent: file.placement.parent.as_ref().map(ToString::to_string),
+        fields,
+        created_at: instant,
+        updated_at: instant,
+        relations,
+        body,
+        body_block,
+        rule_notes: Vec::new(),
     }
 }
 
 fn compare_written(
     edited: &ParsedFile,
-    base: &Written<'_>,
-    tip: &Written<'_>,
+    base: &TaskFile,
+    tip: &TaskFile,
+    tasks: &[TaskKeyEntry<'_>],
     identities: &Identities<'_>,
 ) -> Result<Vec<Assignment>, EditRefusal> {
     let schema = Schema::format_1();
-    let status = match tip.file.fields.get(&fields::STATUS) {
+    let status = match tip.fields.get(&fields::STATUS) {
         Some(FieldLine::Plain(WrittenValue::Status(status))) => status,
         _ => schema.initial_status(),
     };
-    let resolution = match tip.file.fields.get(&fields::RESOLUTION) {
+    let resolution = match tip.fields.get(&fields::RESOLUTION) {
         Some(FieldLine::Plain(WrittenValue::Resolution(resolution))) => Some(resolution),
         _ => None,
     };
-    trail_md_edit::compare(edited, base, tip, identities, &schema)?
-        .assignments(&schema, status, resolution)
+    trail_md_edit::compare(
+        edited,
+        base,
+        tip,
+        &DisplayKeys::new(tasks),
+        identities,
+        &schema,
+    )?
+    .assignments(&schema, status, resolution)
 }
 
 /// Compares files from states that know the same tasks and identities.
@@ -129,7 +134,7 @@ fn compare_knowing(
     tip: &ParsedFile,
 ) -> Result<Vec<Assignment>, EditRefusal> {
     let [base, tip] = [base, tip].map(|file| written(file, &[], identities));
-    compare_written(edited, &base, &tip, identities)
+    compare_written(edited, &base, &tip, &[], identities)
 }
 
 fn compare(
@@ -349,6 +354,7 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
             &file,
             &written(&base, &base_entries),
             &written(&tip, &tip_entries),
+            &tip_entries,
             &nobody
         )
         .unwrap(),
@@ -435,7 +441,8 @@ fn identity_fields_import_ids_and_do_not_reimport_changed_labels() {
             &file,
             &written(&base, &[], &then),
             &written(&tip, &[], &now),
-            &then
+            &[],
+            &now
         )
         .unwrap(),
         [Assignment::Field {
@@ -612,7 +619,7 @@ fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
         (&without, &with_known, &without_known),
     ] {
         assert!(
-            compare_written(edited, base, tip, &identities)
+            compare_written(edited, base, tip, &peers, &identities)
                 .unwrap()
                 .is_empty()
         );

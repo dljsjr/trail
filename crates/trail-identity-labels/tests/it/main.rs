@@ -39,17 +39,6 @@ fn ambiguous(name: &str, pairs: [(&str, &str); 2]) -> LookupRefusal {
 }
 
 #[test]
-fn an_owned_naming_snapshot_keeps_the_names_after_its_source_is_dropped() {
-    let names = {
-        let name = String::from("Sam");
-        let alias = String::from("sam@work");
-        identities([named("abcd", &name, &[&alias])]).into_owned()
-    };
-    assert_eq!(names.resolve("sam@work"), Ok(id("abcd")));
-    assert_eq!(names.label(id("abcd")).as_deref(), Some("Sam"));
-}
-
-#[test]
 fn an_identity_is_found_by_its_name_an_alias_or_its_name_with_an_id_prefix() {
     let identities = identities(vec![
         named("abcd", "Sam", &["sam@work"]),
