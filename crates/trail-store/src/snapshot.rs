@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, btree_map::Entry as MapEntry},
+    path::PathBuf,
+    rc::Rc,
+};
 
 use trail_backend_gix::{Entry, Git, Objects, TREE_MODE};
 use trail_config::{Config, FILE_NAME};
@@ -60,7 +64,7 @@ impl LogLocation<'_> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredLog {
     pub entity: EntityId,
     pub records: OrderedRecords,
@@ -70,6 +74,54 @@ pub struct StoredLog {
 impl StoredLog {
     pub fn object_id(&self) -> ObjectId {
         self.tree
+    }
+}
+
+/// Structurally checked histories retained only while one sync uses them.
+#[derive(Default)]
+pub struct LogReads {
+    logs: BTreeMap<(EntityId, ObjectId), Rc<StoredLog>>,
+}
+
+impl LogReads {
+    pub fn logs(
+        &mut self,
+        snapshot: &Snapshot<'_>,
+        ty: EntityType,
+    ) -> Result<Vec<Rc<StoredLog>>, Error> {
+        snapshot
+            .locations_of(ty)
+            .map(|(entity, tree)| self.read(snapshot.backend, entity, tree))
+            .collect()
+    }
+
+    pub fn take_logs(
+        &mut self,
+        snapshot: &Snapshot<'_>,
+        ty: EntityType,
+    ) -> Result<Vec<StoredLog>, Error> {
+        snapshot
+            .locations_of(ty)
+            .map(|(entity, tree)| match self.logs.remove(&(entity, tree)) {
+                Some(log) => Ok(Rc::unwrap_or_clone(log)),
+                None => stored_log::read(snapshot.backend, entity, tree),
+            })
+            .collect()
+    }
+
+    pub(crate) fn read(
+        &mut self,
+        backend: &Git,
+        entity: EntityId,
+        tree: ObjectId,
+    ) -> Result<Rc<StoredLog>, Error> {
+        let log = match self.logs.entry((entity, tree)) {
+            MapEntry::Occupied(entry) => entry.into_mut(),
+            MapEntry::Vacant(entry) => {
+                entry.insert(Rc::new(stored_log::read(backend, entity, tree)?))
+            }
+        };
+        Ok(Rc::clone(log))
     }
 }
 
@@ -294,12 +346,17 @@ impl<'a> Snapshot<'a> {
     }
 
     pub fn logs(&self, ty: EntityType) -> Result<Vec<StoredLog>, Error> {
+        self.locations_of(ty)
+            .map(|(id, tree)| stored_log::read(self.backend, id, tree))
+            .collect()
+    }
+
+    fn locations_of(&self, ty: EntityType) -> impl Iterator<Item = (EntityId, ObjectId)> + '_ {
         self.locations
             .get(&ty)
             .into_iter()
             .flatten()
-            .map(|(&id, &tree)| stored_log::read(self.backend, id, tree))
-            .collect()
+            .map(|(&id, &tree)| (id, tree))
     }
 }
 

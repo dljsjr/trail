@@ -11,6 +11,7 @@ use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_repository::Checked;
 use trail_schema::Schema;
+use trail_store::LogReads;
 use trail_transport::PushStatus;
 
 use crate::{Error, Git, GitClone, index_dir, read_settings, recorder};
@@ -64,6 +65,7 @@ pub fn sync(
         move |error: &trail_opindex::SaveError| diagnostics.warn(error)
     };
     let directory = index_dir(&checked);
+    let mut reads = LogReads::default();
     let (store, joined) = trail_integration::open_or_join(
         backend,
         joining,
@@ -71,6 +73,7 @@ pub fn sync(
         directory.clone(),
         report,
         progress,
+        &mut reads,
     )
     .map_err(trail_commands::Error::from)?;
     let observer = recorder(&checked, &diagnostics);
@@ -85,6 +88,7 @@ pub fn sync(
         selected.destination.as_ref(),
         directory,
         joined,
+        reads,
     )?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {

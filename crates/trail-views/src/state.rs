@@ -66,18 +66,26 @@ impl ProjectState {
     }
 
     pub fn read_snapshot(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<Self, Error> {
+        Self::read_using(snapshot, schema, &mut |ty| snapshot.logs(ty))
+    }
+
+    fn read_using(
+        snapshot: &Snapshot<'_>,
+        schema: &Schema,
+        logs: &mut impl FnMut(EntityType) -> Result<Vec<StoredLog>, trail_store::Error>,
+    ) -> Result<Self, Error> {
         Ok(Self {
             identities: load(
                 schema,
                 snapshot,
-                EntityType::Identity,
+                logs(EntityType::Identity)?,
                 trail_entity::identity,
                 |read, _| read,
             )?,
             projects: load(
                 schema,
                 snapshot,
-                EntityType::Project,
+                logs(EntityType::Project)?,
                 trail_entity::project,
                 |read, _| read,
             )?,
@@ -99,12 +107,20 @@ impl State {
     }
 
     pub fn read_snapshot(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<Self, Error> {
+        Self::read_using(snapshot, schema, |ty| snapshot.logs(ty))
+    }
+
+    pub(crate) fn read_using(
+        snapshot: &Snapshot<'_>,
+        schema: &Schema,
+        mut logs: impl FnMut(EntityType) -> Result<Vec<StoredLog>, trail_store::Error>,
+    ) -> Result<Self, Error> {
         Ok(Self {
-            catalog: ProjectState::read_snapshot(snapshot, schema)?,
+            catalog: ProjectState::read_using(snapshot, schema, &mut logs)?,
             tasks: load(
                 schema,
                 snapshot,
-                EntityType::Task,
+                logs(EntityType::Task)?,
                 trail_entity::task,
                 |read, object_id| StoredTask { read, object_id },
             )?,
@@ -418,13 +434,11 @@ fn labels_in_order(
 fn load<T: Entity, R>(
     schema: &Schema,
     snapshot: &Snapshot<'_>,
-    ty: EntityType,
+    logs: Vec<StoredLog>,
     read: impl Fn(&Schema, EntityId, OrderedRecords) -> Result<CheckedRead<T>, trail_entity::Error>,
     keep: impl Fn(Read<T>, ObjectId) -> R,
 ) -> Result<BTreeMap<EntityId, R>, Error> {
-    snapshot
-        .logs(ty)?
-        .into_iter()
+    logs.into_iter()
         .map(|stored| {
             let entity = stored.entity;
             let object_id = stored.object_id();

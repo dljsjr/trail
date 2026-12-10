@@ -11,7 +11,7 @@ use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
 use trail_opindex::SaveError;
 use trail_schema::Schema;
-use trail_store::{Integration, Locked, MergeAuthor, Opened, RefObserver, Store};
+use trail_store::{Integration, Locked, LogReads, MergeAuthor, Opened, RefObserver, Store};
 
 use detector::Detector;
 
@@ -39,6 +39,7 @@ pub fn open_or_join<E>(
     index_dir: PathBuf,
     report: impl Fn(&SaveError) + Clone + 'static,
     waiting: impl Fn(&dyn Display),
+    reads: &mut LogReads,
 ) -> Result<(Store, bool), Error<E>> {
     let mut detector = Detector::new(schema, index_dir, report);
     match Store::open_or_join(
@@ -47,6 +48,7 @@ pub fn open_or_join<E>(
         source.tracking,
         waiting,
         &mut detector,
+        reads,
     )? {
         Opened::Existing(store) => Ok((store, false)),
         Opened::Joined(joined) => {

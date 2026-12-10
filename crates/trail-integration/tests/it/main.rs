@@ -192,6 +192,7 @@ fn the_join_holds_the_writer_lock_while_saving_the_history_index() {
             }
         },
         |_| {},
+        &mut Default::default(),
     )
     .unwrap();
 

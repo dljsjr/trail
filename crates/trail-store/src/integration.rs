@@ -9,8 +9,8 @@ use trail_prolly::{Entry, Log};
 use trail_recovery::Classified;
 
 use crate::{
-    Error, Head, Locked, Movement, Receipt, RefObserver, Snapshot, Store, StoredLog, move_ref,
-    snapshot::ChangedLog, stored_log, tree_edits::TreeEdits,
+    Error, Head, Locked, LogReads, Movement, Receipt, RefObserver, Snapshot, Store, StoredLog,
+    move_ref, snapshot::ChangedLog, stored_log, tree_edits::TreeEdits,
 };
 
 #[derive(Debug)]
@@ -122,7 +122,7 @@ impl Locked<'_> {
         }
         if base == Some(local) {
             let remote = right.snapshot()?;
-            check_brought(&remote, Some(&left.snapshot()?), merge)?;
+            check_brought(&remote, Some(&left.snapshot()?), merge, None)?;
             return self
                 .advance(local, tracking, moved)
                 .map(Integration::FastForwarded);
@@ -161,13 +161,26 @@ pub(crate) fn check_brought(
     candidate: &Snapshot<'_>,
     previous: Option<&Snapshot<'_>>,
     observer: &mut impl MergeObserver,
+    mut reads: Option<&mut LogReads>,
 ) -> Result<(), Error> {
     // A removed entity can invalidate a reference in a log that did not change.
     let base = previous.filter(|prior| candidate.contains_all_from(prior));
     for (ty, entity, tree) in candidate.locations() {
         if base.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
-            let log = stored_log::read(candidate.backend, entity, tree)?;
-            judge(observer, candidate, ty, &log)?;
+            match &mut reads {
+                Some(reads) => judge(
+                    observer,
+                    candidate,
+                    ty,
+                    reads.read(candidate.backend, entity, tree)?.as_ref(),
+                )?,
+                None => judge(
+                    observer,
+                    candidate,
+                    ty,
+                    &stored_log::read(candidate.backend, entity, tree)?,
+                )?,
+            }
         }
     }
     Ok(())

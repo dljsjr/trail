@@ -5,7 +5,7 @@ use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_op::EntityType;
 use trail_schema::Schema;
-use trail_store::{MergeAuthor, Snapshot, StoredLog};
+use trail_store::{LogReads, MergeAuthor, Snapshot, StoredLog};
 use trail_views::PinnedState;
 
 use crate::{Error, IdentityConfig, Session, now};
@@ -44,6 +44,7 @@ impl<C: IdentityConfig> Session<C> {
         destination: Option<&SyncSource>,
         index_dir: PathBuf,
         joined: bool,
+        mut reads: LogReads,
     ) -> Result<Integrated, Error> {
         let diagnostics = &self.diagnostics;
         let store = &self.store;
@@ -66,7 +67,7 @@ impl<C: IdentityConfig> Session<C> {
                 store.compare_config(&push.remote, push.tracking)?,
             ));
         }
-        check_local_history(&store.snapshot()?, schema)?;
+        check_local_history(&store.snapshot()?, schema, joined.then_some(&mut reads))?;
         let changed_refs = trail_integration::integrate(
             &lock,
             sources,
@@ -84,7 +85,7 @@ impl<C: IdentityConfig> Session<C> {
             None => None,
         };
         if joined || changed_refs != 0 {
-            let pinned = PinnedState::read(store.head()?, schema)?;
+            let pinned = PinnedState::read(store.head()?, schema, reads)?;
             pinned.save_lookup_index(schema, |warning| {
                 diagnostics.warn(warning);
             });
@@ -94,11 +95,23 @@ impl<C: IdentityConfig> Session<C> {
 }
 
 /// A no-op or push-only sync still refuses damage already present locally.
-fn check_local_history(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<(), Error> {
+fn check_local_history(
+    snapshot: &Snapshot<'_>,
+    schema: &Schema,
+    mut reads: Option<&mut LogReads>,
+) -> Result<(), Error> {
     for ty in [EntityType::Identity, EntityType::Project, EntityType::Task] {
+        let logs = match &mut reads {
+            Some(reads) => reads
+                .logs(snapshot, ty)?
+                .into_iter()
+                .map(Rc::unwrap_or_clone)
+                .collect(),
+            None => snapshot.logs(ty)?,
+        };
         for StoredLog {
             entity, records, ..
-        } in snapshot.logs(ty)?
+        } in logs
         {
             schema
                 .read_log(ty, entity, records)

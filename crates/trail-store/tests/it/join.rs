@@ -19,6 +19,7 @@ fn joining_adopts_the_exact_validated_config_commit() {
         Some(tip),
         |_| {},
         &mut UncheckedMerge,
+        &mut Default::default(),
     )
     .unwrap();
 
@@ -42,6 +43,7 @@ fn joining_does_not_adopt_a_config_this_version_cannot_read() {
         Some(tip),
         |_| {},
         &mut UncheckedMerge,
+        &mut Default::default(),
     );
 
     assert!(matches!(result, Err(Error::NewerConfig(2))));
@@ -58,6 +60,7 @@ fn neither_side_holding_trail_data_names_the_requested_remote() {
         None,
         |_| {},
         &mut UncheckedMerge,
+        &mut Default::default(),
     );
 
     let Some(error) = result.err() else {
@@ -101,6 +104,7 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
                 );
             },
             &mut UncheckedMerge,
+            &mut Default::default(),
         );
 
         assert_eq!(other.tip().unwrap(), Some(first));
@@ -184,6 +188,7 @@ fn git_joins_in_the_state_that_open_refuses() {
         tracking,
         |_| {},
         &mut UncheckedMerge,
+        &mut Default::default(),
     )
     .unwrap();
 

@@ -22,18 +22,7 @@ pub(super) struct HiddenObject {
 
 impl HiddenObject {
     fn chunk(trail: &Trail, entity: &str) -> Self {
-        let needle = format!("/{entity}/");
-        let entries = trail.git(&["ls-tree", "-r", "--format=%(objectname)%x09%(path)", DATA]);
-        let chunks: Vec<_> = entries
-            .lines()
-            .filter_map(|line| line.split_once('\t'))
-            .filter(|(_, path)| path.contains(&needle))
-            .map(|(id, _)| id)
-            .collect();
-        let [id] = chunks.as_slice() else {
-            panic!("expected a single log part for {entity}: {chunks:?}");
-        };
-        Self::by_id(trail, id)
+        Self::by_id(trail, &chunk_id(trail, DATA, entity))
     }
 
     pub(super) fn by_id(trail: &Trail, id: &str) -> Self {
@@ -60,6 +49,84 @@ impl Drop for HiddenObject {
     fn drop(&mut self) {
         fs::rename(&self.hidden, &self.object).unwrap();
     }
+}
+
+fn chunk_id(trail: &Trail, rev: &str, entity: &str) -> String {
+    let needle = format!("/{entity}/");
+    let entries = trail.git(&["ls-tree", "-r", "--format=%(objectname)%x09%(path)", rev]);
+    let chunks: Vec<_> = entries
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(_, path)| path.contains(&needle))
+        .map(|(id, _)| id)
+        .collect();
+    let [id] = chunks.as_slice() else {
+        panic!("expected a single log part for {entity}: {chunks:?}");
+    };
+    (*id).to_owned()
+}
+
+fn trace_sync(trail: &Trail, expected: &str) -> String {
+    let scratch = tempfile::tempdir_in(trail.fixture.root()).unwrap();
+    let library = scratch.path().join("count.so");
+    let source = scratch.path().join("count.c");
+    let log = scratch.path().join("reads");
+    fs::write(&source, include_str!("../fixtures/count-object-opens.c")).unwrap();
+    let (preload, flags): (_, &[_]) = if cfg!(target_os = "macos") {
+        ("DYLD_INSERT_LIBRARIES", &["-dynamiclib"])
+    } else {
+        ("LD_PRELOAD", &["-shared", "-fPIC", "-ldl"])
+    };
+    let compile = trail
+        .fixture
+        .command("cc", scratch.path())
+        .arg(&source)
+        .args(flags)
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+
+    // Keep even the fetched objects loose so their paths appear in the trace.
+    trail.git(&["config", "fetch.unpackLimit", "10000"]);
+    let mut command = trail
+        .fixture
+        .command(env!("CARGO_BIN_EXE_trail"), &trail.dir);
+    command
+        .arg("sync")
+        .env(preload, library)
+        .env("TRAIL_TEST_OBJECT_READS", &log);
+    let Run {
+        code,
+        stdout,
+        stderr,
+    } = Run::of(command);
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (0, expected, ""));
+    fs::read_to_string(log).unwrap()
+}
+
+fn read_count(trace: &str, id: &str) -> usize {
+    let (prefix, suffix) = id.split_at(2);
+    let path = format!("{prefix}/{suffix}");
+    trace.lines().filter(|line| *line == path).count()
+}
+
+#[test]
+fn adoption_reuses_the_checked_history_for_local_checks_and_the_lookup_index() {
+    let (seed, _) = with_app();
+    let task = app_task(&seed, "Selected");
+    let peer = unjoined_peer(&seed);
+    let chunk = chunk_id(&seed, DATA, task["id"].as_str().unwrap());
+
+    let trace = trace_sync(&peer, "Joined the Trail data on Git remote `origin`.\n");
+
+    // One read of the history and one separate operation-index walk.
+    assert_eq!(read_count(&trace, &chunk), 2);
 }
 
 #[test]

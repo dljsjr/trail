@@ -10,7 +10,7 @@ use trail_list_index::Index;
 use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_schema::Schema;
-use trail_store::{Head, Store};
+use trail_store::{Head, LogReads, Store};
 
 use crate::{Error, State, TaskView, state::read_stored};
 
@@ -21,8 +21,9 @@ pub struct PinnedState<'a> {
 }
 
 impl<'a> PinnedState<'a> {
-    pub fn read(head: Head<'a>, schema: &Schema) -> Result<Self, Error> {
-        let state = State::read_snapshot(&head.snapshot()?, schema)?;
+    pub fn read(head: Head<'a>, schema: &Schema, mut reads: LogReads) -> Result<Self, Error> {
+        let snapshot = head.snapshot()?;
+        let state = State::read_using(&snapshot, schema, |ty| reads.take_logs(&snapshot, ty))?;
         Ok(Self { head, state })
     }
 

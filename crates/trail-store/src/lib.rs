@@ -18,7 +18,7 @@ mod tree_edits;
 
 pub use added::{HistoryCommit, HistoryReader, HistoryTree};
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
-pub use snapshot::{Head, LogChange, LogLocation, Snapshot, StoredLog};
+pub use snapshot::{Head, LogChange, LogLocation, LogReads, Snapshot, StoredLog};
 pub use transaction::{
     Appended, Locked, NewOperation, NewOrigin, Published, Receipt, Staging, Txn,
 };
@@ -313,6 +313,7 @@ impl Store {
         tracking: Option<ObjectId>,
         waiting: impl Fn(&dyn Display),
         merge: &mut impl MergeObserver,
+        reads: &mut LogReads,
     ) -> Result<Opened, Error> {
         if let Some(tip) = backend.tip()? {
             return Self::open_at(backend, tip).map(Opened::Existing);
@@ -324,7 +325,7 @@ impl Store {
         let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
         let store = Self { backend };
         let candidate = Head::read(&store.backend, id)?.snapshot()?;
-        integration::check_brought(&candidate, None, merge)?;
+        integration::check_brought(&candidate, None, merge, Some(reads))?;
         move_ref(
             &store.backend,
             &lock,
