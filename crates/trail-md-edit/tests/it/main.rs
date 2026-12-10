@@ -115,11 +115,12 @@ fn compare_written(
         Some(FieldLine::Plain(WrittenValue::Resolution(resolution))) => Some(resolution),
         _ => None,
     };
+    let keys = DisplayKeys::new(tasks);
     trail_md_edit::compare(
         edited,
         base,
         tip,
-        &DisplayKeys::new(tasks),
+        |reference| keys.resolve_task(reference),
         identities,
         &schema,
     )?
@@ -359,6 +360,78 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
         )
         .unwrap(),
         expected
+    );
+}
+
+#[test]
+fn an_unchanged_peer_keeps_its_starting_id_when_the_tip_reuses_the_spelling() {
+    let app = "APP".parse().unwrap();
+    let other = "OTHER".parse().unwrap();
+    let old = id("abcd0");
+    let new = id("abcd1");
+    let before = [TaskKeyEntry {
+        id: old,
+        project_key: &app,
+        legacy_keys: &[],
+    }];
+    let after = [
+        TaskKeyEntry {
+            project_key: &other,
+            ..before[0]
+        },
+        TaskKeyEntry {
+            id: new,
+            ..before[0]
+        },
+    ];
+    let base = task("title: First\nrelated: [APP-abcd]", "");
+    let tip = task("title: First\nrelated: [OTHER-abcd, APP-abcd]", "");
+    let nobody = known(vec![]);
+
+    let changes = compare_written(
+        &base,
+        &written(&base, &before, &nobody),
+        &written(&tip, &after, &nobody),
+        &after,
+        &nobody,
+    );
+
+    assert_eq!(changes.unwrap(), []);
+}
+
+#[test]
+fn a_spelling_copied_to_a_different_relation_resolves_at_the_tip() {
+    let project = "APP".parse().unwrap();
+    let before = [TaskKeyEntry {
+        id: id("abcd0"),
+        project_key: &project,
+        legacy_keys: &[],
+    }];
+    let after = [
+        before[0],
+        TaskKeyEntry {
+            id: id("abcd1"),
+            ..before[0]
+        },
+    ];
+    let base = task("title: First\nrelated: [APP-abcd]", "");
+    let tip = task("title: First\nrelated: [APP-abcd0]", "");
+    let edited = task(
+        "title: First\nrelated: [APP-abcd]\ndepends_on: [APP-abcd]",
+        "",
+    );
+    let nobody = known(vec![]);
+
+    let result = compare_written(
+        &edited,
+        &written(&base, &before, &nobody),
+        &written(&tip, &after, &nobody),
+        &after,
+        &nobody,
+    );
+
+    assert!(
+        matches!(result, Err(EditRefusal::Resolve(trail_keys::ResolveError::Ambiguous { candidates, .. })) if candidates == [id("abcd0"), id("abcd1")])
     );
 }
 

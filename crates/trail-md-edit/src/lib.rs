@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, LookupRefusal};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, ResolveError, TaskKeyRow, TaskRef};
+use trail_keys::{ResolveError, TaskRef};
 use trail_op::{EntityType, Timestamp};
 use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, TaskResolution, TaskStatus, fields};
@@ -111,7 +111,7 @@ pub fn compare(
     edited: &ParsedFile,
     base: &TaskFile,
     tip: &TaskFile,
-    tasks: &DisplayKeys<'_, impl TaskKeyRow>,
+    resolve_task: impl Fn(&TaskRef) -> Result<EntityId, ResolveError>,
     identities: &Identities<'_>,
     schema: &Schema,
 ) -> Result<DraftEdits, EditRefusal> {
@@ -129,9 +129,7 @@ pub fn compare(
         let shown = written.map(|file| file.fields.get(field));
         edits.extend(field_edit(field, value, shown, identities, schema)?);
     }
-    edits.extend(relation_edits(edited, written, |reference| {
-        tasks.resolve_task(reference)
-    })?);
+    edits.extend(relation_edits(edited, written, resolve_task)?);
     if let Body::Plain(text) = &edited.body
         && !written
             .iter()

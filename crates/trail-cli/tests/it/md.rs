@@ -239,6 +239,76 @@ fn a_reference_made_stale_while_editing_refuses_and_keeps_the_draft() {
 }
 
 #[test]
+fn a_typed_identity_that_became_ambiguous_lists_candidates_and_keeps_the_draft() {
+    let (trail, key) = task_board();
+    let author = trail.git(&["config", "trail.identity"]);
+    trail.git(&["config", "user.name", "Duplicate Author"]);
+    let create_author = |email: &str| {
+        trail.git(&["config", "user.email", email]);
+        trail.git(&["config", "--unset", "trail.identity"]);
+        trail.json(&["task", "create", "-p", "APP", "-t", email])["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first = create_author("first@example.com");
+    let start = data_tip(&trail);
+    let second = create_author("second@example.com");
+    let ambiguous = data_tip(&trail);
+    let mut identities =
+        [first, second].map(|task| trail.json(&["task", "show", &task])["reporter"].clone());
+    identities.sort_by_key(|value| {
+        value["id"]
+            .as_str()
+            .unwrap()
+            .parse::<trail_id::EntityId>()
+            .unwrap()
+    });
+    trail.git(&["config", "trail.identity", &author]);
+    trail.git(&["update-ref", "refs/trail/data", &start]);
+    let edited = trail
+        .ok(&["md", "show", &key])
+        .replace("assignee: UNASSIGNED", "assignee: Duplicate Author");
+    let replacement = trail.fixture.root().join("edited.md");
+    fs::write(&replacement, &edited).unwrap();
+    let mut command = editor(
+        &trail,
+        &key,
+        r#"
+        git update-ref refs/trail/data "$AMBIGUOUS"
+        cat "$REPLACEMENT" >"$1"
+        "#,
+    );
+    command
+        .env("AMBIGUOUS", &ambiguous)
+        .env("REPLACEMENT", replacement);
+
+    let run = Run::of(command);
+
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr
+            .contains("Caused by: More than one identity matches `Duplicate Author`\n"),
+        "{}",
+        run.stderr
+    );
+    let [first, second] = identities.map(|value| value["name"].as_str().unwrap().to_owned());
+    assert!(
+        run.stderr.contains(&format!(
+            "Hint: Use one of these identity labels:\n  {first}\n  {second}\n"
+        )),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(
+        fs::read_to_string(crate::task_files::saved_draft(&run)).unwrap(),
+        edited
+    );
+    assert_eq!(data_tip(&trail), ambiguous);
+}
+
+#[test]
 fn a_typed_identity_can_be_added_while_the_editor_is_open() {
     let (trail, key) = task_board();
     let start = data_tip(&trail);
