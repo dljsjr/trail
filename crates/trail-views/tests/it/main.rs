@@ -99,7 +99,12 @@ fn validation_reads_the_same_tip_as_the_staged_commands() {
     let state = State::read_snapshot(staging.snapshot(), &schema).unwrap();
 
     assert_eq!(staging.snapshot().tip(), old);
-    assert!(state.projects().all(|project| project.entity.id != added));
+    assert!(
+        state
+            .project_state()
+            .projects()
+            .all(|project| project.entity.id != added)
+    );
 }
 
 #[test]

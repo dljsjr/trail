@@ -33,6 +33,12 @@ pub struct Txn<'a, 'store> {
 pub struct Staging<'store> {
     snapshot: Snapshot<'store>,
     pending: BTreeMap<(EntityType, EntityId), Pending>,
+    scope: Scope,
+}
+
+enum Scope {
+    Board,
+    Projects,
 }
 
 struct Prepared {
@@ -161,10 +167,7 @@ impl Store {
 
     /// Starts an in-memory plan without taking the writer lock.
     pub fn staging(&self) -> Result<Staging<'_>, Error> {
-        Ok(Staging {
-            snapshot: self.snapshot()?,
-            pending: BTreeMap::new(),
-        })
+        Ok(Staging::new(self.snapshot()?, Scope::Board))
     }
 }
 
@@ -178,6 +181,15 @@ impl<'store> Locked<'store> {
         Ok(Txn {
             locked: self,
             staging,
+        })
+    }
+
+    /// Opens a transaction that can change projects and identities, not tasks.
+    pub fn project_txn(&mut self) -> Result<Txn<'_, 'store>, Error> {
+        let snapshot = self.store.head()?.project_snapshot()?;
+        Ok(Txn {
+            locked: self,
+            staging: Staging::new(snapshot, Scope::Projects),
         })
     }
 }
@@ -225,7 +237,15 @@ impl<'a, 'store> Txn<'a, 'store> {
     }
 }
 
-impl Staging<'_> {
+impl<'store> Staging<'store> {
+    fn new(snapshot: Snapshot<'store>, scope: Scope) -> Self {
+        Self {
+            snapshot,
+            pending: BTreeMap::new(),
+            scope,
+        }
+    }
+
     pub fn snapshot(&self) -> &Snapshot<'_> {
         &self.snapshot
     }
@@ -247,6 +267,9 @@ impl Staging<'_> {
         entity: Option<EntityId>,
         ops: Vec<NewOperation>,
     ) -> Result<Appended<'_>, Error> {
+        if matches!(self.scope, Scope::Projects) && ty == EntityType::Task {
+            return Err(Error::TaskInProjectTransaction);
+        }
         let mut ops = ops.into_iter();
         let first = ops.next().ok_or(Error::EmptyAppend)?;
         let stage = |last| Batch::stage(ty, entity, last, first, ops);

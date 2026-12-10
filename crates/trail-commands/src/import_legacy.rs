@@ -127,7 +127,13 @@ impl<C: IdentityConfig> Session<C> {
         time: Timestamp,
     ) -> Result<PlannedImport, Error> {
         let schema = &self.schema;
-        let author = Author::load(&self.clone_config, schema, state, staging, time)?;
+        let author = Author::load(
+            &self.clone_config,
+            schema,
+            state.project_state(),
+            staging,
+            time,
+        )?;
         let (prepared, identities) = prepare_people(staging, schema, source, author.id, time)?;
         let mut projects = Vec::new();
         for PreparedProject { project, families } in prepared {

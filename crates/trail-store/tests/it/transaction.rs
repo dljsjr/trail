@@ -28,6 +28,18 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
 }
 
 #[test]
+fn a_project_transaction_cannot_stage_a_task_without_its_snapshot() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let mut locked = store.lock(|_| {}).unwrap();
+    let mut txn = locked.project_txn().unwrap();
+
+    let result = txn.append(EntityType::Task, None, vec![create()]);
+
+    assert!(matches!(result, Err(Error::TaskInProjectTransaction)));
+}
+
+#[test]
 fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();

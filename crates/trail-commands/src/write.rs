@@ -4,8 +4,8 @@ use trail_identity_labels::IdentityNames;
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{CheckedLog, History, LogError, Schema, TaskData, UNASSIGNED};
-use trail_store::{Appended, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
-use trail_views::{State, TaskView};
+use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
+use trail_views::{ProjectState, State, TaskView};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
@@ -159,7 +159,7 @@ impl Author {
     pub(crate) fn load(
         config: &impl IdentityConfig,
         schema: &Schema,
-        state: &State,
+        state: &ProjectState,
         staging: &mut Staging<'_>,
         ts: Timestamp,
     ) -> Result<Self, Error> {
@@ -287,10 +287,19 @@ impl<C: IdentityConfig> Session<C> {
         &mut self,
         run: impl FnOnce(Writer<'_, C>, Txn<'_, '_>, &State) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        self.with_writer(|writer, mut lock| {
+            let mut txn = lock.txn()?;
+            let state = State::read_snapshot(txn.staging().snapshot(), writer.schema)?;
+            run(writer, txn, &state)
+        })
+    }
+
+    pub(crate) fn with_writer<R>(
+        &mut self,
+        run: impl FnOnce(Writer<'_, C>, Locked<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let diagnostics = self.diagnostics.as_ref();
-        let mut lock = self.store.lock(|message| diagnostics.progress(message))?;
-        let mut txn = lock.txn()?;
-        let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
+        let lock = self.store.lock(|message| diagnostics.progress(message))?;
         run(
             Writer {
                 schema: &self.schema,
@@ -298,8 +307,7 @@ impl<C: IdentityConfig> Session<C> {
                 diagnostics,
                 observer: self.observer.as_mut(),
             },
-            txn,
-            &state,
+            lock,
         )
     }
 
@@ -316,7 +324,7 @@ impl<C: IdentityConfig> Session<C> {
             let ts = now()?;
             let load_author = |staging: &mut Staging<'_>, cached: Option<Author>| {
                 cached.map_or_else(
-                    || Author::load(writer.config, schema, state, staging, ts),
+                    || Author::load(writer.config, schema, state.project_state(), staging, ts),
                     Ok,
                 )
             };

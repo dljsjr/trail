@@ -21,6 +21,7 @@ pub(super) fn build(state: &State, schema: &Schema) -> Index {
             .map(|task| (task.id, task_row(schema, task)))
             .collect(),
         projects: state
+            .project_state()
             .projects()
             .map(|read| (read.entity.id, read.entity.key.to_string()))
             .collect(),

@@ -15,7 +15,7 @@ use crate::{Run, Trail, sync::bare_remote};
 
 const DATA: &str = "refs/trail/data";
 
-struct HiddenObject {
+pub(super) struct HiddenObject {
     object: PathBuf,
     hidden: PathBuf,
 }
@@ -36,7 +36,7 @@ impl HiddenObject {
         Self::by_id(trail, id)
     }
 
-    fn by_id(trail: &Trail, id: &str) -> Self {
+    pub(super) fn by_id(trail: &Trail, id: &str) -> Self {
         let path = format!("objects/{}/{}", &id[..2], &id[2..]);
         let object =
             PathBuf::from(trail.git(&["rev-parse", "--path-format=absolute", "--git-path", &path]));

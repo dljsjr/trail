@@ -118,7 +118,13 @@ impl<C: IdentityConfig> Session<C> {
                 .assignments(schema, &read.entity.status, read.entity.resolution.as_ref())
                 .map_err(FileRefusal::from)?;
             let ts = now()?;
-            let author = Author::load(writer.config, schema, state, txn.staging(), ts)?;
+            let author = Author::load(
+                writer.config,
+                schema,
+                state.project_state(),
+                txn.staging(),
+                ts,
+            )?;
             let origin = NewOrigin::ManualEdit(author.id);
             let command = TaskCommand {
                 change: Change::Edit(read.into(), assignments),

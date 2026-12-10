@@ -13,9 +13,13 @@ use crate::{
     Error, Label, ProjectView, RuleConflict, StoreView, TaskView, conflicts::labeled, rule_conflict,
 };
 
-pub struct State {
+pub struct ProjectState {
     identities: BTreeMap<EntityId, Read<Identity>>,
     projects: BTreeMap<EntityId, Read<Project>>,
+}
+
+pub struct State {
+    catalog: ProjectState,
     tasks: BTreeMap<EntityId, StoredTask>,
 }
 
@@ -48,9 +52,9 @@ impl<'a> TaskRow<'a> {
     }
 }
 
-impl State {
+impl ProjectState {
     pub fn read(store: &Store, schema: &Schema) -> Result<Self, Error> {
-        Self::read_snapshot(&store.snapshot()?, schema)
+        Self::read_snapshot(&store.head()?.project_snapshot()?, schema)
     }
 
     pub fn read_snapshot(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<Self, Error> {
@@ -69,6 +73,26 @@ impl State {
                 trail_entity::project,
                 |read, _| read,
             )?,
+        })
+    }
+
+    pub fn identity(&self, id: EntityId) -> Option<&Read<Identity>> {
+        self.identities.get(&id)
+    }
+
+    pub fn projects(&self) -> impl Iterator<Item = &Read<Project>> {
+        self.projects.values()
+    }
+}
+
+impl State {
+    pub fn read(store: &Store, schema: &Schema) -> Result<Self, Error> {
+        Self::read_snapshot(&store.snapshot()?, schema)
+    }
+
+    pub fn read_snapshot(snapshot: &Snapshot<'_>, schema: &Schema) -> Result<Self, Error> {
+        Ok(Self {
+            catalog: ProjectState::read_snapshot(snapshot, schema)?,
             tasks: load(
                 schema,
                 snapshot,
@@ -80,15 +104,13 @@ impl State {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.identities.is_empty() && self.projects.is_empty() && self.tasks.is_empty()
+        self.catalog.identities.is_empty()
+            && self.catalog.projects.is_empty()
+            && self.tasks.is_empty()
     }
 
-    pub fn identity(&self, id: EntityId) -> Option<&Read<Identity>> {
-        self.identities.get(&id)
-    }
-
-    pub fn projects(&self) -> impl Iterator<Item = &Read<Project>> {
-        self.projects.values()
+    pub fn project_state(&self) -> &ProjectState {
+        &self.catalog
     }
 
     pub fn task(&self, id: EntityId) -> Option<&Read<Task>> {
@@ -141,7 +163,8 @@ impl State {
     }
 
     fn require_project_key(&self, id: EntityId) -> Result<&ProjectKey, Error> {
-        self.projects
+        self.catalog
+            .projects
             .get(&id)
             .map(|read| &read.entity.key)
             .ok_or(Error::UnnamedProject(id))
@@ -156,6 +179,7 @@ impl State {
 
     pub fn view(&self, schema: &Schema) -> Result<StoreView, Error> {
         let projects = self
+            .catalog
             .projects()
             .map(|read| ProjectView::from(&read.entity))
             .collect();
@@ -261,7 +285,10 @@ impl State {
     }
 
     pub(crate) fn identities(&self) -> impl Iterator<Item = (EntityId, &Identity)> {
-        self.identities.iter().map(|(&id, read)| (id, &read.entity))
+        self.catalog
+            .identities
+            .iter()
+            .map(|(&id, read)| (id, &read.entity))
     }
 }
 

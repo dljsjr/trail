@@ -5,7 +5,7 @@ use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Rec
 use trail_store::Store;
 use trail_testkit::append_records;
 
-use crate::Trail;
+use crate::{Run, Trail, cache_refresh::HiddenObject};
 
 const CREATE: [&str; 9] = [
     "project",
@@ -65,6 +65,46 @@ fn project_list_and_show_read_what_create_wrote() {
         .collect();
     assert_eq!(keys, [json!("APP"), json!("BUG")]);
     assert_eq!(trail.json(&["project", "show", "APP"])["name"], "App");
+}
+
+#[test]
+fn project_commands_do_not_open_the_task_directory() {
+    let trail = Trail::initialized();
+    trail.ok(&CREATE);
+    trail.ok(&["task", "create", "-p", "APP", "-t", "Not a project"]);
+    let commands: [&[&str]; 5] = [
+        &["project", "list"],
+        &["project", "show", "APP"],
+        &["-f", "json", "project", "list"],
+        &["-f", "json", "project", "show", "APP"],
+        &CREATE,
+    ];
+    let run = |args: &[&str]| {
+        let Run {
+            code,
+            stdout,
+            stderr,
+        } = trail.run(args);
+        (code, stdout, stderr)
+    };
+    let intact = commands.map(run);
+    let task_tree = trail.git(&["rev-parse", "refs/trail/data:task"]);
+    let _hidden = HiddenObject::by_id(&trail, &task_tree);
+
+    assert_eq!(commands.map(run), intact);
+    let created = run(&["project", "create", "NEW", "--name", "New project"]);
+    assert_eq!(created.0, 0, "{}", created.2);
+    assert_eq!(created.2, "");
+    assert_eq!(created, run(&["project", "show", "NEW"]));
+    let tasks = run(&["task", "list"]);
+    assert_eq!(tasks.0, 1);
+    assert!(tasks.1.is_empty());
+    assert_eq!(
+        tasks.2,
+        format!(
+            "Error: Couldn't read Git tree {task_tree}\nCaused by: An object with id {task_tree} could not be found\n"
+        )
+    );
 }
 
 #[test]
