@@ -100,7 +100,7 @@ fn a_row_is_keyed_to_the_exact_log_tree() {
 #[test]
 fn a_project_row_keeps_its_key_and_leaves_its_body_apart() {
     let schema = Schema::format_1();
-    let create = Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"body":"Project body","fields":{"key":"APP","name":"Application"}},"source":"command","ts":1,"type":"project","v":1}"#).unwrap();
+    let create = Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"body":"Project body","fields":{"description":"Project descriptor","key":"APP","name":"Application","status":"paused","when_to_read":"Read for tasks"}},"source":"command","ts":1,"type":"project","v":1}"#).unwrap();
 
     let projected = Projected::read(&schema, EntityType::Project, stored(&[create])).unwrap();
 
@@ -109,6 +109,11 @@ fn a_project_row_keeps_its_key_and_leaves_its_body_apart() {
     };
     assert_eq!(project.key.as_str(), "APP");
     assert_eq!(projected.body(), Some("Project body"));
+    let encoded = crate::codec::encode(projected.row()).unwrap();
+    assert_eq!(
+        crate::codec::decode(&schema, &encoded).unwrap(),
+        *projected.row()
+    );
 }
 
 #[test]
@@ -124,6 +129,11 @@ fn an_identity_row_keeps_its_names_and_needs_no_body_record() {
     assert_eq!(identity.name.as_str(), "Cache Example");
     assert_eq!(identity.aliases, ["C. Example"]);
     assert_eq!(projected.body(), None);
+    let encoded = crate::codec::encode(projected.row()).unwrap();
+    assert_eq!(
+        crate::codec::decode(&schema, &encoded).unwrap(),
+        *projected.row()
+    );
 }
 
 #[test]
@@ -148,6 +158,7 @@ fn encoded_rows_preserve_conflict_bases_and_distinct_ordered_sides() {
     let schema = Schema::format_1();
     for part in [
         ConflictPart::Field(trail_schema::fields::TITLE),
+        ConflictPart::Field(trail_schema::fields::ASSIGNEE),
         ConflictPart::Body,
     ] {
         let create = create(&schema);
@@ -171,6 +182,14 @@ fn encoded_rows_preserve_conflict_bases_and_distinct_ordered_sides() {
         };
         let change = |lamport, content: &str| {
             let (kind, payload) = match &part {
+                ConflictPart::Field(name) if name == &trail_schema::fields::ASSIGNEE => (
+                    OpKind::SetField,
+                    encode_set_field(
+                        name.clone(),
+                        Value::String(EntityId::from_bytes([lamport as u8; 32]).to_string()),
+                    )
+                    .unwrap(),
+                ),
                 ConflictPart::Field(name) => (
                     OpKind::SetField,
                     encode_set_field(name.clone(), Value::String(content.into())).unwrap(),

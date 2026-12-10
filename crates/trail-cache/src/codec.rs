@@ -47,7 +47,7 @@ impl Pack {
         }
     }
 
-    fn entity(&mut self, id: EntityId) {
+    pub(crate) fn entity(&mut self, id: EntityId) {
         self.fixed(id.as_bytes());
     }
 }
@@ -102,7 +102,7 @@ impl<'a> Unpack<'a> {
         self.list(|p| p.text().map(str::to_owned))
     }
 
-    fn entity(&mut self) -> Option<EntityId> {
+    pub(crate) fn entity(&mut self) -> Option<EntityId> {
         self.fixed().map(EntityId::from_bytes)
     }
 }

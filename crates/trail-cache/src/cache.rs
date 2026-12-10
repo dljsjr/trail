@@ -1,16 +1,17 @@
-use std::path::Path;
+use std::{path::Path, str::FromStr};
 
 use trail_id::EntityId;
 use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
-use trail_store::{Diff, Head, LogDelta};
+use trail_store::{Diff, Head, Joined, Locked, LogDelta, Store};
 
 use crate::{
-    Projected, Row,
+    EdgeKind, Projected, Row,
     codec::{self, Pack, Unpack},
-    files::{self, Digest, Root, Span, Stream, StreamName},
+    edges::Edges,
+    files::{self, Digest, Root, Span, Stream, StreamName, Table},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -41,10 +42,66 @@ impl Recover for Error {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct IdPrefix {
+    lower: EntityId,
+    upper: EntityId,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("must be a Trail ID prefix")]
+pub struct InvalidIdPrefix;
+
+impl FromStr for IdPrefix {
+    type Err = InvalidIdPrefix;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text.is_empty() {
+            return Err(InvalidIdPrefix);
+        }
+        // Padding a prefix on the right sets all unspecified ID bits to zero.
+        let mut padded = [b'0'; 52];
+        padded
+            .get_mut(..text.len())
+            .ok_or(InvalidIdPrefix)?
+            .copy_from_slice(text.as_bytes());
+        let lower: EntityId = std::str::from_utf8(&padded)
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .ok_or(InvalidIdPrefix)?;
+        let mut upper = *lower.as_bytes();
+        let bits = (text.len() * 5).min(256);
+        for (index, byte) in upper.iter_mut().enumerate() {
+            let specified = bits.saturating_sub(index * 8).min(8) as u32;
+            *byte |= u8::MAX.checked_shr(specified).unwrap_or(0);
+        }
+        Ok(Self {
+            lower,
+            upper: EntityId::from_bytes(upper),
+        })
+    }
+}
+
+/// The store read through a held writer guard, including the guard used to join.
+pub struct WriteAccess<'lock>(&'lock Store);
+
+impl<'lock> From<&'lock Locked<'_>> for WriteAccess<'lock> {
+    fn from(lock: &'lock Locked<'_>) -> Self {
+        Self(lock.store())
+    }
+}
+
+impl<'lock> From<&'lock Joined> for WriteAccess<'lock> {
+    fn from(join: &'lock Joined) -> Self {
+        Self(join.store())
+    }
+}
+
 pub struct Cache<'schema> {
     schema: &'schema Schema,
     tree: ObjectId,
     ids: Vec<IdEntry>,
+    edges: Edges,
     rows: Stream,
     bodies: Stream,
 }
@@ -99,8 +156,8 @@ impl<'schema> Cache<'schema> {
         if root.tree != tree {
             return None;
         }
-        let ids_bytes = root.read_ids(dir)?;
-        let (chunks, []) = files::ids_payload(&ids_bytes)?.as_chunks::<{ IdEntry::WIDTH }>() else {
+        let ids_bytes = root.table(dir, Table::Ids)?;
+        let (chunks, []) = ids_bytes.as_chunks::<{ IdEntry::WIDTH }>() else {
             return None;
         };
         let ids: Vec<_> = chunks
@@ -114,12 +171,14 @@ impl<'schema> Cache<'schema> {
         {
             return None;
         }
+        let edges = Edges::decode(schema, &root.table(dir, Table::Edges)?)?;
         let rows = Stream::open(dir, StreamName::Rows, root.generation, root.rows)?;
         let bodies = Stream::open(dir, StreamName::Bodies, root.generation, root.bodies)?;
         Some(Self {
             schema,
             tree,
             ids,
+            edges,
             rows,
             bodies,
         })
@@ -127,11 +186,12 @@ impl<'schema> Cache<'schema> {
 
     /// Rebuilds from the pinned tree under the caller's writer lock. If saving
     /// fails, the checked rows can still answer queries for this command.
-    pub fn rebuild(
-        head: &Head<'_>,
+    pub fn rebuild<'lock>(
+        lock: impl Into<WriteAccess<'lock>>,
         schema: &'schema Schema,
         warn: impl FnOnce(&Warning),
     ) -> Result<Self, Error> {
+        let head = lock.into().0.head()?;
         let Diff::Changes(changes) = head.diff_since(None)? else {
             return Err(Error::Build);
         };
@@ -143,6 +203,7 @@ impl<'schema> Cache<'schema> {
             image.push(&Projected::read(schema, log.ty, log.location.read()?)?)?;
         }
         image.ids.sort_unstable_by_key(|entry| entry.id);
+        image.edges.sort();
         if let Err(error) = image.save(&head.cache_dir(), head.tree()) {
             warn(&Warning(error));
         }
@@ -150,6 +211,7 @@ impl<'schema> Cache<'schema> {
             schema,
             tree: head.tree(),
             ids: image.ids,
+            edges: image.edges,
             rows: Stream::memory(image.rows),
             bodies: Stream::memory(image.bodies),
         })
@@ -163,9 +225,7 @@ impl<'schema> Cache<'schema> {
         self.find(id)
             .map(|entry| {
                 let bytes = self.rows.read(entry.row)?;
-                codec::decode(self.schema, &bytes)
-                    .filter(|row| row.id == id && row.kind() == entry.kind)
-                    .ok_or(Doubt)
+                self.decode_row(entry, &bytes)
             })
             .transpose()
     }
@@ -175,6 +235,49 @@ impl<'schema> Cache<'schema> {
             .and_then(|entry| entry.body)
             .map(|span| String::from_utf8(self.bodies.read(span)?.into_owned()).map_err(|_| Doubt))
             .transpose()
+    }
+
+    pub fn prefix(&self, prefix: IdPrefix) -> impl Iterator<Item = EntityId> + '_ {
+        let start = self.ids.partition_point(|entry| entry.id < prefix.lower);
+        let end = self.ids.partition_point(|entry| entry.id <= prefix.upper);
+        self.ids
+            .get(start..end)
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.id)
+    }
+
+    pub fn contains(&self, kind: EntityType, id: EntityId) -> bool {
+        self.find(id).is_some_and(|entry| entry.kind == kind)
+    }
+
+    pub fn ids(&self, kind: EntityType) -> impl Iterator<Item = EntityId> + '_ {
+        self.ids
+            .iter()
+            .filter(move |entry| entry.kind == kind)
+            .map(|entry| entry.id)
+    }
+
+    pub fn edges_in<'a>(
+        &'a self,
+        target: EntityId,
+        kind: EdgeKind<'_>,
+    ) -> impl Iterator<Item = EntityId> + use<'a, 'schema> {
+        self.edges.incoming(target, kind)
+    }
+
+    pub fn rows(&self) -> Result<impl Iterator<Item = Result<Row, Doubt>> + '_, Doubt> {
+        let bytes = self.rows.read_all()?;
+        Ok(self.ids.iter().map(move |entry| {
+            let payload = entry.row.payload_at(&bytes).ok_or(Doubt)?;
+            self.decode_row(entry, payload)
+        }))
+    }
+
+    fn decode_row(&self, entry: &IdEntry, bytes: &[u8]) -> Result<Row, Doubt> {
+        codec::decode(self.schema, bytes)
+            .filter(|row| row.id == entry.id && row.kind() == entry.kind)
+            .ok_or(Doubt)
     }
 
     fn find(&self, id: EntityId) -> Option<&IdEntry> {
@@ -188,6 +291,7 @@ impl<'schema> Cache<'schema> {
 #[derive(Default)]
 struct Image {
     ids: Vec<IdEntry>,
+    edges: Edges,
     rows: Vec<u8>,
     bodies: Vec<u8>,
 }
@@ -196,6 +300,7 @@ impl Image {
     fn push(&mut self, projected: &Projected) -> Result<(), Error> {
         let row = projected.row();
         let bytes = codec::encode(row).ok_or(Error::Build)?;
+        self.edges.add(row);
         self.ids.push(IdEntry {
             id: row.id,
             kind: row.kind(),
@@ -228,7 +333,7 @@ impl Image {
             generation,
             self.rows.len() as u64,
             self.bodies.len() as u64,
-            &ids.0,
+            [&ids.0, &self.edges.encode()],
         )
     }
 }

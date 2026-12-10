@@ -9,7 +9,29 @@ use crate::{
 
 const ROOT: &[u8] = b"trail-cache-root 1\n";
 const COMPATIBILITY: &[u8] = b"4b1f3644-0a2d-4322-b701-e217d4cbe5c2\n";
-const IDS: &[u8] = b"trail-cache-ids 1\n";
+#[derive(Clone, Copy)]
+pub(crate) enum Table {
+    Ids,
+    Edges,
+}
+
+impl Table {
+    const ALL: [Self; 2] = [Self::Ids, Self::Edges];
+
+    fn filename(self) -> &'static str {
+        match self {
+            Self::Ids => "ids",
+            Self::Edges => "edges",
+        }
+    }
+
+    fn magic(self) -> &'static [u8] {
+        match self {
+            Self::Ids => b"trail-cache-ids 1\n",
+            Self::Edges => b"trail-cache-edges 1\n",
+        }
+    }
+}
 
 pub(crate) type Digest = [u8; blake3::OUT_LEN];
 
@@ -22,7 +44,7 @@ pub(crate) struct Root {
     pub(crate) generation: Digest,
     pub(crate) rows: u64,
     pub(crate) bodies: u64,
-    ids: Digest,
+    tables: [Digest; Table::ALL.len()],
 }
 
 impl Root {
@@ -36,19 +58,27 @@ impl Root {
             return None;
         }
         let mut p = Unpack(payload);
-        let root = Self {
+        let mut root = Self {
             tree: p.fixed()?.into(),
             generation: p.fixed()?,
             rows: p.number()?,
             bodies: p.number()?,
-            ids: p.fixed()?,
+            tables: Default::default(),
         };
+        for hash in &mut root.tables {
+            *hash = p.fixed()?;
+        }
         p.0.is_empty().then_some(root)
     }
 
-    pub(crate) fn read_ids(&self, dir: &Path) -> Option<Vec<u8>> {
-        let bytes = std::fs::read(dir.join("ids")).ok()?;
-        (bytes.starts_with(IDS) && digest(&bytes) == self.ids).then_some(bytes)
+    pub(crate) fn table(&self, dir: &Path, table: Table) -> Option<Vec<u8>> {
+        let mut bytes = std::fs::read(dir.join(table.filename())).ok()?;
+        let expected = self.tables.get(table as usize)?;
+        if !bytes.starts_with(table.magic()) || digest(&bytes) != *expected {
+            return None;
+        }
+        bytes.drain(..table.magic().len());
+        Some(bytes)
     }
 }
 
@@ -58,24 +88,20 @@ pub(crate) fn publish_root(
     generation: Digest,
     rows: u64,
     bodies: u64,
-    ids: &[u8],
+    tables: [&[u8]; Table::ALL.len()],
 ) -> Result<(), trail_atomic_write::Error> {
-    let mut table = Pack(IDS.to_vec());
-    table.fixed(ids);
-    trail_atomic_write::write(dir, "ids", &table.0)?;
-
     let mut p = Pack::default();
     p.fixed(&tree.into_bytes());
     p.fixed(&generation);
     p.number(rows);
     p.number(bodies);
-    p.fixed(&digest(&table.0));
+    for (table, bytes) in Table::ALL.into_iter().zip(tables) {
+        let with_header = [table.magic(), bytes].concat();
+        trail_atomic_write::write(dir, table.filename(), &with_header)?;
+        p.fixed(&digest(&with_header));
+    }
     let root = [ROOT, COMPATIBILITY, &digest(&p.0), &p.0].concat();
     trail_atomic_write::write(dir, "root", &root)
-}
-
-pub(crate) fn ids_payload(bytes: &[u8]) -> Option<&[u8]> {
-    bytes.strip_prefix(IDS)
 }
 
 #[derive(Clone, Copy)]
@@ -108,16 +134,23 @@ impl StreamName {
 pub(crate) struct Span {
     pub(crate) offset: u64,
     pub(crate) length: u64,
-    hash: Digest,
+    hash: [u8; Self::HASH_BYTES],
 }
 
 impl Span {
-    pub(crate) const WIDTH: usize = 16 + blake3::OUT_LEN;
+    const HASH_BYTES: usize = 16;
+    pub(crate) const WIDTH: usize = 16 + Self::HASH_BYTES;
+
+    fn hash(payload: &[u8]) -> [u8; Self::HASH_BYTES] {
+        let mut short = [0; Self::HASH_BYTES];
+        short.copy_from_slice(&blake3::hash(payload).as_bytes()[..Self::HASH_BYTES]);
+        short
+    }
 
     fn end(self) -> Option<u64> {
         self.offset
             .checked_add(self.length)?
-            .checked_add(8 + blake3::OUT_LEN as u64)
+            .checked_add(8 + Self::HASH_BYTES as u64)
     }
 
     pub(crate) fn write(self, p: &mut Pack) {
@@ -138,13 +171,19 @@ impl Span {
         self.end().is_some_and(|end| end <= length)
     }
 
+    pub(crate) fn payload_at(self, bytes: &[u8]) -> Option<&[u8]> {
+        let start = usize::try_from(self.offset).ok()?;
+        let end = usize::try_from(self.end()?).ok()?;
+        self.payload(bytes.get(start..end)?)
+    }
+
     fn payload(self, bytes: &[u8]) -> Option<&[u8]> {
         let (length, bytes) = bytes.split_first_chunk::<8>()?;
         if u64::from_le_bytes(*length) != self.length {
             return None;
         }
         let (payload, hash) = bytes.split_at_checked(usize::try_from(self.length).ok()?)?;
-        (hash == self.hash && digest(payload) == self.hash).then_some(payload)
+        (hash == self.hash && Self::hash(payload) == self.hash).then_some(payload)
     }
 }
 
@@ -152,7 +191,7 @@ pub(crate) fn push(bytes: &mut Vec<u8>, payload: &[u8]) -> Span {
     let span = Span {
         offset: bytes.len() as u64,
         length: payload.len() as u64,
-        hash: digest(payload),
+        hash: Span::hash(payload),
     };
     bytes.extend_from_slice(&span.length.to_le_bytes());
     bytes.extend_from_slice(payload);
@@ -200,24 +239,33 @@ impl Stream {
         })
     }
 
+    pub(crate) fn read_all(&self) -> Result<Cow<'_, [u8]>, Doubt> {
+        match &self.data {
+            Backing::Memory(bytes) => Ok(Cow::Borrowed(bytes)),
+            Backing::Disk { file, header_len } => {
+                let mut bytes = vec![0; usize::try_from(self.length).map_err(|_| Doubt)?];
+                file.read_exact_at(&mut bytes, *header_len)
+                    .map_err(|_| Doubt)?;
+                Ok(Cow::Owned(bytes))
+            }
+        }
+    }
+
     pub(crate) fn read(&self, span: Span) -> Result<Cow<'_, [u8]>, Doubt> {
         let end = span.end().filter(|end| *end <= self.length).ok_or(Doubt)?;
         match &self.data {
             Backing::Memory(bytes) => {
-                let start = usize::try_from(span.offset).map_err(|_| Doubt)?;
-                let end = usize::try_from(end).map_err(|_| Doubt)?;
-                let bytes = bytes
-                    .get(start..end)
-                    .and_then(|record| span.payload(record))
-                    .ok_or(Doubt)?;
+                let bytes = span.payload_at(bytes).ok_or(Doubt)?;
                 Ok(Cow::Borrowed(bytes))
             }
             Backing::Disk { file, header_len } => {
                 let start = header_len.checked_add(span.offset).ok_or(Doubt)?;
                 let mut bytes = vec![0; usize::try_from(end - span.offset).map_err(|_| Doubt)?];
                 file.read_exact_at(&mut bytes, start).map_err(|_| Doubt)?;
-                let payload = span.payload(&bytes).ok_or(Doubt)?;
-                Ok(Cow::Owned(payload.to_vec()))
+                let length = span.payload(&bytes).ok_or(Doubt)?.len();
+                bytes.copy_within(8..8 + length, 0);
+                bytes.truncate(length);
+                Ok(Cow::Owned(bytes))
             }
         }
     }
