@@ -1,7 +1,7 @@
 use trail_id::EntityId;
 use trail_one_line::OneLine;
 use trail_op::{EntityType, OrderedRecords};
-use trail_schema::{CheckedLog, LogError, Schema, TypedLog, fields::IdentityFields};
+use trail_schema::{History, LogError, Schema, TypedLog, fields::IdentityFields};
 
 use crate::Entity;
 
@@ -20,7 +20,7 @@ impl Entity for Identity {
         schema: &Schema,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog<IdentityFields>, LogError> {
+    ) -> Result<History<IdentityFields>, LogError> {
         schema.read_identity_log(entity, records)
     }
 

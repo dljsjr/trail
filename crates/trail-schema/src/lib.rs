@@ -7,7 +7,7 @@ use trail_id::EntityId;
 use trail_payload::{RelationType, relation_type};
 
 pub use fields::{TaskData, TaskPlacement};
-pub use history::{CheckedLog, FieldError, History, LogError, TypedLog};
+pub use history::{FieldError, History, LogError, TypedLog};
 
 /// The reserved identity that an assignee names when nobody owns a task. No
 /// history holds it.

@@ -2,7 +2,7 @@ use trail_id::EntityId;
 use trail_keys::ProjectKey;
 use trail_one_line::OneLine;
 use trail_op::{EntityType, OrderedRecords, Timestamp};
-use trail_schema::{CheckedLog, LogError, ProjectStatus, Schema, TypedLog, fields::ProjectFields};
+use trail_schema::{History, LogError, ProjectStatus, Schema, TypedLog, fields::ProjectFields};
 
 use crate::Entity;
 
@@ -27,7 +27,7 @@ impl Entity for Project {
         schema: &Schema,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog<ProjectFields>, LogError> {
+    ) -> Result<History<ProjectFields>, LogError> {
         schema.read_project_log(entity, records)
     }
 

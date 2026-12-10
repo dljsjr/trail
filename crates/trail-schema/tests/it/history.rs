@@ -258,7 +258,7 @@ fn unassigned_cannot_name_a_project_parent_or_peer() {
 }
 
 #[test]
-fn reference_checks_keep_an_assignee_that_a_later_edit_replaced() {
+fn a_write_checks_every_added_reference_even_when_it_will_be_overwritten() {
     let schema = Schema::format_1();
     let task = task();
     let entity = task.entity();
@@ -284,7 +284,7 @@ fn reference_checks_keep_an_assignee_that_a_later_edit_replaced() {
     };
 
     assert!(matches!(
-        log.check_references(contains),
+        log.check_written_references(3, contains),
         Err(LogError::MissingReference { operation: source, kind: EntityType::Identity, target })
             if source == operation && target == missing
     ));
@@ -304,20 +304,8 @@ fn a_checked_task_carries_its_typed_placement_and_updated_fields() {
         )
         .unwrap(),
     );
-    let contains = |kind, target| {
-        matches!(kind, EntityType::Identity) && target == id(0)
-            || matches!(kind, EntityType::Project) && target == id(1)
-    };
-    let base = schema
-        .read_task_log(entity, ordered([first]))
-        .unwrap()
-        .check_references(contains)
-        .unwrap();
-    let history = schema
-        .append_log(&base, ordered([edit]))
-        .unwrap()
-        .check_references(|kind, target| kind == EntityType::Identity && target == id(0))
-        .unwrap();
+    let base = schema.read_task_log(entity, ordered([first])).unwrap();
+    let history = schema.append_log(&base, ordered([edit])).unwrap();
     let proof = history.typed();
     let task = proof.fields();
 
@@ -344,11 +332,6 @@ fn checked_history_keeps_identities_at_each_setter_including_unassigned() {
     let changed = edit.id();
     let history = Schema::format_1()
         .read_log(EntityType::Task, task.entity(), ordered([task, edit]))
-        .unwrap()
-        .check_references(|kind, target| {
-            (kind == EntityType::Identity && (target == assigned || target == id(0)))
-                || (kind == EntityType::Project && target == id(1))
-        })
         .unwrap();
 
     assert_eq!(history.identity_value(initial, &ASSIGNEE), Some(UNASSIGNED));
@@ -372,7 +355,7 @@ fn missing_placement_is_reported_before_missing_field_identities_of_the_same_cha
         .unwrap();
 
     assert!(matches!(
-        log.check_references(|kind, target| kind == EntityType::Identity && target == id(0)),
+        log.check_written_references(1, |kind, target| kind == EntityType::Identity && target == id(0)),
         Err(LogError::MissingReference { operation: source, kind: EntityType::Project, target })
             if source == operation && target == id(1)
     ));
@@ -417,11 +400,16 @@ fn membership_checks_authors_placement_identity_values_and_added_peers_in_order(
         .unwrap();
     let mut seen = Vec::new();
 
-    log.check_references(|kind, target| {
+    log.check_written_references(4, |kind, target| {
         seen.push((kind, target));
         true
     })
     .unwrap();
+    assert!(
+        matches!(log.check_written_references(4, |kind, _| kind != EntityType::Task),
+            Err(LogError::MissingReference { kind: EntityType::Task, target, .. }) if target == peer
+        )
+    );
 
     use EntityType::{Identity, Project, Task};
     assert_eq!(
@@ -850,8 +838,6 @@ fn an_append_checks_its_references_without_rechecking_the_pinned_history() {
     let create = task();
     let before = schema
         .read_task_log(create.entity(), ordered([create.clone()]))
-        .unwrap()
-        .check_references(|_, _| true)
         .unwrap();
     let assignee = id(9);
     let change = change(
@@ -867,8 +853,9 @@ fn an_append_checks_its_references_without_rechecking_the_pinned_history() {
 
     let history = schema
         .append_log(&before, ordered([change.clone()]))
-        .unwrap()
-        .check_references(|kind, target| {
+        .unwrap();
+    history
+        .check_written_references(1, |kind, target| {
             observed.push((kind, target));
             true
         })
@@ -891,8 +878,6 @@ fn an_append_checks_its_references_without_rechecking_the_pinned_history() {
     );
     let full = schema
         .read_log(EntityType::Task, create.entity(), ordered([create, change]))
-        .unwrap()
-        .check_references(|_, _| true)
         .unwrap();
     assert_eq!(history.log(), full.log());
 }

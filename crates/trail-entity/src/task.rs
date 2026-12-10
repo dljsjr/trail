@@ -7,7 +7,7 @@ use trail_one_line::Title;
 use trail_op::{EntityType, OrderedRecords, Timestamp};
 use trail_payload::RelationType;
 use trail_schema::{
-    CheckedLog, LogError, Schema, TaskData, TaskPriority, TaskResolution, TaskStatus, TypedLog,
+    History, LogError, Schema, TaskData, TaskPriority, TaskResolution, TaskStatus, TypedLog,
 };
 
 use crate::Entity;
@@ -48,7 +48,7 @@ impl Entity for Task {
         schema: &Schema,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog<TaskData>, LogError> {
+    ) -> Result<History<TaskData>, LogError> {
         schema.read_task_log(entity, records)
     }
 

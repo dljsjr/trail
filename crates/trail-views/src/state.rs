@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::{CheckedRead, Entity, Identity, Project, Read, Task};
+use trail_entity::{Entity, Identity, Project, Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry, TaskKeyRow, TaskRef};
@@ -436,7 +436,7 @@ fn labels_in_order(
 fn load<T: Entity, R>(
     schema: &Schema,
     logs: Vec<StoredLog>,
-    read: impl Fn(&Schema, EntityId, OrderedRecords) -> Result<CheckedRead<T>, trail_entity::Error>,
+    read: impl Fn(&Schema, EntityId, OrderedRecords) -> Result<Read<T>, trail_entity::Error>,
     keep: impl Fn(Read<T>, ObjectId) -> R,
 ) -> Result<BTreeMap<EntityId, R>, Error> {
     logs.into_iter()
@@ -452,11 +452,7 @@ fn load<T: Entity, R>(
 pub(crate) fn read_stored<T: Entity>(
     schema: &Schema,
     stored: StoredLog,
-    read: impl FnOnce(&Schema, EntityId, OrderedRecords) -> Result<CheckedRead<T>, trail_entity::Error>,
+    read: impl FnOnce(&Schema, EntityId, OrderedRecords) -> Result<Read<T>, trail_entity::Error>,
 ) -> Result<Read<T>, Error> {
-    let Read { log, entity } = read(schema, stored.entity, stored.records)?;
-    Ok(Read {
-        log: log.into_history(),
-        entity,
-    })
+    Ok(read(schema, stored.entity, stored.records)?)
 }

@@ -3,7 +3,7 @@ use trail_id::{EntityId, OpId};
 use trail_identity_labels::IdentityNames;
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
-use trail_schema::{CheckedLog, History, LogError, Schema, TaskData, UNASSIGNED};
+use trail_schema::{History, LogError, Schema, TaskData, UNASSIGNED};
 use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
 use trail_views::{ProjectState, State, TaskSummary};
 
@@ -76,12 +76,13 @@ impl Change<'_> {
             ops,
         )?;
         let (entity, records) = ordered(staged)?;
+        let added = records.iter().len();
         let checked = match previous {
             // Staging only adds to the snapshot that supplied this history.
             Some(history) => schema.append_log(history, records),
             None => schema.read_task_log(entity, records),
         };
-        check_staged(staging, entity, checked)
+        check_staged(staging, entity, added, checked)
     }
 }
 
@@ -94,7 +95,7 @@ pub(crate) fn stage_create<E: Entity>(
 ) -> Result<History<E::Fields>, Error> {
     let staged = staging.append(E::KIND, None, vec![create_operation(create, origin, ts)?])?;
     let (entity, records) = ordered(staged)?;
-    check_staged(staging, entity, E::read_log(schema, entity, records))
+    check_staged(staging, entity, 1, E::read_log(schema, entity, records))
 }
 
 fn create_operation(
@@ -135,10 +136,14 @@ fn ordered(staged: Appended<'_>) -> Result<(EntityId, OrderedRecords), Error> {
 fn check_staged<F>(
     staging: &Staging<'_>,
     entity: EntityId,
-    checked: Result<CheckedLog<F>, LogError>,
+    added: usize,
+    checked: Result<History<F>, LogError>,
 ) -> Result<History<F>, Error> {
     checked
-        .and_then(|log| log.check_references(|kind, id| staging.contains(kind, id)))
+        .and_then(|log| {
+            log.check_written_references(added, |kind, id| staging.contains(kind, id))?;
+            Ok(log)
+        })
         .map_err(|source| Error::StagedLog { entity, source })
 }
 

@@ -60,13 +60,6 @@ pub enum FieldError {
     UnknownRelation(RelationType),
 }
 
-#[derive(Debug)]
-struct Reference {
-    operation: OpId,
-    kind: EntityType,
-    target: EntityId,
-}
-
 /// A complete history with valid field values.
 #[derive(Debug)]
 pub struct History<F = ()> {
@@ -93,14 +86,59 @@ impl<F> History<F> {
             .iter()
             .find_map(|(name, id)| (name == field).then_some(*id))
     }
-}
 
-/// A history with valid field values. The named entities still need to exist
-/// in the tree from which the history was read.
-#[derive(Debug)]
-pub struct CheckedLog<F = ()> {
-    history: History<F>,
-    references: Vec<Reference>,
+    fn without_fields(self) -> History {
+        History {
+            log: self.log,
+            identities: self.identities,
+            fields: (),
+        }
+    }
+
+    /// Checks references in the newly appended suffix, not those already stored.
+    pub fn check_written_references(
+        &self,
+        added: usize,
+        mut contains: impl FnMut(EntityType, EntityId) -> bool,
+    ) -> Result<(), LogError> {
+        let entries = self.log.entries();
+        for entry in entries.iter().skip(entries.len().saturating_sub(added)) {
+            let operation = entry.record().id();
+            let mut check = |kind, target| {
+                if contains(kind, target) {
+                    Ok(())
+                } else {
+                    Err(LogError::MissingReference {
+                        operation,
+                        kind,
+                        target,
+                    })
+                }
+            };
+            if let Some(author) = entry.record().operation().origin().author() {
+                check(EntityType::Identity, author)?;
+            }
+            match entry.payload() {
+                Payload::Create(create) => {
+                    if let Some(placement) = &create.placement {
+                        check(EntityType::Project, placement.project)?;
+                        if let Some(parent) = placement.parent {
+                            check(EntityType::Task, parent)?;
+                        }
+                    }
+                }
+                // A removal can repair a reference to a missing task.
+                Payload::AddRelation(relation) => check(EntityType::Task, relation.peer)?,
+                _ => {}
+            }
+            for &(_, id) in self.identities.get(&operation).into_iter().flatten() {
+                if id != UNASSIGNED {
+                    check(EntityType::Identity, id)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The checked fields and the structural history they came from.
@@ -120,105 +158,21 @@ impl<'a, F> TypedLog<'a, F> {
     }
 }
 
-impl<F> CheckedLog<F> {
-    pub fn log(&self) -> &Log {
-        self.history.log()
-    }
-
-    pub fn typed(&self) -> TypedLog<'_, F> {
-        self.history.typed()
-    }
-
-    fn without_fields(self) -> CheckedLog {
-        let History {
-            log,
-            identities,
-            fields: _,
-        } = self.history;
-        CheckedLog {
-            history: History {
-                log,
-                identities,
-                fields: (),
-            },
-            references: self.references,
-        }
-    }
-
-    pub fn into_history(self) -> History<F> {
-        self.history
-    }
-
-    pub fn check_references(
-        self,
-        mut contains: impl FnMut(EntityType, EntityId) -> bool,
-    ) -> Result<History<F>, LogError> {
-        for Reference {
-            operation,
-            kind,
-            target,
-        } in self.references
-        {
-            if !contains(kind, target) {
-                return Err(LogError::MissingReference {
-                    operation,
-                    kind,
-                    target,
-                });
-            }
-        }
-        Ok(self.history)
-    }
-}
-
-#[derive(Default)]
-struct Checks {
-    references: Vec<Reference>,
-    identities: IdentityValues,
-}
-
-impl Checks {
-    fn entry(&mut self, record: &Record) -> Result<EntryProof<'_>, LogError> {
-        let operation = record.id();
-        let mut proof = EntryProof {
-            operation,
-            references: &mut self.references,
-            identities: &mut self.identities,
-        };
-        if let Some(author) = record.operation().origin().author() {
-            if author == UNASSIGNED {
-                return Err(LogError::ReservedAuthor { operation });
-            }
-            proof.reference(EntityType::Identity, author);
-        }
-        Ok(proof)
-    }
-
-    fn finish<F>(self, log: Log, fields: F) -> CheckedLog<F> {
-        CheckedLog {
-            history: History {
-                log,
-                identities: self.identities,
-                fields,
-            },
-            references: self.references,
-        }
-    }
-}
-
 struct EntryProof<'a> {
     operation: OpId,
-    references: &'a mut Vec<Reference>,
     identities: &'a mut IdentityValues,
 }
 
-impl EntryProof<'_> {
-    fn reference(&mut self, kind: EntityType, target: EntityId) {
-        self.references.push(Reference {
-            operation: self.operation,
-            kind,
-            target,
-        });
+impl<'a> EntryProof<'a> {
+    fn new(identities: &'a mut IdentityValues, record: &Record) -> Result<Self, LogError> {
+        let operation = record.id();
+        if record.operation().origin().author() == Some(UNASSIGNED) {
+            return Err(LogError::ReservedAuthor { operation });
+        }
+        Ok(Self {
+            operation,
+            identities,
+        })
     }
 
     fn reject_reserved(&self, kind: EntityType, target: EntityId) -> Result<(), LogError> {
@@ -231,16 +185,6 @@ impl EntryProof<'_> {
         Ok(())
     }
 
-    fn identity(&mut self, name: &FieldName, id: EntityId) {
-        self.identities
-            .entry(self.operation)
-            .or_default()
-            .push((name.clone(), id));
-        if id != UNASSIGNED {
-            self.reference(EntityType::Identity, id);
-        }
-    }
-
     fn field_change<F: FieldSet>(
         &mut self,
         schema: &Schema,
@@ -249,7 +193,10 @@ impl EntryProof<'_> {
     ) -> Result<F::Edit, FieldError> {
         let edit = F::read(schema, field, value)?;
         if let Some((field, id)) = F::identity(&edit) {
-            self.identity(&field, id);
+            self.identities
+                .entry(self.operation)
+                .or_default()
+                .push((field, id));
         }
         Ok(edit)
     }
@@ -281,17 +228,17 @@ impl Schema {
         entity_type: EntityType,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog, LogError> {
+    ) -> Result<History, LogError> {
         match entity_type {
             EntityType::Task => self
                 .read_task_log(entity, records)
-                .map(CheckedLog::without_fields),
+                .map(History::without_fields),
             EntityType::Project => self
                 .read_project_log(entity, records)
-                .map(CheckedLog::without_fields),
+                .map(History::without_fields),
             EntityType::Identity => self
                 .read_identity_log(entity, records)
-                .map(CheckedLog::without_fields),
+                .map(History::without_fields),
         }
     }
 
@@ -299,7 +246,7 @@ impl Schema {
         &self,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog<ProjectFields>, LogError> {
+    ) -> Result<History<ProjectFields>, LogError> {
         self.read_fields(EntityType::Project, entity, records)
     }
 
@@ -307,7 +254,7 @@ impl Schema {
         &self,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog<IdentityFields>, LogError> {
+    ) -> Result<History<IdentityFields>, LogError> {
         self.read_fields(EntityType::Identity, entity, records)
     }
 
@@ -316,57 +263,70 @@ impl Schema {
         ty: EntityType,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog<F>, LogError> {
+    ) -> Result<History<F>, LogError> {
         check_entity(entity)?;
-        let mut checks = Checks::default();
+        let mut identities = IdentityValues::new();
         let (log, fields) = Log::at_with_create(ty, entity, records, |record, create| {
-            checks.entry(record)?.create_fields(self, &create.fields)
+            EntryProof::new(&mut identities, record)?.create_fields(self, &create.fields)
         })?;
         let mut fields = fields?;
-        self.check_changes(ty, log.entries().iter().skip(1), &mut fields, &mut checks)?;
-        Ok(checks.finish(log, fields))
+        self.check_changes(
+            ty,
+            log.entries().iter().skip(1),
+            &mut fields,
+            &mut identities,
+        )?;
+        Ok(History {
+            log,
+            identities,
+            fields,
+        })
     }
 
     pub fn read_task_log(
         &self,
         entity: EntityId,
         records: OrderedRecords,
-    ) -> Result<CheckedLog<TaskData>, LogError> {
+    ) -> Result<History<TaskData>, LogError> {
         check_entity(entity)?;
-        let mut checks = Checks::default();
+        let mut identities = IdentityValues::new();
         let (log, checked_create) = Log::at_task(entity, records, |record, create| {
-            self.task_create(create, checks.entry(record)?)
+            self.task_create(create, EntryProof::new(&mut identities, record)?)
         })?;
         let mut task = checked_create?;
         self.check_changes(
             EntityType::Task,
             log.entries().iter().skip(1),
             &mut task.fields,
-            &mut checks,
+            &mut identities,
         )?;
-        Ok(checks.finish(log, task))
+        Ok(History {
+            log,
+            identities,
+            fields: task,
+        })
     }
 
-    /// Checks only the additions to a task read with this schema. The
-    /// candidate tree must keep every entity in the base tree.
+    /// Checks only the additions to a task read with this schema.
     pub fn append_log(
         &self,
         base: &History<TaskData>,
         added: OrderedRecords,
-    ) -> Result<CheckedLog<TaskData>, LogError> {
+    ) -> Result<History<TaskData>, LogError> {
         let log = base.log().appended(added)?;
         let mut task = base.fields.clone();
-        let mut checks = Checks {
-            identities: base.identities.clone(),
-            ..Checks::default()
-        };
+        let mut identities = base.identities.clone();
         self.check_changes(
             EntityType::Task,
             log.entries().iter().skip(base.log().entries().len()),
             &mut task.fields,
-            &mut checks,
+            &mut identities,
         )?;
-        Ok(checks.finish(log, task))
+        Ok(History {
+            log,
+            identities,
+            fields: task,
+        })
     }
 
     fn task_create(
@@ -380,10 +340,8 @@ impl Schema {
             .cloned()
             .ok_or_else(|| proof.invalid(FieldError::UnknownKind(placement.kind.clone())))?;
         proof.reject_reserved(EntityType::Project, placement.project)?;
-        proof.reference(EntityType::Project, placement.project);
         if let Some(parent) = placement.parent {
             proof.reject_reserved(EntityType::Task, parent)?;
-            proof.reference(EntityType::Task, parent);
         }
         let fields = proof.create_fields::<TaskFields>(self, &create.fields)?;
         Ok(TaskData {
@@ -401,15 +359,15 @@ impl Schema {
         entity_type: EntityType,
         entries: impl Iterator<Item = &'a Entry>,
         fields: &mut F,
-        checks: &mut Checks,
+        identities: &mut IdentityValues,
     ) -> Result<(), LogError> {
         for entry in entries {
-            let mut proof = checks.entry(entry.record())?;
+            let mut proof = EntryProof::new(identities, entry.record())?;
             let (field, value) = match entry.payload() {
                 Payload::SetField { field, value } => (field, Some(value)),
                 Payload::UnsetField { field } => (field, None),
                 payload => {
-                    self.check_parts(entity_type, payload, &mut proof)?;
+                    self.check_parts(entity_type, payload, &proof)?;
                     continue;
                 }
             };
@@ -425,18 +383,13 @@ impl Schema {
         &self,
         entity_type: EntityType,
         payload: &Payload,
-        proof: &mut EntryProof<'_>,
+        proof: &EntryProof<'_>,
     ) -> Result<(), LogError> {
         let fields = match payload {
             Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
                 self.check_relation(&relation.relation)
                     .map_err(|source| proof.invalid(source))?;
-                proof.reject_reserved(EntityType::Task, relation.peer)?;
-                // A removal can repair a reference to a missing task.
-                if matches!(payload, Payload::AddRelation(_)) {
-                    proof.reference(EntityType::Task, relation.peer);
-                }
-                return Ok(());
+                return proof.reject_reserved(EntityType::Task, relation.peer);
             }
             Payload::Conflict(conflict) => match &conflict.part {
                 ConflictPart::Body => Ok(()),
