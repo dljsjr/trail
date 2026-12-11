@@ -13,8 +13,8 @@ use trail_one_line::OneLine;
 use trail_payload::Part;
 use trail_schema::{ProjectStatus, Schema, TaskResolution};
 use trail_views::{
-    ConflictSides, ConflictView, FieldValue, Label, ProjectView, RuleConflict, TaskSummary,
-    TaskView,
+    ConflictSides, ConflictView, FieldValue, Label, ParentLabel, ProjectView, RuleConflict,
+    TaskSummary, TaskView,
 };
 
 use crate::relations;
@@ -60,7 +60,8 @@ pub struct TaskObject<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     resolution: Option<&'a str>,
     kind: &'a str,
-    project: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<String>,
     assignee: Identity<'a>,
@@ -71,6 +72,14 @@ pub struct TaskObject<'a> {
     body: &'a str,
     created_at: String,
     updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    divergent: Option<Divergence>,
+}
+
+#[derive(Serialize)]
+struct Divergence {
+    kind: &'static str,
+    tasks: Vec<String>,
 }
 
 pub fn task<'a>(task: &'a TaskSummary, schema: &Schema) -> TaskObject<'a> {
@@ -82,7 +91,7 @@ pub fn task<'a>(task: &'a TaskSummary, schema: &Schema) -> TaskObject<'a> {
         priority: task.priority.as_str(),
         resolution: task.resolution.as_ref().map(TaskResolution::as_str),
         kind: task.kind.as_str(),
-        project: task.project.full(),
+        project: task.project.as_ref().map(Label::full),
         parent: task.parent.as_ref().map(Label::full),
         assignee: identity(&task.assignee),
         reporter: identity(&task.reporter),
@@ -93,6 +102,10 @@ pub fn task<'a>(task: &'a TaskSummary, schema: &Schema) -> TaskObject<'a> {
         body: &task.body,
         created_at: task.created_at.to_string(),
         updated_at: task.updated_at.to_string(),
+        divergent: task.divergent.as_ref().map(|cycle| Divergence {
+            kind: "parent_cycle",
+            tasks: cycle.tasks().map(|id| id.to_string()).collect(),
+        }),
     }
 }
 
@@ -131,6 +144,10 @@ enum ShownRuleConflict<'a> {
         relation: &'a str,
         tasks: Vec<Cow<'a, str>>,
     },
+    NestedSubtask {
+        parent: Cow<'a, str>,
+        subtask: Cow<'a, str>,
+    },
     MissingReference {
         task: Cow<'a, str>,
         reference: &'a str,
@@ -152,6 +169,10 @@ impl<'a> From<&'a RuleConflict> for ShownRuleConflict<'a> {
             RuleConflict::Cycle { relation, tasks } => Self::Cycle {
                 relation: relation.as_str(),
                 tasks: tasks.iter().map(|task| task.key_or_id()).collect(),
+            },
+            RuleConflict::NestedSubtask { parent, subtask } => Self::NestedSubtask {
+                parent: parent.key_or_id(),
+                subtask: subtask.key_or_id(),
             },
             RuleConflict::MissingReference {
                 task,
@@ -190,6 +211,16 @@ fn open_conflict(view: &ConflictView) -> OpenConflict<'_> {
             conflict_sides(part, values, |value| value.as_ref().map(shown))
         }
         ConflictView::Body(values) => conflict_sides(part, values, |body| Some(Shown::Body(body))),
+        ConflictView::Parent(values) => conflict_sides(part, values, |value| {
+            Some(match value {
+                ParentLabel::Project(project) => Shown::Project {
+                    project: project.full(),
+                },
+                ParentLabel::Parent(parent) => Shown::Parent {
+                    parent: parent.full(),
+                },
+            })
+        }),
     }
 }
 
@@ -321,6 +352,12 @@ pub fn change(change: &Change) -> ChangeObject<'_> {
                 };
                 set.insert(relation.as_str(), SetValue::Relation(direction));
             }
+            Set::Project(project) => {
+                set.insert("project", SetValue::Text(project.full()));
+            }
+            Set::Parent(parent) => {
+                set.insert("parent", SetValue::Text(parent.full()));
+            }
             Set::Placement {
                 project,
                 kind,
@@ -369,6 +406,8 @@ enum Shown<'a> {
     Identity(Identity<'a>),
     Stored(Json),
     Body(&'a str),
+    Project { project: String },
+    Parent { parent: String },
 }
 
 fn shown(value: &FieldValue) -> Shown<'_> {

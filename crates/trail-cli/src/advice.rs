@@ -72,6 +72,9 @@ fn draft_advice(reason: &FileRefusal) -> Option<String> {
 
 /// The advice for a warning.
 pub fn warning_advice(warning: &(dyn StdError + 'static)) -> Option<Advice> {
+    if warning.is::<trail_commands::DivergenceWarning>() {
+        return hint("Run `trail task list` to see them.".to_owned());
+    }
     warning
         .downcast_ref::<PruneExpireWarning>()
         .and_then(|warning| hint(prune_expire(warning)))

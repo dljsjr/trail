@@ -286,7 +286,7 @@ fn a_proposed_task_summary_includes_its_author_and_disambiguates_parent_and_peer
             let mut proposed = board.task_from_row(blocker, board.require_task(blocker)?)?;
             proposed.id = proposed_id;
             proposed.legacy_keys = Some(vec![format!("APP-{}", &encoded[..5])]);
-            proposed.placement.parent = Some(blocker);
+            proposed.parent = blocker;
             proposed
                 .relations
                 .insert(schema.blocker_relation().clone(), [blocker].into());

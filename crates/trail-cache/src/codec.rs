@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::{CheckedField, Identity, Placement, TaskConflict};
+use trail_entity::{CheckedField, Identity, TaskConflict};
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::{CanonicalSides, ConflictValues, OpenConflict, Values};
@@ -131,9 +131,8 @@ pub(crate) fn encode(row: &Row) -> Option<Vec<u8>> {
     p.byte(kind_byte(row.kind()));
     match &row.data {
         RowData::Task(t) => {
-            p.entity(t.placement.project);
-            p.text(t.placement.kind.as_str());
-            p.optional(t.placement.parent, Pack::entity);
+            p.entity(t.parent);
+            p.text(t.kind.as_str());
             p.text(t.title.as_str());
             p.text(t.status.as_str());
             p.text(t.priority.as_str());
@@ -184,11 +183,8 @@ pub(crate) fn decode(schema: &Schema, bytes: &[u8]) -> Option<Row> {
     let log_tree = p.fixed()?.into();
     let data = match entity_kind(p.byte()?)? {
         EntityType::Task => RowData::Task(Box::new(TaskRow {
-            placement: Placement {
-                project: p.entity()?,
-                kind: schema.stored_task_kind(p.text()?)?.clone(),
-                parent: p.optional(Unpack::entity)?,
-            },
+            parent: p.entity()?,
+            kind: schema.stored_task_kind(p.text()?)?.clone(),
             title: p.text()?.parse().ok()?,
             status: schema.stored_task_status(p.text()?)?.clone(),
             priority: schema.stored_task_priority(p.text()?)?.clone(),
@@ -249,6 +245,13 @@ fn pack_conflict(p: &mut Pack, conflict: &TaskConflict) -> Option<()> {
                 Some(())
             })
         }
+        ConflictValues::Parent(values) => {
+            p.byte(3);
+            pack_values(p, values, |p, &id| {
+                p.entity(id);
+                Some(())
+            })
+        }
     }
 }
 
@@ -284,6 +287,7 @@ fn unpack_conflict(p: &mut Unpack<'_>) -> Option<TaskConflict> {
             ConflictValues::Field { name, values }
         }
         2 => ConflictValues::Body(unpack_values(p, |p| p.text().map(str::to_owned))?),
+        3 => ConflictValues::Parent(unpack_values(p, Unpack::entity)?),
         _ => return None,
     };
     Some(OpenConflict {

@@ -7,7 +7,7 @@ use trail_op::EntityType;
 use trail_rules::{Edge, Query, RuleRow};
 use trail_schema::{UNASSIGNED, UNASSIGNED_NAME};
 
-use super::PinnedBoard;
+use super::{PinnedBoard, parents::Parents};
 use crate::{Error, ProjectView};
 
 pub struct IdentityRows(Vec<(EntityId, Identity)>);
@@ -134,7 +134,9 @@ impl PinnedBoard<'_> {
         resolve_with(reference, |query| match query {
             TaskQuery::Exact { id, project } => {
                 let mut candidates = Vec::new();
-                if self.contains(EntityType::Task, id) && self.matches_project(id, project)? {
+                if self.contains(EntityType::Task, id)
+                    && self.matches_project(id, project, &Parents::new())?
+                {
                     candidates.push((id, id));
                 }
                 Ok(candidates)
@@ -149,7 +151,7 @@ impl PinnedBoard<'_> {
                     return Ok(Vec::new());
                 };
                 Ok(self
-                    .neighbors(prefix, project)?
+                    .neighbors(prefix, project, &Parents::new())?
                     .into_iter()
                     .map(|id| (id, id))
                     .collect())
@@ -158,39 +160,34 @@ impl PinnedBoard<'_> {
     }
 
     pub fn task_key(&self, id: EntityId) -> Result<Option<String>, Error> {
-        self.task(id)?
-            .map(|task| self.display_key_for(id, task.placement.project))
-            .transpose()
+        let Some(row) = self.task(id)? else {
+            return Ok(None);
+        };
+        self.key_including(id, self.task_project(row.parent)?, &Parents::new(), None)
     }
 
-    /// Names a task or the ID a proposed task will have.
-    pub fn display_key_for(&self, id: EntityId, project: EntityId) -> Result<String, Error> {
-        self.display_key_including(id, project, None)
-    }
-
-    pub(super) fn display_key_including(
+    pub(super) fn key_including(
         &self,
         id: EntityId,
-        project_id: EntityId,
+        project_id: Option<EntityId>,
+        parents: &Parents,
         proposed: Option<&Task>,
-    ) -> Result<String, Error> {
+    ) -> Result<Option<String>, Error> {
+        let Some(project_id) = project_id else {
+            return Ok(None);
+        };
         let Some(project) = self.project(project_id)? else {
-            return Ok(id.to_string());
+            return Err(trail_cache::Doubt.into());
         };
         let prefix = IdPrefix::from_id(id, MIN_KEY_LENGTH);
-        let mut neighbors = self.neighbors(prefix, Some(project.key.as_str()))?;
-        if let Some(task) = proposed {
-            neighbors.retain(|&neighbor| neighbor != task.id);
-            let placement = task.placement.project;
-            if task.id != id
-                && prefix.contains(task.id)
-                && (placement == project_id
-                    || self
-                        .project(placement)?
-                        .is_some_and(|row| row.key == project.key))
-            {
-                neighbors.push(task.id);
-            }
+        let mut neighbors = self.neighbors(prefix, Some(project.key.as_str()), parents)?;
+        if let Some(task) = proposed
+            && task.id != id
+            && !self.contains(EntityType::Task, task.id)
+            && prefix.contains(task.id)
+            && self.matches_project(task.id, Some(project.key.as_str()), parents)?
+        {
+            neighbors.push(task.id);
         }
         key_with(id, Some(&project.key), neighbors, |key| {
             if proposed.is_some_and(|task| {
@@ -206,26 +203,55 @@ impl PinnedBoard<'_> {
             }
             Ok(true)
         })
+        .map(Some)
     }
 
-    fn neighbors(&self, prefix: IdPrefix, project: Option<&str>) -> Result<Vec<EntityId>, Error> {
+    fn neighbors(
+        &self,
+        prefix: IdPrefix,
+        project: Option<&str>,
+        parents: &Parents,
+    ) -> Result<Vec<EntityId>, Error> {
         let mut ids = Vec::new();
         for id in self.cache.prefix(EntityType::Task, prefix) {
-            if self.matches_project(id, project)? {
+            if self.matches_project(id, project, parents)? {
                 ids.push(id);
             }
         }
         Ok(ids)
     }
 
-    fn matches_project(&self, id: EntityId, project: Option<&str>) -> Result<bool, Error> {
-        let Some(key) = project else {
-            return Ok(true);
+    fn matches_project(
+        &self,
+        id: EntityId,
+        project: Option<&str>,
+        parents: &Parents,
+    ) -> Result<bool, Error> {
+        let Some(key) = project else { return Ok(true) };
+        let parent = self.parent_from(id, parents)?;
+        let Some(project) = self.location(parent, parents)?.project() else {
+            return Ok(false);
         };
-        let task = self.require_task(id)?;
         Ok(self
-            .project(task.placement.project)?
+            .project(project)?
             .is_some_and(|project| project.key.as_str() == key))
+    }
+
+    pub(super) fn parent_from(&self, id: EntityId, parents: &Parents) -> Result<EntityId, Error> {
+        match parents.get(&id) {
+            Some(&parent) => Ok(parent),
+            None => Ok(self.require_task(id)?.parent),
+        }
+    }
+
+    pub(super) fn rule_row(&self, task: &TaskRow) -> RuleRow {
+        RuleRow {
+            status: task.status.clone(),
+            resolution: task.resolution.clone(),
+            parent: (self.parent_type(task.parent) == Some(EntityType::Task))
+                .then_some(task.parent),
+            relations: task.relations.clone(),
+        }
     }
 }
 
@@ -233,12 +259,7 @@ impl Query for PinnedBoard<'_> {
     type Error = Error;
 
     fn row(&self, id: EntityId) -> Result<Option<RuleRow>, Error> {
-        Ok(self.task(id)?.map(|task| RuleRow {
-            status: task.status,
-            resolution: task.resolution,
-            parent: task.placement.parent,
-            relations: task.relations,
-        }))
+        Ok(self.task(id)?.as_ref().map(|task| self.rule_row(task)))
     }
 
     fn edges_in(&self, target: EntityId, edge: Edge<'_>) -> Result<Vec<EntityId>, Error> {

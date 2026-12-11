@@ -42,7 +42,7 @@ fn creates_subtasks_and_shows_identity_and_parent_labels() {
         .task_create(&app, Some(&parent), draft("Child"), Default::default())
         .unwrap();
 
-    assert_eq!(child.project.full(), "APP");
+    assert_eq!(child.project.as_ref().unwrap().full(), "APP");
     assert_eq!(child.parent.as_ref().unwrap().full(), root.key);
     assert_eq!(child.kind.as_str(), "SUBTASK");
     assert_eq!(child.reporter.full(), "Trail User");

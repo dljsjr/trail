@@ -147,7 +147,7 @@ fn verify(
         );
         let parents: Vec<_> = tasks
             .iter()
-            .filter(|(_, task)| task.placement.parent == Some(id))
+            .filter(|(_, task)| task.parent == id)
             .map(|&(source, _)| source)
             .collect();
         assert_eq!(

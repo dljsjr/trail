@@ -230,8 +230,12 @@ impl<'schema> Cache<'schema> {
             .map(|entry| entry.id)
     }
 
+    pub fn entity_type(&self, id: EntityId) -> Option<EntityType> {
+        self.find(id).map(|entry| entry.kind)
+    }
+
     pub fn contains(&self, kind: EntityType, id: EntityId) -> bool {
-        self.find(id).is_some_and(|entry| entry.kind == kind)
+        self.entity_type(id) == Some(kind)
     }
 
     pub fn ids(&self, kind: EntityType) -> impl Iterator<Item = EntityId> + '_ {

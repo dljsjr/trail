@@ -127,6 +127,7 @@ fn written(file: &ParsedFile, tasks: &[(&str, EntityId)], identities: &Identitie
         relations,
         body,
         body_block,
+        divergence: None,
     }
 }
 

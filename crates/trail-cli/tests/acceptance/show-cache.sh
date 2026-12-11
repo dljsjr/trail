@@ -139,7 +139,7 @@ for kind in newer corrupt; do
     export GIT_INDEX_FILE="$work/index"
     a read-tree "$good_tip"
     jq -cS --arg entity "$peer" --argjson change "$change" \
-      '. + {entity: $entity, lamport: 2} + $change' "$work/good-log" >"$work/record"
+      '. + {entity: $entity, lamport: 2, v: 1} + $change' "$work/good-log" >"$work/record"
     blob=$(cat "$work/good-log" "$work/record" | a hash-object -w --stdin)
     a update-index --cacheinfo "100644,$blob,$log_path"
     tree=$(a write-tree)

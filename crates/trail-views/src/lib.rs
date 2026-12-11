@@ -9,8 +9,11 @@ mod render;
 mod rule_conflict;
 mod view;
 
-pub use board::{IdentityRows, PinnedBoard, retry_on_doubt, sort_oldest_first, warn_once};
-pub use conflicts::{ConflictSides, ConflictView};
+pub use board::{
+    IdentityRows, ParentCycle, PinnedBoard, Scanned, StagedBoard, retry_on_doubt,
+    sort_oldest_first, warn_once,
+};
+pub use conflicts::{ConflictSides, ConflictView, ParentLabel};
 pub use error::Error;
 pub use file::{task_document, task_markdown};
 pub use rule_conflict::{Reference, RuleConflict, RuleTask};

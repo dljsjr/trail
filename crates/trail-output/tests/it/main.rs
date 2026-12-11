@@ -22,10 +22,11 @@ pub fn task() -> TaskSummary {
     TaskSummary {
         id: id(TASK_ID),
         key: "APP-abcd".into(),
-        project: Label {
+        project: Some(Label {
             id: id(USER_ID),
             name: Some("APP".into()),
-        },
+        }),
+        divergent: None,
         kind: schema.parse_task_kind("task").unwrap(),
         parent: None,
         title: "First task".parse().unwrap(),

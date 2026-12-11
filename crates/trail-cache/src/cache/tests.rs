@@ -27,11 +27,10 @@ fn project() -> Record {
 
 fn task(schema: &Schema, title: &str, parent: Option<EntityId>) -> Record {
     let project = EntityId::from_bytes([1; 32]);
-    let parent_kind = schema.parse_task_kind("TASK").unwrap();
     let parent = parent.map(|id| Parent {
         id,
         project,
-        kind: &parent_kind,
+        is_subtask: false,
     });
     let draft = Draft {
         title: title.parse().unwrap(),

@@ -5,11 +5,11 @@ use trail_commands_git::GitSession;
 use trail_output::Format;
 use trail_schema::Schema;
 
-use trail_commands::{Assignee, TaskFilter};
+use trail_commands::{Assignee, MoveTo, TaskFilter};
 use trail_task::{Changes, Draft};
 
 use crate::{
-    args::{Cli, Command, ProjectCommand, TaskCommand},
+    args::{Cli, Command, MoveDestination, ProjectCommand, TaskCommand},
     error::Error,
 };
 
@@ -172,6 +172,16 @@ fn task(session: &mut GitSession, format: Format, command: TaskCommand) -> Resul
             format.task(&session.task_complete(&task, resolution)?, session.schema())
         }
         TaskCommand::Reopen { task } => format.task(&session.task_reopen(&task)?, session.schema()),
+        TaskCommand::Move(request) => {
+            let destination = match &request.destination {
+                MoveDestination::Project(key) => MoveTo::Project(key),
+                MoveDestination::Parent(parent) => MoveTo::Parent(parent),
+            };
+            format.task(
+                &session.task_move(&request.task, destination)?,
+                session.schema(),
+            )
+        }
     }?)
 }
 

@@ -24,13 +24,13 @@ const SOURCE_COMMIT: &str = "1234567890abcdef1234567890abcdef12345678";
 const SOURCE_PATH: &str = ".trail/tasks/APP/APP-5 résumé.md";
 
 fn append_import(trail: &Trail, key: &str) -> Record {
-    append_import_with(trail, key, |create| create.payload.clone())
+    append_import_with(trail, key, Clone::clone)
 }
 
 fn append_import_with(
     trail: &Trail,
     key: &str,
-    payload: impl FnOnce(&Operation) -> CanonicalObject,
+    payload: impl FnOnce(&CanonicalObject) -> CanonicalObject,
 ) -> Record {
     let task = trail.json(&["task", "show", key]);
     let entity = task["id"].as_str().unwrap().parse().unwrap();
@@ -42,6 +42,22 @@ fn append_import_with(
         .unwrap()
         .unwrap();
     let create = original.records().first().operation();
+    let trail_payload::Payload::Create(mut imported) = trail_payload::decode(create).unwrap()
+    else {
+        panic!("expected task create")
+    };
+    let Some(trail_payload::TaskLocation::Parent(project)) = imported.location else {
+        panic!("expected a project parent")
+    };
+    let kind = imported.fields.remove(&trail_schema::fields::KIND).unwrap();
+    imported.location = Some(trail_payload::TaskLocation::Legacy(
+        trail_payload::Placement {
+            project,
+            parent: None,
+            kind: kind.as_str().unwrap().to_owned(),
+        },
+    ));
+    let imported = trail_payload::encode_create(imported).unwrap();
     let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let staged = txn
@@ -55,7 +71,7 @@ fn append_import_with(
                     provenance: ImportProvenance::new(SOURCE_COMMIT.parse().unwrap(), SOURCE_PATH)
                         .unwrap(),
                 },
-                payload: payload(create),
+                payload: payload(&imported),
                 ts: create.ts,
                 resolves: Default::default(),
             }],
@@ -110,7 +126,7 @@ fn imported_task_history_names_the_git_snapshot_in_text() {
 fn normal_reads_refuse_an_unknown_member_in_an_imported_create_payload() {
     let (trail, key) = task();
     append_import_with(&trail, &key, |create| {
-        let text = String::from_utf8(create.payload.to_bytes().unwrap()).unwrap();
+        let text = String::from_utf8(create.to_bytes().unwrap()).unwrap();
         let text = text.replacen(r#","placement""#, r#","other":42,"placement""#, 1);
         CanonicalObject::from_bytes(text.as_bytes()).unwrap()
     });
@@ -242,7 +258,7 @@ fn task_history_prints_text_by_default() {
 }
 
 #[test]
-fn create_history_names_a_subtasks_placement_in_text_and_json() {
+fn create_history_names_a_subtasks_parent_without_a_project() {
     let (trail, parent) = task();
     let child = trail.json(&[
         "task", "create", "-p", "APP", "-t", "Child", "--parent", &parent,
@@ -251,12 +267,12 @@ fn create_history_names_a_subtasks_placement_in_text_and_json() {
 
     let history = trail.json(&["task", "history", key]);
     let created = &history[0]["set"];
-    assert_eq!(created["project"], "APP");
+    assert!(created.get("project").is_none());
     assert_eq!(created["kind"], "SUBTASK");
     assert_eq!(created["parent"], parent);
     assert_eq!(created.get("body"), None);
     assert!(trail.ok(&["task", "history", key]).contains(&format!(
-        "  Created the task\n  project: APP\n  kind: SUBTASK\n  parent: {parent}\n"
+        "  Created the task\n  kind: SUBTASK\n  parent: {parent}\n"
     )));
 }
 

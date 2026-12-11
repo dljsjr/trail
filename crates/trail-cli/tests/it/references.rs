@@ -67,12 +67,12 @@ impl Task {
         record(Subject::Change(self.id), op, payload, author, lamport)
     }
 
-    fn placement(&self, modify: impl FnOnce(&mut trail_payload::Placement)) -> Record {
+    fn with_parent(&self, parent: EntityId) -> Record {
         let Payload::Create(mut create) = trail_payload::decode(self.create.operation()).unwrap()
         else {
             panic!("expected create")
         };
-        modify(create.placement.as_mut().unwrap());
+        create.location = Some(trail_payload::TaskLocation::Parent(parent));
         record(
             Subject::Create,
             OpKind::Create,
@@ -234,13 +234,13 @@ fn a_missing_parent_does_not_stop_an_edit() {
     let trail = Trail::initialized();
     let key = new_task(&trail, "First");
     let task = Task::read(&trail, &key);
-    let create = task.placement(|placement| placement.parent = Some(missing()));
+    let create = task.with_parent(missing());
     let id = create.entity().to_string();
     append_records(|| trail.backend(), &[create]);
 
     let updated = trail.json(&["task", "update", &id, "--title", "Edited"]);
     assert_eq!(updated["title"], "Edited");
-    assert_eq!(updated["parent"], missing().to_string());
+    assert!(updated.get("parent").is_none());
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn a_task_warns_about_each_current_missing_reference_even_if_the_wrong_type_exis
     let key = new_task(&trail, "First");
     let task = Task::read(&trail, &key);
     let identity = task.author;
-    let create = task.placement(|placement| placement.parent = Some(identity));
+    let create = task.with_parent(identity);
     let task = Task {
         id: create.entity(),
         author: identity,
@@ -335,7 +335,7 @@ fn a_task_warns_about_each_current_missing_reference_even_if_the_wrong_type_exis
         let shown = trail.json(&["task", "show", &id]);
         let key = shown["key"].as_str().unwrap();
         let missing = missing().to_string();
-        assert_eq!(shown["parent"], identity);
+        assert!(shown.get("parent").is_none());
         assert_eq!(shown["related"], serde_json::json!([identity]));
         assert_eq!(shown["assignee"], serde_json::json!({"id": missing}));
         assert_eq!(shown["reporter"], serde_json::json!({"id": id}));

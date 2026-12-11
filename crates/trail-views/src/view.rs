@@ -8,7 +8,7 @@ use trail_op::Timestamp;
 use trail_payload::RelationType;
 use trail_schema::{ProjectStatus, TaskKind, TaskPriority, TaskResolution, TaskStatus};
 
-use crate::{ConflictView, RuleConflict};
+use crate::{ConflictView, ParentCycle, RuleConflict};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
@@ -41,7 +41,8 @@ pub enum FieldValue {
 pub struct TaskSummary {
     pub id: EntityId,
     pub key: String,
-    pub project: Label,
+    pub project: Option<Label>,
+    pub divergent: Option<ParentCycle>,
     pub kind: TaskKind,
     pub parent: Option<Label>,
     pub title: Title,
@@ -64,6 +65,7 @@ pub struct TaskListRow {
     pub status: TaskStatus,
     pub priority: TaskPriority,
     pub title: Title,
+    pub divergent: bool,
 }
 
 impl From<TaskSummary> for TaskListRow {
@@ -74,6 +76,7 @@ impl From<TaskSummary> for TaskListRow {
             status: task.status,
             priority: task.priority,
             title: task.title,
+            divergent: task.divergent.is_some(),
         }
     }
 }

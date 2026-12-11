@@ -1,20 +1,30 @@
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
-use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
+use trail_op::EntityType;
+use trail_payload::{Assignment, Part};
+use trail_rules::Destination;
+use trail_schema::{Schema, TaskResolution, TaskStatus, UNASSIGNED};
 use trail_store::NewOrigin;
 use trail_task::{Changes, Draft, Edit, Parent};
-use trail_views::{PinnedBoard, TaskListRow, TaskSummary, TaskView, sort_oldest_first};
+use trail_views::{PinnedBoard, Scanned, TaskListRow, TaskSummary, TaskView, sort_oldest_first};
 
 use crate::{
     Error, IdentityConfig, Session, TaskRelations,
+    diagnostics::DivergenceWarning,
+    rules,
     search::Query,
-    write::{AuthorId, Change, TaskPlan},
+    write::{AuthorId, Change, TaskEdit, TaskPlan},
 };
 
 #[derive(Debug, Clone)]
 pub enum Assignee {
     Name(String),
     Unassign,
+}
+
+pub enum MoveTo<'a> {
+    Project(&'a ProjectKey),
+    Parent(&'a TaskRef),
 }
 
 #[derive(Debug, Default)]
@@ -42,21 +52,23 @@ impl<C: IdentityConfig> Session<C> {
                     .map(|reference| {
                         let id = board.resolve_task(reference)?;
                         let row = board.require_task(id)?;
-                        Ok::<_, Error>((id, row))
+                        let project = board
+                            .task_project(row.parent)?
+                            .ok_or(trail_task::Error::ParentProject)?;
+                        Ok::<_, Error>(Parent {
+                            id,
+                            project,
+                            is_subtask: board.parent_type(row.parent) == Some(EntityType::Task),
+                        })
                     })
                     .transpose()?;
-                let parent = parent.as_ref().map(|(id, row)| Parent {
-                    id: *id,
-                    project: row.placement.project,
-                    kind: &row.placement.kind,
-                });
                 let create = draft.clone().create(schema, project, parent, author()?)?;
                 Ok(TaskPlan::Write(Change::Create(
                     create,
                     relations.plan(board, schema, None)?.unwrap_or_default(),
                 )))
             },
-            |board, task, author| board.proposed_task_summary(task, author),
+            |after, task, author| after.task_summary(task, author),
         )
     }
 
@@ -112,6 +124,44 @@ impl<C: IdentityConfig> Session<C> {
         })
     }
 
+    pub fn task_move(&mut self, task: &TaskRef, to: MoveTo<'_>) -> Result<TaskSummary, Error> {
+        self.write_task(
+            NewOrigin::Command,
+            "Move task",
+            |board, schema, _| {
+                let id = board.resolve_task(task)?;
+                let row = board.require_task(id)?;
+                let destination = match to {
+                    MoveTo::Project(key) => Destination::Project(board.project_by_key(key)?.0),
+                    MoveTo::Parent(task) => Destination::Task(board.resolve_task(task)?),
+                };
+                if destination.id() == row.parent
+                    && !row
+                        .conflicts
+                        .iter()
+                        .any(|conflict| conflict.targets(&Part::Parent))
+                {
+                    let task = board.task_from_row(id, row)?;
+                    return Ok(TaskPlan::Unchanged(
+                        board.proposed_task_summary(&task, None)?,
+                    ));
+                }
+                let edit = TaskEdit {
+                    id,
+                    conflicts: row.conflicts,
+                    assignments: Vec::new(),
+                };
+                Ok(TaskPlan::Write(plan_move(
+                    board,
+                    schema,
+                    edit,
+                    destination,
+                )?))
+            },
+            |after, task, author| after.task_summary(task, author),
+        )
+    }
+
     fn task_edit(
         &mut self,
         task: &TaskRef,
@@ -139,17 +189,20 @@ impl<C: IdentityConfig> Session<C> {
                     ));
                 }
                 Ok(TaskPlan::Write(Change::Edit(
-                    id,
-                    task.conflicts,
-                    assignments,
+                    TaskEdit {
+                        id,
+                        conflicts: task.conflicts,
+                        assignments,
+                    },
+                    Vec::new(),
                 )))
             },
-            |board, task, author| board.proposed_task_summary(task, author),
+            |after, task, author| after.task_summary(task, author),
         )
     }
 
     pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
-        self.read_board(|board| trail_history::history(board, task))
+        self.read_board(|board| trail_history::history(board, task, &self.schema))
     }
 
     pub fn task_show(&self, task: &TaskRef) -> Result<TaskView, Error> {
@@ -163,14 +216,24 @@ impl<C: IdentityConfig> Session<C> {
             parent,
             search,
         } = filter;
-        if let Some(query) = search {
-            let views =
+        let Scanned { rows, divergent } = if let Some(query) = search {
+            let scanned =
                 self.read_board(|board| board.selected_task_views(project, status, parent))?;
-            return query.select(views);
-        }
-        let mut tasks = self.read_board(|board| board.task_summaries(project, status, parent))?;
-        sort_oldest_first(&mut tasks, |task| (task.created_at, &task.key));
-        Ok(tasks)
+            Scanned {
+                rows: query.select(scanned.rows)?,
+                divergent: scanned.divergent,
+            }
+        } else {
+            let mut scanned =
+                self.read_board(|board| board.task_summaries(project, status, parent))?;
+            sort_oldest_first(&mut scanned.rows, |task| (task.created_at, &task.key));
+            scanned
+        };
+        self.warn_hidden_divergence(
+            divergent,
+            rows.iter().filter(|task| task.divergent.is_some()).count(),
+        );
+        Ok(rows)
     }
 
     pub fn task_list_rows(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskListRow>, Error> {
@@ -181,8 +244,43 @@ impl<C: IdentityConfig> Session<C> {
                 .map(TaskListRow::from)
                 .collect());
         }
-        self.read_board(|board| board.task_list_rows(filter.project, filter.status, filter.parent))
+        let scanned = self.read_board(|board| {
+            board.task_list_rows(filter.project, filter.status, filter.parent)
+        })?;
+        self.warn_hidden_divergence(
+            scanned.divergent,
+            scanned.rows.iter().filter(|task| task.divergent).count(),
+        );
+        Ok(scanned.rows)
     }
+
+    fn warn_hidden_divergence(&self, scanned: usize, shown: usize) {
+        if let Some(count) = std::num::NonZeroUsize::new(scanned.saturating_sub(shown)) {
+            self.diagnostics.warn(&DivergenceWarning::Filtered(count));
+        }
+    }
+}
+
+pub(crate) fn plan_move(
+    board: &PinnedBoard<'_>,
+    schema: &Schema,
+    mut edit: TaskEdit,
+    destination: Destination,
+) -> Result<Change, Error> {
+    let mut carried = Vec::new();
+    for id in rules::move_targets(schema, board, edit.id, destination)? {
+        let assignment = Assignment::Parent(destination.id());
+        if id == edit.id {
+            edit.assignments.push(assignment);
+        } else {
+            carried.push(TaskEdit {
+                id,
+                conflicts: board.require_task(id)?.conflicts,
+                assignments: vec![assignment],
+            });
+        }
+    }
+    Ok(Change::Edit(edit, carried))
 }
 
 fn resolve_assignee(choice: Assignee, board: &PinnedBoard<'_>) -> Result<EntityId, Error> {

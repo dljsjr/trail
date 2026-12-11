@@ -3,10 +3,11 @@ use std::collections::BTreeMap;
 use trail_jcs::Value;
 use trail_schema::fields;
 use trail_task_md::{
-    BlockValues, FieldLine, Markdown, SpelledId, TaskFile, WrittenLocation, WrittenValue,
+    BlockValues, FieldLine, Markdown, SpelledId, TaskFile, WrittenLocation, WrittenParent,
+    WrittenValue,
 };
 
-use crate::{ConflictView, FieldValue, Label, TaskSummary, TaskView};
+use crate::{ConflictView, FieldValue, Label, ParentLabel, TaskSummary, TaskView};
 
 pub fn task_markdown(task: &TaskView) -> Result<String, trail_task_md::Error> {
     Ok(task_document(task)?.1.text)
@@ -54,6 +55,10 @@ pub(crate) fn task_file(
     .filter_map(|(name, value)| Some((name, FieldLine::Plain(value?))))
     .collect();
     let mut body_block = None;
+    let mut location = WrittenLocation::Lines {
+        project: task.project.as_ref().map(spelled),
+        parent: task.parent.as_ref().map(spelled),
+    };
     for conflict in conflicts {
         match conflict {
             ConflictView::Field { name, values } => {
@@ -71,6 +76,16 @@ pub(crate) fn task_file(
                     }),
                 );
             }
+            ConflictView::Parent(values) => {
+                let show = |value: &ParentLabel| match value {
+                    ParentLabel::Project(label) => WrittenParent::Project(spelled(label)),
+                    ParentLabel::Parent(label) => WrittenParent::Task(spelled(label)),
+                };
+                location = WrittenLocation::Block(BlockValues {
+                    base: show(&values.base),
+                    sides: values.sides.map_ref(show),
+                });
+            }
             ConflictView::Body(values) => {
                 body_block = Some(BlockValues {
                     base: values.base.clone(),
@@ -81,10 +96,7 @@ pub(crate) fn task_file(
     }
     TaskFile {
         kind: task.kind.clone(),
-        location: WrittenLocation::Lines {
-            project: Some(spelled(&task.project)),
-            parent: task.parent.as_ref().map(spelled),
-        },
+        location,
         fields,
         created_at: task.created_at,
         updated_at: task.updated_at,
@@ -95,6 +107,7 @@ pub(crate) fn task_file(
             .collect(),
         body: task.body.clone(),
         body_block,
+        divergence: task.divergent.as_ref().map(ToString::to_string),
     }
 }
 

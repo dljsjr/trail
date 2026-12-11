@@ -48,7 +48,7 @@ fn proposed_keys_agree_with_the_whole_board(tc: TestCase) {
     .entity;
     proposed.legacy_keys = claim(after).map(|key| vec![key]);
     let proposed_project = if relocate {
-        proposed.placement.project = other_project.entity();
+        proposed.parent = other_project.entity();
         "OTHER"
     } else {
         "APP"
@@ -69,9 +69,12 @@ fn proposed_keys_agree_with_the_whole_board(tc: TestCase) {
     PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
         for (row, project) in board_with_proposal
             .into_iter()
-            .zip([first_project.entity(), proposed.placement.project])
+            .zip([first_project.entity(), proposed.parent])
         {
-            let key = board.display_key_including(row.id, project, Some(&proposed))?;
+            let parents = [(proposed.id, proposed.parent)].into();
+            let key = board
+                .key_including(row.id, Some(project), &parents, Some(&proposed))?
+                .unwrap();
             assert_eq!(key, whole_board_key(row, &board_with_proposal));
         }
         Ok(())

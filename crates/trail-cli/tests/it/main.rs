@@ -14,6 +14,7 @@ mod init;
 mod md;
 mod md_export;
 mod merge_causality;
+mod moves;
 mod opindex;
 mod projects;
 mod references;

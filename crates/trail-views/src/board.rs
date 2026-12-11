@@ -83,9 +83,13 @@ pub fn warn_once<W: ?Sized>(warn: impl Fn(&W)) -> impl Fn(&W) {
 
 mod list;
 mod lookup;
+mod parents;
+mod staged;
 mod views;
-pub use list::sort_oldest_first;
+pub use list::{Scanned, sort_oldest_first};
 pub use lookup::IdentityRows;
+pub use parents::ParentCycle;
+pub use staged::StagedBoard;
 
 #[cfg(test)]
 mod tests;

@@ -131,6 +131,7 @@ fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> Task
         .into(),
         body: String::new(),
         body_block: None,
+        divergence: None,
     }
 }
 
@@ -367,6 +368,7 @@ fn any_task_file_reads_back_unchanged(tc: TestCase) {
         .into(),
         body: body.clone(),
         body_block: None,
+        divergence: None,
     };
 
     let read = read_back(&file);

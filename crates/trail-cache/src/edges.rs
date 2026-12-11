@@ -48,13 +48,11 @@ impl Edges {
         let RowData::Task(task) = &row.data else {
             return;
         };
-        if let Some(target) = task.placement.parent {
-            self.0.push(Edge {
-                target,
-                kind: Kind::Parent,
-                source: row.id,
-            });
-        }
+        self.0.push(Edge {
+            target: task.parent,
+            kind: Kind::Parent,
+            source: row.id,
+        });
         self.0
             .extend(task.relations.iter().flat_map(|(relation, peers)| {
                 peers.iter().map(|&target| Edge {

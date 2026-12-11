@@ -208,6 +208,69 @@ pub enum TaskCommand {
         #[arg(help = TASK_HELP)]
         task: TaskRef,
     },
+    /// Move a task to a project or under another task
+    Move(TaskMove),
+}
+
+#[derive(Debug)]
+pub struct TaskMove {
+    pub task: TaskRef,
+    pub destination: MoveDestination,
+}
+
+#[derive(Debug)]
+pub enum MoveDestination {
+    Project(ProjectKey),
+    Parent(TaskRef),
+}
+
+#[derive(Args)]
+#[command(group(clap::ArgGroup::new("destination").args(["project", "parent"]).required(true)))]
+struct MoveArgs {
+    #[arg(help = TASK_HELP)]
+    task: TaskRef,
+    /// Move to the top level of this project
+    #[arg(long, value_name = "KEY")]
+    project: Option<ProjectKey>,
+    /// Move under this task
+    #[arg(long, value_name = "TASK")]
+    parent: Option<TaskRef>,
+}
+
+impl Args for TaskMove {
+    fn augment_args(command: clap::Command) -> clap::Command {
+        MoveArgs::augment_args(command)
+    }
+
+    fn augment_args_for_update(command: clap::Command) -> clap::Command {
+        MoveArgs::augment_args_for_update(command)
+    }
+}
+
+impl FromArgMatches for TaskMove {
+    fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
+        let MoveArgs {
+            task,
+            project,
+            parent,
+        } = MoveArgs::from_arg_matches(matches)?;
+        let destination = match (project, parent) {
+            (Some(project), None) => MoveDestination::Project(project),
+            (None, Some(parent)) => MoveDestination::Parent(parent),
+            _ => {
+                return Err(clap::Error::raw(
+                    ErrorKind::ValueValidation,
+                    "use exactly one of --project or --parent",
+                ));
+            }
+        };
+        Ok(Self { task, destination })
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Args)]

@@ -36,6 +36,7 @@ fn task() -> TaskFile {
         relations: Default::default(),
         body: String::new(),
         body_block: None,
+        divergence: None,
     }
 }
 

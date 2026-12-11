@@ -7,13 +7,13 @@ use trail_jcs::Value;
 use trail_legacy::{LegacyKey, Participant, Project, Snapshot, SourcePath, Task};
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, ImportPath, ImportProvenance, OrderedRecords, Timestamp};
-use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
+use trail_payload::{Assignment, Create, Placement, Relation, RelationType, TaskLocation};
 use trail_schema::{LogError, Schema, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, Change, append_create},
+    write::{Author, Change, TaskEdit, append_create},
 };
 use aliases::Aliases;
 
@@ -233,11 +233,15 @@ fn stage_tasks<'source>(
     for row in staged {
         let assignments = relations(row.source, schema, &targets, aliases)?;
         if !assignments.is_empty() {
-            Change::Edit(row.id, Vec::new(), assignments).append_task(
-                staging,
-                NewOrigin::Command(author),
-                row.time,
-            )?;
+            Change::Edit(
+                TaskEdit {
+                    id: row.id,
+                    conflicts: Vec::new(),
+                    assignments,
+                },
+                Vec::new(),
+            )
+            .append_task(staging, NewOrigin::Command(author), row.time)?;
         }
     }
     Ok(())
@@ -331,7 +335,7 @@ fn prepare_people<'source>(
                 ]
                 .into(),
                 body: String::new(),
-                placement: None,
+                location: None,
             };
             let id = append_create(
                 staging,
@@ -391,7 +395,7 @@ fn project_payload(project: &Project, source: &Snapshot) -> Result<(Create, Time
     let create = Create {
         fields,
         body: data.map_or_else(String::new, |data| data.body.as_str().to_owned()),
-        placement: None,
+        location: None,
     };
     let timestamp = data.map_or(source.commit_time(), |data| data.created_at);
     Ok((
@@ -425,11 +429,11 @@ fn task_payload(
     Create {
         fields,
         body: task.body.as_str().to_owned(),
-        placement: Some(Placement {
+        location: Some(TaskLocation::Legacy(Placement {
             kind: task.kind.as_str().to_owned(),
             parent,
             project,
-        }),
+        })),
     }
 }
 

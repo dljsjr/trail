@@ -55,6 +55,8 @@ pub struct TaskFile {
     pub relations: BTreeMap<RelationType, Vec<SpelledId>>,
     pub body: String,
     pub body_block: Option<BlockValues<String>>,
+    /// A generated explanation of why this task has no project.
+    pub divergence: Option<String>,
 }
 
 pub struct Markdown {
@@ -108,7 +110,23 @@ impl TaskFile {
                 text.push_str(&format!("  - {item}\n"));
             }
         }
-        write_rule_notes(&mut text, rule_notes);
+        if let Some(divergence) = &self.divergence {
+            write_notes(
+                &mut text,
+                "Divergent",
+                [
+                    divergence.as_str(),
+                    "To end it, change `parent` to a top-level task, or remove `parent` and add a `project` line.",
+                ],
+            );
+        }
+        if !rule_notes.is_empty() {
+            write_notes(
+                &mut text,
+                "Rule conflicts",
+                rule_notes.iter().map(String::as_str),
+            );
+        }
         text.push_str("---\n");
         let (body, body_width) = if let Some(block) = &self.body_block {
             let sides = block.sides.map_ref(|side| body::write(side));
@@ -125,13 +143,10 @@ impl TaskFile {
     }
 }
 
-fn write_rule_notes(text: &mut String, notes: &[String]) {
-    if notes.is_empty() {
-        return;
-    }
-    text.push_str("# Rule conflicts (generated):\n");
+fn write_notes<'a>(text: &mut String, title: &str, notes: impl IntoIterator<Item = &'a str>) {
+    text.push_str(&format!("# {title} (generated):\n"));
     for line in notes
-        .iter()
+        .into_iter()
         .flat_map(|note| note.split_terminator(['\r', '\n']))
         .filter(|line| !line.is_empty())
     {

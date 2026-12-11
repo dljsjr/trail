@@ -9,7 +9,7 @@ use trail_op::{EntityType, OpKind, Timestamp};
 use trail_payload::{Assignment, Create};
 use trail_schema::{Schema, UNASSIGNED};
 use trail_store::{Locked, NewOperation, NewOrigin, PreparedTxn, Staging, Txn};
-use trail_views::{PinnedBoard, ProjectView, retry_on_doubt, warn_once};
+use trail_views::{PinnedBoard, ProjectView, StagedBoard, retry_on_doubt, warn_once};
 
 use crate::{
     BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules, timestamp_at,
@@ -26,7 +26,13 @@ pub(crate) type TaskPlan<R> = Plan<Change, R>;
 
 pub(crate) enum Change {
     Create(Create, Vec<Assignment>),
-    Edit(EntityId, Vec<TaskConflict>, Vec<Assignment>),
+    Edit(TaskEdit, Vec<TaskEdit>),
+}
+
+pub(crate) struct TaskEdit {
+    pub id: EntityId,
+    pub conflicts: Vec<TaskConflict>,
+    pub assignments: Vec<Assignment>,
 }
 
 impl Change {
@@ -36,33 +42,42 @@ impl Change {
         origin: NewOrigin,
         ts: Timestamp,
     ) -> Result<EntityId, Error> {
-        let (mut ops, entity, conflicts, assignments) = match self {
-            Self::Create(create, initial) => (
-                vec![create_operation(create, origin.clone(), ts)?],
-                None,
-                Vec::new(),
-                initial,
-            ),
-            Self::Edit(entity, conflicts, assignments) => {
-                (Vec::new(), Some(entity), conflicts, assignments)
+        match self {
+            Self::Create(create, initial) => {
+                let mut ops = vec![create_operation(create, origin.clone(), ts)?];
+                ops.extend(task_operations(initial, &[], &origin, ts)?);
+                Ok(staging.append(EntityType::Task, None, ops)?.entity())
             }
-        };
-        for assignment in assignments {
+            Self::Edit(primary, carried) => {
+                let id = primary.id;
+                for edit in std::iter::once(primary).chain(carried) {
+                    let ops = task_operations(edit.assignments, &edit.conflicts, &origin, ts)?;
+                    staging.append(EntityType::Task, Some(edit.id), ops)?;
+                }
+                Ok(id)
+            }
+        }
+    }
+}
+
+fn task_operations(
+    assignments: Vec<Assignment>,
+    conflicts: &[TaskConflict],
+    origin: &NewOrigin,
+    ts: Timestamp,
+) -> Result<Vec<NewOperation>, Error> {
+    assignments
+        .into_iter()
+        .map(|assignment| {
             let part = assignment.part();
             let resolves = conflicts
                 .iter()
                 .filter(|open| open.targets(&part))
                 .map(|open| open.id)
                 .collect();
-            ops.push(assignment_operation(
-                assignment,
-                resolves,
-                origin.clone(),
-                ts,
-            )?);
-        }
-        Ok(staging.append(EntityType::Task, entity, ops)?.entity())
-    }
+            assignment_operation(assignment, resolves, origin.clone(), ts)
+        })
+        .collect()
 }
 
 pub(crate) fn assignment_operation(
@@ -301,7 +316,7 @@ impl Writer<'_> {
             &PinnedBoard<'_>,
             &mut WriteStage<'_, '_>,
         ) -> Result<Plan<EntityId, R>, Error>,
-        finish: impl Fn(&PinnedBoard<'_>, EntityId, &Author, &RowData, &str) -> Result<Option<R>, Error>,
+        finish: impl Fn(&PinnedBoard<'_>, EntityId, &Author, &[Projected]) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let diagnostics = self.diagnostics;
         let warn = warn_once(|warning| diagnostics.warn(warning));
@@ -314,11 +329,7 @@ impl Writer<'_> {
                     now()?,
                     message,
                     |stage| plan(&board, stage),
-                    |id, author, hints| {
-                        Self::staged_row(hints, id, |row, body| {
-                            finish(&board, id, author, row, body)
-                        })
-                    },
+                    |id, author, hints| finish(&board, id, author, hints),
                     &warn,
                 )
             },
@@ -382,7 +393,7 @@ impl<C: IdentityConfig> Session<C> {
         message: &'static str,
         mut plan: impl FnMut(&PinnedBoard<'_>, &Schema, &mut AuthorId<'_>) -> Result<TaskPlan<R>, Error>,
         result: impl Fn(
-            &PinnedBoard<'_>,
+            &StagedBoard<'_, '_>,
             &Task,
             Option<(EntityId, IdentityNames<'_>)>,
         ) -> Result<R, trail_views::Error>,
@@ -397,15 +408,25 @@ impl<C: IdentityConfig> Session<C> {
                 }
                 Plan::Unchanged(result) => Ok(Plan::Unchanged(result)),
             },
-            |board, id, author, row, body| {
-                let RowData::Task(task) = row else {
-                    return Ok(None);
-                };
-                let task = task.as_ref().clone().into_task(id, body.to_owned());
-                if let Some(refusal) = rules::introduced(&self.schema, board, &task)? {
-                    return Err(refusal.into());
-                }
-                Ok(Some(result(board, &task, author.new_name())?))
+            |board, id, author, hints| {
+                let after = board.with_staged_tasks(hints);
+                Writer::staged_row(hints, id, |row, body| {
+                    let RowData::Task(task) = row else {
+                        return Ok(None);
+                    };
+                    let task = task.as_ref().clone().into_task(id, body.to_owned());
+                    rules::check(&self.schema, board, &after, &task)?;
+                    for hint in hints {
+                        let row = hint.row();
+                        if row.id != id
+                            && let RowData::Task(task) = &row.data
+                        {
+                            let carried = task.as_ref().clone().into_task(row.id, String::new());
+                            rules::check(&self.schema, board, &after, &carried)?;
+                        }
+                    }
+                    Ok(Some(result(&after, &task, author.new_name())?))
+                })
             },
         )
     }
@@ -418,8 +439,8 @@ impl<C: IdentityConfig> Session<C> {
             &mut WriteStage<'_, '_>,
         ) -> Result<Plan<EntityId, ProjectView>, Error>,
     ) -> Result<ProjectView, Error> {
-        self.writer()?
-            .with_board(message, plan, |_, id, _, row, body| {
+        self.writer()?.with_board(message, plan, |_, id, _, hints| {
+            Writer::staged_row(hints, id, |row, body| {
                 Ok(match row {
                     RowData::Project(project) => {
                         Some(ProjectView::from_row(id, project, body.to_owned()))
@@ -427,6 +448,7 @@ impl<C: IdentityConfig> Session<C> {
                     _ => None,
                 })
             })
+        })
     }
 
     /// Imports must not create cache files unless the destination changes.
@@ -537,14 +559,14 @@ mod tests {
                         ts,
                     )?))
                 },
-                |_, _, author, _, _| {
+                |_, _, author, _| {
                     assert_eq!(store.tip().unwrap(), before);
                     let attempt = attempts.get() + 1;
                     attempts.set(attempt);
                     if attempt == 1 {
                         return Err(trail_views::Error::from(trail_cache::Doubt).into());
                     }
-                    Ok(Some(author.id))
+                    Ok(author.id)
                 },
             )
             .unwrap();
@@ -602,7 +624,7 @@ mod tests {
             ]
             .into(),
             body: String::new(),
-            placement: None,
+            location: None,
         };
 
         let result = checked_project(&store, create, OpId::of(b"author").into(), ts);

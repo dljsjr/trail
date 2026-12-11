@@ -40,7 +40,6 @@ impl Display for RuleTask {
 /// The part of a task that references a missing item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reference {
-    Project,
     Parent,
     Assignee,
     Reporter,
@@ -50,7 +49,6 @@ pub enum Reference {
 impl Reference {
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Project => "project",
             Self::Parent => "parent",
             Self::Assignee => "assignee",
             Self::Reporter => "reporter",
@@ -74,6 +72,10 @@ pub enum RuleConflict {
         relation: RelationType,
         tasks: Arc<[RuleTask]>,
     },
+    NestedSubtask {
+        parent: RuleTask,
+        subtask: RuleTask,
+    },
     MissingReference {
         task: RuleTask,
         reference: Reference,
@@ -88,7 +90,9 @@ impl RuleConflict {
 
     fn tasks(&self) -> impl Iterator<Item = &RuleTask> {
         let (first, second, group) = match self {
-            Self::OpenSubtask { parent, subtask } => (Some(parent), Some(subtask), &[][..]),
+            Self::OpenSubtask { parent, subtask } | Self::NestedSubtask { parent, subtask } => {
+                (Some(parent), Some(subtask), &[][..])
+            }
             Self::OpenBlocker { task, blocker } => (
                 Some(task),
                 (task.id != blocker.id).then_some(blocker),
@@ -105,7 +109,8 @@ impl RuleConflict {
             Self::OpenSubtask { .. } => (0, None),
             Self::OpenBlocker { .. } => (1, None),
             Self::Cycle { relation, .. } => (2, Some(relation)),
-            Self::MissingReference { .. } => (3, None),
+            Self::NestedSubtask { .. } => (3, None),
+            Self::MissingReference { .. } => (4, None),
         }
     }
 }
@@ -132,6 +137,12 @@ impl Display for RuleConflict {
                 }
                 f.write_str(".")
             }
+            Self::NestedSubtask { parent, subtask } => {
+                write!(
+                    f,
+                    "Subtask {subtask} is under {parent}, which is itself a subtask."
+                )
+            }
             Self::MissingReference {
                 task,
                 reference,
@@ -155,16 +166,12 @@ impl Display for RuleConflict {
 
 pub(crate) fn missing_references(
     summary: &TaskSummary,
+    missing_parent: Option<EntityId>,
     contains: impl Fn(EntityType, EntityId) -> bool,
 ) -> impl Iterator<Item = RuleConflict> + '_ {
     let missing = |ty, reference, id| (!contains(ty, id)).then_some((reference, id));
-    let has_project = contains(EntityType::Project, summary.project.id);
     let mut references: Vec<_> = [
-        (!has_project).then_some((Reference::Project, summary.project.id)),
-        summary
-            .parent
-            .as_ref()
-            .and_then(|parent| missing(EntityType::Task, Reference::Parent, parent.id)),
+        missing_parent.map(|id| (Reference::Parent, id)),
         (summary.assignee.id != UNASSIGNED)
             .then(|| {
                 missing(
@@ -195,7 +202,7 @@ pub(crate) fn missing_references(
         .map(move |(reference, target)| RuleConflict::MissingReference {
             task: RuleTask {
                 id: summary.id,
-                key: has_project.then(|| summary.key.clone()),
+                key: summary.project.as_ref().map(|_| summary.key.clone()),
             },
             reference,
             target,
@@ -211,6 +218,10 @@ pub(crate) fn labeled_with(
         .map(|violation| {
             Ok(match violation {
                 Violation::OpenSubtask { parent, subtask } => RuleConflict::OpenSubtask {
+                    parent: label(parent)?,
+                    subtask: label(subtask)?,
+                },
+                Violation::NestedSubtask { parent, subtask } => RuleConflict::NestedSubtask {
                     parent: label(parent)?,
                     subtask: label(subtask)?,
                 },

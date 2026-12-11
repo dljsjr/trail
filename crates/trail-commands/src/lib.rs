@@ -25,14 +25,14 @@ mod sync;
 mod task;
 mod write;
 
-pub use diagnostics::Diagnostics;
+pub use diagnostics::{Diagnostics, DivergenceWarning};
 pub use import_legacy::{ImportError, ImportMode, ImportReport};
 pub use md::{ExportDocument, FileRefusal, MdDraft};
 pub use relations::TaskRelations;
 pub use rules::RuleRefusal;
 pub use search::Query;
 pub use sync::{Integrated, SyncReport};
-pub use task::{Assignee, TaskFilter};
+pub use task::{Assignee, MoveTo, TaskFilter};
 
 type BoxError = Box<dyn StdError + Send + Sync>;
 

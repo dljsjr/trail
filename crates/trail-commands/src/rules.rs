@@ -3,12 +3,16 @@ use trail_id::EntityId;
 use trail_payload::RelationType;
 use trail_rules::Refusal;
 use trail_schema::{Schema, TaskStatus};
-use trail_views::PinnedBoard;
+use trail_views::{PinnedBoard, RuleTask, StagedBoard};
 
 use crate::Error;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RuleRefusal {
+    #[error("Can't move {task} under itself")]
+    OwnParent { task: RuleTask },
+    #[error("Can't move {task} under {parent}, which is itself a subtask")]
+    NestedSubtask { task: RuleTask, parent: RuleTask },
     #[error("Task `{parent}` can't be complete while subtask `{subtask}` is open")]
     OpenSubtask { parent: String, subtask: String },
     #[error("Subtask `{subtask}` can't be open while parent `{parent}` is complete")]
@@ -34,6 +38,9 @@ pub enum RuleRefusal {
 impl RuleRefusal {
     pub fn repair(&self) -> String {
         match self {
+            Self::OwnParent { .. } | Self::NestedSubtask { .. } => {
+                "Move it under a top-level task, or to a project with `--project`.".to_owned()
+            }
             Self::OpenSubtask { subtask, .. } => format!("Complete `{subtask}` first."),
             Self::ClosedParent { parent, .. } | Self::NewSubtask { parent } => {
                 format!("Reopen `{parent}` first.")
@@ -62,9 +69,15 @@ impl RuleRefusal {
     fn labeled(
         violation: Refusal,
         schema: &Schema,
-        key: impl Fn(EntityId) -> Result<String, Error>,
+        label: impl Fn(EntityId) -> Result<RuleTask, Error>,
     ) -> Result<RuleRefusal, Error> {
+        let key = |id| Ok::<_, Error>(label(id)?.key_or_id().into_owned());
         Ok(match violation {
+            Refusal::OwnParent { task } => RuleRefusal::OwnParent { task: label(task)? },
+            Refusal::NestedSubtask { task, parent } => RuleRefusal::NestedSubtask {
+                task: label(task)?,
+                parent: label(parent)?,
+            },
             Refusal::OpenSubtask { parent, subtask } => RuleRefusal::OpenSubtask {
                 parent: key(parent)?,
                 subtask: key(subtask)?,
@@ -98,22 +111,41 @@ impl RuleRefusal {
     }
 }
 
-/// Refuses only violations that this planned change would introduce.
-pub(crate) fn introduced(
+pub(crate) fn move_targets(
     schema: &Schema,
     before: &PinnedBoard<'_>,
+    id: EntityId,
+    destination: trail_rules::Destination,
+) -> Result<Vec<EntityId>, Error> {
+    match trail_rules::plan_move(before, id, destination)? {
+        Ok(targets) => Ok(targets),
+        Err(violation) => Err(RuleRefusal::labeled(violation, schema, |id| {
+            Ok(RuleTask {
+                id,
+                key: before.task_key(id)?,
+            })
+        })?
+        .into()),
+    }
+}
+
+/// Refuses only violations that this planned change would introduce.
+pub(crate) fn check(
+    schema: &Schema,
+    before: &PinnedBoard<'_>,
+    after: &StagedBoard<'_, '_>,
     changed: &Task,
-) -> Result<Option<RuleRefusal>, Error> {
-    let Some(violation) = trail_rules::introduced(schema, before, changed)? else {
-        return Ok(None);
+) -> Result<(), Error> {
+    let Some(violation) = trail_rules::introduced(schema, before, after, changed)? else {
+        return Ok(());
     };
-    RuleRefusal::labeled(violation, schema, |id| {
-        if id == changed.id {
-            Ok(before.display_key_for(id, changed.placement.project)?)
+    Err(RuleRefusal::labeled(violation, schema, |id| {
+        let key = if id == changed.id && !before.contains(trail_op::EntityType::Task, id) {
+            after.task_key(changed)?
         } else {
-            let row = before.require_task(id)?;
-            Ok(before.display_key_for(id, row.placement.project)?)
-        }
-    })
-    .map(Some)
+            before.task_key(id)?
+        };
+        Ok(RuleTask { id, key })
+    })?
+    .into())
 }

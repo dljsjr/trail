@@ -216,7 +216,6 @@ fn task_record(
     use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Subject};
     use trail_task::{Draft, Parent};
 
-    let parent_kind = schema.parse_task_kind("task").unwrap();
     let draft = Draft {
         title: title.parse().unwrap(),
         kind: parent.map(|_| schema.parse_task_kind("subtask").unwrap()),
@@ -226,7 +225,7 @@ fn task_record(
     let parent = parent.map(|id| Parent {
         id,
         project,
-        kind: &parent_kind,
+        is_subtask: false,
     });
     let author = EntityId::from_bytes([2; 32]);
     let mut payload = draft.create(schema, project, parent, author).unwrap();
@@ -373,11 +372,12 @@ fn a_full_id_is_used_when_the_tasks_project_is_missing() {
             board.resolve_task(&too_long),
             Err(Error::Resolve(trail_keys::ResolveError::NotFound(_)))
         ));
-        board.task_key(id)
+        assert!(board.task_key(id)?.is_none());
+        Ok(board.task_view(&id.into())?.summary.key)
     })
     .unwrap();
 
-    assert_eq!(key, Some(id.to_string()));
+    assert_eq!(key, id.to_string());
 }
 
 #[test]
@@ -429,7 +429,7 @@ fn another_tasks_legacy_claim_lengthens_a_key_but_its_own_claim_does_not() {
 
         let key = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
             assert_eq!(board.resolve_task(&candidate.parse().unwrap())?, claim);
-            board.display_key_for(id, project)
+            board.task_key(id).map(Option::unwrap)
         })
         .unwrap();
 
@@ -460,7 +460,14 @@ fn a_cached_task_view_combines_its_body_labels_and_missing_reference_warnings() 
 
     assert_eq!(shown.summary.id, id);
     assert_eq!(shown.summary.title.as_str(), "Checked task");
-    assert_eq!(shown.summary.project.name.as_deref(), Some("APP"));
+    assert_eq!(
+        shown
+            .summary
+            .project
+            .as_ref()
+            .and_then(|project| project.name.as_deref()),
+        Some("APP")
+    );
     assert_eq!(shown.summary.body, "Body");
     assert!(shown.summary.key.starts_with("APP-"));
     assert!(shown.rule_conflicts.iter().any(|conflict| {

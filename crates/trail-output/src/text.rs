@@ -60,7 +60,7 @@ pub fn task(task: &TaskSummary, schema: &Schema) -> String {
                 .map(|word| word.as_str().to_owned()),
         ),
         ("Kind", Some(task.kind.as_str().to_owned())),
-        ("Project", Some(task.project.full())),
+        ("Project", task.project.as_ref().map(Label::full)),
         ("Parent", task.parent.as_ref().map(Label::full)),
     ];
     let people_and_times = [
@@ -92,6 +92,9 @@ pub fn task_show(view: &TaskView, schema: &Schema) -> String {
             }
         }
     }
+    if let Some(cycle) = &view.summary.divergent {
+        text.push_str(&format!("\n\nDivergent:\n  {cycle}\n  Hint: Move one of them to a project, for example `trail task move {} --project <key>`.", cycle.first()));
+    }
     if !view.rule_conflicts.is_empty() {
         text.push_str("\n\nRule conflicts:");
         for conflict in &view.rule_conflicts {
@@ -108,6 +111,10 @@ fn shown_conflict(view: &ConflictView) -> Vec<String> {
             value.as_ref().map(field_value)
         }),
         ConflictView::Body(values) => sides("Body", values, |value| Some(value.clone())),
+        ConflictView::Parent(values) => sides("Parent", values, |value| {
+            let (part, label) = value.line();
+            Some(format!("{part}: {}", label.full()))
+        }),
     }
 }
 
@@ -140,7 +147,11 @@ pub fn tasks(tasks: &[TaskListRow]) -> String {
                 task.kind.as_str().to_owned(),
                 task.status.as_str().to_owned(),
                 task.priority.as_str().to_owned(),
-                task.title.as_str().to_owned(),
+                if task.divergent {
+                    format!("{} (divergent)", task.title.as_str())
+                } else {
+                    task.title.as_str().to_owned()
+                },
             ]
         })
         .collect();
@@ -188,6 +199,7 @@ fn conflict(target: &ConflictTarget) -> String {
     let part = match &target.part {
         ConflictPart::Field(name) => name.as_str(),
         ConflictPart::Body => "body",
+        ConflictPart::Parent => "parent",
     };
     format!("Recorded a conflict: {} {part}", target.task.full())
 }
@@ -213,6 +225,8 @@ fn set(set: &Set) -> Vec<String> {
             let verb = if *present { "Added" } else { "Removed" };
             vec![format!("{verb} {} {}", relation.as_str(), peer.full())]
         }
+        Set::Project(project) => member("project", Some(&project.full())),
+        Set::Parent(parent) => member("parent", Some(&parent.full())),
         Set::Placement {
             project,
             kind,

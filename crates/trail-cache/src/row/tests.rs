@@ -61,7 +61,8 @@ fn a_checked_task_has_a_compact_row_and_a_separate_body() {
         panic!("expected task data");
     };
     assert_eq!(task.title.as_str(), "Café");
-    assert_eq!(task.placement.project, project);
+    assert_eq!(task.parent, project);
+    assert_eq!(task.kind.as_str(), "TASK");
     assert_eq!(projected.body(), Some("Body\n"));
 }
 
@@ -227,6 +228,7 @@ fn encoded_rows_preserve_conflict_bases_and_distinct_ordered_sides() {
         ConflictPart::Field(trail_schema::fields::TITLE),
         ConflictPart::Field(trail_schema::fields::ASSIGNEE),
         ConflictPart::Body,
+        ConflictPart::Parent,
     ] {
         let create = create(&schema);
         let id = create.entity();
@@ -262,6 +264,13 @@ fn encoded_rows_preserve_conflict_bases_and_distinct_ordered_sides() {
                     encode_set_field(name.clone(), Value::String(content.into())).unwrap(),
                 ),
                 ConflictPart::Body => (OpKind::SetBody, encode_set_body(content.into()).unwrap()),
+                ConflictPart::Parent => {
+                    let assign = trail_payload::Assignment::Parent(EntityId::from_bytes(
+                        [lamport as u8; 32],
+                    ));
+                    let (kind, payload) = trail_payload::encode_assignment(assign).unwrap();
+                    (kind.into(), payload)
+                }
             };
             record(
                 lamport,

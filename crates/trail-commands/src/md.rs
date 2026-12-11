@@ -7,7 +7,7 @@ use trail_views::{TaskView, task_document};
 
 use crate::{
     Error, IdentityConfig, Session,
-    write::{Change, TaskPlan},
+    write::{Change, TaskEdit, TaskPlan},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -123,9 +123,12 @@ impl<C: IdentityConfig> Session<C> {
                 let assignments =
                     changes.assignments(schema, &task.status, task.resolution.as_ref())?;
                 Ok(TaskPlan::Write(Change::Edit(
-                    task.id,
-                    task.conflicts,
-                    assignments,
+                    TaskEdit {
+                        id: task.id,
+                        conflicts: task.conflicts,
+                        assignments,
+                    },
+                    Vec::new(),
                 )))
             },
             |_, _, _| Ok(()),

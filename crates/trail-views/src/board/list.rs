@@ -6,8 +6,23 @@ use trail_keys::{ProjectKey, TaskRef};
 use trail_op::Timestamp;
 use trail_schema::TaskStatus;
 
-use super::PinnedBoard;
+use super::{
+    PinnedBoard,
+    parents::{Location, Parents},
+};
 use crate::{Error, TaskListRow, TaskSummary, TaskView};
+
+pub struct Scanned<T> {
+    pub rows: Vec<T>,
+    /// Divergent tasks seen before filtering the rows.
+    pub divergent: usize,
+}
+
+struct Selection {
+    rows: Vec<(EntityId, TaskRow, Location)>,
+    parents: Parents,
+    divergent: usize,
+}
 
 impl PinnedBoard<'_> {
     fn selected_rows(
@@ -15,30 +30,41 @@ impl PinnedBoard<'_> {
         project: Option<&ProjectKey>,
         status: Option<&TaskStatus>,
         parent: Option<&TaskRef>,
-    ) -> Result<Vec<(EntityId, TaskRow)>, Error> {
+    ) -> Result<Selection, Error> {
         let parent = parent
             .map(|reference| self.resolve_task(reference))
             .transpose()?;
-        let children = parent.map(|id| self.cache.edges_in(id, EdgeKind::Parent));
-        let rows: Box<dyn Iterator<Item = Result<_, Error>>> = match children {
-            Some(children) => Box::new(children.map(|id| {
-                let row = self.require_task(id)?;
-                if row.placement.parent != parent {
-                    return Err(trail_cache::Doubt.into());
-                }
-                Ok((id, row))
-            })),
-            None => Box::new(self.task_rows()?),
+        let scanned: Vec<_> = match parent {
+            Some(parent) => self
+                .cache
+                .edges_in(parent, EdgeKind::Parent)
+                .map(|id| {
+                    let row = self.require_task(id)?;
+                    if row.parent != parent {
+                        return Err(trail_cache::Doubt.into());
+                    }
+                    Ok((id, row))
+                })
+                .collect::<Result<_, Error>>()?,
+            None => self.task_rows()?.collect::<Result<_, _>>()?,
         };
+        let parents = scanned.iter().map(|(id, row)| (*id, row.parent)).collect();
         let mut project_matches = BTreeMap::new();
-        let mut selected = Vec::new();
-        for row in rows {
-            let (id, row) = row?;
+        let mut selected = Selection {
+            rows: Vec::new(),
+            parents,
+            divergent: 0,
+        };
+        for (id, row) in scanned {
+            let location = self.location(row.parent, &selected.parents)?;
+            selected.divergent += usize::from(matches!(location, Location::Divergent(_)));
             if status.is_some_and(|wanted| row.status != *wanted) {
                 continue;
             }
             if let Some(wanted) = project {
-                let project_id = row.placement.project;
+                let Some(project_id) = location.project() else {
+                    continue;
+                };
                 let matches = match project_matches.entry(project_id) {
                     std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
                     std::collections::btree_map::Entry::Vacant(entry) => *entry.insert(
@@ -50,7 +76,7 @@ impl PinnedBoard<'_> {
                     continue;
                 }
             }
-            selected.push((id, row));
+            selected.rows.push((id, row, location));
         }
         Ok(selected)
     }
@@ -60,22 +86,38 @@ impl PinnedBoard<'_> {
         project: Option<&ProjectKey>,
         status: Option<&TaskStatus>,
         parent: Option<&TaskRef>,
-    ) -> Result<Vec<TaskListRow>, Error> {
+    ) -> Result<Scanned<TaskListRow>, Error> {
+        let Selection {
+            rows: selected,
+            parents,
+            divergent,
+        } = self.selected_rows(project, status, parent)?;
         let mut rows = Vec::new();
-        for (id, row) in self.selected_rows(project, status, parent)? {
+        for (id, row, location) in selected {
+            let has_task_parent = self.contains(trail_op::EntityType::Task, row.parent);
             rows.push((
                 row.created_at,
                 TaskListRow {
-                    key: self.display_key_for(id, row.placement.project)?,
-                    kind: row.placement.kind,
+                    key: self
+                        .key_including(id, location.project(), &parents, None)?
+                        .unwrap_or_else(|| id.to_string()),
+                    kind: self
+                        .cache
+                        .schema()
+                        .shown_task_kind(&row.kind, has_task_parent)
+                        .clone(),
                     status: row.status,
                     priority: row.priority,
                     title: row.title,
+                    divergent: matches!(location, Location::Divergent(_)),
                 },
             ));
         }
         sort_oldest_first(&mut rows, |(created_at, row)| (*created_at, &row.key));
-        Ok(rows.into_iter().map(|(_, row)| row).collect())
+        Ok(Scanned {
+            rows: rows.into_iter().map(|(_, row)| row).collect(),
+            divergent,
+        })
     }
 
     pub fn task_summaries(
@@ -83,15 +125,23 @@ impl PinnedBoard<'_> {
         project: Option<&ProjectKey>,
         status: Option<&TaskStatus>,
         parent: Option<&TaskRef>,
-    ) -> Result<Vec<TaskSummary>, Error> {
-        let rows = self.selected_rows(project, status, parent)?;
-        if rows.is_empty() {
-            return Ok(Vec::new());
-        }
-        let names = self.identities()?.names().labels().collect();
-        rows.into_iter()
-            .map(|(id, row)| self.task_summary(&self.task_from_row(id, row)?, &names, None))
-            .collect()
+    ) -> Result<Scanned<TaskSummary>, Error> {
+        let Selection {
+            rows,
+            parents,
+            divergent,
+        } = self.selected_rows(project, status, parent)?;
+        let rows = if rows.is_empty() {
+            Vec::new()
+        } else {
+            let names = self.identities()?.names().labels().collect();
+            rows.into_iter()
+                .map(|(id, row, _)| {
+                    self.task_summary(&self.task_from_row(id, row)?, &names, &parents, None)
+                })
+                .collect::<Result<_, Error>>()?
+        };
+        Ok(Scanned { rows, divergent })
     }
 
     pub fn selected_task_views(
@@ -99,8 +149,17 @@ impl PinnedBoard<'_> {
         project: Option<&ProjectKey>,
         status: Option<&TaskStatus>,
         parent: Option<&TaskRef>,
-    ) -> Result<Vec<TaskView>, Error> {
-        self.views_for_rows(self.selected_rows(project, status, parent)?)
+    ) -> Result<Scanned<TaskView>, Error> {
+        let Selection {
+            rows,
+            parents,
+            divergent,
+        } = self.selected_rows(project, status, parent)?;
+        let rows = rows.into_iter().map(|(id, row, _)| (id, row)).collect();
+        Ok(Scanned {
+            rows: self.views_for_rows(rows, &parents)?,
+            divergent,
+        })
     }
 }
 

@@ -14,7 +14,7 @@ use crate::{
 
 const ROOT: &[u8] = b"trail-cache-root 1\n";
 // An incompatible change to encoding, validation or projection needs a new ID.
-const COMPATIBILITY: &[u8] = b"4b1f3644-0a2d-4322-b701-e217d4cbe5c2\n";
+const COMPATIBILITY: &[u8] = b"6f41aa52-a319-46bc-b42f-584fe6e716b8\n";
 #[derive(Clone, Copy)]
 pub(crate) enum Table {
     Ids,

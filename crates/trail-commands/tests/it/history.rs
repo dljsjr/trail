@@ -139,7 +139,7 @@ fn lists_a_tasks_changes_in_log_order_with_source_author_and_time() {
         [
             Set::Placement {
                 project: Label {
-                    id: created.project.id,
+                    id: created.project.as_ref().unwrap().id,
                     name: Some("APP".into()),
                 },
                 kind: "TASK".into(),

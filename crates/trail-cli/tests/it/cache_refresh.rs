@@ -827,7 +827,7 @@ fn removing_a_task_does_not_disturb_inactive_references_in_unchanged_logs() {
 }
 
 #[test]
-fn missing_project_uses_full_ids_and_warns_in_a_cold_and_warm_show() {
+fn missing_parent_uses_full_ids_and_warns_in_a_cold_and_warm_show() {
     let (trail, project) = with_app();
     let task = app_task(&trail, "Selected");
     let id = task["id"].as_str().unwrap();
@@ -838,19 +838,19 @@ fn missing_project_uses_full_ids_and_warns_in_a_cold_and_warm_show() {
     for _ in 0..2 {
         let shown = trail.json(&["task", "show", id]);
         assert_eq!(shown["key"], id);
-        assert_eq!(shown["project"], project);
+        assert!(shown.get("project").is_none());
         assert_eq!(
             shown["rule_conflicts"],
             serde_json::json!([
-                {"kind":"missing_reference", "task":id, "reference":"project", "target":project}
+                {"kind":"missing_reference", "task":id, "reference":"parent", "target":project}
             ])
         );
     }
-    let warning = format!("Task {id} has a missing project, {project}.");
+    let warning = format!("Task {id} has a missing parent, {project}.");
     assert!(trail.ok(&["task", "show", id]).contains(&warning));
     let md = trail.ok(&["md", "show", id]);
     assert!(md.contains(&format!("# {warning}")), "{md}");
-    assert!(md.contains(&format!("project: {project}\n")), "{md}");
+    assert!(!md.contains("\nproject:"), "{md}");
 }
 
 #[test]

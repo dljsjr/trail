@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::{Entity, Identity, Placement, Project, Read, Task, TaskConflict};
+use trail_entity::{Entity, Identity, Project, Read, Task, TaskConflict};
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 use trail_object_id::ObjectId;
 use trail_one_line::{OneLine, Title};
 use trail_op::{EntityType, Timestamp};
 use trail_payload::RelationType;
-use trail_schema::{ProjectStatus, Schema, TaskPriority, TaskResolution, TaskStatus};
+use trail_schema::{ProjectStatus, Schema, TaskKind, TaskPriority, TaskResolution, TaskStatus};
 use trail_store::{StagedLog, StoredLog};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -151,7 +151,8 @@ fn checked<E: Entity>(
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskRow {
-    pub placement: Placement,
+    pub parent: EntityId,
+    pub kind: TaskKind,
     pub title: Title,
     pub status: TaskStatus,
     pub priority: TaskPriority,
@@ -169,7 +170,8 @@ impl TaskRow {
     pub fn into_task(self, id: EntityId, body: String) -> Task {
         Task {
             id,
-            placement: self.placement,
+            parent: self.parent,
+            kind: self.kind,
             title: self.title,
             status: self.status,
             priority: self.priority,
@@ -188,7 +190,8 @@ impl TaskRow {
     fn split(task: Task) -> (Self, String) {
         let Task {
             id: _,
-            placement,
+            parent,
+            kind,
             title,
             status,
             priority,
@@ -204,7 +207,8 @@ impl TaskRow {
         } = task;
         (
             Self {
-                placement,
+                parent,
+                kind,
                 title,
                 status,
                 priority,
