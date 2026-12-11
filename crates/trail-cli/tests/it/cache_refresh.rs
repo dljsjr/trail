@@ -254,8 +254,17 @@ fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
     let after = trail.git(&["rev-parse", DATA]);
     assert_ne!(after, before);
 
-    let shown = show_without_reopening(&trail, key, other["id"].as_str().unwrap());
+    let root = trail.dir.join(".git/trail/cache/root");
+    let pinned = fs::File::open(&root).unwrap();
+    let hidden = HiddenObject::chunk(&trail, other["id"].as_str().unwrap());
+    let shown = trail.json(&["task", "show", key]);
+    drop(hidden);
     assert_eq!(shown["title"], "Changed");
+    assert_eq!(
+        fs::metadata(root).unwrap().ino(),
+        pinned.metadata().unwrap().ino()
+    );
+    assert_cold_show_matches(&trail, key, &shown);
 }
 
 #[test]
@@ -271,7 +280,6 @@ fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
         let index = cache.join("index");
         let before_index = fs::read(&index).ok();
         let root = cache.join("root");
-        let before_root = fs::read(&root).unwrap();
         let peer = Trail::default();
         peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
         peer.ok(&["sync"]);
@@ -280,6 +288,7 @@ fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
         }
         peer.ok(&["task", "update", key, "--title", "From sync"]);
         peer.ok(&["sync", "--push"]);
+        let before_root = fs::read(&root).unwrap();
         let before = trail.git(&["rev-parse", DATA]);
         trail.ok(&["sync"]);
         assert_ne!(trail.git(&["rev-parse", DATA]), before);
@@ -474,13 +483,27 @@ fn set_field(
     .unwrap()
 }
 
+fn set_task_title_outside_trail(trail: &Trail, task: &Value, title: &str) {
+    append_records(
+        || trail.backend(),
+        &[set_field(
+            EntityType::Task,
+            task["id"].as_str().unwrap().parse().unwrap(),
+            task["reporter"]["id"].as_str().unwrap().parse().unwrap(),
+            "title",
+            title,
+            2,
+        )],
+    );
+}
+
 #[test]
 fn a_missing_task_after_a_valid_delta_does_not_retry_an_uncached_read() {
     let (trail, project) = with_app();
     let task = app_task(&trail, "Selected");
     let key = task["key"].as_str().unwrap();
     trail.ok(&["task", "show", key]);
-    trail.ok(&["task", "update", key, "--title", "Changed"]);
+    set_task_title_outside_trail(&trail, &task, "Changed");
     let tip = trail.git(&["rev-parse", DATA]);
     let missing = "0".repeat(52);
     let args = ["task", "show", &missing];
@@ -504,6 +527,9 @@ fn a_new_task_can_reference_another_addition_in_the_same_delta() {
     let (trail, project) = with_app();
     let original = app_task(&trail, "Already present");
     trail.ok(&["task", "show", original["id"].as_str().unwrap()]);
+    let cache = trail.dir.join(".git/trail/cache");
+    let stale = trail.fixture.root().join("stale-cache");
+    fs::rename(&cache, &stale).unwrap();
     trail.ok(&["project", "create", "NEW", "--name", "New"]);
     let mut tasks = ["First addition", "Second addition"]
         .map(|title| trail.json(&["task", "create", "-p", "NEW", "-t", title]));
@@ -511,6 +537,8 @@ fn a_new_task_can_reference_another_addition_in_the_same_delta() {
     let first = tasks[0]["id"].as_str().unwrap();
     let second = tasks[1]["key"].as_str().unwrap();
     trail.ok(&["task", "update", first, "--related", second]);
+    fs::remove_dir_all(&cache).unwrap();
+    fs::rename(&stale, &cache).unwrap();
 
     let shown = show_without_reopening(&trail, first, project["id"].as_str().unwrap());
     assert_eq!(shown["project"], "NEW");
@@ -535,7 +563,7 @@ fn an_unusable_cache_base_reads_the_current_tree_in_full() {
         let key = shown["key"].as_str().unwrap();
         trail.ok(&["task", "show", key]);
         let base = trail.git(&["rev-parse", "refs/trail/data^{tree}"]);
-        trail.ok(&["task", "update", key, "--title", "Changed"]);
+        set_task_title_outside_trail(&trail, &shown, "Changed");
         let tip = trail.git(&["rev-parse", DATA]);
         let root = trail.dir.join(".git/trail/cache/root");
         let mut bytes = fs::read(&root).unwrap();
@@ -779,7 +807,7 @@ fn a_refreshed_show_ignores_old_markdown() {
     let key = selected["key"].as_str().unwrap();
     let other = unrelated["key"].as_str().unwrap();
     trail.ok(&["task", "show", key]);
-    trail.ok(&["task", "update", key, "--title", "Changed"]);
+    set_task_title_outside_trail(&trail, &selected, "Changed");
     let tip = trail.git(&["rev-parse", DATA]);
     let file = trail.dir.join(format!(".trail/tasks/APP/{other}.md"));
     fs::create_dir_all(file.parent().unwrap()).unwrap();

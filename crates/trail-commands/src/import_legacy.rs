@@ -14,7 +14,7 @@ use trail_views::State;
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, Change, Previous, stage_create},
+    write::{Author, Change, stage_create},
 };
 use aliases::Aliases;
 
@@ -226,6 +226,7 @@ fn stage_tasks<'source>(
         .stage_task(
             staging,
             schema,
+            None,
             import_origin(commit, &task.path, author),
             time,
         )?;
@@ -260,13 +261,10 @@ fn stage_tasks<'source>(
     for row in staged {
         let assignments = relations(row.source, schema, &targets, aliases)?;
         if !assignments.is_empty() {
-            let before = Previous {
-                log: &row.log,
-                conflicts: &[],
-            };
-            Change::Edit(before, assignments).stage_task(
+            Change::Edit(row.log.log().entity(), Vec::new(), assignments).stage_task(
                 staging,
                 schema,
+                Some(&row.log),
                 NewOrigin::Command(author),
                 row.time,
             )?;

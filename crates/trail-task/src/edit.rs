@@ -6,7 +6,7 @@ use trail_schema::{Schema, TaskPriority, TaskResolution, TaskStatus, fields};
 
 use crate::{Body, Error};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Changes<A = EntityId> {
     pub title: Option<Title>,
     pub status: Option<TaskStatus>,

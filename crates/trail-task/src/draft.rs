@@ -13,7 +13,7 @@ pub struct Parent<'a> {
     pub kind: &'a TaskKind,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Draft {
     pub title: Title,
     pub kind: Option<TaskKind>,

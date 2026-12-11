@@ -94,10 +94,91 @@ fn project_write_uses_the_pinned_cache_and_publishes_its_checked_projection() {
     let lock = store.lock(|_| {}).unwrap();
     trail_cache::Cache::refresh(&lock, &schema, [], |_| {}).unwrap();
     drop(lock);
+    hide_log_part(&repo, &store, EntityType::Project, old.id);
+
+    let created = session.project_create(project("APP")).unwrap();
+
+    let head = store.head().unwrap();
+    let refreshed = trail_cache::Cache::open(&head, &schema).expect("write warmed its cache");
+    assert!(refreshed.contains(EntityType::Project, old.id));
+    assert!(refreshed.contains(EntityType::Project, created.id));
+}
+
+#[test]
+fn a_warm_task_write_updates_its_cache_without_replaying_unrelated_tasks() {
+    let repo = GixFixture::new();
+    let schema = crate::schema();
+    let mut session = Session::init(
+        repo.open(),
+        CloneConfig::default(),
+        Rc::new(()),
+        schema.clone(),
+    )
+    .unwrap();
+    session.project_create(project("APP")).unwrap();
+    let mut create = |title: &str| {
+        session
+            .task_create(
+                &"APP".parse().unwrap(),
+                None,
+                Draft {
+                    title: title.parse().unwrap(),
+                    kind: None,
+                    priority: None,
+                    body: Some("Original body".parse().unwrap()),
+                },
+                Default::default(),
+            )
+            .unwrap()
+    };
+    let selected = create("Before");
+    let untouched = create("Untouched");
+    let store = Store::open(repo.open()).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    trail_cache::Cache::refresh(&lock, &schema, [], |_| {}).unwrap();
+    drop(lock);
+    hide_log_part(&repo, &store, EntityType::Task, untouched.id);
+    let before = store.tip().unwrap();
+    let unchanged = session
+        .task_update(
+            &selected.key.parse().unwrap(),
+            Default::default(),
+            trail_commands::TaskRelations {
+                related: Some(Vec::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(unchanged, selected);
+    assert_eq!(store.tip().unwrap(), before);
+
+    let result = session
+        .task_update(
+            &selected.key.parse().unwrap(),
+            trail_task::Changes {
+                title: Some("Edited".parse().unwrap()),
+                ..Default::default()
+            },
+            Default::default(),
+        )
+        .unwrap();
+
+    assert_eq!(result.title.as_str(), "Edited");
+    let head = store.head().unwrap();
+    let refreshed = trail_cache::Cache::open(&head, &schema).expect("write warmed its cache");
+    assert!(refreshed.contains(EntityType::Task, untouched.id));
+    let row = refreshed.row(selected.id).unwrap().unwrap();
+    let trail_cache::RowData::Task(task) = row.data else {
+        panic!("expected task row");
+    };
+    assert_eq!(task.title, result.title);
+}
+
+fn hide_log_part(repo: &GixFixture, store: &Store, kind: EntityType, id: EntityId) {
     let location = store
         .head()
         .unwrap()
-        .log_location(EntityType::Project, old.id)
+        .log_location(kind, id)
         .unwrap()
         .unwrap();
     let backend = repo.open();
@@ -111,13 +192,6 @@ fn project_write_uses_the_pinned_cache_and_publishes_its_checked_projection() {
         .to_string();
     let (prefix, suffix) = part.split_at(2);
     std::fs::remove_file(repo.path().join("objects").join(prefix).join(suffix)).unwrap();
-
-    let created = session.project_create(project("APP")).unwrap();
-
-    let head = store.head().unwrap();
-    let refreshed = trail_cache::Cache::open(&head, &schema).expect("write warmed its cache");
-    assert!(refreshed.contains(EntityType::Project, old.id));
-    assert!(refreshed.contains(EntityType::Project, created.id));
 }
 
 #[test]

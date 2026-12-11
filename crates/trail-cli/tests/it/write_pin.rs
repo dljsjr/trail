@@ -9,20 +9,19 @@ fn a_write_cannot_publish_on_a_tip_that_its_rules_did_not_check() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
     let parent = trail.json(&["task", "create", "-p", "APP", "-t", "Parent"]);
-    let parent = parent["key"].as_str().unwrap();
-    let unrelated = trail.json(&["task", "create", "-p", "APP", "-t", "Unrelated"]);
-    let unrelated = unrelated["id"].as_str().unwrap();
+    let key = parent["key"].as_str().unwrap();
+    let id = parent["id"].as_str().unwrap();
     let base = trail.git(&["rev-parse", DATA]);
     trail.ok(&[
-        "task", "create", "-p", "APP", "-t", "Child", "--parent", parent,
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", key,
     ]);
     let incoming = trail.git(&["rev-parse", DATA]);
     trail.git(&["update-ref", DATA, &base, &incoming]);
 
-    // The unrelated log is read after selecting the board tip, but its bytes
-    // can be read unchanged even though the ref advances during that open.
+    // Staging reads the target's tail after selecting the board tip. Even if
+    // that log stays unchanged, an outside ref move can invalidate the plan.
     let entry = trail.git(&["ls-tree", "-r", "--format=%(objectname)%x09%(path)", DATA]);
-    let path_fragment = format!("/{unrelated}/");
+    let path_fragment = format!("/{id}/");
     let chunk = entry
         .lines()
         .find_map(|line| {
@@ -46,7 +45,7 @@ fn a_write_cannot_publish_on_a_tip_that_its_rules_did_not_check() {
         .fixture
         .command(env!("CARGO_BIN_EXE_trail"), &trail.dir);
     write
-        .args(["task", "complete", parent, "--resolution", "WONTFIX"])
+        .args(["task", "complete", key, "--resolution", "WONTFIX"])
         .env(preload, library)
         .env("TRAIL_TEST_OBJECT", object)
         .env("TRAIL_TEST_NEXT_REF", &prepared)

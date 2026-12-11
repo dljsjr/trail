@@ -122,7 +122,7 @@ impl<C: IdentityConfig> Session<C> {
             )?;
             let origin = NewOrigin::ManualEdit(author.id);
             let command = TaskCommand {
-                change: Change::Edit(read.into(), assignments),
+                change: Change::Edit(read.entity.id, read.entity.conflicts.clone(), assignments),
                 message: "Edit task Markdown",
             };
             writer.commit_task(txn, state, command, &author, origin, ts)?;

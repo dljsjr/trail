@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
-use trail_entity::Task;
-use trail_keys::{DisplayKeys, TaskRef};
+use trail_cache::TaskRow;
+use trail_keys::TaskRef;
 use trail_payload::{Assignment, Relation};
 use trail_schema::Schema;
-use trail_views::State;
+use trail_views::PinnedBoard;
 
 use crate::Error;
 
@@ -18,21 +18,19 @@ pub struct TaskRelations {
 
 impl TaskRelations {
     pub(crate) fn plan(
-        self,
-        state: &State,
+        &self,
+        board: &PinnedBoard<'_, '_>,
         schema: &Schema,
-        previous: Option<&Task>,
+        previous: Option<&TaskRow>,
     ) -> Result<Option<Vec<Assignment>>, Error> {
         let wanted = [
-            (schema.blocker_relation(), self.blocked_by),
-            (schema.dependency_relation(), self.depends_on),
-            (schema.related_relation(), self.related),
+            (schema.blocker_relation(), &self.blocked_by),
+            (schema.dependency_relation(), &self.depends_on),
+            (schema.related_relation(), &self.related),
         ];
         if wanted.iter().all(|(_, peers)| peers.is_none()) {
             return Ok(None);
         }
-        let entries = state.key_entries();
-        let keys = DisplayKeys::new(&entries);
         let mut assignments = Vec::new();
         let empty = BTreeSet::new();
         for (relation, references) in wanted {
@@ -41,11 +39,11 @@ impl TaskRelations {
             };
             let mut peers = BTreeSet::new();
             for reference in references {
-                let peer = keys.resolve_row(&reference)?;
-                if !peers.insert(peer.id) {
+                let peer = board.resolve_task(reference)?;
+                if !peers.insert(peer) {
                     return Err(Error::RepeatedRelationPeer {
                         relation: relation.clone(),
-                        key: keys.key_for(peer),
+                        key: board.task_key(peer)?.ok_or(Error::Unlisted(peer))?,
                     });
                 }
             }

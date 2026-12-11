@@ -2,16 +2,15 @@ use trail_id::EntityId;
 use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
-use trail_views::{State, TaskSummary, TaskView};
+use trail_views::{PinnedBoard, State, TaskSummary, TaskView};
 
 use crate::{
     Error, IdentityConfig, Session, TaskRelations,
-    project::resolve_project,
     search::Query,
     write::{AuthorId, Change, TaskCommand, TaskPlan},
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Assignee {
     Name(String),
     Unassign,
@@ -33,23 +32,25 @@ impl<C: IdentityConfig> Session<C> {
         draft: Draft,
         relations: TaskRelations,
     ) -> Result<TaskSummary, Error> {
-        self.write_task(|state, schema, author| {
-            let project = resolve_project(state.project_state(), project)?.entity.id;
+        self.write_task(|board, schema, author| {
+            let project = board.project_id(project)?;
             let parent = parent
                 .map(|reference| {
-                    let task = &state.select_task(reference)?.read().entity;
-                    Ok::<_, Error>(Parent {
-                        id: task.id,
-                        project: task.placement.project,
-                        kind: &task.placement.kind,
-                    })
+                    let id = board.resolve_task(reference)?;
+                    let row = board.task(id)?.ok_or(Error::Unlisted(id))?;
+                    Ok::<_, Error>((id, row))
                 })
                 .transpose()?;
-            let create = draft.create(schema, project, parent, author()?)?;
+            let parent = parent.as_ref().map(|(id, row)| Parent {
+                id: *id,
+                project: row.placement.project,
+                kind: &row.placement.kind,
+            });
+            let create = draft.clone().create(schema, project, parent, author()?)?;
             Ok(TaskPlan::Write(TaskCommand {
                 change: Change::Create(
                     create,
-                    relations.plan(state, schema, None)?.unwrap_or_default(),
+                    relations.plan(board, schema, None)?.unwrap_or_default(),
                 ),
                 message: "Create task",
             }))
@@ -62,16 +63,16 @@ impl<C: IdentityConfig> Session<C> {
         changes: Changes<Assignee>,
         relations: TaskRelations,
     ) -> Result<TaskSummary, Error> {
-        self.task_edit(task, "Update task", relations, |state, _| {
+        self.task_edit(task, "Update task", relations, |board, _| {
             let Changes {
                 title,
                 status,
                 priority,
                 assignee,
                 body,
-            } = changes;
+            } = changes.clone();
             let assignee = assignee
-                .map(|choice| resolve_assignee(choice, state))
+                .map(|choice| resolve_assignee(choice, board))
                 .transpose()?;
             Ok(Edit::Update(Changes {
                 title,
@@ -98,7 +99,7 @@ impl<C: IdentityConfig> Session<C> {
         resolution: TaskResolution,
     ) -> Result<TaskSummary, Error> {
         self.task_edit(task, "Complete task", TaskRelations::default(), |_, _| {
-            Ok(Edit::Complete(resolution))
+            Ok(Edit::Complete(resolution.clone()))
         })
     }
 
@@ -113,23 +114,26 @@ impl<C: IdentityConfig> Session<C> {
         task: &TaskRef,
         message: &'static str,
         relations: TaskRelations,
-        edit: impl FnOnce(&State, &mut AuthorId<'_>) -> Result<Edit, Error>,
+        mut edit: impl FnMut(&PinnedBoard<'_, '_>, &mut AuthorId<'_>) -> Result<Edit, Error>,
     ) -> Result<TaskSummary, Error> {
-        self.write_task(|state, schema, author| {
-            let read = state.select_task(task)?.read();
-            let edit = edit(state, author)?;
-            let task = &read.entity;
+        self.write_task(|board, schema, author| {
+            let id = board.resolve_task(task)?;
+            let task = board.task(id)?.ok_or(Error::Unlisted(id))?;
+            let edit = edit(board, author)?;
             let mut assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
-            let relations = relations.plan(state, schema, Some(task))?;
+            let relations = relations.plan(board, schema, Some(&task))?;
             if assignments.is_empty() && relations.is_none() {
                 return Err(Error::EmptyUpdate);
             }
             assignments.extend(relations.unwrap_or_default());
             if assignments.is_empty() {
-                return Ok(TaskPlan::Unchanged(task));
+                let body = board
+                    .body(id)?
+                    .ok_or(trail_views::Error::from(trail_cache::Doubt))?;
+                return Ok(TaskPlan::Unchanged(Box::new(task.into_task(id, body))));
             }
             Ok(TaskPlan::Write(TaskCommand {
-                change: Change::Edit(read.into(), assignments),
+                change: Change::Edit(id, task.conflicts, assignments),
                 message,
             }))
         })
@@ -167,11 +171,11 @@ pub(crate) fn sort_oldest_first(tasks: &mut [TaskSummary]) {
     tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
 }
 
-fn resolve_assignee(choice: Assignee, state: &State) -> Result<EntityId, Error> {
+fn resolve_assignee(choice: Assignee, board: &PinnedBoard<'_, '_>) -> Result<EntityId, Error> {
     let Assignee::Name(name) = choice else {
         return Ok(UNASSIGNED);
     };
-    Ok(state.identity_names().resolve(&name)?)
+    Ok(board.identities()?.names().resolve(&name)?)
 }
 
 pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {

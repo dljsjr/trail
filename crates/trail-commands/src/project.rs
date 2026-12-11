@@ -7,7 +7,7 @@ use trail_views::{ProjectListRow, ProjectState, ProjectView};
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, PlannedWrite, append_create, prepare},
+    write::{Author, BoardWrite, PlannedWrite, append_create, prepare},
 };
 
 impl<C: IdentityConfig> Session<C> {
@@ -54,13 +54,15 @@ impl<C: IdentityConfig> Session<C> {
                         ))
                     })
                     .ok_or(Error::Unlisted(id))?;
-                Ok(PlannedWrite {
-                    prepared,
+                Ok(BoardWrite {
                     result: view,
-                    hints,
-                    author,
-                    ts,
-                    message: "Create project",
+                    write: Some(PlannedWrite {
+                        prepared,
+                        hints,
+                        author,
+                        ts,
+                        message: "Create project",
+                    }),
                 })
             })
         })
