@@ -6,7 +6,7 @@ mod history;
 use trail_id::EntityId;
 use trail_payload::{RelationType, relation_type};
 
-pub use fields::{TaskData, TaskPlacement};
+pub use fields::TaskData;
 pub use history::{FieldError, History, LogError, TypedLog};
 
 /// The reserved identity that an assignee names when nobody owns a task. No
@@ -69,7 +69,7 @@ macro_rules! schema {
 
 schema! {
     TaskStatus, parse_task_status, stored_task_status, task_statuses: 4;
-    TaskKind, parse_task_kind, stored_task_kind, task_kinds: 3;
+    TaskKind, parse_task_kind, interface_task_kind, task_kinds: 3;
     TaskPriority, parse_task_priority, stored_task_priority, task_priorities: 3;
     TaskResolution, parse_task_resolution, stored_task_resolution, task_resolutions: 2;
     ProjectStatus, parse_project_status, stored_project_status, project_statuses: 3;
@@ -156,6 +156,23 @@ impl Schema {
 
     pub fn is_subtask(&self, kind: &TaskKind) -> bool {
         kind == &self.subtask_kind
+    }
+
+    pub fn stored_task_kind(&self, name: &str) -> Option<&TaskKind> {
+        self.interface_task_kind(name)
+            .filter(|kind| !self.is_subtask(kind))
+    }
+
+    pub fn shown_task_kind<'a>(
+        &'a self,
+        stored: &'a TaskKind,
+        has_task_parent: bool,
+    ) -> &'a TaskKind {
+        if has_task_parent {
+            &self.subtask_kind
+        } else {
+            stored
+        }
     }
 
     pub fn default_task_priority(&self) -> &TaskPriority {

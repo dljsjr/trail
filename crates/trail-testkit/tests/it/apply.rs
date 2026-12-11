@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 use trail_op::OpKind;
-use trail_payload::{Placement, Relation};
+use trail_payload::Relation;
 
 use crate::support::{Build, Op, create_op, entity_id, id};
 
@@ -38,14 +38,8 @@ fn a_create_sets_every_part_to_its_initial_value() {
     assert_eq!(field(&projection, "title"), Some(text("First")));
     assert_eq!(field(&projection, "status"), Some(text("NOT STARTED")));
     assert_eq!(projection.body, "Body text");
-    assert_eq!(
-        projection.placement,
-        Some(Placement {
-            kind: "TASK".to_owned(),
-            parent: None,
-            project: entity_id(2)
-        })
-    );
+    assert_eq!(projection.parent, Some(entity_id(2)));
+    assert_eq!(field(&projection, "kind"), Some(text("TASK")));
     assert!(projection.relations.is_empty());
     assert!(projection.open_conflicts.is_empty());
     assert_eq!(projection.entity_type.as_str(), "task");

@@ -178,6 +178,7 @@ fn judge<'a, 'log>(
     let part = match &target.part {
         Part::Field(name) => ConflictPart::Field(name.clone()),
         Part::Body => ConflictPart::Body,
+        Part::Parent => ConflictPart::Parent,
         // All relation writes different from the base give the same boolean.
         Part::Relation(_) => {
             return Ok(Judgement::Clean(

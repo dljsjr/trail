@@ -65,7 +65,7 @@ impl Identity {
             ]
             .into(),
             body: String::new(),
-            placement: None,
+            location: None,
         }
     }
 }

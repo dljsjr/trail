@@ -4,11 +4,11 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_log::{Entry, Log};
 use trail_op::{EntityType, OrderedRecords, Record, RecordOrderError};
-use trail_payload::{ConflictPart, Create, FieldName, Part, Payload, Placement, RelationType};
+use trail_payload::{ConflictPart, Create, FieldName, Part, Payload, RelationType, TaskLocation};
 
 use crate::{
     Schema, UNASSIGNED,
-    fields::{self, FieldSet, IdentityFields, ProjectFields, TaskData, TaskFields, TaskPlacement},
+    fields::{self, FieldSet, IdentityFields, ProjectFields, TaskData, TaskFields},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +27,10 @@ pub enum LogError {
         kind: EntityType,
         target: EntityId,
     },
+    #[error("Change {operation} refers to missing parent {target}")]
+    MissingParent { operation: OpId, target: EntityId },
+    #[error("Change {operation} names the reserved `UNASSIGNED` identity as a parent")]
+    ReservedParent { operation: OpId },
     #[error("Change {operation} has invalid data")]
     InvalidOperation {
         operation: OpId,
@@ -54,8 +58,6 @@ pub enum FieldError {
         field: FieldName,
         expected: fields::Form,
     },
-    #[error("Unknown task kind `{}`", .0.escape_debug())]
-    UnknownKind(String),
     #[error("Unknown relation type `{0}`")]
     UnknownRelation(RelationType),
 }
@@ -103,8 +105,9 @@ impl<F> History<F> {
     ) -> Result<(), LogError> {
         let entries = self.log.entries();
         for entry in entries.iter().skip(entries.len().saturating_sub(added)) {
-            let operation = entry.record().id();
-            let mut check = |kind, target| {
+            let record = entry.record();
+            let operation = record.id();
+            let check = |contains: &mut dyn FnMut(EntityType, EntityId) -> bool, kind, target| {
                 if contains(kind, target) {
                     Ok(())
                 } else {
@@ -115,25 +118,38 @@ impl<F> History<F> {
                     })
                 }
             };
-            if let Some(author) = entry.record().operation().origin().author() {
-                check(EntityType::Identity, author)?;
+            if let Some(author) = record.operation().origin().author() {
+                check(&mut contains, EntityType::Identity, author)?;
             }
-            match entry.payload() {
-                Payload::Create(create) => {
-                    if let Some(placement) = &create.placement {
-                        check(EntityType::Project, placement.project)?;
+            let destination = match entry.payload() {
+                Payload::Create(create) => match &create.location {
+                    Some(TaskLocation::Legacy(placement)) => {
+                        check(&mut contains, EntityType::Project, placement.project)?;
                         if let Some(parent) = placement.parent {
-                            check(EntityType::Task, parent)?;
+                            check(&mut contains, EntityType::Task, parent)?;
                         }
+                        None
                     }
-                }
+                    Some(TaskLocation::Parent(parent)) => Some(*parent),
+                    None => None,
+                },
+                Payload::Move(parent) => Some(*parent),
                 // A removal can repair a reference to a missing task.
-                Payload::AddRelation(relation) => check(EntityType::Task, relation.peer)?,
-                _ => {}
+                Payload::AddRelation(relation) => {
+                    check(&mut contains, EntityType::Task, relation.peer)?;
+                    None
+                }
+                _ => None,
+            };
+            if let Some(target) = destination
+                && !contains(EntityType::Task, target)
+                && !contains(EntityType::Project, target)
+            {
+                return Err(LogError::MissingParent { operation, target });
             }
             for &(_, id) in self.identities.get(&operation).into_iter().flatten() {
                 if id != UNASSIGNED {
-                    check(EntityType::Identity, id)?;
+                    check(&mut contains, EntityType::Identity, id)?;
                 }
             }
         }
@@ -201,17 +217,27 @@ impl<'a> EntryProof<'a> {
         Ok(edit)
     }
 
-    fn create_fields<F: FieldSet>(
+    fn create_fields<'field, F: FieldSet>(
         &mut self,
         schema: &Schema,
-        fields: &BTreeMap<FieldName, Value>,
+        fields: impl IntoIterator<Item = (&'field FieldName, &'field Value)>,
     ) -> Result<F, LogError> {
         F::create(
             fields
-                .iter()
+                .into_iter()
                 .map(|(field, value)| self.field_change::<F>(schema, field, Some(value))),
         )
         .map_err(|source| self.invalid(source))
+    }
+
+    fn check_parent(&self, parent: EntityId) -> Result<(), LogError> {
+        if parent == UNASSIGNED {
+            Err(LogError::ReservedParent {
+                operation: self.operation,
+            })
+        } else {
+            Ok(())
+        }
     }
 
     fn invalid(&self, source: FieldError) -> LogError {
@@ -294,12 +320,14 @@ impl Schema {
             self.task_create(create, EntryProof::new(&mut identities, record)?)
         })?;
         let mut task = checked_create?;
-        self.check_changes(
+        if let Some(parent) = self.check_changes(
             EntityType::Task,
             log.entries().iter().skip(1),
             &mut task.fields,
             &mut identities,
-        )?;
+        )? {
+            task.parent = parent;
+        }
         Ok(History {
             log,
             identities,
@@ -309,25 +337,30 @@ impl Schema {
 
     fn task_create(
         &self,
-        create: &Create<Placement>,
+        create: &Create<TaskLocation>,
         mut proof: EntryProof<'_>,
     ) -> Result<TaskData, LogError> {
-        let placement = &create.placement;
-        let kind = self
-            .stored_task_kind(&placement.kind)
-            .cloned()
-            .ok_or_else(|| proof.invalid(FieldError::UnknownKind(placement.kind.clone())))?;
-        proof.reject_reserved(EntityType::Project, placement.project)?;
-        if let Some(parent) = placement.parent {
-            proof.reject_reserved(EntityType::Task, parent)?;
+        match &create.location {
+            TaskLocation::Legacy(placement) => {
+                proof.reject_reserved(EntityType::Project, placement.project)?;
+                if let Some(parent) = placement.parent {
+                    proof.reject_reserved(EntityType::Task, parent)?;
+                }
+            }
+            TaskLocation::Parent(parent) => proof.check_parent(*parent)?,
         }
-        let fields = proof.create_fields::<TaskFields>(self, &create.fields)?;
+        let legacy_kind = create
+            .location
+            .legacy_kind()
+            .map(|kind| Value::String(kind.to_owned()));
+        let kind_field = fields::KIND;
+        let initial = create
+            .fields
+            .iter()
+            .chain(legacy_kind.as_ref().map(|kind| (&kind_field, kind)));
+        let fields = proof.create_fields::<TaskFields>(self, initial)?;
         Ok(TaskData {
-            placement: TaskPlacement {
-                project: placement.project,
-                kind,
-                parent: placement.parent,
-            },
+            parent: create.location.parent(),
             fields,
         })
     }
@@ -338,12 +371,18 @@ impl Schema {
         entries: impl Iterator<Item = &'a Entry>,
         fields: &mut F,
         identities: &mut IdentityValues,
-    ) -> Result<(), LogError> {
+    ) -> Result<Option<EntityId>, LogError> {
+        let mut parent = None;
         for entry in entries {
             let mut proof = EntryProof::new(identities, entry.record())?;
             let (field, value) = match entry.payload() {
                 Payload::SetField { field, value } => (field, Some(value)),
                 Payload::UnsetField { field } => (field, None),
+                Payload::Move(destination) => {
+                    proof.check_parent(*destination)?;
+                    parent = Some(*destination);
+                    continue;
+                }
                 payload => {
                     self.check_parts(entity_type, payload, &proof)?;
                     continue;
@@ -354,7 +393,7 @@ impl Schema {
                 .map_err(|source| proof.invalid(source))?;
             fields.apply(edit);
         }
-        Ok(())
+        Ok(parent)
     }
 
     fn check_parts(
@@ -370,7 +409,7 @@ impl Schema {
                 return proof.reject_reserved(EntityType::Task, relation.peer);
             }
             Payload::Conflict(conflict) => match &conflict.part {
-                ConflictPart::Body => Ok(()),
+                ConflictPart::Body | ConflictPart::Parent => Ok(()),
                 ConflictPart::Field(field) => known_field(entity_type, field).map(|_| ()),
             },
             Payload::Resolve(resolve) => {
@@ -380,14 +419,15 @@ impl Schema {
                     .try_for_each(|target| match &target.part {
                         Part::Field(field) => known_field(entity_type, field).map(|_| ()),
                         Part::Relation(relation) => self.check_relation(&relation.relation),
-                        Part::Body => Ok(()),
+                        Part::Body | Part::Parent => Ok(()),
                     })
             }
             // Field values are read separately. A body needs no schema check.
             Payload::Create(_)
             | Payload::SetField { .. }
             | Payload::UnsetField { .. }
-            | Payload::SetBody(_) => Ok(()),
+            | Payload::SetBody(_)
+            | Payload::Move(_) => Ok(()),
         };
         fields.map_err(|source| proof.invalid(source))
     }

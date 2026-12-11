@@ -6,6 +6,7 @@ mod conflict;
 mod create;
 mod encode;
 mod messages;
+mod moves;
 mod part;
 mod placement;
 mod relation;

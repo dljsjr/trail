@@ -15,6 +15,7 @@ use crate::{
 pub const TITLE: FieldName = field_name!("title");
 pub const STATUS: FieldName = field_name!("status");
 pub const PRIORITY: FieldName = field_name!("priority");
+pub const KIND: FieldName = field_name!("kind");
 pub const RESOLUTION: FieldName = field_name!("resolution");
 pub const ASSIGNEE: FieldName = field_name!("assignee");
 pub const REPORTER: FieldName = field_name!("reporter");
@@ -60,6 +61,7 @@ pub enum Form {
     StringSet,
     TaskStatus,
     TaskPriority,
+    TaskKind,
     TaskResolution,
     ProjectStatus,
 }
@@ -75,6 +77,7 @@ impl fmt::Display for Form {
             Self::StringSet => "a nonempty, sorted list of distinct strings",
             Self::TaskStatus => "a task status",
             Self::TaskPriority => "a task priority",
+            Self::TaskKind => "a task kind",
             Self::TaskResolution => "a task resolution",
             Self::ProjectStatus => "a project status",
         })
@@ -247,6 +250,7 @@ stored_fields! {
         priority: TaskPriority => Priority(PRIORITY, TaskPriority, |schema, value| schema.stored_task_priority(value.as_str()?).cloned());
         assignee: EntityId => Assignee(ASSIGNEE, AssigneeId, parsed);
         reporter: EntityId => Reporter(REPORTER, ReporterId, |schema, value| parsed(schema, value).filter(|&id| can_report_task(id)));
+        kind: TaskKind => Kind(KIND, TaskKind, |schema, value| schema.stored_task_kind(value.as_str()?).cloned());
     }
     optional {
         resolution: TaskResolution => Resolution(RESOLUTION, TaskResolution, |schema, value| schema.stored_task_resolution(value.as_str()?).cloned());
@@ -264,19 +268,13 @@ impl TaskEdit {
     }
 }
 
-/// A task's checked placement and its current typed fields.
+/// A task's checked parent and its current typed fields.
 #[derive(Debug, Clone)]
 pub struct TaskData {
-    pub placement: TaskPlacement,
+    pub parent: EntityId,
     pub fields: TaskFields,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskPlacement {
-    pub project: EntityId,
-    pub kind: TaskKind,
-    pub parent: Option<EntityId>,
-}
 stored_fields! {
     ProjectFields, ProjectEdit, PROJECT; |_| None;
     required {

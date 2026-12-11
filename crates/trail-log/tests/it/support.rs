@@ -54,7 +54,7 @@ pub fn resolving(operation: Operation, resolves: impl IntoIterator<Item = OpId>)
             lamport: operation.lamport(),
             ts: operation.ts,
             resolves: resolves.into_iter().collect(),
-            payload: operation.payload,
+            payload: operation.payload().clone(),
         },
     )
     .unwrap()

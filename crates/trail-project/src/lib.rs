@@ -44,7 +44,7 @@ impl Draft {
                 .filter_map(|(key, value)| value.map(|word| (key, Value::String(word))))
                 .collect(),
             body: String::new(),
-            placement: None,
+            location: None,
         }
     }
 }

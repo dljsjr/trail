@@ -154,7 +154,7 @@ fn operation(
         },
     };
     let payload = CanonicalObject::from_member(envelope.payload)?;
-    let expected = Revision::required(entity_type, &kind, source, &payload);
+    let expected = Revision::required(&kind, source, &payload);
     if revision != expected {
         return Err(Error::WrongForm {
             member: "v",

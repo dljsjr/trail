@@ -1,12 +1,15 @@
 //! An untyped field projection for tests of stored history and merge order.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_log::{Log, OpenConflict};
 use trail_op::{EntityType, Timestamp};
-use trail_payload::{FieldName, Part, PartValueRef, Payload, Placement, Relation};
+use trail_payload::{FieldName, Part, PartValueRef, Payload, Relation, TaskLocation, field_name};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projection {
@@ -15,7 +18,7 @@ pub struct Projection {
     pub fields: BTreeMap<FieldName, Value>,
     pub body: String,
     pub relations: BTreeSet<Relation>,
-    pub placement: Option<Placement>,
+    pub parent: Option<EntityId>,
     pub open_conflicts: Vec<OpenConflict>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -29,7 +32,7 @@ pub fn project(log: &Log) -> Projection {
         fields: BTreeMap::new(),
         body: log.body().to_owned(),
         relations: log.relations(),
-        placement: None,
+        parent: None,
         open_conflicts: log
             .open_conflicts()
             .map(|conflict| conflict.display.clone())
@@ -41,7 +44,14 @@ pub fn project(log: &Log) -> Projection {
         match entry.payload() {
             Payload::Create(create) => {
                 projection.fields = create.fields.clone();
-                projection.placement = create.placement.clone();
+                if let Some(location) = &create.location {
+                    if let Some(kind) = location.legacy_kind() {
+                        projection
+                            .fields
+                            .insert(field_name!("kind"), Value::String(kind.to_owned()));
+                    }
+                    projection.parent = Some(TaskLocation::parent(location));
+                }
             }
             Payload::SetField { field, value } => {
                 projection.fields.insert(field.clone(), value.clone());
@@ -49,6 +59,7 @@ pub fn project(log: &Log) -> Projection {
             Payload::UnsetField { field } => {
                 projection.fields.remove(field);
             }
+            Payload::Move(parent) => projection.parent = Some(*parent),
             _ => {}
         }
     }
@@ -56,11 +67,12 @@ pub fn project(log: &Log) -> Projection {
 }
 
 impl Projection {
-    pub fn value_for(&self, part: &Part) -> PartValueRef<'_> {
-        match part {
-            Part::Field(field) => PartValueRef::Field(self.fields.get(field)),
+    pub fn value_for(&self, part: &Part) -> Option<PartValueRef<'_>> {
+        Some(match part {
+            Part::Field(field) => PartValueRef::Field(self.fields.get(field).map(Cow::Borrowed)),
             Part::Body => PartValueRef::Body(&self.body),
             Part::Relation(relation) => PartValueRef::Relation(self.relations.contains(relation)),
-        }
+            Part::Parent => PartValueRef::Parent(self.parent?),
+        })
     }
 }

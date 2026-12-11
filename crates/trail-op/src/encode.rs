@@ -18,7 +18,7 @@ impl Operation {
             ("op".to_owned(), text(self.kind().as_str())),
             (
                 "payload".to_owned(),
-                Value::Object(self.payload.object().clone()),
+                Value::Object(self.payload().object().clone()),
             ),
             ("lamport".to_owned(), Value::Number(self.lamport().into())),
             ("ts".to_owned(), Value::Number(self.ts.millis().into())),

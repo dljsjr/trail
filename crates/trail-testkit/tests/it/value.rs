@@ -16,7 +16,13 @@ fn a_projection_gives_each_part_its_value() {
         &format!(r#"{{"relation":"blocked_by","peer":"{}"}}"#, id(4)),
     ));
     let projection = build.project();
-    let value = |part: &str| PartValue::from(projection.value_for(&part.parse::<Part>().unwrap()));
+    let value = |part: &str| {
+        PartValue::from(
+            projection
+                .value_for(&part.parse::<Part>().unwrap())
+                .unwrap(),
+        )
+    };
 
     assert_eq!(
         value("field:title"),
@@ -26,5 +32,5 @@ fn a_projection_gives_each_part_its_value() {
     assert_eq!(value("body"), PartValue::Body("b".to_owned()));
     assert_eq!(value(&relation), PartValue::Relation(true));
     assert_eq!(value(&other), PartValue::Relation(false));
-    assert!(projection.placement.is_some());
+    assert_eq!(value("parent"), PartValue::Parent(id(2).parse().unwrap()));
 }

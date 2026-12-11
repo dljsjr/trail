@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use trail_entity::{Placement, Task};
+use trail_entity::Task;
 use trail_id::EntityId;
 use trail_schema::{Schema, UNASSIGNED};
 
@@ -13,11 +13,8 @@ pub(super) fn id(seed: u8) -> EntityId {
 pub(super) fn task(schema: &Schema, number: u8, status: &str) -> Task {
     Task {
         id: id(number),
-        placement: Placement {
-            project: id(0),
-            kind: schema.default_task_kind(false).clone(),
-            parent: None,
-        },
+        parent: id(0),
+        kind: schema.default_task_kind(false).clone(),
         title: "Task".parse().unwrap(),
         status: schema.stored_task_status(status).unwrap().clone(),
         priority: schema.default_task_priority().clone(),
@@ -37,7 +34,7 @@ pub(super) fn row(task: Task) -> RuleRow {
     RuleRow {
         status: task.status,
         resolution: task.resolution,
-        parent: task.placement.parent,
+        parent: (task.parent != id(0)).then_some(task.parent),
         relations: task.relations,
     }
 }

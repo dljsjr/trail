@@ -25,7 +25,7 @@ fn parses_a_create_into_a_typed_operation_that_keeps_its_bytes() {
     assert_eq!(operation.resolves(), []);
     assert!(operation.origin().nonce().is_some());
     assert!(matches!(
-        operation.payload.object().get("fields"),
+        operation.payload().object().get("fields"),
         Some(trail_jcs::Value::Object(_))
     ));
 }

@@ -17,7 +17,7 @@ fn check(sim: &Sim) {
         match judged {
             Judged::Clean { value } => {
                 assert_eq!(
-                    PartValue::from(projection.value_for(&part)),
+                    PartValue::from(projection.value_for(&part).unwrap()),
                     value,
                     "{part}"
                 );
@@ -59,7 +59,7 @@ fn shown(sim: &Sim) -> BTreeMap<Part, Result<PartValue, BTreeSet<Option<String>>
         .into_iter()
         .map(|part| {
             let shown = if sim.open_on(&part).is_empty() {
-                Ok(projection.value_for(&part).into())
+                Ok(projection.value_for(&part).unwrap().into())
             } else {
                 Err(open_sides(sim, &part))
             };

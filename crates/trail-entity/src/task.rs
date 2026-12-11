@@ -7,12 +7,11 @@ use trail_one_line::Title;
 use trail_op::{EntityType, OrderedRecords, Timestamp};
 use trail_payload::RelationType;
 use trail_schema::{
-    History, LogError, Schema, TaskData, TaskPriority, TaskResolution, TaskStatus, TypedLog,
+    History, LogError, Schema, TaskData, TaskKind, TaskPriority, TaskResolution, TaskStatus,
+    TypedLog,
 };
 
 use crate::Entity;
-
-pub use trail_schema::TaskPlacement as Placement;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CheckedField {
@@ -25,7 +24,8 @@ pub type TaskConflict = OpenConflict<CheckedField>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Task {
     pub id: EntityId,
-    pub placement: Placement,
+    pub parent: EntityId,
+    pub kind: TaskKind,
     pub title: Title,
     pub status: TaskStatus,
     pub priority: TaskPriority,
@@ -64,7 +64,8 @@ impl Entity for Task {
         }
         Self {
             id: log.entity(),
-            placement: task.placement.clone(),
+            parent: task.parent,
+            kind: fields.kind.clone(),
             title: fields.title.clone(),
             status: fields.status.clone(),
             priority: fields.priority.clone(),
@@ -111,6 +112,7 @@ fn checked_conflict(checked: &TypedLog<'_, TaskData>, open: ObservedConflict<'_>
             }
         }
         ConflictValues::Body(values) => ConflictValues::Body(values.clone()),
+        ConflictValues::Parent(values) => ConflictValues::Parent(values.clone()),
     };
     OpenConflict {
         id: open.display.id,

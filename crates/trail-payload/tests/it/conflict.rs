@@ -57,7 +57,7 @@ fn a_concurrent_conflict_on_a_relation_is_corrupt() {
     let part = format!("relation:related:{}", id(5));
     assert_eq!(
         read(&conflict(&[3], &[target(1, &part)])),
-        wrong("targets", "a field or the body")
+        wrong("targets", "a field, the body, or the parent")
     );
 }
 

@@ -18,7 +18,7 @@ fn creates_an_identity_from_git_name_and_email() {
         ]
         .into()
     );
-    assert_eq!(create.placement, None);
+    assert_eq!(create.location, None);
 }
 
 #[test]

@@ -15,6 +15,18 @@ pub fn id(n: u8) -> String {
 pub fn operation(entity_type: EntityType, kind: OpKind, payload: &str) -> Operation {
     let canonical = canonicalize(&parse(payload.as_bytes()).expect("a test payload is JSON"))
         .expect("a test payload is not too deep");
+    operation_with_payload(
+        entity_type,
+        kind,
+        CanonicalObject::from_bytes(&canonical).expect("a test payload is an object"),
+    )
+}
+
+pub fn operation_with_payload(
+    entity_type: EntityType,
+    kind: OpKind,
+    payload: CanonicalObject,
+) -> Operation {
     let subject = if kind == OpKind::Create {
         Subject::Create
     } else {
@@ -37,7 +49,7 @@ pub fn operation(entity_type: EntityType, kind: OpKind, payload: &str) -> Operat
             lamport: trail_op::SpecInt::ONE,
             resolves: Default::default(),
             ts: 0_u64.try_into().unwrap(),
-            payload: CanonicalObject::from_bytes(&canonical).expect("a test payload is an object"),
+            payload,
         },
     )
     .unwrap()

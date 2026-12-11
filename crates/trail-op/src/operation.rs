@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use trail_id::{EntityId, OpId};
-use trail_jcs::SpecInt;
+use trail_jcs::{SpecInt, Value};
 use trail_nonce::Nonce;
 
 use crate::{CanonicalObject, Error, ImportProvenance, Timestamp};
@@ -39,6 +39,7 @@ pub enum OpKind {
     SetBody,
     AddRelation,
     RemoveRelation,
+    Move,
     Conflict,
     Resolve,
 }
@@ -52,6 +53,7 @@ impl OpKind {
             OpKind::SetBody => "set_body",
             OpKind::AddRelation => "add_relation",
             OpKind::RemoveRelation => "remove_relation",
+            OpKind::Move => "move",
             OpKind::Conflict => "conflict",
             OpKind::Resolve => "resolve",
         }
@@ -65,6 +67,7 @@ impl OpKind {
             OpKind::SetBody,
             OpKind::AddRelation,
             OpKind::RemoveRelation,
+            OpKind::Move,
             OpKind::Conflict,
             OpKind::Resolve,
         ]
@@ -81,6 +84,7 @@ pub enum ChangeKind {
     SetBody,
     AddRelation,
     RemoveRelation,
+    Move,
     Conflict,
     Resolve,
 }
@@ -93,6 +97,7 @@ impl From<ChangeKind> for OpKind {
             ChangeKind::SetBody => Self::SetBody,
             ChangeKind::AddRelation => Self::AddRelation,
             ChangeKind::RemoveRelation => Self::RemoveRelation,
+            ChangeKind::Move => Self::Move,
             ChangeKind::Conflict => Self::Conflict,
             ChangeKind::Resolve => Self::Resolve,
         }
@@ -118,22 +123,42 @@ impl Revision {
         self as u64
     }
 
-    pub(crate) fn required(
-        entity_type: EntityType,
-        kind: &OpKind,
-        source: Source,
-        payload: &CanonicalObject,
-    ) -> Self {
+    // The format ties the envelope's revision to these wire selectors; the
+    // storage writer must stamp it without interpreting the payload's values.
+    pub(crate) fn required(kind: &OpKind, source: Source, payload: &CanonicalObject) -> Self {
         if source == Source::Import {
             Self::Import
-        } else if entity_type == EntityType::Task
-            && kind == &OpKind::Create
-            && payload.object().get("parent").is_some()
-        {
+        } else if uses_parent_or_kind(kind, payload) {
             Self::TaskChanges
         } else {
             Self::Original
         }
+    }
+}
+
+fn uses_parent_or_kind(kind: &OpKind, payload: &CanonicalObject) -> bool {
+    let payload = payload.object();
+    match kind {
+        OpKind::Create => payload.get("parent").is_some(),
+        OpKind::Move => true,
+        OpKind::SetField | OpKind::UnsetField => {
+            payload.get("field").and_then(Value::as_str) == Some("kind")
+        }
+        OpKind::Conflict | OpKind::Resolve => {
+            let Some(Value::Array(targets)) = payload.get("targets") else {
+                return false;
+            };
+            targets.iter().any(|target| {
+                let Value::Object(target) = target else {
+                    return false;
+                };
+                matches!(
+                    target.get("part").and_then(Value::as_str),
+                    Some("parent" | "field:kind")
+                )
+            })
+        }
+        OpKind::SetBody | OpKind::AddRelation | OpKind::RemoveRelation => false,
     }
 }
 
@@ -284,7 +309,7 @@ pub struct Operation {
     lamport: SpecInt,
     resolves: ResolvedIds,
     pub ts: Timestamp,
-    pub payload: CanonicalObject,
+    payload: CanonicalObject,
 }
 
 impl Operation {
@@ -296,7 +321,7 @@ impl Operation {
         data: OperationData,
     ) -> Result<Self, Error> {
         Self::with_ordered_resolves(
-            Revision::required(entity_type, &kind, origin.source(), &data.payload),
+            Revision::required(&kind, origin.source(), &data.payload),
             entity_type,
             kind,
             subject,
@@ -313,6 +338,12 @@ impl Operation {
         origin: Origin,
         data: OperationData<ResolvedIds>,
     ) -> Result<Self, Error> {
+        if revision == Revision::TaskChanges && entity_type != EntityType::Task {
+            return Err(Error::WrongForm {
+                member: "type",
+                expected: "`task` for this change",
+            });
+        }
         match (&kind, subject) {
             (OpKind::Create, Subject::Change(entity)) => {
                 return Err(Error::CreateHasEntity(entity));
@@ -352,10 +383,11 @@ impl Operation {
         kind: ChangeKind,
         data: OperationData,
     ) -> Self {
+        let kind = kind.into();
         Self::from_parts(
-            Revision::Original,
+            Revision::required(&kind, Source::Merge, &data.payload),
             entity_type,
-            kind.into(),
+            kind,
             Subject::Change(entity),
             Origin::Merge,
             data.into(),
@@ -381,6 +413,10 @@ impl Operation {
             ts: data.ts,
             payload: data.payload,
         }
+    }
+
+    pub fn payload(&self) -> &CanonicalObject {
+        &self.payload
     }
 
     pub fn revision(&self) -> Revision {

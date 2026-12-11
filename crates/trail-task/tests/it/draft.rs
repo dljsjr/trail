@@ -1,15 +1,19 @@
 use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_payload::Placement;
-use trail_schema::{Schema, TaskKind, UNASSIGNED};
+use trail_payload::TaskLocation;
+use trail_schema::{Schema, UNASSIGNED, fields};
 use trail_task::{Draft, Error, Parent};
 
 fn id(symbol: &str) -> EntityId {
     format!("{symbol:0<52}").parse().unwrap()
 }
 
-fn under(id: EntityId, project: EntityId, kind: &TaskKind) -> Parent<'_> {
-    Parent { id, project, kind }
+fn under(id: EntityId, project: EntityId, is_subtask: bool) -> Parent {
+    Parent {
+        id,
+        project,
+        is_subtask,
+    }
 }
 
 fn draft() -> Draft {
@@ -22,7 +26,7 @@ fn draft() -> Draft {
 }
 
 #[test]
-fn creates_a_task_with_required_fields_and_default_placement() {
+fn creates_a_task_with_required_fields_and_project_parent() {
     let project = id("a");
     let reporter = id("b");
     let create = draft()
@@ -32,6 +36,7 @@ fn creates_a_task_with_required_fields_and_default_placement() {
         create.fields,
         [
             ("title", "Title".to_owned()),
+            ("kind", "TASK".into()),
             ("status", "NOT STARTED".into()),
             ("priority", "MEDIUM".into()),
             ("reporter", reporter.to_string()),
@@ -40,14 +45,7 @@ fn creates_a_task_with_required_fields_and_default_placement() {
         .map(|(field, text)| (field.parse().unwrap(), Value::String(text)))
         .into()
     );
-    assert_eq!(
-        create.placement,
-        Some(Placement {
-            project,
-            kind: "TASK".into(),
-            parent: None
-        })
-    );
+    assert_eq!(create.location, Some(TaskLocation::Parent(project)));
 }
 
 #[test]
@@ -56,23 +54,18 @@ fn places_a_subtask_under_a_task_or_bug_in_the_same_project() {
     let parent = id("b");
     let reporter = id("c");
     let schema = Schema::format_1();
-    let bug = schema.parse_task_kind("bug").unwrap();
-
     let create = draft()
         .create(
             &schema,
             project,
-            Some(under(parent, project, &bug)),
+            Some(under(parent, project, false)),
             reporter,
         )
         .unwrap();
+    assert_eq!(create.location, Some(TaskLocation::Parent(parent)));
     assert_eq!(
-        create.placement,
-        Some(Placement {
-            project,
-            kind: "SUBTASK".into(),
-            parent: Some(parent)
-        })
+        create.fields.get(&fields::KIND).and_then(Value::as_str),
+        Some("TASK")
     );
 }
 
@@ -82,8 +75,6 @@ fn refuses_subtasks_without_parents_and_top_level_kinds_with_parents() {
     let parent = id("b");
     let reporter = id("c");
     let schema = Schema::format_1();
-    let kind = schema.parse_task_kind("task").unwrap();
-
     let subtask = Draft {
         kind: Some(schema.parse_task_kind("SUBTASK").unwrap()),
         ..draft()
@@ -101,7 +92,7 @@ fn refuses_subtasks_without_parents_and_top_level_kinds_with_parents() {
         task.create(
             &schema,
             project,
-            Some(under(parent, project, &kind)),
+            Some(under(parent, project, false)),
             reporter
         ),
         Err(Error::ParentForbidden)
@@ -114,14 +105,12 @@ fn refuses_a_parent_in_another_project_or_a_subtask_parent() {
     let parent = id("b");
     let reporter = id("c");
     let schema = Schema::format_1();
-    let task = schema.parse_task_kind("task").unwrap();
-    let subtask = schema.parse_task_kind("subtask").unwrap();
 
     assert_eq!(
         draft().create(
             &schema,
             project,
-            Some(under(parent, id("d"), &task)),
+            Some(under(parent, id("d"), false)),
             reporter
         ),
         Err(Error::ParentProject)
@@ -130,7 +119,7 @@ fn refuses_a_parent_in_another_project_or_a_subtask_parent() {
         draft().create(
             &schema,
             project,
-            Some(under(parent, project, &subtask)),
+            Some(under(parent, project, true)),
             reporter
         ),
         Err(Error::ParentKind)

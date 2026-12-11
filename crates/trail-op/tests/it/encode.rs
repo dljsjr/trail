@@ -20,7 +20,7 @@ fn data(sample: &Operation) -> OperationData {
         lamport: sample.lamport(),
         resolves: sample.resolves().iter().copied().collect(),
         ts: sample.ts,
-        payload: sample.payload.clone(),
+        payload: sample.payload().clone(),
     }
 }
 
@@ -221,9 +221,18 @@ fn counters_hold_only_positive_i_json_integers() {
 fn refuses_a_payload_that_makes_the_record_too_deep() {
     let nested = |arrays: usize| format!(r#"{{"x":{}{}}}"#, "[".repeat(arrays), "]".repeat(arrays));
     let with_payload_depth = |arrays: usize| {
-        let mut operation = sample();
-        operation.payload = CanonicalObject::from_bytes(nested(arrays).as_bytes()).unwrap();
-        operation
+        let operation = sample();
+        Operation::new(
+            operation.entity_type(),
+            operation.kind().clone(),
+            operation.subject(),
+            operation.origin().clone(),
+            OperationData {
+                payload: CanonicalObject::from_bytes(nested(arrays).as_bytes()).unwrap(),
+                ..data(&operation)
+            },
+        )
+        .unwrap()
     };
     assert!(with_payload_depth(126).encode().is_ok());
     assert_eq!(

@@ -18,6 +18,13 @@ pub enum Refusal {
     NewSubtask {
         parent: EntityId,
     },
+    NestedSubtask {
+        task: EntityId,
+        parent: EntityId,
+    },
+    OwnParent {
+        task: EntityId,
+    },
     OpenBlocker {
         task: EntityId,
         blocker: EntityId,
@@ -33,9 +40,46 @@ pub enum Refusal {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Destination {
+    Project(EntityId),
+    Task(EntityId),
+}
+
+impl Destination {
+    pub fn id(self) -> EntityId {
+        match self {
+            Self::Project(id) | Self::Task(id) => id,
+        }
+    }
+}
+
+/// The moved task first, then the children carried to its new task parent.
+/// The guard for a complete parent runs against the staged batch.
+pub fn plan_move<Q: Query>(
+    before: &Q,
+    task: EntityId,
+    destination: Destination,
+) -> Result<Result<Vec<EntityId>, Refusal>, Q::Error> {
+    let mut moving = vec![task];
+    if let Destination::Task(parent) = destination {
+        if task == parent {
+            return Ok(Err(Refusal::OwnParent { task }));
+        }
+        if before.row(parent)?.is_some_and(|row| row.parent.is_some()) {
+            return Ok(Err(Refusal::NestedSubtask { task, parent }));
+        }
+        if before.row(task)?.and_then(|row| row.parent) != Some(parent) {
+            moving.extend(before.edges_in(task, Edge::Parent)?);
+        }
+    }
+    Ok(Ok(moving))
+}
+
 pub fn introduced<Q: Query>(
     schema: &Schema,
     before: &Q,
+    after: &impl Query<Error = Q::Error>,
     changed: &Task,
 ) -> Result<Option<Refusal>, Q::Error> {
     let previous = before.row(changed.id)?;
@@ -45,9 +89,9 @@ pub fn introduced<Q: Query>(
     let closed = schema.is_closed(&changed.status);
     // Report violations on other tasks first, in the order of their IDs.
     if closed && !was_closed {
-        for subtask in before.edges_in(changed.id, Edge::Parent)? {
+        for subtask in after.edges_in(changed.id, Edge::Parent)? {
             if subtask != changed.id
-                && before
+                && after
                     .row(subtask)?
                     .is_some_and(|row| open_subtask(schema, &changed.status, &row.status))
             {
@@ -61,9 +105,9 @@ pub fn introduced<Q: Query>(
     let reopened = was_closed && !closed;
     let blocking = schema.blocker_relation();
     if reopened {
-        for task in before.edges_in(changed.id, Edge::Relation(blocking))? {
+        for task in after.edges_in(changed.id, Edge::Relation(blocking))? {
             if task != changed.id
-                && before.row(task)?.is_some_and(|row| {
+                && after.row(task)?.is_some_and(|row| {
                     schema.needs_resolved_blockers(&row.status, row.resolution.as_ref())
                 })
             {
@@ -74,11 +118,11 @@ pub fn introduced<Q: Query>(
             }
         }
     }
-    if let Some(parent) = changed.placement.parent
+    let parent = changed.parent;
+    if !closed
         && parent != changed.id
-        && (previous.is_none() || was_closed)
-        && !closed
-        && before
+        && (was_closed || previous.as_ref().and_then(|row| row.parent) != Some(parent))
+        && after
             .row(parent)?
             .is_some_and(|row| open_subtask(schema, &row.status, &changed.status))
     {
@@ -111,7 +155,7 @@ pub fn introduced<Q: Query>(
             let open = if blocker == changed.id {
                 !closed
             } else {
-                before
+                after
                     .row(blocker)?
                     .is_some_and(|row| !schema.is_closed(&row.status))
             };
@@ -124,7 +168,7 @@ pub fn introduced<Q: Query>(
         }
     }
     Ok(
-        introduced_cycle(schema, before, changed, previous.as_ref())?.map(|(relation, peer)| {
+        introduced_cycle(schema, after, changed, previous.as_ref())?.map(|(relation, peer)| {
             Refusal::Cycle {
                 task: changed.id,
                 peer,

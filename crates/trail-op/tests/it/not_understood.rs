@@ -12,15 +12,6 @@ fn an_unsupported_version_type_or_op_stops_decoding() {
 }
 
 #[test]
-fn move_is_not_supported() {
-    let bytes = Members::task_create()
-        .set("op", r#""move""#)
-        .set("entity", format!(r#""{}""#, crate::support::id(3)))
-        .bytes();
-    assert_eq!(Record::parse(&bytes), Err(Error::NewerOperation(NewerData)));
-}
-
-#[test]
 fn an_unknown_header_does_not_require_the_rest_of_the_current_envelope() {
     assert_eq!(
         Record::parse(br#"{"op":"create","type":"task","v":4}"#),

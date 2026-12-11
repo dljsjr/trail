@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
-use trail_id::OpId;
+use trail_id::{EntityId, OpId};
 use trail_jcs::{Value, canonical_text};
 use trail_payload::{Conflict, ConflictPart, FieldName, Payload};
 
@@ -30,6 +30,7 @@ pub enum ConflictValues<V = Value> {
         values: Values<Option<V>>,
     },
     Body(Values<String>),
+    Parent(Values<EntityId>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,7 +70,11 @@ impl Evidence {
                     id,
                     &entries[base],
                     setters(),
-                    |payload| payload.field_value(name).map(|value| value.cloned()),
+                    |payload| {
+                        payload
+                            .field_value(name)
+                            .map(|value| value.map(Cow::into_owned))
+                    },
                     |value| value.clone(),
                 )?,
             },
@@ -79,6 +84,13 @@ impl Evidence {
                 setters(),
                 |payload| payload.body_value().map(str::to_owned),
                 |body| Some(Value::String(body.clone())),
+            )?),
+            ConflictPart::Parent => ConflictValues::Parent(values(
+                id,
+                &entries[base],
+                setters(),
+                Payload::parent_value,
+                |parent| Some(Value::String(parent.to_string())),
             )?),
         };
         Ok(Self {
@@ -99,7 +111,9 @@ impl<V> OpenConflict<V> {
         use trail_payload::Part;
         match (&self.values, part) {
             (ConflictValues::Field { name, .. }, Part::Field(field)) => name == field,
-            (ConflictValues::Body(_), Part::Body) => true,
+            (ConflictValues::Body(_), Part::Body) | (ConflictValues::Parent(_), Part::Parent) => {
+                true
+            }
             _ => false,
         }
     }

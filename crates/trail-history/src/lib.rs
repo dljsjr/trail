@@ -2,14 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::Placement;
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::TaskRef;
 use trail_log::Entry;
-use trail_op::{ImportProvenance, Source, Timestamp};
-use trail_payload::{Assignment, ConflictPart, Create, FieldName, Payload, RelationType};
-use trail_schema::{History, TaskData, fields};
+use trail_op::{EntityType, ImportProvenance, Source, Timestamp};
+use trail_payload::{
+    Assignment, ConflictPart, Create, FieldName, Payload, RelationType, TaskLocation,
+};
+use trail_schema::{History, Schema, TaskData, fields};
 use trail_views::{Error, FieldValue, Label, PinnedBoard};
 
 /// One operation of a task's log.
@@ -66,21 +67,54 @@ pub enum Set {
         kind: String,
         parent: Option<Label>,
     },
+    Project(Label),
+    Parent(Label),
 }
 
 /// Reads the selected history and names its references at the same tip.
-pub fn history(board: &PinnedBoard<'_>, reference: &TaskRef) -> Result<Vec<Change>, Error> {
+pub fn history(
+    board: &PinnedBoard<'_>,
+    reference: &TaskRef,
+    schema: &Schema,
+) -> Result<Vec<Change>, Error> {
     let task = board.history_task(reference)?;
     let entries = task.log.log().entries();
-    let placement = &task.entity.placement;
-    let peers = entries.iter().filter_map(|entry| match entry.payload() {
-        Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => Some(relation.peer),
-        _ => None,
-    });
-    let task_ids: BTreeSet<_> = std::iter::once(task.entity.id)
-        .chain(placement.parent)
-        .chain(peers)
-        .collect();
+    let mut task_ids = BTreeSet::from([task.entity.id]);
+    let mut project_ids = BTreeSet::new();
+    let mut task_parents = BTreeSet::new();
+    for entry in entries {
+        let parent = match entry.payload() {
+            Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => {
+                task_ids.insert(relation.peer);
+                continue;
+            }
+            Payload::Create(create) => match &create.location {
+                Some(TaskLocation::Legacy(placement)) => {
+                    project_ids.insert(placement.project);
+                    task_ids.extend(placement.parent);
+                    continue;
+                }
+                Some(TaskLocation::Parent(parent)) => *parent,
+                None => continue,
+            },
+            Payload::Move(parent) => *parent,
+            _ => continue,
+        };
+        match board.parent_type(parent) {
+            Some(EntityType::Project) => {
+                project_ids.insert(parent);
+            }
+            Some(EntityType::Task) => {
+                task_ids.insert(parent);
+                task_parents.insert(parent);
+            }
+            _ => {}
+        }
+    }
+    let projects = project_ids
+        .into_iter()
+        .map(|id| Ok((id, board.project_label(id)?)))
+        .collect::<Result<_, Error>>()?;
     let mut tasks = BTreeMap::new();
     for id in task_ids {
         if let Some(key) = board.task_key(id)? {
@@ -103,13 +137,14 @@ pub fn history(board: &PinnedBoard<'_>, reference: &TaskRef) -> Result<Vec<Chang
         })
         .collect();
     let reader = Reader {
-        project: board.project_label(placement.project)?,
+        projects,
         tasks,
+        task_parents,
+        schema,
         identities: people
             .into_iter()
             .filter_map(|id| names.label(id).map(|label| (id, label)))
             .collect(),
-        placement,
         history: &task.log,
     };
     Ok(entries.iter().map(|entry| reader.change(entry)).collect())
@@ -117,8 +152,9 @@ pub fn history(board: &PinnedBoard<'_>, reference: &TaskRef) -> Result<Vec<Chang
 
 /// Turns operations into changes that name things by their current labels.
 struct Reader<'a> {
-    project: Label,
-    placement: &'a Placement,
+    projects: BTreeMap<EntityId, Label>,
+    task_parents: BTreeSet<EntityId>,
+    schema: &'a Schema,
     history: &'a History<TaskData>,
     tasks: BTreeMap<EntityId, String>,
     identities: BTreeMap<EntityId, String>,
@@ -163,16 +199,60 @@ impl Reader<'_> {
     }
 
     fn initial(&self, operation: OpId, create: &Create) -> Vec<Set> {
-        let placement = self.placement();
-        let fields = create
-            .fields
-            .iter()
-            .map(|(name, value)| self.field(operation, name.clone(), value.clone()));
-        let body = (!create.body.is_empty()).then(|| Set::Body(create.body.clone()));
-        std::iter::once(placement)
-            .chain(fields)
-            .chain(body)
-            .collect()
+        let mut initial = Vec::new();
+        match &create.location {
+            Some(TaskLocation::Legacy(placement)) => {
+                initial.push(Set::Placement {
+                    project: self
+                        .projects
+                        .get(&placement.project)
+                        .cloned()
+                        .unwrap_or(Label {
+                            id: placement.project,
+                            name: None,
+                        }),
+                    kind: placement.kind.clone(),
+                    parent: placement.parent.map(|id| Label::of(id, &self.tasks)),
+                });
+            }
+            Some(TaskLocation::Parent(parent)) => {
+                let kind = create
+                    .fields
+                    .get(&fields::KIND)
+                    .and_then(Value::as_str)
+                    .and_then(|word| self.schema.stored_task_kind(word))
+                    .map(|stored| {
+                        self.schema
+                            .shown_task_kind(stored, self.task_parents.contains(parent))
+                            .as_str()
+                    });
+                match (self.parent(*parent), kind) {
+                    (Set::Project(project), Some(kind)) => initial.push(Set::Placement {
+                        project,
+                        kind: kind.to_owned(),
+                        parent: None,
+                    }),
+                    (location, kind) => {
+                        initial.extend(kind.map(|kind| {
+                            self.field(operation, fields::KIND, Value::String(kind.to_owned()))
+                        }));
+                        initial.push(location);
+                    }
+                }
+            }
+            None => {}
+        }
+        initial.extend(
+            create
+                .fields
+                .iter()
+                .filter(|(name, _)| *name != &fields::KIND)
+                .map(|(name, value)| self.field(operation, name.clone(), value.clone())),
+        );
+        if !create.body.is_empty() {
+            initial.push(Set::Body(create.body.clone()));
+        }
+        initial
     }
 
     fn set(&self, operation: OpId, assignment: Assignment) -> Set {
@@ -180,6 +260,7 @@ impl Reader<'_> {
             Assignment::Field { field, value } => self.field(operation, field, value),
             Assignment::UnsetField(field) => Set::UnsetField(field),
             Assignment::Body(body) => Set::Body(body),
+            Assignment::Parent(parent) => self.parent(parent),
             Assignment::Relation { relation, present } => Set::Relation {
                 peer: Label::of(relation.peer, &self.tasks),
                 relation: relation.relation,
@@ -188,12 +269,10 @@ impl Reader<'_> {
         }
     }
 
-    fn placement(&self) -> Set {
-        let placement = self.placement;
-        Set::Placement {
-            project: self.project.clone(),
-            kind: placement.kind.as_str().to_owned(),
-            parent: placement.parent.map(|id| Label::of(id, &self.tasks)),
+    fn parent(&self, parent: EntityId) -> Set {
+        match self.projects.get(&parent) {
+            Some(project) => Set::Project(project.clone()),
+            None => Set::Parent(Label::of(parent, &self.tasks)),
         }
     }
 

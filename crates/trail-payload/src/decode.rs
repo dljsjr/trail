@@ -6,11 +6,11 @@ use serde::{
 };
 use trail_id::{EntityId, OpId};
 use trail_jcs::{Object, Value};
-use trail_op::{CanonicalObject, EntityType, OpKind, Operation};
+use trail_op::{CanonicalObject, EntityType, OpKind, Operation, Revision};
 
 use crate::{
     Conflict, ConflictPart, Create, Error, Part, Payload, Placement, Relation, Resolve, Target,
-    payload::ConflictKind,
+    TaskLocation, payload::ConflictKind,
 };
 
 #[derive(Deserialize)]
@@ -21,6 +21,8 @@ struct CreateWire {
     body: Option<String>,
     #[serde(default, deserialize_with = "trail_jcs::present")]
     placement: Option<OnlyObject<PlacementWire>>,
+    #[serde(default, deserialize_with = "trail_jcs::present")]
+    parent: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +51,12 @@ struct UnsetFieldWire {
 #[serde(deny_unknown_fields)]
 struct BodyWire {
     body: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoveWire {
+    parent: String,
 }
 
 #[derive(Deserialize)]
@@ -111,9 +119,9 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
 }
 
 pub fn decode(operation: &Operation) -> Result<Payload, Error> {
-    let object = &operation.payload;
+    let object = operation.payload();
     Ok(match operation.kind() {
-        OpKind::Create => Payload::Create(decode_create(operation.entity_type(), object)?),
+        OpKind::Create => Payload::Create(decode_create(operation)?),
         OpKind::SetField => {
             let FieldWire { field, value } = wire(object)?;
             if value == Value::Null {
@@ -136,6 +144,10 @@ pub fn decode(operation: &Operation) -> Result<Payload, Error> {
         OpKind::SetBody => Payload::SetBody(wire::<BodyWire>(object)?.body),
         OpKind::AddRelation => Payload::AddRelation(relation(wire(object)?)?),
         OpKind::RemoveRelation => Payload::RemoveRelation(relation(wire(object)?)?),
+        OpKind::Move => {
+            let MoveWire { parent } = wire(object)?;
+            Payload::Move(named(&parent, "parent", "an ID")?)
+        }
         OpKind::Conflict => {
             Payload::Conflict(conflict(wire(object)?, operation.subject().entity())?)
         }
@@ -163,31 +175,51 @@ fn with_wire_location<T: DeserializeOwned>(
 }
 
 /// Decodes the create of an entity of the given type.
-pub fn decode_create(ty: EntityType, payload: &CanonicalObject) -> Result<Create, Error> {
-    match ty {
-        EntityType::Task => Ok(decode_task_create(payload)?.map_placement(Some)),
-        EntityType::Project | EntityType::Identity => create(wire(payload)?, |placement| {
-            if placement.is_some() {
-                Err(Error::ForbiddenMember("placement"))
-            } else {
-                Ok(None)
+pub fn decode_create(operation: &Operation) -> Result<Create, Error> {
+    match operation.entity_type() {
+        EntityType::Task => Ok(decode_task_create(operation)?.map_location(Some)),
+        EntityType::Project | EntityType::Identity => {
+            let data: CreateWire = wire(operation.payload())?;
+            if data.placement.is_some() {
+                return Err(Error::ForbiddenMember("placement"));
             }
-        }),
+            if data.parent.is_some() {
+                return Err(Error::ForbiddenMember("parent"));
+            }
+            create(data, None)
+        }
     }
 }
 
-/// Decodes the create of a task, which must name its placement.
-pub fn decode_task_create(payload: &CanonicalObject) -> Result<Create<Placement>, Error> {
-    create(wire(payload)?, |placement| {
-        let placement = placement.ok_or(Error::MissingMember("placement"))?;
-        decode_placement(placement.0)
-    })
+/// Decodes the create of a task, which must name its parent.
+pub fn decode_task_create(operation: &Operation) -> Result<Create<TaskLocation>, Error> {
+    let mut data: CreateWire = wire(operation.payload())?;
+    let location = if operation.revision() == Revision::TaskChanges {
+        if data.placement.is_some() {
+            return Err(Error::ForbiddenMember("placement"));
+        }
+        let parent = data
+            .parent
+            .as_deref()
+            .ok_or(Error::MissingMember("parent"))?;
+        TaskLocation::Parent(named(parent, "parent", "an ID")?)
+    } else {
+        if data.parent.is_some() {
+            return Err(Error::ForbiddenMember("parent"));
+        }
+        if data.fields.get("kind").is_some() {
+            return Err(Error::ForbiddenMember("fields.kind"));
+        }
+        let placement = data
+            .placement
+            .take()
+            .ok_or(Error::MissingMember("placement"))?;
+        TaskLocation::Legacy(decode_placement(placement.0)?)
+    };
+    create(data, location)
 }
 
-fn create<P>(
-    wire: CreateWire,
-    placement: impl FnOnce(Option<OnlyObject<PlacementWire>>) -> Result<P, Error>,
-) -> Result<Create<P>, Error> {
+fn create<L>(wire: CreateWire, location: L) -> Result<Create<L>, Error> {
     let fields = wire
         .fields
         .into_iter()
@@ -203,7 +235,7 @@ fn create<P>(
     Ok(Create {
         fields,
         body: wire.body.unwrap_or_default(),
-        placement: placement(wire.placement)?,
+        location,
     })
 }
 
@@ -256,10 +288,11 @@ fn conflict(wire: ConflictWire, own: Option<EntityId>) -> Result<Conflict, Error
     let part = match target.part {
         Part::Field(name) => ConflictPart::Field(name),
         Part::Body => ConflictPart::Body,
+        Part::Parent => ConflictPart::Parent,
         Part::Relation(_) => {
             return Err(Error::WrongForm {
                 member: "targets",
-                expected: "a field or the body",
+                expected: "a field, the body, or the parent",
             });
         }
     };

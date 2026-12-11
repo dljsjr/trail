@@ -75,7 +75,8 @@ fn normalized(violations: Vec<Violation>, selected: impl Fn(EntityId) -> bool) -
         .into_iter()
         .filter_map(|mut violation| {
             let relevant = match &mut violation {
-                Violation::OpenSubtask { parent, subtask } => {
+                Violation::OpenSubtask { parent, subtask }
+                | Violation::NestedSubtask { parent, subtask } => {
                     selected(*parent) || selected(*subtask)
                 }
                 Violation::OpenBlocker { task, blocker } => selected(*task) || selected(*blocker),

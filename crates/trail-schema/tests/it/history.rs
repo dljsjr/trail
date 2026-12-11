@@ -2,13 +2,13 @@ use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_nonce::Nonce;
 use trail_op::{
-    Author, CanonicalObject, EntityType, OpKind, Operation, OperationData, OrderedRecords, Origin,
-    Record, Subject,
+    Author, CanonicalObject, EntityType, ImportProvenance, OpKind, Operation, OperationData,
+    OrderedRecords, Origin, Record, Revision, Subject,
 };
 use trail_payload::{
-    Conflict, ConflictPart, Create, Part, Placement, Relation, Resolve, Target,
-    encode_concurrent_conflict, encode_create, encode_relation, encode_resolve, encode_set_field,
-    encode_unset_field,
+    Assignment, Conflict, ConflictPart, Create, Part, Placement, Relation, Resolve, Target,
+    TaskLocation, encode_assignment, encode_concurrent_conflict, encode_create, encode_relation,
+    encode_resolve, encode_set_field, encode_unset_field,
 };
 use trail_schema::{FieldError, LogError, Schema, UNASSIGNED, fields::Form};
 
@@ -53,15 +53,17 @@ fn make_create(
     fields: std::collections::BTreeMap<trail_payload::FieldName, Value>,
     kind: &str,
 ) -> Record {
-    let placement = (ty == EntityType::Task).then(|| Placement {
-        kind: kind.into(),
-        parent: None,
-        project: id(1),
+    let location = (ty == EntityType::Task).then(|| {
+        TaskLocation::Legacy(Placement {
+            kind: kind.into(),
+            parent: None,
+            project: id(1),
+        })
     });
     let payload = encode_create(Create {
         fields,
         body: String::new(),
-        placement,
+        location,
     })
     .unwrap();
     operation(ty, Subject::Create, OpKind::Create, 1, payload)
@@ -223,11 +225,11 @@ fn unassigned_cannot_name_a_project_parent_or_peer() {
             encode_create(Create {
                 fields: create.fields.clone(),
                 body: String::new(),
-                placement: Some(Placement {
+                location: Some(TaskLocation::Legacy(Placement {
                     kind: "TASK".into(),
                     project,
                     parent,
-                }),
+                })),
             })
             .unwrap(),
         );
@@ -291,7 +293,7 @@ fn a_write_checks_every_added_reference_even_when_it_will_be_overwritten() {
 }
 
 #[test]
-fn a_checked_task_carries_its_typed_placement_and_updated_fields() {
+fn a_checked_task_carries_its_parent_and_updated_fields() {
     let schema = Schema::format_1();
     let first = task();
     let entity = first.entity();
@@ -310,12 +312,171 @@ fn a_checked_task_carries_its_typed_placement_and_updated_fields() {
     let proof = history.typed();
     let task = proof.fields();
 
-    assert_eq!(task.placement.kind.as_str(), "TASK");
-    assert_eq!(task.placement.project, id(1));
+    assert_eq!(task.fields.kind.as_str(), "TASK");
+    assert_eq!(task.parent, id(1));
     assert_eq!(task.fields.title.as_str(), "A task");
     assert_eq!(task.fields.status.as_str(), "COMPLETE");
     assert_eq!(task.fields.assignee, UNASSIGNED);
     assert_eq!(task.fields.reporter, id(0));
+}
+
+fn move_to(first: &Record, parent: EntityId) -> Record {
+    let (kind, payload) = encode_assignment(Assignment::Parent(parent)).unwrap();
+    change(first, kind.into(), payload)
+}
+
+#[test]
+fn original_and_imported_subtask_creates_project_only_the_task_parent() {
+    let schema = Schema::format_1();
+    let create = task();
+    let trail_payload::Payload::Create(mut payload) =
+        trail_payload::decode(create.operation()).unwrap()
+    else {
+        panic!("expected a create");
+    };
+    let parent = id(7);
+    payload.location = Some(TaskLocation::Legacy(Placement {
+        kind: "SUBTASK".into(),
+        parent: Some(parent),
+        project: id(1),
+    }));
+    let payload = encode_create(payload).unwrap();
+    let imported = Origin::Import {
+        nonce: Nonce::generate().unwrap(),
+        author: id(0),
+        provenance: ImportProvenance::new(
+            "0000000000000000000000000000000000000000".parse().unwrap(),
+            ".trail/tasks/APP/APP-2.md",
+        )
+        .unwrap(),
+    };
+    for (origin, v) in [
+        (create.operation().origin().clone(), Revision::Original),
+        (imported, Revision::Import),
+    ] {
+        let record = Operation::new(
+            EntityType::Task,
+            OpKind::Create,
+            Subject::Create,
+            origin,
+            OperationData {
+                lamport: trail_op::SpecInt::ONE,
+                resolves: Default::default(),
+                ts: trail_op::Timestamp::EPOCH,
+                payload: payload.clone(),
+            },
+        )
+        .unwrap()
+        .encode()
+        .unwrap();
+        let record = Record::parse(record.as_bytes()).unwrap();
+        assert_eq!(record.operation().revision(), v);
+
+        let log = schema
+            .read_task_log(record.entity(), ordered([record]))
+            .unwrap();
+
+        assert_eq!(log.typed().fields().parent, parent);
+        assert_eq!(log.typed().fields().fields.kind.as_str(), "TASK");
+    }
+}
+
+#[test]
+fn revision_three_create_requires_a_stored_kind() {
+    use trail_schema::fields::KIND;
+    let schema = Schema::format_1();
+    let first = task();
+    let trail_payload::Payload::Create(mut create) =
+        trail_payload::decode(first.operation()).unwrap()
+    else {
+        panic!("expected a create");
+    };
+    create.location = Some(TaskLocation::Parent(id(1)));
+    for value in [None, Some(Value::String("SUBTASK".into()))] {
+        let expected = if let Some(value) = value {
+            create.fields.insert(KIND, value);
+            FieldError::WrongForm {
+                field: KIND,
+                expected: Form::TaskKind,
+            }
+        } else {
+            FieldError::Missing(KIND)
+        };
+        let record = operation(
+            EntityType::Task,
+            Subject::Create,
+            OpKind::Create,
+            1,
+            encode_create(create.clone()).unwrap(),
+        );
+        let result = schema.read_task_log(record.entity(), ordered([record]));
+        assert!(
+            matches!(result, Err(LogError::InvalidOperation { source, .. }) if source == expected)
+        );
+    }
+}
+
+#[test]
+fn a_missing_parent_is_readable_but_not_writable() {
+    let schema = Schema::format_1();
+    let first = task();
+    let parent = id(7);
+    let moved = move_to(&first, parent);
+    let movement = moved.id();
+    let log = schema
+        .read_task_log(first.entity(), ordered([first, moved]))
+        .unwrap();
+
+    assert_eq!(log.typed().fields().parent, parent);
+    for kind in [EntityType::Task, EntityType::Project] {
+        log.check_written_references(1, |ty, target| {
+            (ty == kind && target == parent) || (ty == EntityType::Identity && target == id(0))
+        })
+        .unwrap();
+    }
+    let result = log.check_written_references(1, |ty, _| ty == EntityType::Identity);
+    assert!(
+        matches!(result, Err(LogError::MissingParent { operation, target }) if operation == movement && target == parent)
+    );
+}
+
+#[test]
+fn a_move_cannot_name_the_reserved_identity() {
+    let schema = Schema::format_1();
+    let first = task();
+    let moved = move_to(&first, UNASSIGNED);
+    let movement = moved.id();
+    let result = schema.read_task_log(first.entity(), ordered([first, moved]));
+
+    assert!(matches!(result, Err(LogError::ReservedParent { operation }) if operation == movement));
+}
+
+#[test]
+fn kind_is_a_required_field_not_the_interface_vocabulary() {
+    use trail_schema::fields::KIND;
+
+    let schema = Schema::format_1();
+    let first = task();
+    let invalid = change(
+        &first,
+        OpKind::SetField,
+        encode_set_field(KIND, Value::String("SUBTASK".into())).unwrap(),
+    );
+    assert_rejected(
+        &schema,
+        &first,
+        invalid,
+        FieldError::WrongForm {
+            field: KIND,
+            expected: Form::TaskKind,
+        },
+    );
+    let unset = change(
+        &first,
+        OpKind::UnsetField,
+        encode_unset_field(&KIND).unwrap(),
+    );
+    assert_rejected(&schema, &first, unset, FieldError::Required(KIND));
 }
 
 #[test]
@@ -815,7 +976,7 @@ fn stored_vocabularies_require_exact_members_not_normalized_user_spellings() {
     );
     assert!(matches!(
         schema.read_log(EntityType::Task, invalid_kind.entity(), ordered([invalid_kind])),
-        Err(LogError::InvalidOperation { source: FieldError::UnknownKind(kind), .. }) if kind == "task"
+        Err(LogError::InvalidOperation { source: FieldError::WrongForm { field, expected: Form::TaskKind }, .. }) if field == trail_schema::fields::KIND
     ));
 }
 

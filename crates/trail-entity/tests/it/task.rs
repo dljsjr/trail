@@ -1,4 +1,4 @@
-use trail_entity::{Placement, Task};
+use trail_entity::Task;
 use trail_jcs::Value;
 use trail_op::EntityType;
 use trail_payload::{Conflict, ConflictPart, Relation, RelationType, encode_concurrent_conflict};
@@ -30,11 +30,8 @@ fn a_new_task_is_read_with_each_value_as_its_type() {
         read.entity,
         Task {
             id: entity,
-            placement: Placement {
-                project: id(1),
-                kind: schema.parse_task_kind("task").unwrap(),
-                parent: None,
-            },
+            parent: id(1),
+            kind: schema.parse_task_kind("task").unwrap(),
             title: "Café".parse().unwrap(),
             status: schema.parse_task_status("not started").unwrap(),
             priority: schema.parse_task_priority("medium").unwrap(),
@@ -55,11 +52,10 @@ fn a_new_task_is_read_with_each_value_as_its_type() {
 #[test]
 fn a_task_is_read_with_the_values_that_it_may_have() {
     let schema = Schema::format_1();
-    let kind = schema.parse_task_kind("task").unwrap();
     let parent = Parent {
         id: id(3),
         project: id(1),
-        kind: &kind,
+        is_subtask: false,
     };
     let mut draft = draft();
     draft.kind = Some(schema.parse_task_kind("subtask").unwrap());
@@ -89,7 +85,7 @@ fn a_task_is_read_with_the_values_that_it_may_have() {
     .unwrap()
     .entity;
 
-    assert_eq!(task.placement.parent, Some(id(3)));
+    assert_eq!(task.parent, id(3));
     assert_eq!(
         task.resolution,
         Some(schema.parse_task_resolution("wontfix").unwrap())

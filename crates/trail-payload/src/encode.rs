@@ -6,7 +6,7 @@ use trail_op::{CanonicalObject, ChangeKind};
 
 use crate::{
     Assignment, Conflict, Create, FieldName, Part, Placement, Relation, Resolve, Target,
-    payload::ConflictKind,
+    TaskLocation, payload::ConflictKind,
 };
 
 pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error> {
@@ -19,8 +19,12 @@ pub fn encode_create(create: Create) -> Result<CanonicalObject, trail_op::Error>
     if !create.body.is_empty() {
         members.push(("body", Value::String(create.body)));
     }
-    if let Some(placement) = create.placement {
-        members.push(("placement", placement.into()));
+    match create.location {
+        Some(TaskLocation::Legacy(placement)) => members.push(("placement", placement.into())),
+        Some(TaskLocation::Parent(parent)) => {
+            members.push(("parent", Value::String(parent.to_string())));
+        }
+        None => {}
     }
     encode_object(object(members))
 }
@@ -48,6 +52,10 @@ pub fn encode_assignment(
         }
         Assignment::UnsetField(field) => (ChangeKind::UnsetField, encode_unset_field(&field)?),
         Assignment::Body(body) => (ChangeKind::SetBody, encode_set_body(body)?),
+        Assignment::Parent(parent) => (
+            ChangeKind::Move,
+            encode_object(object([("parent", Value::String(parent.to_string()))]))?,
+        ),
         Assignment::Relation { relation, present } => (
             if present {
                 ChangeKind::AddRelation

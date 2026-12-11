@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
@@ -13,6 +13,7 @@ pub enum Payload {
     SetBody(String),
     AddRelation(Relation),
     RemoveRelation(Relation),
+    Move(EntityId),
     Conflict(Conflict),
     Resolve(Resolve),
 }
@@ -20,18 +21,43 @@ pub enum Payload {
 /// The initial value of every part. A missing body is the empty body. Which
 /// fields a type requires is not checked here.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Create<P = Option<Placement>> {
+pub struct Create<L = Option<TaskLocation>> {
     pub fields: BTreeMap<FieldName, Value>,
     pub body: String,
-    pub placement: P,
+    pub location: L,
 }
 
-impl<P> Create<P> {
-    pub fn map_placement<Q>(self, place: impl FnOnce(P) -> Q) -> Create<Q> {
+impl<L> Create<L> {
+    pub fn map_location<M>(self, map: impl FnOnce(L) -> M) -> Create<M> {
         Create {
             fields: self.fields,
             body: self.body,
-            placement: place(self.placement),
+            location: map(self.location),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskLocation {
+    Legacy(Placement),
+    Parent(EntityId),
+}
+
+impl TaskLocation {
+    pub fn parent(&self) -> EntityId {
+        match self {
+            Self::Legacy(placement) => placement.parent.unwrap_or(placement.project),
+            Self::Parent(parent) => *parent,
+        }
+    }
+
+    /// The initial kind a legacy create gives the field, fixed by the stored
+    /// format rather than the current schema's default.
+    pub fn legacy_kind(&self) -> Option<&str> {
+        match self {
+            Self::Legacy(placement) if placement.kind == "SUBTASK" => Some("TASK"),
+            Self::Legacy(placement) => Some(&placement.kind),
+            Self::Parent(_) => None,
         }
     }
 }
@@ -57,6 +83,7 @@ pub enum Part {
     Field(FieldName),
     Body,
     Relation(Relation),
+    Parent,
 }
 
 /// What a part holds. A field may have no value.
@@ -65,16 +92,18 @@ pub enum PartValue<F = Value, B = String> {
     Field(Option<F>),
     Body(B),
     Relation(bool),
+    Parent(EntityId),
 }
 
-pub type PartValueRef<'a> = PartValue<&'a Value, &'a str>;
+pub type PartValueRef<'a> = PartValue<Cow<'a, Value>, &'a str>;
 
 impl From<PartValueRef<'_>> for PartValue {
     fn from(value: PartValueRef<'_>) -> Self {
         match value {
-            PartValueRef::Field(value) => Self::Field(value.cloned()),
+            PartValueRef::Field(value) => Self::Field(value.map(Cow::into_owned)),
             PartValueRef::Body(body) => Self::Body(body.to_owned()),
             PartValueRef::Relation(present) => Self::Relation(present),
+            PartValueRef::Parent(parent) => Self::Parent(parent),
         }
     }
 }
@@ -93,6 +122,7 @@ pub enum Assignment {
     UnsetField(FieldName),
     Body(String),
     Relation { relation: Relation, present: bool },
+    Parent(EntityId),
 }
 
 impl Assignment {
@@ -103,6 +133,7 @@ impl Assignment {
             }
             Assignment::Body(_) => Part::Body,
             Assignment::Relation { relation, .. } => Part::Relation(relation.clone()),
+            Assignment::Parent(_) => Part::Parent,
         }
     }
 }
@@ -119,6 +150,7 @@ pub enum AssignmentRef<'a> {
         relation: &'a Relation,
         present: bool,
     },
+    Parent(EntityId),
 }
 
 impl AssignmentRef<'_> {
@@ -127,6 +159,7 @@ impl AssignmentRef<'_> {
             Self::Field { field, .. } => Part::Field(field.clone()),
             Self::Body(_) => Part::Body,
             Self::Relation { relation, .. } => Part::Relation(relation.clone()),
+            Self::Parent(_) => Part::Parent,
         }
     }
 }
@@ -147,6 +180,7 @@ impl From<AssignmentRef<'_>> for Assignment {
                 relation: relation.clone(),
                 present,
             },
+            AssignmentRef::Parent(parent) => Self::Parent(parent),
         }
     }
 }
@@ -194,6 +228,7 @@ pub struct Conflict {
 pub enum ConflictPart {
     Field(FieldName),
     Body,
+    Parent,
 }
 
 impl From<&ConflictPart> for Part {
@@ -201,6 +236,7 @@ impl From<&ConflictPart> for Part {
         match part {
             ConflictPart::Field(name) => Self::Field(name.clone()),
             ConflictPart::Body => Self::Body,
+            ConflictPart::Parent => Self::Parent,
         }
     }
 }
@@ -215,10 +251,17 @@ pub struct Resolve {
 impl Payload {
     /// The value this payload gives the field. The outer option is absent
     /// when the operation does not set the field at all.
-    pub fn field_value(&self, name: &FieldName) -> Option<Option<&Value>> {
+    pub fn field_value(&self, name: &FieldName) -> Option<Option<Cow<'_, Value>>> {
         match self {
-            Payload::Create(create) => Some(create.fields.get(name)),
-            Payload::SetField { field, value } if field == name => Some(Some(value)),
+            Payload::Create(create) => {
+                if name.as_str() == "kind"
+                    && let Some(kind) = create.location.as_ref().and_then(TaskLocation::legacy_kind)
+                {
+                    return Some(Some(Cow::Owned(Value::String(kind.to_owned()))));
+                }
+                Some(create.fields.get(name).map(Cow::Borrowed))
+            }
+            Payload::SetField { field, value } if field == name => Some(Some(Cow::Borrowed(value))),
             Payload::UnsetField { field } if field == name => Some(None),
             _ => None,
         }
@@ -232,12 +275,21 @@ impl Payload {
         }
     }
 
+    pub fn parent_value(&self) -> Option<EntityId> {
+        match self {
+            Payload::Create(create) => create.location.as_ref().map(TaskLocation::parent),
+            Payload::Move(parent) => Some(*parent),
+            _ => None,
+        }
+    }
+
     /// The value that this payload gives `part`, if it sets it. A `create`
     /// sets every part that its type has to its initial value.
     pub fn value_for(&self, part: &Part) -> Option<PartValueRef<'_>> {
         match part {
             Part::Field(name) => self.field_value(name).map(PartValue::Field),
             Part::Body => self.body_value().map(PartValue::Body),
+            Part::Parent => self.parent_value().map(PartValue::Parent),
             Part::Relation(wanted) => match self {
                 Payload::Create(_) => Some(PartValue::Relation(false)),
                 _ => match self.assignment_ref()? {
@@ -272,6 +324,7 @@ impl Payload {
                 relation,
                 present: false,
             }),
+            Payload::Move(parent) => Some(AssignmentRef::Parent(*parent)),
             Payload::Create(_) | Payload::Conflict(_) | Payload::Resolve(_) => None,
         }
     }

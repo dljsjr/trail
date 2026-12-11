@@ -76,7 +76,6 @@ fn set_field_with_a_field_name_that_is_not_allowed_is_corrupt() {
         too_long.as_str(),
         "body",
         "created_at",
-        "kind",
         "parent",
         "project",
         "updated_at",

@@ -11,7 +11,7 @@ mod proposed;
 mod query;
 
 pub use active::active;
-pub use proposed::{Refusal, introduced};
+pub use proposed::{Destination, Refusal, introduced, plan_move};
 pub use query::{Edge, Query, RuleRow};
 
 #[cfg(test)]
@@ -31,6 +31,10 @@ pub enum Violation {
     Cycle {
         relation: RelationType,
         tasks: Vec<EntityId>,
+    },
+    NestedSubtask {
+        parent: EntityId,
+        subtask: EntityId,
     },
 }
 

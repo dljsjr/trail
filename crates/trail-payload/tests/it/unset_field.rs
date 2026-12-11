@@ -1,15 +1,18 @@
 use trail_op::{EntityType, OpKind, Record};
 use trail_payload::{Error, Payload, decode, encode_unset_field};
 
-use crate::support::{assert_wire_error, decoded, operation};
+use crate::support::{assert_wire_error, decoded, operation_with_payload};
 
 #[test]
 fn unset_field_round_trips_as_a_payload_with_only_a_field_name() {
     let field = "resolution".parse().unwrap();
-    let mut operation = operation(EntityType::Task, OpKind::UnsetField, "{}");
-    operation.payload = encode_unset_field(&field).unwrap();
+    let operation = operation_with_payload(
+        EntityType::Task,
+        OpKind::UnsetField,
+        encode_unset_field(&field).unwrap(),
+    );
     assert_eq!(
-        operation.payload.to_bytes().unwrap(),
+        operation.payload().to_bytes().unwrap(),
         br#"{"field":"resolution"}"#
     );
 

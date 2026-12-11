@@ -12,7 +12,7 @@ use trail_schema::{History, LogError, Schema, TypedLog};
 pub use error::Error;
 pub use identity::Identity;
 pub use project::Project;
-pub use task::{CheckedField, Placement, Task, TaskConflict};
+pub use task::{CheckedField, Task, TaskConflict};
 
 /// Ties an entity kind to the checked fields its reader produces.
 pub trait Entity: Sized {

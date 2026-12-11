@@ -205,7 +205,7 @@ pub(crate) fn parse(
     let reporter = PrintablePerson::parse("reporter", &fields.reporter)?;
     let title = title(&fields.title)?;
     let status = field(schema.stored_task_status(&fields.status), "status")?;
-    let kind = field(schema.stored_task_kind(&fields.kind), "kind")?;
+    let kind = field(schema.interface_task_kind(&fields.kind), "kind")?;
     let priority = field(schema.stored_task_priority(&fields.priority), "priority")?;
     let resolution = match fields.resolution.as_deref() {
         None | Some("UNRESOLVED") => None,

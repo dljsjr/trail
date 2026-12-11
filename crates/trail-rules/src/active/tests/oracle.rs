@@ -20,6 +20,14 @@ pub(super) fn whole_board(schema: &Schema, rows: &BTreeMap<EntityId, RuleRow>) -
                 subtask: id,
             });
         }
+        if let Some(parent) = row.parent
+            && rows.get(&parent).is_some_and(|row| row.parent.is_some())
+        {
+            violations.push(Violation::NestedSubtask {
+                parent,
+                subtask: id,
+            });
+        }
         if schema.needs_resolved_blockers(&row.status, row.resolution.as_ref()) {
             for &blocker in row
                 .relations

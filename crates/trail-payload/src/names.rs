@@ -10,7 +10,6 @@ const fn reserved(text: &str) -> bool {
         text.as_bytes(),
         b"body"
             | b"created_at"
-            | b"kind"
             | b"parent"
             | b"project"
             | b"updated_at"

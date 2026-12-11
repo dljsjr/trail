@@ -18,6 +18,7 @@ pub fn active<Q: Query>(
     };
     let mut subtasks = BTreeSet::new();
     let mut blocked = BTreeSet::new();
+    let mut nested = BTreeSet::new();
     let blocking = schema.blocker_relation();
     let selected: BTreeSet<_> = selected.into_iter().collect();
     for &id in &selected {
@@ -34,8 +35,19 @@ pub fn active<Q: Query>(
             .flatten()
             .copied()
             .collect();
+        let children = if closed || parent.is_some() {
+            query.edges_in(id, Edge::Parent)?
+        } else {
+            Vec::new()
+        };
+        if let Some(parent) = parent {
+            if rows.get(parent)?.is_some_and(|row| row.parent.is_some()) {
+                nested.insert((parent, id));
+            }
+            nested.extend(children.iter().map(|&subtask| (id, subtask)));
+        }
         if closed {
-            for subtask in query.edges_in(id, Edge::Parent)? {
+            for subtask in children {
                 if rows
                     .get(subtask)?
                     .is_some_and(|row| !schema.is_closed(&row.status))
@@ -90,6 +102,11 @@ pub fn active<Q: Query>(
                 }),
         );
     }
+    violations.extend(
+        nested
+            .into_iter()
+            .map(|(parent, subtask)| Violation::NestedSubtask { parent, subtask }),
+    );
     Ok(violations)
 }
 

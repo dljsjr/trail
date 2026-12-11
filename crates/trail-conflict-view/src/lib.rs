@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
-use trail_id::OpId;
+use trail_id::{EntityId, OpId};
 use trail_log::{ConflictValues, OpenConflict, Sides, Values};
 use trail_payload::FieldName;
 
@@ -13,6 +13,7 @@ pub enum ConflictView<V> {
         values: ConflictSides<Option<V>>,
     },
     Body(ConflictSides<String>),
+    Parent(ConflictSides<EntityId>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,7 +35,8 @@ impl<T> ConflictSides<T> {
 
 pub fn conflicts<V: Clone>(open: &[OpenConflict<V>]) -> Vec<ConflictView<V>> {
     let mut fields = BTreeMap::new();
-    let mut body: Option<Group<String>> = None;
+    let mut body = None;
+    let mut parent = None;
     for conflict in open {
         match &conflict.values {
             ConflictValues::Field { name, values } => match fields.entry(name) {
@@ -43,10 +45,8 @@ pub fn conflicts<V: Clone>(open: &[OpenConflict<V>]) -> Vec<ConflictView<V>> {
                 }
                 btree_map::Entry::Occupied(mut slot) => slot.get_mut().add(conflict, values),
             },
-            ConflictValues::Body(values) => match &mut body {
-                Some(group) => group.add(conflict, values),
-                None => body = Some(Group::new(conflict, values)),
-            },
+            ConflictValues::Body(values) => add(&mut body, conflict, values),
+            ConflictValues::Parent(values) => add(&mut parent, conflict, values),
         }
     }
     fields
@@ -56,7 +56,15 @@ pub fn conflicts<V: Clone>(open: &[OpenConflict<V>]) -> Vec<ConflictView<V>> {
             values: group.finish(),
         })
         .chain(body.map(|group| ConflictView::Body(group.finish())))
+        .chain(parent.map(|group| ConflictView::Parent(group.finish())))
         .collect()
+}
+
+fn add<T: Clone, V>(slot: &mut Option<Group<T>>, conflict: &OpenConflict<V>, values: &Values<T>) {
+    match slot {
+        Some(group) => group.add(conflict, values),
+        None => *slot = Some(Group::new(conflict, values)),
+    }
 }
 
 struct Group<T> {

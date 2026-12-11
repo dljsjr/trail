@@ -19,7 +19,7 @@ pub use names::{FieldName, InvalidFieldName, RelationType};
 pub use part::InvalidPart;
 pub use payload::{
     Assignment, AssignmentRef, Conflict, ConflictPart, Create, Part, PartValue, PartValueRef,
-    Payload, Placement, Relation, Resolve, Target,
+    Payload, Placement, Relation, Resolve, Target, TaskLocation,
 };
 #[doc(hidden)]
 pub use trail_name_grammar::LiteralIdent;

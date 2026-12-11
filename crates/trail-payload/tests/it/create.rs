@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_op::{EntityType, OpKind};
-use trail_payload::{Create, Error, FieldName, Payload, Placement};
+use trail_payload::{Create, Error, FieldName, Payload, Placement, TaskLocation};
 
 use crate::support::{decoded, id, payload};
 
@@ -69,12 +69,12 @@ fn a_task_create_holds_fields_body_and_placement() {
     );
     assert_eq!(create.body, "Show a bar.");
     assert_eq!(
-        create.placement,
-        Some(Placement {
+        create.location,
+        Some(TaskLocation::Legacy(Placement {
             kind: "TASK".to_owned(),
             parent: None,
             project: entity(2)
-        })
+        }))
     );
 }
 
@@ -83,7 +83,7 @@ fn writer_omits_an_empty_body_from_create() {
     let create = Create {
         fields: fields([("name", text("Trail"))]),
         body: String::new(),
-        placement: None,
+        location: None,
     };
     let encoded = trail_payload::encode_create(create).unwrap();
     assert_eq!(
@@ -100,11 +100,11 @@ fn a_create_without_a_body_has_the_empty_body() {
         Payload::Create(Create {
             fields: BTreeMap::new(),
             body: String::new(),
-            placement: Some(Placement {
+            location: Some(TaskLocation::Legacy(Placement {
                 kind: "TASK".to_owned(),
                 parent: None,
                 project: entity(2)
-            })
+            }))
         })
     );
 }
@@ -121,7 +121,7 @@ fn a_project_or_identity_create_has_no_placement() {
             Payload::Create(Create {
                 fields: fields([("name", text("Trail"))]),
                 body: String::new(),
-                placement: None
+                location: None
             })
         );
     }

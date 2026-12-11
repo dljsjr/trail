@@ -3,6 +3,7 @@
 
 mod convergence;
 mod heads;
+mod moves;
 mod parts;
 mod record;
 mod recovery;

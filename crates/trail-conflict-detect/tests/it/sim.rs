@@ -204,10 +204,12 @@ impl Sim {
         let (kind, chosen) = (choice % 8, choice / 16);
         let relation = format!("relation:related:{}", id(7));
         let part = match kind {
+            2 => "field:kind",
             3 => "field:estimate",
             4 => "body",
             5 => &relation,
             6 => "field:severity",
+            7 => "parent",
             _ => "field:status",
         };
         // A few values, so that writes often agree, or return a part to a
@@ -218,6 +220,13 @@ impl Sim {
                 let kinds = [OpKind::AddRelation, OpKind::RemoveRelation];
                 let json = format!(r#"{{"relation":"related","peer":"{}"}}"#, id(7));
                 (kinds[usize::from(chosen % 2)].clone(), json)
+            }
+            2 => {
+                let kind = text(&["TASK", "BUG"]);
+                (
+                    OpKind::SetField,
+                    format!(r#"{{"field":"kind","value":"{kind}"}}"#),
+                )
             }
             3 => match chosen % 4 {
                 0 => (OpKind::UnsetField, r#"{"field":"estimate"}"#.to_owned()),
@@ -237,6 +246,10 @@ impl Sim {
                     OpKind::SetField,
                     format!(r#"{{"field":"severity","value":"{value}"}}"#),
                 )
+            }
+            7 => {
+                let parent = id(1 + chosen % 3);
+                (OpKind::Move, format!(r#"{{"parent":"{parent}"}}"#))
             }
             _ => {
                 let value = text(&["todo", "doing", "done"]);
@@ -333,7 +346,8 @@ impl Sim {
             Payload::Resolve(_)
             | Payload::SetBody(_)
             | Payload::AddRelation(_)
-            | Payload::RemoveRelation(_) => {}
+            | Payload::RemoveRelation(_)
+            | Payload::Move(_) => {}
             other => panic!("a merge doesn't append {other:?}"),
         }
     }
@@ -421,6 +435,7 @@ impl Sim {
             PartValue::Field(value) => value?,
             PartValue::Body(body) => Value::String(body),
             PartValue::Relation(held) => Value::Bool(held),
+            PartValue::Parent(parent) => Value::String(parent.to_string()),
         };
         let bytes = canonicalize(&value).unwrap();
         Some(String::from_utf8(bytes).unwrap())
