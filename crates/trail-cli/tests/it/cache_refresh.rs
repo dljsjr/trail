@@ -161,9 +161,11 @@ fn fast_forward_reuses_the_incoming_log_and_leaves_unchanged_rows_alone() {
     peer.ok(&["sync", "--push"]);
     let incoming = chunk_id(&peer, DATA, selected_id);
     let untouched = chunk_id(&local, DATA, untouched["id"].as_str().unwrap());
+    let project_tree = local.git(&["rev-parse", "refs/trail/data:project"]);
 
     let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
 
+    assert_eq!(read_count(&trace, &project_tree), 0);
     assert_eq!(read_count(&trace, &untouched), 0);
     assert_eq!(read_count(&trace, &incoming), 1);
     assert_cache_matches_rebuild(&local);
@@ -221,9 +223,11 @@ fn merge_checks_the_combined_history_once_before_publishing() {
     let ours = chunk_id(&local, DATA, id);
     let theirs = chunk_id(&peer, DATA, id);
     let untouched = chunk_id(&local, DATA, untouched["id"].as_str().unwrap());
+    let project_tree = local.git(&["rev-parse", "refs/trail/data:project"]);
 
     let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
 
+    assert_eq!(read_count(&trace, &project_tree), 0);
     let combined = chunk_id(&local, DATA, id);
     let (before_move, _) = trace.split_once("data.lock\n").expect("ref lock trace");
     // Validation and durability read the combined log before the ref moves;

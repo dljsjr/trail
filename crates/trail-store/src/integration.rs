@@ -9,10 +9,8 @@ use trail_prolly::{Entry, Log};
 use trail_recovery::Classified;
 
 use crate::{
-    Error, Head, Locked, LogReads, Receipt, Snapshot, Store, StoredLog, move_ref,
-    snapshot::{ChangedLog, staged_locations},
-    stored_log,
-    tree_edits::TreeEdits,
+    Error, Head, Locked, LogDelta, LogReads, Receipt, Store, StoredLog, move_ref,
+    snapshot::staged_locations, stored_log, tree_edits::TreeEdits,
 };
 
 #[derive(Debug)]
@@ -129,15 +127,15 @@ impl Locked<'_> {
         if base == Some(tracking) {
             return Ok(Integration::Unchanged);
         }
+        let changes = right.changes_from(Some(&left))?;
         if base == Some(local) {
-            let remote = right.snapshot()?;
-            check_brought(&remote, Some((&left.snapshot()?, reads)), merge)?;
+            check_brought(changes, Some(reads), merge)?;
             return self
                 .advance(local, tracking)
                 .map(Integration::FastForwarded);
         }
-        let (remote, changes) = right.snapshot_and_changes_from(&left)?;
-        let Union { edits, combined } = union(self.store, &left, &remote, changes, merge, reads)?;
+        let Union { edits, combined } =
+            union(self.store, [local, tracking], changes, merge, reads)?;
         let tree = edits.write(backend, &self.lock.guard, left.tree())?;
         Ok(Integration::Diverged(PendingMerge {
             locked: self,
@@ -156,17 +154,21 @@ impl Locked<'_> {
 
 /// Judges the logs the candidate brings before it can become the new tip.
 pub(crate) fn check_brought(
-    candidate: &Snapshot<'_>,
-    mut previous: Option<(&Snapshot<'_>, &mut LogReads)>,
+    changes: Vec<LogDelta<'_>>,
+    mut reads: Option<&mut LogReads>,
     observer: &mut impl MergeObserver,
 ) -> Result<(), Error> {
-    for (ty, entity, tree) in candidate.locations() {
-        let log = match &mut previous {
-            Some((prior, _)) if prior.log_id(ty, entity) == Some(tree) => continue,
-            Some((_, reads)) => (*reads.read(candidate.backend, entity, tree)?).clone(),
-            None => stored_log::read(candidate.backend, entity, tree)?,
+    for change in changes {
+        let Some(location) = change.after else {
+            continue;
         };
-        judge(observer, ty, log)?;
+        let log = match &mut reads {
+            Some(reads) => {
+                (*reads.read(location.backend, change.entity, location.object_id())?).clone()
+            }
+            None => location.read()?,
+        };
+        judge(observer, change.ty, log)?;
     }
     Ok(())
 }
@@ -186,28 +188,34 @@ struct Union {
 
 fn union(
     store: &Store,
-    left: &Head<'_>,
-    remote: &Snapshot<'_>,
-    changes: Vec<ChangedLog>,
+    tips: [ObjectId; 2],
+    changes: Vec<LogDelta<'_>>,
     merge: &mut impl MergeObserver,
     reads: &mut LogReads,
 ) -> Result<Union, Error> {
     let backend = &store.backend;
     let mut edits = TreeEdits::new();
     let mut combined = Vec::new();
-    for change in changes {
-        let ty = change.ty;
-        let path = entity_path(ty, change.entity);
+    for LogDelta {
+        ty,
+        entity,
+        before,
+        after,
+    } in changes
+    {
+        let Some(location) = after else { continue };
+        let new = location.object_id();
+        let path = entity_path(ty, entity);
         let [kind, first, second, leaf] = path.components().map(str::as_bytes);
         let parents = [kind, first, second];
-        let Some(old) = change.old else {
-            let theirs = reads.read(backend, change.entity, change.new)?;
+        let Some(old) = before else {
+            let theirs = reads.read(backend, entity, new)?;
             judge(merge, ty, (*theirs).clone())?;
-            edits.descend(parents)?.keep_tree(leaf, change.new);
+            edits.descend(parents)?.keep_tree(leaf, new);
             continue;
         };
-        let local = reads.read(backend, change.entity, old)?;
-        let brought = reads.read(backend, change.entity, change.new)?;
+        let local = reads.read(backend, entity, old)?;
+        let brought = reads.read(backend, entity, new)?;
         let our_records = local.records();
         let their_records = brought.records();
         let our_ids: BTreeSet<_> = our_records.iter().map(Record::id).collect();
@@ -221,7 +229,7 @@ fn union(
         judge(merge, ty, (*brought).clone())?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
-            edits.descend(parents)?.keep_tree(leaf, change.new);
+            edits.descend(parents)?.keep_tree(leaf, new);
             continue;
         }
         let mut ours: Vec<_> = our_records
@@ -238,15 +246,15 @@ fn union(
                 store,
                 MergeLog {
                     entity_type: ty,
-                    entity: change.entity,
-                    tips: [left.tip(), remote.tip()],
+                    entity,
+                    tips,
                     inputs: [&local, &brought],
                     records: &ours,
                     added: [&our_additions, &their_additions],
                 },
             )
             .map_err(|source| Error::MergeObserver {
-                entity: change.entity,
+                entity,
                 source: source.into(),
             })?;
         ours.extend(appended);
@@ -260,7 +268,7 @@ fn union(
             target,
             united.into_entries(),
         )?;
-        combined.push((ty, change.entity));
+        combined.push((ty, entity));
     }
     Ok(Union { edits, combined })
 }

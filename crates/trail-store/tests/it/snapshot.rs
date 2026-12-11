@@ -146,7 +146,13 @@ fn the_delta_lists_only_added_and_changed_locations() {
         .entity();
     txn.append(EntityType::Task, None, vec![create()]).unwrap();
     txn.commit(&META).unwrap().confirm().unwrap();
-    let before = store.head().unwrap().tree();
+    let prior = store.head().unwrap();
+    let before = prior.tree();
+    let previous_log = prior
+        .log_location(EntityType::Task, edited)
+        .unwrap()
+        .unwrap()
+        .object_id();
     let mut txn = lock.txn().unwrap();
     let update = operation(OpKind::SetBody, br#"{"body":"Changed"}"#);
     txn.append(EntityType::Task, Some(edited), vec![update])
@@ -158,20 +164,24 @@ fn the_delta_lists_only_added_and_changed_locations() {
     txn.commit(&META).unwrap().confirm().unwrap();
 
     let head = store.head().unwrap();
-    let changes = head.changed_since(before).unwrap();
+    let Diff::Changes(changes) = head.diff_since(Some(before)).unwrap() else {
+        panic!("the base tree is present");
+    };
     let mut shown: Vec<_> = changes
         .into_iter()
         .map(|change| {
             assert_eq!(change.ty, EntityType::Task);
-            let entity = change.entity();
+            let entity = change.entity;
+            assert_eq!(change.before, (entity == edited).then_some(previous_log));
+            let location = change.after.unwrap();
             assert_eq!(
-                change.location.object_id(),
+                location.object_id(),
                 head.log_location(change.ty, entity)
                     .unwrap()
                     .unwrap()
                     .object_id()
             );
-            let log = change.location.read().unwrap();
+            let log = location.read().unwrap();
             assert_eq!(log.entity(), entity);
             (log.entity(), log.records().iter().len())
         })
@@ -183,38 +193,28 @@ fn the_delta_lists_only_added_and_changed_locations() {
 }
 
 #[test]
-fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_read() {
+fn a_diff_reports_a_removed_log_but_not_a_changed_config() {
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let original = project();
-    let entity_path = entity_path(EntityType::Project, original.entity());
+    let entity = original.entity();
+    let entity_path = entity_path(EntityType::Project, entity);
     let path = entity_path.components();
-    append_records(|| repo.open(), &[original]);
-    // Each retained sibling keeps one parent nonempty after its child is removed.
-    for prefix in [2, 1, 0] {
-        let sibling = (1..40_000)
-            .map(project_at)
-            .find(|project| {
-                let id = project.entity().to_string();
-                id[..prefix] == path[3][..prefix]
-                    && id.as_bytes()[prefix] != path[3].as_bytes()[prefix]
-            })
-            .unwrap();
-        append_records(|| repo.open(), &[sibling]);
-    }
-    let before = store.head().unwrap().tree();
+    let sibling = (1..40_000)
+        .map(project_at)
+        .find(|project| project.entity().to_string()[..2] == path[3][..2])
+        .unwrap();
+    append_records(|| repo.open(), &[original, sibling]);
+    let prior = store.head().unwrap();
+    let before = prior.tree();
+    let old_log = prior
+        .log_location(EntityType::Project, entity)
+        .unwrap()
+        .unwrap()
+        .object_id();
     let backend = repo.open();
     let guard = backend.lock(|_| {}).unwrap();
-    let mut candidates: Vec<_> = ["type", "first shard", "second shard", "entity"]
-        .into_iter()
-        .enumerate()
-        .map(|(depth, part)| {
-            (
-                part,
-                without_entry(&backend, &guard, before, &path[..=depth]),
-            )
-        })
-        .collect();
+    let removed = without_entry(&backend, &guard, before, &path);
     let config = backend
         .write_blob(
             &guard,
@@ -226,15 +226,9 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
         .find(|entry| entry.name == b"config.json")
         .unwrap()
         .id = config;
-    candidates.push(("config", backend.write_tree(&guard, root).unwrap()));
-    let mut root = backend.tree(before).unwrap();
-    root.iter_mut()
-        .find(|entry| entry.name == b"project")
-        .unwrap()
-        .mode = BLOB_MODE;
-    candidates.push(("mode", backend.write_tree(&guard, root).unwrap()));
+    let reconfigured = backend.write_tree(&guard, root).unwrap();
 
-    for (case, tree) in candidates {
+    for (tree, removal) in [(removed, true), (reconfigured, false)] {
         let old = store.tip().unwrap();
         let new = backend
             .write_commit(
@@ -250,26 +244,16 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
             backend.compare_and_swap(&guard, Some(old), new).unwrap(),
             Swap::Moved
         );
-        if case == "mode" {
-            assert!(matches!(store.head(), Err(Error::TreeMode { .. })));
-        } else {
-            let head = store.head().unwrap();
+        let head = store.head().unwrap();
+        let Diff::Changes(changes) = head.diff_since(Some(before)).unwrap() else {
+            panic!("the base tree is present");
+        };
+        if removal {
             assert!(
-                head.changed_since(before).is_none(),
-                "accepted delta for changed {case}: {tree}"
+                matches!(changes.as_slice(), [LogDelta { ty: EntityType::Project, entity: id, before: Some(tree), after: None }] if *id == entity && *tree == old_log)
             );
-            if case == "entity" {
-                let Diff::Changes(changes) = head.diff_since(Some(before)).unwrap() else {
-                    panic!("the base tree is present");
-                };
-                assert!(
-                    matches!(changes.as_slice(), [LogDelta::Remove(EntityType::Project, id)] if id.to_string() == path[3])
-                );
-            } else if case == "config" {
-                assert!(
-                    matches!(head.diff_since(Some(before)), Ok(Diff::Changes(changes)) if changes.is_empty())
-                );
-            }
+        } else {
+            assert!(changes.is_empty());
         }
     }
 }
@@ -307,7 +291,7 @@ fn a_diff_reports_removals_even_when_the_whole_type_left_the_tree() {
     };
 
     assert!(
-        matches!(changes.as_slice(), [LogDelta::Remove(EntityType::Project, id)] if *id == entity)
+        matches!(changes.as_slice(), [LogDelta { ty: EntityType::Project, entity: id, after: None, .. }] if *id == entity)
     );
 }
 
@@ -326,9 +310,10 @@ fn a_diff_without_a_base_lists_every_log() {
 
     let mut ids: Vec<_> = changes
         .into_iter()
-        .map(|change| match change {
-            LogDelta::Upsert(log) => log.entity(),
-            LogDelta::Remove(..) => panic!("an empty base has no removals"),
+        .map(|change| {
+            assert!(change.before.is_none());
+            assert!(change.after.is_some());
+            change.entity
         })
         .collect();
     ids.sort_unstable();

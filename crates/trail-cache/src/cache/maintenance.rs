@@ -114,26 +114,20 @@ impl Image {
         changes: Vec<LogDelta<'_>>,
         hints: &Hints,
     ) -> Result<(), Error> {
-        let changed: BTreeSet<_> = changes
-            .iter()
-            .map(|change| match change {
-                LogDelta::Upsert(log) => log.entity(),
-                LogDelta::Remove(_, id) => *id,
-            })
-            .collect();
+        let changed: BTreeSet<_> = changes.iter().map(|change| change.entity).collect();
         let keep = |id| !changed.contains(&id);
         self.ids.retain(|entry| keep(entry.id));
         self.edges.retain_sources(keep);
         self.legacy.retain_sources(keep);
         for change in changes {
-            let LogDelta::Upsert(log) = change else {
+            let Some(location) = change.after else {
                 continue;
             };
-            let key = (log.ty, log.entity(), log.location.object_id());
+            let key = (change.ty, change.entity, location.object_id());
             if let Some(projected) = hints.get(&key) {
                 self.push(projected)?;
             } else {
-                self.push(&Projected::read(schema, log.ty, log.location.read()?)?)?;
+                self.push(&Projected::read(schema, change.ty, location.read()?)?)?;
             }
         }
         self.ids.sort_unstable_by_key(|entry| entry.id);

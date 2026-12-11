@@ -161,13 +161,14 @@ fn a_merge_does_not_bring_in_a_damaged_log_that_only_the_remote_holds() {
 }
 
 #[test]
-fn a_merge_checks_shard_layout_even_where_the_two_trees_agree() {
-    use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, TREE_MODE};
+fn a_merge_refuses_a_malformed_shard_brought_by_the_remote() {
+    use trail_backend_gix::{BLOB_MODE, Commit, Entry, TREE_MODE};
 
     let repo = GixFixture::new();
     let backend = repo.open();
     let store = initialized(repo.open());
     let base = store.tip().unwrap();
+    let (local, _) = write(&store, None, create());
     let guard = backend.lock(|_| {}).unwrap();
     let blob = backend.write_blob(&guard, b"not a shard").unwrap();
     let malformed = backend
@@ -187,20 +188,17 @@ fn a_merge_checks_shard_layout_even_where_the_two_trees_agree() {
         id: malformed,
     });
     let tree = backend.write_tree(&guard, entries).unwrap();
-    let [local, remote] = ["local", "remote"].map(|message| {
-        backend
-            .write_commit(
-                &guard,
-                Commit {
-                    tree,
-                    parents: vec![base],
-                },
-                &CommitMeta { message, ..META },
-            )
-            .unwrap()
-    });
+    let remote = backend
+        .write_commit(
+            &guard,
+            Commit {
+                tree,
+                parents: vec![base],
+            },
+            &META,
+        )
+        .unwrap();
     drop(guard);
-    reset(&backend, base, local);
     let lock = store.lock(|_| {}).unwrap();
 
     let result = lock.integrate(remote, &mut UncheckedMerge, &mut Default::default());

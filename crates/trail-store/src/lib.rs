@@ -20,7 +20,7 @@ mod tree_edits;
 pub use history::{EntityCommit, EntityHistory, EntityLog};
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use log_reads::LogReads;
-pub use snapshot::{Diff, Head, LogChange, LogDelta, LogLocation, Snapshot};
+pub use snapshot::{Diff, Head, LogDelta, LogLocation, Snapshot};
 pub use stored_log::StoredLog;
 pub use transaction::{
     Appended, Locked, NewOperation, NewOrigin, PreparedTxn, Published, Receipt, StagedLog, Staging,
@@ -287,8 +287,8 @@ impl Store {
         }
         let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
         let store = Self { backend };
-        let candidate = Head::read(&store.backend, id)?.snapshot()?;
-        integration::check_brought(&candidate, None, merge)?;
+        let candidate = Head::read(&store.backend, id)?;
+        integration::check_brought(candidate.changes_from(None)?, None, merge)?;
         move_ref(&store.backend, &lock, None, id)?;
         Ok(Opened::Joined(store))
     }
