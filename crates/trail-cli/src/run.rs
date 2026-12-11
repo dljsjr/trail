@@ -90,7 +90,7 @@ fn project(
         }
         ProjectCommand::List => match format {
             Format::Text => Ok(trail_output::project_rows(&session.project_list_rows()?)),
-            Format::Json => format.projects(&session.project_list()?),
+            Format::Json => trail_output::project_list_json(&session.project_list()?),
         },
         ProjectCommand::Show { key } => format.project(&session.project_show(&key)?),
     }?)
@@ -121,15 +121,20 @@ fn task(session: &mut GitSession, format: Format, command: TaskCommand) -> Resul
         TaskCommand::Show { task } => {
             format.task_show(&session.task_show(&task)?, session.schema())
         }
-        TaskCommand::List(list) => format.tasks(
-            &session.task_list(TaskFilter {
+        TaskCommand::List(list) => {
+            let filter = TaskFilter {
                 project: list.project.as_ref(),
                 status: list.status.as_ref(),
                 parent: list.parent.as_ref(),
                 search: list.search.as_ref(),
-            })?,
-            session.schema(),
-        ),
+            };
+            match format {
+                Format::Text => Ok(trail_output::task_rows(&session.task_list_rows(filter)?)),
+                Format::Json => {
+                    trail_output::task_list_json(&session.task_list(filter)?, session.schema())
+                }
+            }
+        }
         TaskCommand::History { task } => format.history(&session.task_history(&task)?),
         TaskCommand::Update {
             task,

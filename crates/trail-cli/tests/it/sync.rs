@@ -334,14 +334,15 @@ fn an_unwritable_lookup_index_warns_once_after_a_join_and_a_merge() {
         report,
         serde_json::json!({"fetched": ["upstream", "fork"], "joined": true, "integrated": 2, "pushed": 0})
     );
-    assert_eq!(titles(&trail), ["From the fork", "From upstream", "Shared"]);
     let warning = format!(
         "Warning: Couldn't save Trail's local read cache: {}",
         cache.join("index").display()
     );
     assert_eq!(result.stderr.lines().next(), Some(warning.as_str()));
     assert_eq!(result.stderr.matches("Warning:").count(), 1);
-    assert_eq!(fs::read(cache).unwrap(), b"not a directory");
+    assert_eq!(fs::read(&cache).unwrap(), b"not a directory");
+    fs::remove_file(cache).unwrap();
+    assert_eq!(titles(&trail), ["From the fork", "From upstream", "Shared"]);
 }
 
 #[test]

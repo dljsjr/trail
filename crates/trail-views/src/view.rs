@@ -59,6 +59,27 @@ pub struct TaskSummary {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct TaskListRow {
+    pub key: String,
+    pub kind: TaskKind,
+    pub status: TaskStatus,
+    pub priority: TaskPriority,
+    pub title: Title,
+}
+
+impl From<TaskSummary> for TaskListRow {
+    fn from(task: TaskSummary) -> Self {
+        Self {
+            key: task.key,
+            kind: task.kind,
+            status: task.status,
+            priority: task.priority,
+            title: task.title,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TaskView {
     pub summary: TaskSummary,
     pub legacy_keys: Option<Vec<String>>,
@@ -116,16 +137,6 @@ pub struct ProjectListRow {
     pub key: ProjectKey,
     pub name: OneLine,
     pub description: Option<OneLine>,
-}
-
-impl From<&ProjectView> for ProjectListRow {
-    fn from(project: &ProjectView) -> Self {
-        Self {
-            key: project.key.clone(),
-            name: project.name.clone(),
-            description: project.description.clone(),
-        }
-    }
 }
 
 impl From<trail_cache::ProjectRow> for ProjectListRow {

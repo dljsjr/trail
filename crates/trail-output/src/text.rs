@@ -5,8 +5,8 @@ use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
 use trail_schema::Schema;
 use trail_views::{
-    ConflictSides, ConflictView, FieldValue, Label, ProjectListRow, ProjectView, TaskSummary,
-    TaskView,
+    ConflictSides, ConflictView, FieldValue, Label, ProjectListRow, ProjectView, TaskListRow,
+    TaskSummary, TaskView,
 };
 
 use crate::{json, relations};
@@ -131,7 +131,7 @@ fn sides<T>(
         .collect()
 }
 
-pub fn tasks(tasks: &[TaskSummary]) -> String {
+pub fn tasks(tasks: &[TaskListRow]) -> String {
     let rows = tasks
         .iter()
         .map(|task| {

@@ -59,15 +59,23 @@ fn a_project_list_has_one_row_or_object_per_project() {
     other.name = "Bugs".parse().unwrap();
     other.description = None;
 
+    let row = |project: trail_views::ProjectView| trail_views::ProjectListRow {
+        key: project.key,
+        name: project.name,
+        description: project.description,
+    };
     assert_eq!(
-        Format::Text.projects(&[project(), other.clone()]).unwrap(),
+        trail_output::project_rows(&[row(project()), row(other.clone())]),
         "\
 APP  App - Test project
 BUG  Bugs"
     );
-    assert_eq!(Format::Text.projects(&[]).unwrap(), "No projects found.");
-    let listed = parse(&Format::Json.projects(&[project(), other]).unwrap());
+    assert_eq!(trail_output::project_rows(&[]), "No projects found.");
+    let listed = parse(&trail_output::project_list_json(&[project(), other]).unwrap());
     assert_eq!(listed[1]["key"], json!("BUG"));
     assert_eq!(listed[1].get("description"), None);
-    assert_eq!(parse(&Format::Json.projects(&[]).unwrap()), json!([]));
+    assert_eq!(
+        parse(&trail_output::project_list_json(&[]).unwrap()),
+        json!([])
+    );
 }

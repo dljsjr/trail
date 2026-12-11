@@ -1,8 +1,8 @@
 use trail_id::EntityId;
-use trail_keys::{DisplayKeys, ProjectKey, TaskRef};
+use trail_keys::{ProjectKey, TaskRef};
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
-use trail_views::{PinnedBoard, State, TaskSummary, TaskView};
+use trail_views::{PinnedBoard, TaskListRow, TaskSummary, TaskView};
 
 use crate::{
     Error, IdentityConfig, Session, TaskRelations,
@@ -148,22 +148,32 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn task_list(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskSummary>, Error> {
-        let state = State::read(&self.store, &self.schema)?;
-        let parent = filter
-            .parent
-            .map(|reference| resolve_task(&state, reference))
-            .transpose()?;
-        let include = |task: &trail_entity::Task, project: Option<&ProjectKey>| {
-            filter.project.is_none_or(|key| Some(key) == project)
-                && filter.status.is_none_or(|wanted| task.status == *wanted)
-                && parent.is_none_or(|id| task.placement.parent == Some(id))
-        };
-        if let Some(query) = filter.search {
-            return query.select(state.task_views(&self.schema, include)?);
+        let TaskFilter {
+            project,
+            status,
+            parent,
+            search,
+        } = filter;
+        if let Some(query) = search {
+            let views = self.read_board(|board| {
+                board.selected_task_views(&self.schema, project, status, parent)
+            })?;
+            return query.select(views);
         }
-        let mut tasks = state.task_summaries(include)?;
+        let mut tasks = self.read_board(|board| board.task_summaries(project, status, parent))?;
         sort_oldest_first(&mut tasks);
         Ok(tasks)
+    }
+
+    pub fn task_list_rows(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskListRow>, Error> {
+        if filter.search.is_some() {
+            return Ok(self
+                .task_list(filter)?
+                .into_iter()
+                .map(TaskListRow::from)
+                .collect());
+        }
+        self.read_board(|board| board.task_list_rows(filter.project, filter.status, filter.parent))
     }
 }
 
@@ -176,8 +186,4 @@ fn resolve_assignee(choice: Assignee, board: &PinnedBoard<'_, '_>) -> Result<Ent
         return Ok(UNASSIGNED);
     };
     Ok(board.identities()?.names().resolve(&name)?)
-}
-
-pub(crate) fn resolve_task(state: &State, reference: &TaskRef) -> Result<EntityId, Error> {
-    Ok(DisplayKeys::new(&state.key_entries()).resolve_task(reference)?)
 }

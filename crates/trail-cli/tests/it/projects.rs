@@ -119,6 +119,8 @@ fn project_commands_do_not_open_the_task_directory() {
     assert_eq!(created.0, 0, "{}", created.2);
     assert_eq!(created.2, "");
     assert_eq!(created, run(&["project", "show", "NEW"]));
+    assert!(trail.ok(&["task", "list"]).contains("Not a project"));
+    std::fs::remove_file(trail.dir.join(".git/trail/cache/root")).unwrap();
     let tasks = run(&["task", "list"]);
     assert_eq!(tasks.0, 1);
     assert!(tasks.1.is_empty());

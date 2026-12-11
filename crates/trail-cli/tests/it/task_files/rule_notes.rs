@@ -308,4 +308,19 @@ fn bare_search_matches_the_same_rule_note_without_task_files() {
     let mut expected = [split.parent.id.as_str(), split.child.id.as_str()];
     expected.sort_unstable();
     assert_eq!(found, expected);
+
+    split.open.ok(&["md", "show", &split.parent.key]);
+    let tree = split.open.git(&["rev-parse", "refs/trail/data:task"]);
+    let _hidden = crate::cache_refresh::HiddenObject::by_id(&split.open, &tree);
+    let children = split.open.json(&[
+        "task",
+        "list",
+        "--parent",
+        &split.parent.id,
+        "--regex",
+        "--search",
+        r"(?m)^# Task .* is complete while subtask .* is open\.$",
+    ]);
+    assert_eq!(children.as_array().unwrap().len(), 1);
+    assert_eq!(children[0]["id"], split.child.id);
 }

@@ -152,17 +152,14 @@ fn a_task_list_in_json_is_an_array_of_task_objects() {
     let mut second = task();
     second.key = "APP-ef01".into();
 
-    let output = parse(
-        &Format::Json
-            .tasks(&[task(), second], &Schema::format_1())
-            .unwrap(),
-    );
+    let output =
+        parse(&trail_output::task_list_json(&[task(), second], &Schema::format_1()).unwrap());
 
     assert_eq!(output.as_array().unwrap().len(), 2);
     assert_eq!(output[0]["key"], json!("APP-abcd"));
     assert_eq!(output[1]["key"], json!("APP-ef01"));
     assert_eq!(
-        parse(&Format::Json.tasks(&[], &Schema::format_1()).unwrap()),
+        parse(&trail_output::task_list_json(&[], &Schema::format_1()).unwrap()),
         json!([])
     );
 }
@@ -177,9 +174,7 @@ fn a_task_list_in_text_aligns_one_row_per_task() {
     bug.priority = schema.parse_task_priority("high").unwrap();
     bug.title = "A bug".parse().unwrap();
 
-    let output = Format::Text
-        .tasks(&[task(), bug], &Schema::format_1())
-        .unwrap();
+    let output = trail_output::task_rows(&[task().into(), bug.into()]);
 
     assert_eq!(
         output,
@@ -187,10 +182,7 @@ fn a_task_list_in_text_aligns_one_row_per_task() {
 APP-abcd  TASK  IN PROGRESS  LOW   First task
 APP-ef01  BUG   NOT STARTED  HIGH  A bug"
     );
-    assert_eq!(
-        Format::Text.tasks(&[], &Schema::format_1()).unwrap(),
-        "No tasks found."
-    );
+    assert_eq!(trail_output::task_rows(&[]), "No tasks found.");
 }
 
 fn task_with_conflicts() -> trail_views::TaskView {

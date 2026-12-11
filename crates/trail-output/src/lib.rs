@@ -8,7 +8,7 @@ use trail_commands::{ImportMode, ImportReport, SyncReport};
 use trail_history::Change;
 use trail_payload::RelationType;
 use trail_schema::Schema;
-use trail_views::{Label, ProjectListRow, ProjectView, TaskSummary, TaskView};
+use trail_views::{Label, ProjectListRow, ProjectView, TaskListRow, TaskSummary, TaskView};
 
 mod json;
 mod text;
@@ -107,18 +107,6 @@ impl Format {
         })
     }
 
-    pub fn tasks(self, tasks: &[TaskSummary], schema: &Schema) -> Result<String, JsonError> {
-        Ok(match self {
-            Self::Text => text::tasks(tasks),
-            Self::Json => write(
-                &tasks
-                    .iter()
-                    .map(|task| json::task(task, schema))
-                    .collect::<Vec<_>>(),
-            )?,
-        })
-    }
-
     pub fn history(self, changes: &[Change]) -> Result<String, JsonError> {
         Ok(match self {
             Self::Text => text::history(changes),
@@ -132,22 +120,27 @@ impl Format {
             Self::Json => write(&json::project(project))?,
         })
     }
+}
 
-    pub fn projects(self, projects: &[ProjectView]) -> Result<String, JsonError> {
-        Ok(match self {
-            Self::Text => project_rows(
-                &projects
-                    .iter()
-                    .map(ProjectListRow::from)
-                    .collect::<Vec<_>>(),
-            ),
-            Self::Json => write(&projects.iter().map(json::project).collect::<Vec<_>>())?,
-        })
-    }
+pub fn task_rows(tasks: &[TaskListRow]) -> String {
+    text::tasks(tasks)
+}
+
+pub fn task_list_json(tasks: &[TaskSummary], schema: &Schema) -> Result<String, JsonError> {
+    write(
+        &tasks
+            .iter()
+            .map(|task| json::task(task, schema))
+            .collect::<Vec<_>>(),
+    )
 }
 
 pub fn project_rows(projects: &[ProjectListRow]) -> String {
     text::projects(projects)
+}
+
+pub fn project_list_json(projects: &[ProjectView]) -> Result<String, JsonError> {
+    write(&projects.iter().map(json::project).collect::<Vec<_>>())
 }
 
 fn write(shape: &impl Serialize) -> Result<String, JsonError> {

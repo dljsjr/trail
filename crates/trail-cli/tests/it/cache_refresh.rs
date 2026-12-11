@@ -219,6 +219,49 @@ fn a_current_show_reads_neither_the_task_directory_nor_its_log() {
 }
 
 #[test]
+fn plain_list_skips_bodies_and_filtered_json_reads_only_retained_bodies() {
+    let (trail, _) = with_app();
+    let kept = app_task(&trail, "Kept task");
+    trail.ok(&["project", "create", "OUT", "--name", "Other project"]);
+    let discarded = "Discarded body text";
+    trail.ok(&[
+        "task",
+        "create",
+        "-p",
+        "OUT",
+        "-t",
+        "Excluded task",
+        "--desc",
+        discarded,
+    ]);
+    trail.ok(&["task", "show", kept["key"].as_str().unwrap()]);
+    let bodies = trail.dir.join(".git/trail/cache/bodies");
+    let mut bytes = fs::read(&bodies).unwrap();
+    let offset = bytes
+        .windows(discarded.len())
+        .position(|bytes| bytes == discarded.as_bytes())
+        .unwrap();
+    bytes[offset] ^= 1;
+    fs::write(bodies, bytes).unwrap();
+    let tree = trail.git(&["rev-parse", "refs/trail/data:task"]);
+    let _hidden = HiddenObject::by_id(&trail, &tree);
+
+    let plain = trail.ok(&["task", "list"]);
+    assert!(plain.contains("Kept task") && plain.contains("Excluded task"));
+    let included = trail.json(&["task", "list", "-p", "APP"]);
+    assert_eq!(included.as_array().unwrap().len(), 1);
+    assert_eq!(included[0]["id"], kept["id"]);
+    let all = trail.run(&["-f", "json", "task", "list"]);
+    assert_eq!(all.code, 1);
+    assert!(all.stdout.is_empty());
+    assert!(
+        all.stderr.contains("Couldn't read Git tree"),
+        "{}",
+        all.stderr
+    );
+}
+
+#[test]
 fn history_reads_the_selected_git_log_but_not_an_unrelated_one() {
     let (trail, _) = with_app();
     let selected = app_task(&trail, "Selected");
