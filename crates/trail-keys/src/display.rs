@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
+    convert::Infallible,
     fmt,
 };
 
@@ -36,6 +37,75 @@ impl fmt::Display for ResolveError {
 
 impl std::error::Error for ResolveError {}
 
+/// Requests only the candidates that can affect one reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskQuery<'a> {
+    Exact {
+        id: EntityId,
+        project: Option<&'a str>,
+    },
+    Legacy(&'a str),
+    Prefix {
+        text: &'a str,
+        project: Option<&'a str>,
+    },
+}
+
+pub fn resolve_with<T: Copy, E: From<ResolveError>>(
+    reference: &TaskRef,
+    mut candidates: impl FnMut(TaskQuery<'_>) -> Result<Vec<(EntityId, T)>, E>,
+) -> Result<T, E> {
+    let (project, text) = reference.parts();
+    let full = text.parse::<EntityId>().ok();
+    if let Some(id) = full
+        && let Some(&(_, found)) = candidates(TaskQuery::Exact { id, project })?.first()
+    {
+        return Ok(found);
+    }
+    let mut matches = if project.is_some() {
+        candidates(TaskQuery::Legacy(reference.as_str()))?
+    } else {
+        Vec::new()
+    };
+    if let [(_, found)] = matches.as_slice() {
+        return Ok(*found);
+    }
+    if full.is_none() {
+        matches.extend(candidates(TaskQuery::Prefix { text, project })?);
+    }
+    matches.sort_unstable_by_key(|(id, _)| *id);
+    matches.dedup_by_key(|(id, _)| *id);
+    match matches.as_slice() {
+        [] => Err(ResolveError::NotFound(reference.as_str().to_owned()).into()),
+        [(_, found)] => Ok(*found),
+        _ => Err(ResolveError::Ambiguous {
+            reference: reference.as_str().to_owned(),
+            candidates: matches.into_iter().map(|(id, _)| id).collect(),
+        }
+        .into()),
+    }
+}
+
+/// The key for a task using only its same-project-key neighbors and the
+/// legacy claims on the possible display spellings.
+pub fn key_with<E>(
+    id: EntityId,
+    project: Option<&ProjectKey>,
+    neighbors: impl IntoIterator<Item = EntityId>,
+    available: impl FnMut(&str) -> Result<bool, E>,
+) -> Result<String, E> {
+    let encoded = id.to_string();
+    let Some(project) = project else {
+        return Ok(encoded);
+    };
+    let others = neighbors
+        .into_iter()
+        .filter(|&other| other != id)
+        .map(|other| other.to_string());
+    let shortest = unique_length(&encoded, others);
+    canonical_key(project.as_str(), &encoded, shortest, available)
+}
+
 /// The keys that refer to a task.
 #[derive(Clone, Copy)]
 pub struct TaskKeyEntry<'a> {
@@ -70,82 +140,43 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
     }
 
     pub fn resolve_row(&self, reference: &TaskRef) -> Result<&'a R, ResolveError> {
-        let (project, prefix) = reference.parts();
-        let reference = reference.as_str();
-        let in_project = |task: TaskKeyEntry<'_>| {
-            project.is_none_or(|key| task.project_key.is_some_and(|p| p.as_str() == key))
-        };
-        let full_id = prefix.parse::<EntityId>().ok();
-        if let Some(id) = full_id
-            && let Some(row) = self.tasks.iter().find(|row| {
-                let task = row.key_entry();
-                task.id == id && in_project(task)
-            })
-        {
-            return Ok(row);
-        }
-
-        let qualified = if project.is_some() { self.tasks } else { &[] };
-        let mut legacy = qualified.iter().filter_map(|row| {
-            let task = row.key_entry();
-            task.legacy_keys
+        resolve_with(reference, |query| {
+            let project_matches = |task: TaskKeyEntry<'_>, project: Option<&str>| {
+                project.is_none_or(|key| task.project_key.is_some_and(|p| p.as_str() == key))
+            };
+            Ok(self
+                .tasks
                 .iter()
-                .any(|key| key == reference)
-                .then_some((task.id, row))
-        });
-        let legacy_head = [legacy.next(), legacy.next()];
-        if let [Some((_, row)), None] = legacy_head {
-            return Ok(row);
-        }
-
-        let prefix_rows = if full_id.is_none() { self.tasks } else { &[] };
-        let mut matches = prefix_rows
-            .iter()
-            .filter_map(|row| {
-                let task = row.key_entry();
-                (in_project(task) && task.id.to_string().starts_with(prefix))
-                    .then_some((task.id, row))
-            })
-            .chain(legacy_head.into_iter().flatten())
-            .chain(legacy);
-        match (matches.next(), matches.next()) {
-            (None, _) => Err(ResolveError::NotFound(reference.to_owned())),
-            (Some((_, row)), None) => Ok(row),
-            (Some((first, _)), Some((second, _))) => {
-                // Two legacy owners already mean ambiguity. List each task once,
-                // even if its prefix also matches.
-                let mut candidates: Vec<_> = [first, second]
-                    .into_iter()
-                    .chain(matches.map(|(id, _)| id))
-                    .collect();
-                candidates.sort_unstable();
-                candidates.dedup();
-                Err(ResolveError::Ambiguous {
-                    reference: reference.to_owned(),
-                    candidates,
+                .filter_map(|row| {
+                    let task = row.key_entry();
+                    let matches = match query {
+                        TaskQuery::Exact { id, project } => {
+                            task.id == id && project_matches(task, project)
+                        }
+                        TaskQuery::Legacy(text) => task.legacy_keys.iter().any(|key| key == text),
+                        TaskQuery::Prefix { text, project } => {
+                            project_matches(task, project) && task.id.to_string().starts_with(text)
+                        }
+                    };
+                    matches.then_some((task.id, row))
                 })
-            }
-        }
+                .collect())
+        })
     }
 
     /// The canonical key for one row, without labeling the other rows.
     pub fn key_for(&self, row: &R) -> String {
         let task = row.key_entry();
-        let encoded = task.id.to_string();
-        let Some(project) = task.project_key else {
-            return encoded;
-        };
         let others = self.tasks.iter().map(TaskKeyRow::key_entry);
         let same_project = others
             .clone()
-            .filter(|other| other.id != task.id && other.project_key == task.project_key)
-            .map(|other| other.id.to_string());
-        let shortest = unique_length(&encoded, same_project);
-        canonical_key(project.as_str(), &encoded, shortest, |key| {
-            others.clone().all(|other| {
+            .filter(|other| other.project_key == task.project_key)
+            .map(|other| other.id);
+        infallible(key_with(task.id, task.project_key, same_project, |key| {
+            Ok(others.clone().all(|other| {
                 other.id == task.id || !other.legacy_keys.iter().any(|legacy| legacy == key)
-            })
-        })
+            }))
+        }))
     }
 
     pub fn display_keys(&self) -> BTreeMap<EntityId, String> {
@@ -191,25 +222,38 @@ impl<'a, R: TaskKeyRow> DisplayKeys<'a, R> {
                 if !include(id) {
                     return;
                 }
-                let key = canonical_key(project, encoded, shortest, |key| {
-                    legacy_owners
+                let key = infallible(canonical_key(project, encoded, shortest, |key| {
+                    Ok(legacy_owners
                         .get(key)
-                        .is_none_or(|owners| owners.iter().all(|owner| *owner == id))
-                });
+                        .is_none_or(|owners| owners.iter().all(|owner| *owner == id)))
+                }));
                 visit(row, key);
             });
         }
     }
 }
 
-fn canonical_key(
+#[cfg(test)]
+mod tests;
+
+fn canonical_key<E>(
     project: &str,
     encoded: &str,
     shortest: usize,
-    available: impl Fn(&str) -> bool,
-) -> String {
-    (shortest..encoded.len())
-        .map(|length| format!("{project}-{}", &encoded[..length]))
-        .find(|key| available(key))
-        .unwrap_or_else(|| format!("{project}-{encoded}"))
+    mut available: impl FnMut(&str) -> Result<bool, E>,
+) -> Result<String, E> {
+    for length in shortest..encoded.len() {
+        let key = format!("{project}-{}", &encoded[..length]);
+        if available(&key)? {
+            return Ok(key);
+        }
+    }
+    Ok(format!("{project}-{encoded}"))
+}
+
+fn infallible<T>(result: Result<T, Infallible>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
 }

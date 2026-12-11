@@ -4,6 +4,7 @@
 mod display;
 mod messages;
 mod properties;
+mod queries;
 mod resolve;
 
 use trail_id::EntityId;
