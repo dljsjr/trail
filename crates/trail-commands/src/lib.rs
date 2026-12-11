@@ -203,6 +203,21 @@ impl<C: IdentityConfig> Session<C> {
     }
 }
 
+impl<C> Session<C> {
+    fn read_board<T>(
+        &self,
+        query: impl FnMut(&trail_views::PinnedBoard<'_, '_>) -> Result<T, trail_views::Error>,
+    ) -> Result<T, Error> {
+        Ok(trail_views::PinnedBoard::read(
+            &self.store,
+            &self.schema,
+            |message| self.diagnostics.progress(message),
+            |warning| self.diagnostics.warn(warning),
+            query,
+        )?)
+    }
+}
+
 fn now() -> Result<Timestamp, Error> {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH)?;
     let millis = u64::try_from(elapsed.as_millis())

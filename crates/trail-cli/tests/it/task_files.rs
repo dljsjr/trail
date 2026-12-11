@@ -66,8 +66,9 @@ fn the_first_draft_edit_without_a_local_identity_records_both_operations_in_the_
 }
 
 #[test]
-fn a_read_does_not_wait_for_the_write_lock() {
+fn a_current_read_does_not_wait_for_the_write_lock() {
     let (trail, key) = new_task("First");
+    trail.ok(&["task", "show", &key]);
     let run = run_while_write_locked(&trail, || trail.run(&["task", "show", &key]));
 
     assert_eq!(run.code, 0, "{}", run.stderr);

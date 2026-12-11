@@ -56,58 +56,62 @@ fn reopen(repo: &GixFixture) -> Session<CloneConfig> {
 }
 
 #[test]
-fn show_reuses_the_lookup_index_across_sessions_without_moving_the_ref() {
+fn show_reuses_the_cache_root_across_sessions_without_moving_the_ref() {
     let (repo, mut session) = board_for_show();
     let expected = create_task(&mut session, "Cache me");
     let reference = expected.key.parse().unwrap();
     let tip = repo.open().tip().unwrap();
-    let index = repo.path().join("trail/cache/index");
+    let root = repo.path().join("trail/cache/root");
 
     assert_eq!(session.task_show(&reference).unwrap().summary, expected);
-    let first = index
+    let first = root
         .metadata()
-        .expect("the first show should write a lookup index");
+        .expect("the first show should write a cache root");
     assert_eq!(
         reopen(&repo).task_show(&reference).unwrap().summary,
         expected
     );
 
-    assert_eq!(index.metadata().unwrap().ino(), first.ino());
+    assert_eq!(root.metadata().unwrap().ino(), first.ino());
     assert_eq!(repo.open().tip().unwrap(), tip);
 }
 
 #[test]
-fn show_writes_and_reuses_a_state_record_only_for_the_requested_entity() {
+fn the_first_show_builds_checked_rows_for_other_tasks_too() {
     let (repo, mut session) = board_for_show();
     let expected = create_task(&mut session, "Selected");
     let peer = create_task(&mut session, "Not selected");
     let reference = expected.key.parse().unwrap();
-    let records = repo.path().join("trail/cache/records");
-
     assert_eq!(session.task_show(&reference).unwrap().summary, expected);
-    let record = records.join(expected.id.to_string());
-    let first = record
-        .metadata()
-        .expect("show should write the selected entity's state record");
-    assert!(!records.join(peer.id.to_string()).exists());
+    let store = Store::open(repo.open()).unwrap();
+    let log = store
+        .head()
+        .unwrap()
+        .log_location(trail_op::EntityType::Task, peer.id)
+        .unwrap()
+        .unwrap()
+        .object_id()
+        .to_string();
+    let object = repo.path().join("objects").join(&log[..2]).join(&log[2..]);
+    std::fs::rename(object, repo.path().join("hidden-object")).unwrap();
+
     assert_eq!(
-        reopen(&repo).task_show(&reference).unwrap().summary,
-        expected
+        reopen(&repo)
+            .task_show(&peer.key.parse().unwrap())
+            .unwrap()
+            .summary,
+        peer
     );
-    assert_eq!(record.metadata().unwrap().ino(), first.ino());
 }
 
 #[test]
-fn show_refuses_a_record_from_an_older_log_at_the_current_tree() {
+fn show_rebuilds_if_the_rows_file_rolls_back_to_an_older_extent() {
     let (repo, mut session) = board_for_show();
     let initial = create_task(&mut session, "Old title");
     let reference = initial.key.parse().unwrap();
     session.task_show(&reference).unwrap();
-    let record = repo
-        .path()
-        .join("trail/cache/records")
-        .join(initial.id.to_string());
-    let old = std::fs::read(&record).unwrap();
+    let rows = repo.path().join("trail/cache/rows");
+    let old = std::fs::read(&rows).unwrap();
     let current = session
         .task_update(
             &reference,
@@ -119,16 +123,19 @@ fn show_refuses_a_record_from_an_older_log_at_the_current_tree() {
         )
         .unwrap();
     session.task_show(&reference).unwrap();
-    std::fs::write(&record, old).unwrap();
-    let index = repo.path().join("trail/cache/index");
-    let index_inode = index.metadata().unwrap().ino();
+    std::fs::write(&rows, old).unwrap();
+    let root = repo.path().join("trail/cache/root");
+    let prior = std::fs::File::open(&root).unwrap();
 
     assert_eq!(
         reopen(&repo).task_show(&reference).unwrap().summary,
         current
     );
 
-    assert_eq!(index.metadata().unwrap().ino(), index_inode);
+    assert_ne!(
+        root.metadata().unwrap().ino(),
+        prior.metadata().unwrap().ino()
+    );
 }
 
 #[test]
@@ -153,12 +160,12 @@ fn show_still_takes_a_cache_hit_with_git_replacements() {
         format!("{other}\n"),
     )
     .unwrap();
-    let index = repo.path().join("trail/cache/index");
-    let before = index.metadata().unwrap().ino();
+    let root = repo.path().join("trail/cache/root");
+    let before = root.metadata().unwrap().ino();
 
     assert_eq!(reopen(&repo).task_show(&reference).unwrap().summary, shown);
 
-    assert_eq!(index.metadata().unwrap().ino(), before);
+    assert_eq!(root.metadata().unwrap().ino(), before);
 }
 
 fn board_with_an_open_rule_conflict() -> (
@@ -270,10 +277,7 @@ fn an_unwritable_cache_reports_one_warning_and_still_shows_the_task() {
     let [warning] = warnings.as_slice() else {
         panic!("expected one cache warning: {warnings:?}");
     };
-    assert!(
-        warning.starts_with("Couldn't save Trail's local read cache:"),
-        "{warning}"
-    );
+    assert!(warning == "Couldn't save Trail's local cache", "{warning}");
 }
 
 #[derive(Default)]

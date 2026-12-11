@@ -176,7 +176,7 @@ fn merge_reuses_the_local_history_reads_and_checks_the_combined_history_once() {
 }
 
 #[test]
-fn joining_a_store_warms_only_the_lookup_index_before_the_first_show() {
+fn joining_still_publishes_the_lookup_index_and_show_builds_the_read_cache() {
     let (seed, project) = with_app();
     let task = app_task(&seed, "Selected");
     let key = task["key"].as_str().unwrap();
@@ -186,17 +186,36 @@ fn joining_a_store_warms_only_the_lookup_index_before_the_first_show() {
 
     assert_eq!(result["joined"], true);
     let cache = joined.dir.join(".git/trail/cache");
-    let records = cache.join("records");
-    assert!(!records.exists(), "sync wrote per-task records");
+    let index = cache.join("index");
+    let old_index = fs::read(&index).unwrap();
+    let root = cache.join("root");
+    assert!(!root.exists());
     let tip = joined.git(&["rev-parse", DATA]);
 
-    let (shown, saved) = show_from_synced_index(&joined, key, project["id"].as_str().unwrap());
+    let shown = joined.json(&["task", "show", key]);
 
+    let hidden = HiddenObject::chunk(&joined, project["id"].as_str().unwrap());
+    assert_eq!(joined.json(&["task", "show", key]), shown);
+    drop(hidden);
     assert_eq!(shown["title"], "Selected");
-    assert!(records.join(task["id"].as_str().unwrap()).is_file());
-    assert_eq!(fs::read_dir(records).unwrap().count(), 1);
-    assert_cold_show_matches(&joined, key, &shown, &saved);
+    assert!(root.is_file());
+    assert_eq!(fs::read(index).unwrap(), old_index);
+    assert_cold_show_matches(&joined, key, &shown);
     assert_eq!(joined.git(&["rev-parse", DATA]), tip);
+}
+
+#[test]
+fn a_current_show_reads_neither_the_task_directory_nor_its_log() {
+    let (trail, _) = with_app();
+    let task = app_task(&trail, "Selected");
+    let key = task["key"].as_str().unwrap();
+    let expected = trail.json(&["task", "show", key]);
+    let tree = trail.git(&["rev-parse", "refs/trail/data:task"]);
+    let _hidden = HiddenObject::by_id(&trail, &tree);
+
+    let actual = trail.json(&["task", "show", key]);
+
+    assert_eq!(actual, expected);
 }
 
 #[test]
@@ -226,9 +245,9 @@ fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
         assert_eq!(trail.json(&["task", "show", key])["title"], "Selected");
         let cache = trail.dir.join(".git/trail/cache");
         let index = cache.join("index");
-        let before_index = fs::File::open(&index).unwrap();
-        let record = cache.join("records").join(task["id"].as_str().unwrap());
-        let before_record = fs::read(&record).unwrap();
+        let before_index = fs::read(&index).ok();
+        let root = cache.join("root");
+        let before_root = fs::read(&root).unwrap();
         let peer = Trail::default();
         peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
         peer.ok(&["sync"]);
@@ -246,19 +265,13 @@ fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
             if merge { 3 } else { 2 }
         );
 
-        assert_ne!(
-            fs::metadata(&index).unwrap().ino(),
-            before_index.metadata().unwrap().ino(),
-            "sync did not publish a new lookup index"
-        );
-        assert_eq!(fs::read(&record).unwrap(), before_record);
+        assert_ne!(before_index, Some(fs::read(&index).unwrap()));
+        assert_eq!(fs::read(root).unwrap(), before_root);
 
-        let (shown, saved) = show_from_synced_index(&trail, key, project["id"].as_str().unwrap());
+        let shown = show_without_reopening(&trail, key, project["id"].as_str().unwrap());
 
         assert_eq!(shown["title"], "From sync");
         assert_eq!(shown["priority"], if merge { "HIGH" } else { "MEDIUM" });
-        assert_ne!(fs::read(&record).unwrap(), before_record);
-        assert_cold_show_matches(&trail, key, &shown, &saved);
     }
 }
 
@@ -272,6 +285,9 @@ fn sync_without_incoming_changes_leaves_the_lookup_index_alone() {
     trail.ok(&["task", "show", key]);
     let cache = trail.dir.join(".git/trail/cache");
     let index = cache.join("index");
+    // A read no longer creates the legacy file, but a sync with nothing
+    // to integrate must still leave one undisturbed.
+    fs::write(&index, b"old lookup index").unwrap();
     let prior = fs::File::open(&index).unwrap();
     let saved = fs::read(&index).unwrap();
 
@@ -478,16 +494,14 @@ fn a_new_task_can_reference_another_addition_in_the_same_delta() {
 }
 
 #[test]
-fn a_reset_or_unusable_base_reads_the_current_tree_in_full() {
+fn an_unusable_cache_base_reads_the_current_tree_in_full() {
     #[derive(Debug)]
     enum Case {
-        Reset,
         MissingTree,
         WrongMagic,
         WrongCompatibility,
     }
     for case in [
-        Case::Reset,
         Case::MissingTree,
         Case::WrongMagic,
         Case::WrongCompatibility,
@@ -495,23 +509,13 @@ fn a_reset_or_unusable_base_reads_the_current_tree_in_full() {
         let (trail, project) = with_app();
         let shown = app_task(&trail, "Original");
         let key = shown["key"].as_str().unwrap();
-        let original = trail.git(&["rev-parse", DATA]);
-        if matches!(case, Case::Reset) {
-            trail.ok(&["task", "create", "-p", "APP", "-t", "Added"]);
-        }
         trail.ok(&["task", "show", key]);
         let base = trail.git(&["rev-parse", "refs/trail/data^{tree}"]);
-        if matches!(case, Case::Reset) {
-            let current = trail.git(&["rev-parse", DATA]);
-            trail.git(&["update-ref", DATA, &original, &current]);
-        } else {
-            trail.ok(&["task", "update", key, "--title", "Changed"]);
-        }
+        trail.ok(&["task", "update", key, "--title", "Changed"]);
         let tip = trail.git(&["rev-parse", DATA]);
-        let index = trail.dir.join(".git/trail/cache/index");
-        let mut bytes = fs::read(&index).unwrap();
+        let root = trail.dir.join(".git/trail/cache/root");
+        let mut bytes = fs::read(&root).unwrap();
         let hidden_base = match case {
-            Case::Reset => None,
             Case::MissingTree => Some(HiddenObject::by_id(&trail, &base)),
             Case::WrongMagic | Case::WrongCompatibility => {
                 let compatibility = bytes.iter().position(|&byte| byte == b'\n').unwrap() + 1;
@@ -521,7 +525,7 @@ fn a_reset_or_unusable_base_reads_the_current_tree_in_full() {
                     compatibility
                 };
                 bytes[offset] ^= 1;
-                fs::write(&index, &bytes).unwrap();
+                fs::write(&root, &bytes).unwrap();
                 None
             }
         };
@@ -539,21 +543,29 @@ fn a_reset_or_unusable_base_reads_the_current_tree_in_full() {
             run.stderr
         );
         assert_eq!(
-            fs::read(index).unwrap(),
+            fs::read(root).unwrap(),
             bytes,
-            "{case:?}: published an unvalidated index"
+            "{case:?}: published an unchecked cache"
         );
-        let actual = trail.json(&["task", "show", key]);
-        assert_eq!(
-            actual["title"],
-            if matches!(case, Case::Reset) {
-                "Original"
-            } else {
-                "Changed"
-            }
-        );
+        assert_eq!(trail.json(&["task", "show", key])["title"], "Changed");
         assert_eq!(trail.git(&["rev-parse", DATA]), tip);
     }
+}
+
+#[test]
+fn a_rewind_reuses_the_unchanged_rows() {
+    let (trail, project) = with_app();
+    let task = app_task(&trail, "Original");
+    let key = task["key"].as_str().unwrap();
+    let original = trail.git(&["rev-parse", DATA]);
+    app_task(&trail, "Added");
+    trail.ok(&["task", "show", key]);
+    let current = trail.git(&["rev-parse", DATA]);
+    trail.git(&["update-ref", DATA, &original, &current]);
+
+    let shown = show_without_reopening(&trail, key, project["id"].as_str().unwrap());
+
+    assert_eq!(shown["title"], "Original");
 }
 
 #[test]
@@ -695,7 +707,7 @@ fn remove_from_tree(trail: &Trail, ty: EntityType, id: &str) {
 }
 
 #[test]
-fn an_invalid_delta_keeps_uncached_error_order_across_logs() {
+fn an_invalid_delta_leaves_the_cache_unchanged_and_matches_the_full_rebuild_error() {
     let (trail, _) = with_app();
     let selected = app_task(&trail, "Selected");
     let mut others = ["One damaged log", "One newer log"].map(|title| app_task(&trail, title));
@@ -731,11 +743,8 @@ fn an_invalid_delta_keeps_uncached_error_order_across_logs() {
         unknown.as_bytes(),
     );
 
-    // The cold reader decodes all task histories before validating their projections.
-    assert_eq!(
-        assert_same_git_error(&trail, key),
-        "Error: Trail data was written by a newer version of Trail\nHint: Update Trail.\n"
-    );
+    // Refresh and rebuild both check the first changed log before moving on.
+    assert!(assert_same_git_error(&trail, key).contains("unlisted"));
 }
 
 #[test]
@@ -772,11 +781,11 @@ fn app_task(trail: &Trail, title: &str) -> Value {
 fn assert_same_git_error(trail: &Trail, key: &str) -> String {
     let tip = trail.git(&["rev-parse", DATA]);
     let cache = trail.dir.join(".git/trail/cache");
-    let index = cache.join("index");
-    let old = fs::read(&index).unwrap();
+    let root = cache.join("root");
+    let old = fs::read(&root).unwrap();
     let warm = trail.run(&["task", "show", key]);
     assert_eq!(warm.code, 1, "{}", warm.stdout);
-    assert_eq!(fs::read(index).unwrap(), old);
+    assert_eq!(fs::read(root).unwrap(), old);
     fs::remove_dir_all(cache).unwrap();
     let cold = trail.run(&["task", "show", key]);
     assert_eq!(cold.code, 1);
@@ -785,17 +794,6 @@ fn assert_same_git_error(trail: &Trail, key: &str) -> String {
     assert_eq!(warm.stderr, cold.stderr);
     assert_eq!(trail.git(&["rev-parse", DATA]), tip);
     cold.stderr
-}
-
-fn show_from_synced_index(trail: &Trail, key: &str, untouched: &str) -> (Value, Vec<u8>) {
-    let index = trail.dir.join(".git/trail/cache/index");
-    let published = fs::File::open(&index).expect("sync did not publish the lookup index");
-    let saved = fs::read(&index).unwrap();
-    let hidden = HiddenObject::chunk(trail, untouched);
-    let shown = trail.json(&["task", "show", key]);
-    drop(hidden);
-    assert_same_index(&index, &published, &saved);
-    (shown, saved)
 }
 
 fn unjoined_peer(seed: &Trail) -> Trail {
@@ -815,17 +813,17 @@ fn assert_same_index(path: &Path, prior: &fs::File, bytes: &[u8]) {
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
-fn assert_cold_show_matches(trail: &Trail, key: &str, shown: &Value, index: &[u8]) {
+fn assert_cold_show_matches(trail: &Trail, key: &str, shown: &Value) {
     let cache = trail.dir.join(".git/trail/cache");
     fs::remove_dir_all(&cache).unwrap();
     assert_eq!(&trail.json(&["task", "show", key]), shown);
-    assert_eq!(fs::read(cache.join("index")).unwrap(), index);
+    assert!(cache.join("root").exists());
 }
 
 fn show_without_reopening(trail: &Trail, key: &str, untouched: &str) -> Value {
     let tip = trail.git(&["rev-parse", DATA]);
-    let index = trail.dir.join(".git/trail/cache/index");
-    let before = fs::metadata(&index).unwrap().ino();
+    let root = trail.dir.join(".git/trail/cache/root");
+    let before = fs::metadata(&root).unwrap().ino();
     // The chunk can only stop this read if it reopens a log with the same Git ID.
     let hidden = HiddenObject::chunk(trail, untouched);
     let run = trail.run(&["-f", "json", "task", "show", key]);
@@ -834,10 +832,10 @@ fn show_without_reopening(trail: &Trail, key: &str, untouched: &str) -> Value {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     let shown = serde_json::from_str::<Value>(&run.stdout).unwrap();
-    let advanced = fs::metadata(&index).unwrap().ino();
-    assert_ne!(advanced, before, "show did not publish the refreshed index");
+    let advanced = fs::metadata(&root).unwrap().ino();
+    assert_ne!(advanced, before, "show did not publish the refreshed root");
     assert_eq!(trail.json(&["task", "show", key]), shown);
-    assert_eq!(fs::metadata(&index).unwrap().ino(), advanced);
+    assert_eq!(fs::metadata(&root).unwrap().ino(), advanced);
     assert_eq!(trail.git(&["rev-parse", DATA]), tip);
     fs::remove_dir_all(trail.dir.join(".git/trail/cache")).unwrap();
     assert_eq!(trail.json(&["task", "show", key]), shown);

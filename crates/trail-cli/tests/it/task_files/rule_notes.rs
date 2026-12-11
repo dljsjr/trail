@@ -185,6 +185,7 @@ fn showing_a_conflicted_task_leaves_an_old_file_for_an_ordinary_relation_peer_al
     let edited = original.replace("title: Peer\n", "title: Pending\n");
     let path = write_old_task_file(trail, &peer.key, &edited);
 
+    trail.ok(&["task", "show", &split.parent.id]);
     let run = run_while_write_locked(trail, || trail.run(&["task", "show", &split.parent.id]));
 
     assert_eq!(run.code, 0, "{}", run.stderr);

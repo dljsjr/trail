@@ -142,14 +142,7 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn task_show(&self, task: &TaskRef) -> Result<TaskView, Error> {
-        Ok(trail_views::show(
-            &self.store,
-            &self.schema,
-            task,
-            |warning| {
-                self.diagnostics.warn(warning);
-            },
-        )?)
+        self.read_board(|board| board.task_view(&self.schema, task))
     }
 
     pub fn task_list(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskSummary>, Error> {

@@ -803,69 +803,36 @@ fn task_show_json_lists_the_open_conflict_and_its_values() {
 }
 
 #[test]
-fn task_show_keeps_conflict_values_in_the_cache_without_merge_parents() {
+fn task_show_keeps_conflict_values_without_reopening_the_history() {
     let trail = repo();
     let (task, _) = priority_conflict(&trail);
     let cold = trail.json(&["task", "show", &task.key]);
-    let bytes = fs::read(
-        trail
-            .dir
-            .join(".git/trail/cache/records")
-            .join(task.id.to_string()),
-    )
-    .unwrap();
+    let tree = trail.git(&["rev-parse", "refs/trail/data:task"]);
+    let _hidden = crate::cache_refresh::HiddenObject::by_id(&trail, &tree);
 
     assert_eq!(cold["conflicts"].as_array().unwrap().len(), 1);
-    assert!(
-        !bytes
-            .windows(b"\"parents\"".len())
-            .any(|window| window == b"\"parents\"")
-    );
-    assert!(
-        !bytes
-            .windows(b"\"entity_type\"".len())
-            .any(|window| window == b"\"entity_type\"")
-    );
     assert_eq!(trail.json(&["task", "show", &task.key]), cold);
 }
 
 #[test]
-fn task_show_rebuilds_a_cache_with_too_few_distinct_conflict_sides() {
+fn task_show_rebuilds_a_corrupt_cached_conflict_row() {
     let trail = repo();
     let (task, _) = priority_conflict(&trail);
     let cold = trail.json(&["task", "show", &task.key]);
-    rewrite_cached_task(&trail, &task, |record| {
-        let sides = record["conflicts"][0]["values"]["field"]["sides"]
-            .as_array_mut()
-            .unwrap();
-        sides[1] = sides[0].clone();
-    });
+    corrupt_cached_row(&trail, b"HIGH");
 
     assert_eq!(trail.json(&["task", "show", &task.key]), cold);
 }
 
-fn rewrite_cached_task(trail: &Trail, task: &Item, edit: impl FnOnce(&mut serde_json::Value)) {
-    let cache = trail
-        .dir
-        .join(".git/trail/cache/records")
-        .join(task.id.to_string());
-    let bytes = fs::read(&cache).unwrap();
-    let header_end = bytes
-        .iter()
-        .enumerate()
-        .filter(|&(_, byte)| *byte == b'\n')
-        .nth(1)
-        .unwrap()
-        .0
-        + 1;
-    let (header, hashed) = bytes.split_at(header_end);
-    let (_, keyed) = hashed.split_at(blake3::OUT_LEN);
-    let (key, json) = keyed.split_at(20);
-    let mut record: serde_json::Value = serde_json::from_slice(json).unwrap();
-    edit(&mut record);
-    let payload = [key, &serde_json::to_vec(&record).unwrap()].concat();
-    let rewritten = [header, blake3::hash(&payload).as_bytes(), &payload].concat();
-    fs::write(cache, rewritten).unwrap();
+fn corrupt_cached_row(trail: &Trail, value: &[u8]) {
+    let rows = trail.dir.join(".git/trail/cache/rows");
+    let mut bytes = fs::read(&rows).unwrap();
+    let position = bytes
+        .windows(value.len())
+        .position(|bytes| bytes == value)
+        .unwrap();
+    bytes[position] ^= 1;
+    fs::write(rows, bytes).unwrap();
 }
 
 #[test]
@@ -1020,11 +987,7 @@ fn an_identity_conflict_shows_the_two_identity_labels() {
     assert!(sides.contains(&json!({"value": {"id": known, "name": "Test User"}})));
     assert!(sides.contains(&json!({"value": {"id": other, "name": "Second User"}})));
 
-    rewrite_cached_task(&trail, &task, |record| {
-        let bad = &mut record["conflicts"][0]["values"]["field"]["sides"][0]["value"]["value"];
-        assert!(bad.is_string());
-        *bad = json!("A label, not an ID");
-    });
+    corrupt_cached_row(&trail, b"Second User");
     assert_eq!(trail.json(&["task", "show", &task.key]), shown);
     assert_eq!(trail.json(&["task", "show", &task.key]), shown);
 }
