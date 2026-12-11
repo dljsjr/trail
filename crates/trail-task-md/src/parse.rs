@@ -2,7 +2,7 @@ use trail_schema::Schema;
 
 use crate::{
     Body, Error, ParsedFile,
-    block::{self, FieldBlock, ParsedBlock},
+    block::{self, FrontmatterBlock, ParsedBlock},
     body, frontmatter,
     lines::{Line, Lines},
     yaml,
@@ -62,7 +62,7 @@ fn parse_body(mut lines: Lines<'_>, body_width: Option<usize>) -> Result<Body, E
 /// so the lines between two blocks are a mapping of their own.
 fn split_frontmatter(
     lines: &mut Lines<'_>,
-) -> Result<(Vec<trail_yaml::Entry>, Vec<FieldBlock>), Error> {
+) -> Result<(Vec<trail_yaml::Entry>, Vec<FrontmatterBlock>), Error> {
     let mut entries = Vec::new();
     let mut blocks = Vec::new();
     let mut between: Vec<Line<'_>> = Vec::new();
@@ -75,7 +75,7 @@ fn split_frontmatter(
             between.push(line);
             continue;
         };
-        let ParsedBlock::Field(block) = block? else {
+        let ParsedBlock::Frontmatter(block) = block? else {
             return Err(Error::MisplacedConflict { line: line.number });
         };
         entries.extend(yaml::read(&between)?);

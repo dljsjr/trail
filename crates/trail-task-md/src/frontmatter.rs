@@ -9,7 +9,8 @@ use trail_payload::FieldName;
 use trail_schema::{Schema, fields};
 
 use crate::{
-    Body, Error, FieldLine, ParsedFile, Placement, ProjectReference, ValueError, block::FieldBlock,
+    Body, Error, FieldLine, ParsedFile, Placement, ProjectReference, ValueError,
+    block::FrontmatterBlock,
 };
 
 /// Reads the entries of the frontmatter and the labels of its blocks into a
@@ -17,11 +18,22 @@ use crate::{
 pub(crate) fn read(
     schema: &Schema,
     entries: Vec<trail_yaml::Entry>,
-    blocks: Vec<FieldBlock>,
+    blocks: Vec<FrontmatterBlock>,
 ) -> Result<ParsedFile, Error> {
     let mut seen = BTreeSet::new();
     let mut values = BTreeMap::new();
-    for (name, block) in blocks {
+    let mut parent_block = None;
+    for block in blocks {
+        let (name, block) = match block {
+            FrontmatterBlock::Field(name, block) => (name, block),
+            FrontmatterBlock::Parent(block) => {
+                if parent_block.replace(block).is_some() {
+                    return Err(Error::DuplicateKey("parent".to_owned()));
+                }
+                seen.extend(["project".to_owned(), "parent".to_owned()]);
+                continue;
+            }
+        };
         if !fields::is_known(EntityType::Task, name.as_str()) {
             return Err(Error::UnknownKey(name.as_str().to_owned()));
         }
@@ -59,9 +71,7 @@ pub(crate) fn read(
         }
         match key.as_str() {
             "project" => {
-                placement.project = Some(
-                    ProjectReference::try_from(text(value).map_err(invalid)?).map_err(invalid)?,
-                );
+                placement.project = Some(project(value).map_err(invalid)?);
             }
             "kind" => {
                 let word = text(value).map_err(invalid)?;
@@ -69,7 +79,7 @@ pub(crate) fn read(
                 placement.kind = Some(kind.map_err(invalid)?);
             }
             "parent" => {
-                placement.parent = Some(task(text(value).map_err(invalid)?).map_err(invalid)?);
+                placement.parent = Some(task_value(value).map_err(invalid)?);
             }
             "created_at" => created_at = Some(value),
             "updated_at" => updated_at = Some(value),
@@ -86,12 +96,21 @@ pub(crate) fn read(
     }
     Ok(ParsedFile {
         placement,
+        parent_block,
         relations,
         fields: values,
         created_at,
         updated_at,
         body: Body::Plain(String::new()),
     })
+}
+
+pub(crate) fn project(value: Value) -> Result<ProjectReference, ValueError> {
+    ProjectReference::try_from(text(value)?)
+}
+
+pub(crate) fn task_value(value: Value) -> Result<TaskRef, ValueError> {
+    task(text(value)?)
 }
 
 fn text(value: Value) -> Result<String, ValueError> {

@@ -28,12 +28,19 @@ pub enum WrittenValue {
     Resolution(TaskResolution),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WrittenParent {
+    Project(SpelledId),
+    Task(SpelledId),
+}
+
 /// The parts that Trail shows for a task. A conflict stands in its part's slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskFile {
-    pub project: String,
+    pub project: Option<SpelledId>,
     pub kind: TaskKind,
-    pub parent: Option<String>,
+    pub parent: Option<SpelledId>,
+    pub parent_block: Option<BlockValues<WrittenParent>>,
     pub fields: BTreeMap<FieldName, FieldLine<WrittenValue>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -54,10 +61,23 @@ impl TaskFile {
         if let Some(title) = self.fields.get(&fields::TITLE) {
             text.push_str(&write_field(&fields::TITLE, title)?);
         }
-        text.push_str(&text_line("project", &self.project)?);
+        if self.parent_block.is_none()
+            && let Some(project) = &self.project
+        {
+            text.push_str(&text_line("project", &project.spelling)?);
+        }
         text.push_str(&text_line("kind", self.kind.as_str())?);
-        if let Some(parent) = &self.parent {
-            text.push_str(&text_line("parent", parent)?);
+        if let Some(block) = &self.parent_block {
+            text.push_str(&write_block(
+                &BlockPart::Parent,
+                block,
+                |parent| match parent {
+                    WrittenParent::Project(project) => text_line("project", &project.spelling),
+                    WrittenParent::Task(task) => text_line("parent", &task.spelling),
+                },
+            )?);
+        } else if let Some(parent) = &self.parent {
+            text.push_str(&text_line("parent", &parent.spelling)?);
         }
         for (name, line) in self
             .fields
@@ -113,25 +133,25 @@ fn write_field(name: &FieldName, line: &FieldLine<WrittenValue>) -> Result<Strin
     let key = name.as_str();
     match line {
         FieldLine::Plain(value) => field_line(key, value),
-        FieldLine::Block(block) => {
-            let present = |value: &Option<WrittenValue>| match value {
-                None => Ok(String::new()),
-                Some(value) => field_line(key, value),
-            };
-            let base = present(&block.base)?;
-            let sides = Sides {
-                first: present(&block.sides.first)?,
-                second: present(&block.sides.second)?,
-                rest: block
-                    .sides
-                    .rest
-                    .iter()
-                    .map(present)
-                    .collect::<Result<_, _>>()?,
-            };
-            Ok(write_sides(&BlockPart::Field(name.clone()), &base, &sides).0)
-        }
+        FieldLine::Block(block) => write_block(&BlockPart::Field(name.clone()), block, |value| {
+            value
+                .as_ref()
+                .map_or_else(|| Ok(String::new()), |value| field_line(key, value))
+        }),
     }
+}
+
+fn write_block<T>(
+    part: &BlockPart,
+    block: &BlockValues<T>,
+    render: impl Fn(&T) -> Result<String, Error>,
+) -> Result<String, Error> {
+    let base = render(&block.base)?;
+    let sides = block
+        .sides
+        .map_ref(render)
+        .try_map(std::convert::identity)?;
+    Ok(write_sides(part, &base, &sides).0)
 }
 
 fn text_line(key: &str, value: &str) -> Result<String, Error> {

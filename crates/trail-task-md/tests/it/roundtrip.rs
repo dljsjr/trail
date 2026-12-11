@@ -116,9 +116,10 @@ fn task_file_with(title: &str, field: Option<Value>, peers: Vec<String>) -> Task
         .collect::<std::collections::BTreeMap<_, _>>();
     fields.extend(field.map(|value| (trail_schema::fields::LEGACY_KEYS, shown(value))));
     TaskFile {
-        project: "APP".to_owned(),
+        project: Some(spelled("APP")),
         kind: kind("TASK"),
         parent: None,
+        parent_block: None,
         fields,
         created_at: 0_u64.try_into().unwrap(),
         updated_at: 0_u64.try_into().unwrap(),
@@ -343,9 +344,10 @@ fn any_task_file_reads_back_unchanged(tc: TestCase) {
     let peers = tc.draw(gs::btree_sets(reference()).max_size(3));
     let body = tc.draw(gs::text().exclude_characters("\r").max_size(32));
     let file = TaskFile {
-        project: "APP".to_owned(),
+        project: Some(spelled("APP")),
         kind: kind("TASK"),
-        parent: Some("APP-k3x9".to_owned()),
+        parent: Some(spelled("APP-k3x9")),
+        parent_block: None,
         fields: [(trail_schema::fields::TITLE, shown(string(&title)))]
             .into_iter()
             .chain(

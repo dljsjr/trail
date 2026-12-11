@@ -78,9 +78,10 @@ pub(crate) fn task_file(
         }
     }
     TaskFile {
-        project: task.project.full(),
+        project: Some(spelled(&task.project)),
         kind: task.kind.clone(),
-        parent: task.parent.as_ref().map(Label::full),
+        parent: task.parent.as_ref().map(spelled),
+        parent_block: None,
         fields,
         created_at: task.created_at,
         updated_at: task.updated_at,

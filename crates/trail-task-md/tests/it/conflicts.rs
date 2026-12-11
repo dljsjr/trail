@@ -1,6 +1,6 @@
 use trail_log::Sides;
 use trail_schema::Schema;
-use trail_task_md::{BlockValues, Body, Error, FieldLine, parse_task};
+use trail_task_md::{BlockValues, Body, Error, FieldLine, ParentReference, parse_task};
 
 use crate::{field, parse, string};
 
@@ -14,6 +14,50 @@ priority: MEDIUM
 priority: LOW
 >>>>>>> conflict field priority: side 2 of 2
 ";
+
+const DIFF3_PARENT: &str = "\
+<<<<<<< conflict parent: side 1 of 2
+project: APP
+||||||| base
+project: WEB
+=======
+parent: WEB-abcd
+>>>>>>> conflict parent: side 2 of 2
+";
+
+#[test]
+fn a_parent_block_can_show_a_project_and_a_task_as_sides() {
+    let file = parse(&format!("---\n{DIFF3_PARENT}kind: TASK\n---\n")).unwrap();
+
+    assert_eq!(file.placement.project, None);
+    assert_eq!(file.placement.parent, None);
+    let block = file.parent_block.unwrap();
+    let ParentReference::Project(base) = block.base else {
+        panic!("expected a project base")
+    };
+    let ParentReference::Project(first) = block.sides.first else {
+        panic!("expected a project side")
+    };
+    let ParentReference::Task(second) = block.sides.second else {
+        panic!("expected a task side")
+    };
+    assert_eq!(
+        (base.as_str(), first.as_str(), second.as_str()),
+        ("WEB", "APP", "WEB-abcd")
+    );
+}
+
+#[test]
+fn a_parent_block_replaces_both_location_lines() {
+    for duplicate in ["project: APP\n", "parent: WEB-abcd\n", DIFF3_PARENT] {
+        let text = format!("---\n{DIFF3_PARENT}{duplicate}---\n");
+        let result = parse(&text);
+        assert!(
+            matches!(&result, Err(Error::DuplicateKey(key)) if key == "project" || key == "parent"),
+            "{result:?}"
+        );
+    }
+}
 
 const DIFF3_BODY: &str = "\
 <<<<<<< conflict body: side 1 of 2

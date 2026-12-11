@@ -13,6 +13,7 @@ use crate::{BlockValues, ValueError};
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedFile {
     pub placement: Placement,
+    pub parent_block: Option<BlockValues<ParentReference>>,
     pub relations: BTreeMap<RelationType, Vec<TaskRef>>,
     pub fields: BTreeMap<FieldName, FieldLine<Value>>,
     /// Trail writes the two times; a reader only compares them.
@@ -41,7 +42,14 @@ pub struct Placement {
     pub parent: Option<TaskRef>,
 }
 
-/// The spelling of a project key or ID in a draft. Drafts do not move tasks.
+/// One value in a parent conflict block.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParentReference {
+    Project(ProjectReference),
+    Task(TaskRef),
+}
+
+/// The spelling of a project key or ID in a draft.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectReference(String);
 

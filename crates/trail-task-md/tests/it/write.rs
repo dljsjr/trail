@@ -1,7 +1,7 @@
 use trail_jcs::Value;
 use trail_log::Sides;
 use trail_payload::{FieldName, RelationType};
-use trail_task_md::{BlockValues, Error, FieldLine, TaskFile, WrittenValue};
+use trail_task_md::{BlockValues, Error, FieldLine, TaskFile, WrittenParent, WrittenValue};
 
 use crate::{kind, shown, spelled};
 
@@ -22,9 +22,10 @@ const NOVEMBER_28_NOON: u64 = 1_795_867_200_000;
 
 fn task() -> TaskFile {
     TaskFile {
-        project: "APP".to_owned(),
+        project: Some(spelled("APP")),
         kind: kind("TASK"),
         parent: None,
+        parent_block: None,
         fields: [(field("title"), shown(text("Import progress indicator")))].into(),
         created_at: NOVEMBER_27.try_into().unwrap(),
         updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
@@ -57,6 +58,45 @@ priority: MEDIUM
 status: DONE
 "
     ));
+}
+
+#[test]
+fn a_parent_conflict_is_written_in_place_of_both_location_lines() {
+    let file = TaskFile {
+        parent: Some(spelled("APP-a")),
+        parent_block: Some(BlockValues {
+            base: WrittenParent::Project(spelled("APP")),
+            sides: Sides {
+                first: WrittenParent::Project(spelled("WEB")),
+                second: WrittenParent::Task(spelled("APP-a")),
+                rest: vec![],
+            },
+        }),
+        ..task()
+    };
+    let rendered = file.render(&[]).unwrap();
+    assert!(
+        rendered.text.starts_with(
+            "\
+---
+title: Import progress indicator
+kind: TASK
+<<<<<<< conflict parent: side 1 of 2
+project: WEB
+||||||| base
+project: APP
+=======
+parent: APP-a
+>>>>>>> conflict parent: side 2 of 2
+"
+        ),
+        "{}",
+        rendered.text
+    );
+    let parsed = crate::parse(&rendered.text).unwrap();
+    assert!(parsed.parent_block.is_some());
+    assert_eq!(parsed.placement.project, None);
+    assert_eq!(parsed.placement.parent, None);
 }
 
 fn priority_block(second: Option<&str>) -> FieldLine<WrittenValue> {
@@ -192,7 +232,7 @@ Show progress while large files import. See APP-q8w5 for the parser.
 fn a_subtask_shows_its_parent_after_its_kind() {
     let file = TaskFile {
         kind: kind("SUBTASK"),
-        parent: Some("APP-k3x9".to_owned()),
+        parent: Some(spelled("APP-k3x9")),
         ..task()
     };
 

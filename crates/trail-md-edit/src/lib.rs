@@ -148,9 +148,14 @@ pub fn compare<E: From<EditRefusal>>(
 fn refuse_fixed_changes(edited: &ParsedFile, written: [&TaskFile; 2]) -> Result<(), EditRefusal> {
     let placement = &edited.placement;
     if !written.iter().any(|file| {
-        placement.project.as_ref().map(|project| project.as_str()) == Some(file.project.as_str())
+        placement.project.as_ref().map(|project| project.as_str())
+            == file
+                .project
+                .as_ref()
+                .map(|project| project.spelling.as_str())
             && placement.kind.as_ref() == Some(&file.kind)
-            && placement.parent.as_ref().map(TaskRef::as_str) == file.parent.as_deref()
+            && placement.parent.as_ref().map(TaskRef::as_str)
+                == file.parent.as_ref().map(|parent| parent.spelling.as_str())
     }) {
         return Err(EditRefusal::Placement);
     }

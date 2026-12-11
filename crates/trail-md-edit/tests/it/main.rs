@@ -96,9 +96,16 @@ fn written(file: &ParsedFile, tasks: &[(&str, EntityId)], identities: &Identitie
         Body::Block(block) => (String::new(), Some(block.clone())),
     };
     TaskFile {
-        project: file.placement.project.as_ref().unwrap().as_str().to_owned(),
+        project: file.placement.project.as_ref().map(|project| SpelledId {
+            id: trail_id::OpId::of(project.as_str().as_bytes()).into(),
+            spelling: project.as_str().to_owned(),
+        }),
         kind: file.placement.kind.clone().unwrap(),
-        parent: file.placement.parent.as_ref().map(ToString::to_string),
+        parent: file.placement.parent.as_ref().map(|parent| SpelledId {
+            id: trail_id::OpId::of(parent.as_str().as_bytes()).into(),
+            spelling: parent.to_string(),
+        }),
+        parent_block: None,
         fields,
         created_at: instant,
         updated_at: instant,

@@ -6,7 +6,7 @@ use trail_payload::FieldName;
 use trail_schema::fields;
 
 use crate::{
-    Error, body,
+    Error, ParentReference, ValueError, body, frontmatter,
     lines::{Line, Lines},
     yaml,
 };
@@ -17,6 +17,7 @@ pub(crate) const MARKERS: &str = "<|=>+-";
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum BlockPart {
     Field(FieldName),
+    Parent,
     Body,
 }
 
@@ -25,6 +26,7 @@ impl fmt::Display for BlockPart {
         match self {
             Self::Field(name) if name == &fields::TITLE => name.fmt(f),
             Self::Field(name) => write!(f, "field {name}"),
+            Self::Parent => f.write_str("parent"),
             Self::Body => f.write_str("body"),
         }
     }
@@ -36,10 +38,13 @@ pub struct BlockValues<T> {
     pub sides: Sides<T>,
 }
 
-pub(crate) type FieldBlock = (FieldName, BlockValues<Option<Value>>);
+pub(crate) enum FrontmatterBlock {
+    Field(FieldName, BlockValues<Option<Value>>),
+    Parent(BlockValues<ParentReference>),
+}
 
 pub(crate) enum ParsedBlock {
-    Field(FieldBlock),
+    Frontmatter(FrontmatterBlock),
     Body(BlockValues<String>),
 }
 
@@ -69,7 +74,13 @@ pub(crate) fn read_block(
     match part {
         BlockPart::Field(name) => {
             let values = lines.try_map(|lines| read_field(&name, lines, first.number))?;
-            Ok(ParsedBlock::Field((name, values)))
+            Ok(ParsedBlock::Frontmatter(FrontmatterBlock::Field(
+                name, values,
+            )))
+        }
+        BlockPart::Parent => {
+            let values = lines.try_map(|lines| read_parent(lines, first.number))?;
+            Ok(ParsedBlock::Frontmatter(FrontmatterBlock::Parent(values)))
         }
         BlockPart::Body => Ok(ParsedBlock::Body(BlockValues {
             base: body::read(lines.base),
@@ -142,8 +153,10 @@ fn read_part(title: &str) -> Option<BlockPart> {
     if title == fields::TITLE.as_str() {
         return Some(BlockPart::Field(fields::TITLE));
     }
-    if title == "body" {
-        return Some(BlockPart::Body);
+    match title {
+        "body" => return Some(BlockPart::Body),
+        "parent" => return Some(BlockPart::Parent),
+        _ => (),
     }
     let field: FieldName = title.strip_prefix("field ")?.parse().ok()?;
     (field != fields::TITLE).then_some(BlockPart::Field(field))
@@ -167,6 +180,30 @@ fn read_field(
         },
         _ => Err(Error::InvalidConflictValue { line: opening }),
     }
+}
+
+fn read_parent(lines: Vec<Line<'_>>, opening: usize) -> Result<ParentReference, Error> {
+    let mut entries = yaml::read(&lines)?.into_iter();
+    let (Some(entry), None) = (entries.next(), entries.next()) else {
+        return Err(Error::InvalidConflictValue { line: opening });
+    };
+    if entry.value == Value::Null {
+        return Err(Error::NoValue {
+            line: entry.line,
+            key: entry.key,
+            list: false,
+        });
+    }
+    match entry.key.as_str() {
+        "project" => frontmatter::project(entry.value).map(ParentReference::Project),
+        "parent" => frontmatter::task_value(entry.value).map(ParentReference::Task),
+        _ => return Err(Error::InvalidConflictValue { line: opening }),
+    }
+    .map_err(|source: ValueError| Error::InvalidValue {
+        line: entry.line,
+        key: entry.key,
+        source,
+    })
 }
 
 fn until<'a>(lines: &mut Lines<'a>, expected: &str, width: usize) -> Option<Vec<Line<'a>>> {
