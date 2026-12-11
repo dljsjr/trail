@@ -139,12 +139,14 @@ fn check_staged<F>(
     added: usize,
     checked: Result<History<F>, LogError>,
 ) -> Result<History<F>, Error> {
-    checked
-        .and_then(|log| {
-            log.check_written_references(added, |kind, id| staging.contains(kind, id))?;
-            Ok(log)
-        })
-        .map_err(|source| Error::StagedLog { entity, source })
+    let staged = |source| Error::StagedLog { entity, source };
+    let log = checked.map_err(staged)?;
+    let snapshot = staging.snapshot()?;
+    log.check_written_references(added, |kind, id| {
+        staging.contains_staged(kind, id) || snapshot.contains(kind, id)
+    })
+    .map_err(staged)?;
+    Ok(log)
 }
 
 pub(crate) struct Author {
@@ -285,7 +287,7 @@ impl<C: IdentityConfig> Session<C> {
     ) -> Result<R, Error> {
         self.with_writer(|writer, mut lock| {
             let mut txn = lock.txn()?;
-            let state = State::read_snapshot(txn.staging().snapshot(), writer.schema)?;
+            let state = State::read_snapshot(txn.staging().snapshot()?, writer.schema)?;
             run(writer, txn, &state)
         })
     }

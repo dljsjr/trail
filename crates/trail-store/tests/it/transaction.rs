@@ -28,7 +28,46 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
 }
 
 #[test]
-fn a_project_transaction_cannot_stage_a_task_without_its_snapshot() {
+fn staging_one_task_does_not_open_an_unrelated_tree() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn().unwrap();
+    let task = txn
+        .append(EntityType::Task, None, vec![create()])
+        .unwrap()
+        .entity();
+    let project = operation(OpKind::Create, br#"{"fields":{"key":"APP","name":"App"}}"#);
+    txn.append(EntityType::Project, None, vec![project])
+        .unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
+    drop(lock);
+
+    let root = store.head().unwrap().tree();
+    let backend = repo.open();
+    let project_tree = backend
+        .tree(root)
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.name == b"project")
+        .unwrap()
+        .id;
+    let hex = project_tree.to_string();
+    let (prefix, suffix) = hex.split_at(2);
+    std::fs::remove_file(repo.path().join("objects").join(prefix).join(suffix)).unwrap();
+    let store = Store::open(repo.open()).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn().unwrap();
+
+    let edit = operation(OpKind::SetBody, br#"{"body":"edited"}"#);
+    let staged = txn
+        .append(EntityType::Task, Some(task), vec![edit])
+        .unwrap();
+    assert_eq!(staged.first().lamport(), 2);
+}
+
+#[test]
+fn a_project_transaction_cannot_stage_a_task() {
     let repo = GixFixture::new();
     let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();

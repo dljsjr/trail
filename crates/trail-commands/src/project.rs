@@ -13,7 +13,7 @@ impl<C: IdentityConfig> Session<C> {
         self.with_writer(|writer, mut lock| {
             let mut txn = lock.project_txn()?;
             let schema = writer.schema;
-            let state = ProjectState::read_snapshot(txn.staging().snapshot(), schema)?;
+            let state = ProjectState::read_snapshot(txn.staging().snapshot()?, schema)?;
             let ts = now()?;
             if state.projects().any(|read| read.entity.key == *draft.key()) {
                 return Err(Error::DuplicateProject(draft.key().clone()));

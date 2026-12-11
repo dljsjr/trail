@@ -1,4 +1,5 @@
 use std::{
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fmt::Display,
     iter,
@@ -63,7 +64,8 @@ impl StagedLog {
 }
 
 pub struct Staging<'store> {
-    snapshot: Snapshot<'store>,
+    head: Head<'store>,
+    snapshot: OnceCell<Snapshot<'store>>,
     pending: BTreeMap<(EntityType, EntityId), Pending>,
     scope: Scope,
 }
@@ -188,7 +190,7 @@ impl Store {
 
     /// Starts an in-memory plan without taking the writer lock.
     pub fn staging(&self) -> Result<Staging<'_>, Error> {
-        Ok(Staging::new(self.snapshot()?, Scope::Board))
+        Ok(Staging::new(self.head()?, Scope::Board))
     }
 }
 
@@ -207,10 +209,10 @@ impl<'store> Locked<'store> {
 
     /// Opens a transaction that can change projects and identities, not tasks.
     pub fn project_txn(&mut self) -> Result<Txn<'_, 'store>, Error> {
-        let snapshot = self.store.head()?.project_snapshot()?;
+        let staging = Staging::new(self.store.head()?, Scope::Projects);
         Ok(Txn {
             locked: self,
-            staging: Staging::new(snapshot, Scope::Projects),
+            staging,
         })
     }
 }
@@ -234,14 +236,12 @@ impl<'a, 'store> Txn<'a, 'store> {
         self.prepare()?.publish(meta)
     }
 
-    /// Writes the staged tree without moving the ref.
+    /// Writes the staged tree without moving the ref. If the caller refuses
+    /// the change, Git can collect the unreachable objects later.
     pub fn prepare(self) -> Result<PreparedTxn<'a, 'store>, Error> {
-        let Snapshot {
-            backend,
-            tip: old,
-            root,
-            ..
-        } = self.staging.snapshot;
+        let backend = self.staging.head.backend;
+        let old = self.staging.head.tip();
+        let root = self.staging.head.tree();
         let PreparedParts { edits, changes } = self.staging.prepare()?;
         let tree = edits.write(backend, &self.locked.lock.guard, root)?;
         Ok(PreparedTxn {
@@ -297,20 +297,28 @@ impl<'a, 'store> PreparedTxn<'a, 'store> {
 }
 
 impl<'store> Staging<'store> {
-    fn new(snapshot: Snapshot<'store>, scope: Scope) -> Self {
+    fn new(head: Head<'store>, scope: Scope) -> Self {
         Self {
-            snapshot,
+            head,
+            snapshot: OnceCell::new(),
             pending: BTreeMap::new(),
             scope,
         }
     }
 
-    pub fn snapshot(&self) -> &Snapshot<'_> {
-        &self.snapshot
+    pub fn snapshot(&self) -> Result<&Snapshot<'_>, Error> {
+        if let Some(snapshot) = self.snapshot.get() {
+            return Ok(snapshot);
+        }
+        let snapshot = match self.scope {
+            Scope::Board => self.head.snapshot()?,
+            Scope::Projects => self.head.project_snapshot()?,
+        };
+        Ok(self.snapshot.get_or_init(|| snapshot))
     }
 
-    pub fn contains(&self, ty: EntityType, entity: EntityId) -> bool {
-        self.pending.contains_key(&(ty, entity)) || self.snapshot.contains(ty, entity)
+    pub fn contains_staged(&self, ty: EntityType, entity: EntityId) -> bool {
+        self.pending.contains_key(&(ty, entity))
     }
 
     /// Runs the same tree planning as a commit, without writing it.
@@ -341,10 +349,11 @@ impl<'store> Staging<'store> {
                 }
                 Entry::Vacant(entry) => {
                     let tree = self
-                        .snapshot
-                        .log_id(ty, id)
-                        .ok_or(Error::MissingEntity(id))?;
-                    let tail = stored_log::tail(self.snapshot.backend, id, tree)?;
+                        .head
+                        .log_location(ty, id)?
+                        .ok_or(Error::MissingEntity(id))?
+                        .object_id();
+                    let tail = stored_log::tail(self.head.backend, id, tree)?;
                     let batch = stage(tail.last_lamport())?;
                     entry.insert(Pending {
                         base: Base::Existing { tree, tail },
@@ -355,7 +364,7 @@ impl<'store> Staging<'store> {
             None => {
                 let batch = stage(0)?;
                 let id = batch.first.entity();
-                if self.snapshot.contains(ty, id) {
+                if self.head.log_location(ty, id)?.is_some() {
                     return Err(Error::EntityExists(id));
                 }
                 let Entry::Vacant(entry) = self.pending.entry((ty, id)) else {

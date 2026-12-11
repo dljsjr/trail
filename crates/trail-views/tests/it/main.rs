@@ -96,9 +96,9 @@ fn validation_reads_the_same_tip_as_the_staged_commands() {
     let added = project(&store, "APP");
     assert_ne!(store.tip().unwrap(), old);
 
-    let state = State::read_snapshot(staging.snapshot(), &schema).unwrap();
+    let state = State::read_snapshot(staging.snapshot().unwrap(), &schema).unwrap();
 
-    assert_eq!(staging.snapshot().tip(), old);
+    assert_eq!(staging.snapshot().unwrap().tip(), old);
     assert!(
         state
             .project_state()

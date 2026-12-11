@@ -13,7 +13,7 @@ type Locations = BTreeMap<EntityType, BTreeMap<EntityId, ObjectId>>;
 
 /// A pinned store tip whose configuration and root entries have been checked.
 pub struct Head<'a> {
-    backend: &'a Git,
+    pub(crate) backend: &'a Git,
     tip: ObjectId,
     root: ObjectId,
     config: shared::ConfigBlob,
@@ -28,7 +28,6 @@ struct TypeDirectory {
 pub struct Snapshot<'a> {
     pub(crate) backend: &'a Git,
     pub(crate) tip: ObjectId,
-    pub(crate) root: ObjectId,
     locations: Locations,
 }
 
@@ -304,7 +303,6 @@ impl<'a> Head<'a> {
         Snapshot {
             backend: self.backend,
             tip: self.tip,
-            root: self.root,
             locations,
         }
     }

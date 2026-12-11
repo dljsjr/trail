@@ -85,7 +85,7 @@ impl<C: IdentityConfig> Session<C> {
         let identities = match mode {
             ImportMode::Preview => {
                 let mut staging = self.store.staging()?;
-                let state = State::read_snapshot(staging.snapshot(), &self.schema)?;
+                let state = State::read_snapshot(staging.snapshot()?, &self.schema)?;
                 check_destination(&state)?;
                 let plan =
                     self.plan_legacy_import(source, &aliases, &state, &mut staging, now()?)?;
@@ -99,7 +99,7 @@ impl<C: IdentityConfig> Session<C> {
                     .store
                     .lock(|message| self.diagnostics.progress(message))?;
                 let mut txn = lock.txn()?;
-                let state = State::read_snapshot(txn.staging().snapshot(), &self.schema)?;
+                let state = State::read_snapshot(txn.staging().snapshot()?, &self.schema)?;
                 check_destination(&state)?;
                 let time = time?;
                 let PlannedImport { author, identities } =
