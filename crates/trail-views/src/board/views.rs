@@ -82,7 +82,7 @@ impl PinnedBoard<'_, '_> {
             .map(|(id, row)| {
                 let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
                 let task = row.into_task(id, body);
-                let labels = self.labels_for(&task)?;
+                let labels = self.labels_for(&task, None)?;
                 Ok(task_view_with_key(
                     &task,
                     &labels.key,
@@ -98,7 +98,7 @@ impl PinnedBoard<'_, '_> {
 
     /// The current editable file, without the advisory rule notes.
     pub fn edit_file(&self, task: &Task, identities: &Identities<'_>) -> Result<TaskFile, Error> {
-        let labels = self.labels_for(task)?;
+        let labels = self.labels_for(task, None)?;
         let identities = identities.labels().collect();
         let summary = task_summary_with_key(
             task,
@@ -131,7 +131,7 @@ impl PinnedBoard<'_, '_> {
         task: &Task,
         names: &BTreeMap<EntityId, String>,
     ) -> Result<TaskSummary, Error> {
-        let labels = self.labels_for(task)?;
+        let labels = self.labels_for(task, Some(task))?;
         Ok(task_summary_with_key(
             task,
             &labels.key,
@@ -141,16 +141,20 @@ impl PinnedBoard<'_, '_> {
         ))
     }
 
-    fn labels_for(&self, task: &Task) -> Result<TaskLabels, Error> {
+    fn labels_for(&self, task: &Task, proposed: Option<&Task>) -> Result<TaskLabels, Error> {
+        let project = task.placement.project;
+        let key = self.display_key_including(task.id, project, proposed)?;
         let mut peers = BTreeMap::new();
         for peer in task_peers(task).collect::<BTreeSet<_>>() {
-            if let Some(key) = self.task_key(peer)? {
+            if peer == task.id {
+                peers.insert(peer, key.clone());
+            } else if let Some(row) = self.task(peer)? {
+                let key = self.display_key_including(peer, row.placement.project, proposed)?;
                 peers.insert(peer, key);
             }
         }
-        let project = task.placement.project;
         Ok(TaskLabels {
-            key: self.display_key_for(task.id, project)?,
+            key,
             project: self.project_label(project)?,
             peers,
         })

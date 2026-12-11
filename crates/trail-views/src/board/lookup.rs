@@ -1,5 +1,5 @@
 use trail_cache::{EdgeKind, IdPrefix, ProjectRow, RowData, TaskRow};
-use trail_entity::Identity;
+use trail_entity::{Identity, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{MIN_KEY_LENGTH, ProjectKey, TaskQuery, TaskRef, key_with, resolve_with};
@@ -150,18 +150,44 @@ impl PinnedBoard<'_, '_> {
 
     /// Names a task or the ID a proposed task will have.
     pub fn display_key_for(&self, id: EntityId, project: EntityId) -> Result<String, Error> {
-        let Some(project) = self.project(project)? else {
+        self.display_key_including(id, project, None)
+    }
+
+    pub(super) fn display_key_including(
+        &self,
+        id: EntityId,
+        project_id: EntityId,
+        proposed: Option<&Task>,
+    ) -> Result<String, Error> {
+        let Some(project) = self.project(project_id)? else {
             return Ok(id.to_string());
         };
         let text = id.to_string();
-        let prefix = text
-            .get(..MIN_KEY_LENGTH)
-            .and_then(|text| text.parse().ok())
-            .ok_or(Error::Unnamed(id))?;
-        let neighbors = self.neighbors(prefix, Some(project.key.as_str()))?;
+        let start = text.get(..MIN_KEY_LENGTH).ok_or(Error::Unnamed(id))?;
+        let prefix = start.parse().map_err(|_| Error::Unnamed(id))?;
+        let mut neighbors = self.neighbors(prefix, Some(project.key.as_str()))?;
+        if let Some(task) = proposed {
+            neighbors.retain(|&neighbor| neighbor != task.id);
+            let placement = task.placement.project;
+            if task.id != id
+                && task.id.to_string().starts_with(start)
+                && (placement == project_id
+                    || self
+                        .project(placement)?
+                        .is_some_and(|row| row.key == project.key))
+            {
+                neighbors.push(task.id);
+            }
+        }
         key_with(id, Some(&project.key), neighbors, |key| {
+            if proposed.is_some_and(|task| {
+                task.id != id && task.legacy_keys.iter().flatten().any(|claim| claim == key)
+            }) {
+                return Ok(false);
+            }
             for owner in self.cache.legacy_key(key) {
-                if owner? != id {
+                let owner = owner?;
+                if owner != id && proposed.is_none_or(|task| task.id != owner) {
                     return Ok(false);
                 }
             }

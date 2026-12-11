@@ -8,7 +8,7 @@ use trail_payload::{Relation, encode_create, encode_relation};
 use trail_schema::Schema;
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::GixFixture;
-use trail_views::{RuleConflict, RuleTask, State};
+use trail_views::{PinnedBoard, RuleConflict, RuleTask, State};
 
 mod cache;
 
@@ -189,8 +189,6 @@ fn a_proposed_task_summary_includes_its_author_and_disambiguates_parent_and_peer
     let schema = Schema::format_1();
     let project = project(&store, "APP");
     let blocker = task(&store, &schema, project);
-    let state = State::read(&store, &schema).unwrap();
-    let mut proposed = state.task(blocker).unwrap().entity.clone();
     let encoded = blocker.to_string();
     let prefix = &encoded[..4];
     let digit = if encoded.as_bytes()[4] == b'0' {
@@ -199,23 +197,33 @@ fn a_proposed_task_summary_includes_its_author_and_disambiguates_parent_and_peer
         '0'
     };
     let proposed_prefix = format!("{prefix}{digit}");
-    proposed.id = format!("{proposed_prefix:0<52}").parse().unwrap();
-    proposed.legacy_keys = Some(vec![format!("APP-{}", &encoded[..5])]);
-    proposed.placement.parent = Some(blocker);
-    proposed
-        .relations
-        .insert(schema.blocker_relation().clone(), [blocker].into());
-    let author = EntityId::from_bytes([1; 32]);
-    let author_names = trail_identity_labels::IdentityNames {
-        name: "Staged Author",
-        aliases: Vec::new(),
-    };
-    proposed.reporter = author;
-
-    let view = state.proposed_task_summary(&proposed, Some((author, author_names)));
+    let proposed_id = format!("{proposed_prefix:0<52}").parse().unwrap();
+    let view = PinnedBoard::read(
+        &store,
+        &schema,
+        |_| {},
+        |_| {},
+        |board| {
+            let mut proposed = board.task_with_body(blocker)?.unwrap();
+            proposed.id = proposed_id;
+            proposed.legacy_keys = Some(vec![format!("APP-{}", &encoded[..5])]);
+            proposed.placement.parent = Some(blocker);
+            proposed
+                .relations
+                .insert(schema.blocker_relation().clone(), [blocker].into());
+            let author = EntityId::from_bytes([1; 32]);
+            let author_names = trail_identity_labels::IdentityNames {
+                name: "Staged Author",
+                aliases: Vec::new(),
+            };
+            proposed.reporter = author;
+            board.proposed_task_summary(&proposed, Some((author, author_names)))
+        },
+    )
+    .unwrap();
 
     assert_eq!(view.reporter.name.as_deref(), Some("Staged Author"));
-    assert_eq!(view.id, proposed.id);
+    assert_eq!(view.id, proposed_id);
     assert_eq!(view.key, format!("APP-{proposed_prefix}"));
     let parent = view.parent.unwrap();
     assert_eq!(parent.id, blocker);
