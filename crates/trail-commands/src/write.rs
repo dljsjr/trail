@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, time::SystemTime};
 
 use trail_cache::{Cache, Projected, RowData};
-use trail_entity::{Identity, Task, TaskConflict};
+use trail_entity::{Identity, Project, Read, Task, TaskConflict};
 use trail_id::{EntityId, OpId};
 use trail_identity_labels::IdentityNames;
 use trail_object_id::ObjectId;
@@ -65,12 +65,7 @@ impl Change {
     }
 }
 
-pub(crate) enum ProjectChange {
-    Create(Create),
-    Edit(EntityId, Vec<Assignment>),
-}
-
-fn assignment_operation(
+pub(crate) fn assignment_operation(
     assignment: Assignment,
     resolves: BTreeSet<OpId>,
     origin: NewOrigin,
@@ -224,7 +219,7 @@ fn prepare<'a, 'store>(
 // The outer error can retry a plan. The inner result of publication never retries.
 type WriteAttempt<R> = Result<Result<R, Error>, Error>;
 
-struct WriteStage<'a, 'store> {
+pub(crate) struct WriteStage<'a, 'store> {
     staging: &'a mut Staging<'store>,
     board: Option<&'a PinnedBoard<'a>>,
     config: &'a dyn IdentityConfig,
@@ -254,9 +249,23 @@ impl<'store> WriteStage<'_, 'store> {
         Ok(id)
     }
 
-    fn input(&mut self) -> Result<(&mut Staging<'store>, EntityId, Timestamp), Error> {
+    pub(crate) fn input(&mut self) -> Result<(&mut Staging<'store>, EntityId, Timestamp), Error> {
         let author = self.author_id()?;
         Ok((self.staging, author, self.ts))
+    }
+
+    pub(crate) fn project_history(
+        &self,
+        schema: &Schema,
+        id: EntityId,
+    ) -> Result<Read<Project>, Error> {
+        let log = self
+            .staging
+            .snapshot()?
+            .log(EntityType::Project, id)?
+            .ok_or(Error::CacheDoubt(trail_cache::Doubt))?;
+        let (id, records) = log.into_parts();
+        Ok(trail_entity::project(schema, id, records)?)
     }
 }
 
@@ -404,44 +413,20 @@ impl<C: IdentityConfig> Session<C> {
     pub(crate) fn write_project(
         &self,
         message: &'static str,
-        mut plan: impl FnMut(&PinnedBoard<'_>) -> Result<ProjectChange, Error>,
+        plan: impl FnMut(
+            &PinnedBoard<'_>,
+            &mut WriteStage<'_, '_>,
+        ) -> Result<Plan<EntityId, ProjectView>, Error>,
     ) -> Result<ProjectView, Error> {
-        self.writer()?.with_board(
-            message,
-            |board, stage| {
-                let change = plan(board)?;
-                let (staging, author, ts) = stage.input()?;
-                let origin = NewOrigin::Command(author);
-                let id = match change {
-                    ProjectChange::Create(create) => {
-                        append_create(staging, EntityType::Project, create, origin, ts)?
-                    }
-                    ProjectChange::Edit(id, assignments) => {
-                        let ops = assignments
-                            .into_iter()
-                            .map(|assignment| {
-                                assignment_operation(
-                                    assignment,
-                                    Default::default(),
-                                    origin.clone(),
-                                    ts,
-                                )
-                            })
-                            .collect::<Result<Vec<_>, Error>>()?;
-                        staging.append(EntityType::Project, Some(id), ops)?.entity()
-                    }
-                };
-                Ok(Plan::Write(id))
-            },
-            |_, id, _, row, body| {
+        self.writer()?
+            .with_board(message, plan, |_, id, _, row, body| {
                 Ok(match row {
                     RowData::Project(project) => {
                         Some(ProjectView::from_row(id, project, body.to_owned()))
                     }
                     _ => None,
                 })
-            },
-        )
+            })
     }
 
     /// Imports must not create cache files unless the destination changes.

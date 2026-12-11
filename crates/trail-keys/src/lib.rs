@@ -8,7 +8,7 @@ mod reference;
 
 pub use display::{ResolveError, TaskQuery, key_with, resolve_with};
 
-pub use project::{InvalidProjectKey, ProjectKey};
+pub use project::{InvalidProjectKey, InvalidProjectRef, ProjectKey, ProjectRef};
 pub use reference::{InvalidTaskRef, TaskRef};
 
 pub const MIN_KEY_LENGTH: usize = 4;

@@ -74,6 +74,13 @@ pub enum Error {
     ProjectNotFound(trail_keys::ProjectKey),
     #[error("More than one project has the key `{0}`")]
     AmbiguousProject(trail_keys::ProjectKey),
+    #[error("No project has the ID {0}")]
+    ProjectIdNotFound(EntityId),
+    #[error("More than one project has the key `{key}`")]
+    AmbiguousProjectUpdate {
+        key: trail_keys::ProjectKey,
+        candidates: Vec<EntityId>,
+    },
     #[error(transparent)]
     IdentityLookup(#[from] trail_identity_labels::LookupRefusal),
     #[error("Nothing to update")]
@@ -144,6 +151,8 @@ impl Recover for Error {
             | Self::DuplicateProject(_)
             | Self::ProjectNotFound(_)
             | Self::AmbiguousProject(_)
+            | Self::ProjectIdNotFound(_)
+            | Self::AmbiguousProjectUpdate { .. }
             | Self::IdentityLookup(_)
             | Self::Task(_)
             | Self::EmptyUpdate

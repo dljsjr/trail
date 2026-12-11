@@ -60,7 +60,7 @@ impl PinnedBoard<'_> {
         Ok(self.task(id)?.ok_or(trail_cache::Doubt)?)
     }
 
-    pub(super) fn project(&self, id: EntityId) -> Result<Option<ProjectRow>, Error> {
+    pub fn project(&self, id: EntityId) -> Result<Option<ProjectRow>, Error> {
         Ok(self.cache.row(id)?.and_then(|row| match row.data {
             RowData::Project(project) => Some(project),
             _ => None,

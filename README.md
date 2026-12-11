@@ -132,6 +132,9 @@ Conflicts:
 
 `trail md show` shows the same conflict as a block of diff3 markers. Open it with `trail md edit` to resolve it in your editor. Replace the block with the value you want, or run `trail task update APP-hwec --priority LOW`, and the conflict closes.
 
+To change a project's key and name, run `trail project update APP --key WEB --name "Web app"`.
+You can give either flag on its own. Changing the project key also changes its tasks' display keys.
+
 ### Work through a task
 
 `trail task pickup APP-hwec` starts a task and assigns it to you, `trail task update APP-hwec -s "NEEDS REVIEW"` submits it, and `trail task complete APP-hwec --resolution DONE` closes it. Statuses are `NOT STARTED`, `IN PROGRESS`, `NEEDS REVIEW`, and `COMPLETE`; kinds are `TASK`, `BUG`, and `SUBTASK` (with `--parent`); priorities are `LOW`, `MEDIUM`, and `HIGH`; resolutions are `DONE` and `WONTFIX`. `trail <command> --help` lists every option.
@@ -152,7 +155,7 @@ Two clones can each make a valid change that breaks a rule when combined. For ex
 
 ## Limits
 
-- Tasks cannot move between projects, and projects cannot be renamed.
+- Tasks cannot move between projects.
 - Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
 - There is no web or terminal board. Use `trail md` for Markdown and `-f json` for structured output.
 

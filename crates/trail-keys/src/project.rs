@@ -1,5 +1,28 @@
 use std::{fmt, str::FromStr};
 
+use trail_id::EntityId;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectRef {
+    Key(ProjectKey),
+    Id(EntityId),
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("must be a project key or a full project ID")]
+pub struct InvalidProjectRef;
+
+impl FromStr for ProjectRef {
+    type Err = InvalidProjectRef;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        input
+            .parse()
+            .map(Self::Key)
+            .or_else(|_| input.parse().map(Self::Id).map_err(|_| InvalidProjectRef))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectKey(String);
 

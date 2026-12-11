@@ -143,6 +143,152 @@ fn project_update_refuses_a_taken_key_without_changing_the_name() {
 }
 
 #[test]
+fn project_update_requires_at_least_one_field() {
+    let trail = Trail::initialized();
+    trail.ok(&CREATE);
+
+    let result = trail.run(&["project", "update", "APP"]);
+
+    assert_eq!(result.code, 2, "{}", result.stderr);
+    assert!(
+        result.stderr.contains("--key <NEW_KEY>|--name <NAME>"),
+        "{}",
+        result.stderr
+    );
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
+fn setting_the_shown_project_name_resolves_only_its_conflict() {
+    let ours = Trail::initialized();
+    let created = ours.json(&CREATE);
+    let id = created["id"].as_str().unwrap().parse().unwrap();
+    let remote = ours.fixture.bare_repo("remote");
+    ours.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    ours.ok(&["sync", "--push"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    ours.ok(&[
+        "project", "update", "APP", "--key", "LOCAL", "--name", "Local",
+    ]);
+    theirs.ok(&[
+        "project", "update", "APP", "--key", "REMOTE", "--name", "Remote",
+    ]);
+    theirs.ok(&["sync", "--push"]);
+    ours.ok(&["sync"]);
+    let listed = ours.json(&["project", "list"]);
+    let project = listed.as_array().unwrap().first().unwrap();
+    let store = Store::open(ours.backend()).unwrap();
+    let before = store
+        .snapshot()
+        .unwrap()
+        .log(EntityType::Project, id)
+        .unwrap()
+        .unwrap();
+    let conflicts: std::collections::BTreeMap<_, _> = before
+        .records()
+        .iter()
+        .filter(|record| record.operation().kind() == &OpKind::Conflict)
+        .map(|record| {
+            let change: serde_json::Value = serde_json::from_slice(record.as_bytes()).unwrap();
+            (
+                change["payload"]["targets"][0]["part"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+                record.id(),
+            )
+        })
+        .collect();
+    assert_eq!(conflicts.len(), 2);
+
+    ours.ok(&[
+        "project",
+        "update",
+        project["key"].as_str().unwrap(),
+        "--name",
+        project["name"].as_str().unwrap(),
+    ]);
+
+    let after = store
+        .snapshot()
+        .unwrap()
+        .log(EntityType::Project, id)
+        .unwrap()
+        .unwrap();
+    let resolution = after.records().iter().last().unwrap();
+    assert_eq!(resolution.operation().kind(), &OpKind::SetField);
+    assert_eq!(resolution.resolves(), &[conflicts["field:name"]]);
+}
+
+#[test]
+fn setting_the_current_project_key_without_a_conflict_writes_nothing() {
+    let trail = Trail::initialized();
+    let project = trail.json(&CREATE);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+
+    let unchanged = trail.json(&["project", "update", "APP", "--key", "APP"]);
+
+    assert_eq!(unchanged, project);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
+fn a_full_project_id_can_repair_concurrent_renames_to_one_key() {
+    let ours = Trail::initialized();
+    let app = ours.json(&CREATE);
+    let lib = ours.json(&["project", "create", "LIB", "--name", "Library"]);
+    ours.ok(&["project", "create", "TOOLS", "--name", "Tools"]);
+    let task = |project| ours.json(&["task", "create", "-p", project, "-t", "Task"]);
+    let tasks = [task("APP"), task("LIB")];
+    let remote = ours.fixture.bare_repo("remote");
+    ours.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    ours.ok(&["sync", "--push"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    ours.ok(&["project", "update", "APP", "--key", "SHARED"]);
+    theirs.ok(&["project", "update", "LIB", "--key", "SHARED"]);
+    theirs.ok(&["sync", "--push"]);
+    ours.ok(&["sync"]);
+    let app = app["id"].as_str().unwrap();
+    let lib = lib["id"].as_str().unwrap();
+    let mut candidates = [app, lib];
+    candidates.sort_unstable();
+    let listed = tasks.each_ref().map(|task| {
+        let id = task["id"].as_str().unwrap();
+        ours.json(&["task", "show", id])
+    });
+    let keys = listed.each_ref().map(|task| task["key"].as_str().unwrap());
+    assert_ne!(keys[0], keys[1]);
+    for (key, task) in keys.into_iter().zip(tasks) {
+        assert!(key.starts_with("SHARED-"), "{key}");
+        assert_eq!(ours.json(&["task", "show", key])["id"], task["id"]);
+    }
+    let refused = ours.run(&["project", "update", "TOOLS", "--key", "SHARED"]);
+    assert_eq!(refused.code, 1);
+    assert_eq!(refused.stderr, "Error: Project `SHARED` already exists\n");
+    let ambiguous = ours.run(&["project", "update", "SHARED", "--name", "Shared"]);
+    assert_eq!(ambiguous.code, 1);
+    assert!(ambiguous.stdout.is_empty());
+    let [first, second] = candidates;
+    assert_eq!(
+        ambiguous.stderr,
+        format!(
+            "Error: More than one project has the key `SHARED`\nHint: Use one of these project IDs:\n  {first}\n  {second}\n"
+        )
+    );
+
+    let repaired = ours.json(&["project", "update", app, "--key", "CORE"]);
+
+    assert_eq!(repaired, ours.json(&["project", "show", "CORE"]));
+    assert_eq!(repaired["id"], app);
+    assert_eq!(repaired["name"], "App");
+    assert_eq!(ours.json(&["project", "show", "SHARED"])["id"], lib);
+}
+
+#[test]
 fn text_project_list_does_not_read_bodies() {
     let trail = Trail::initialized();
     trail.ok(&CREATE);

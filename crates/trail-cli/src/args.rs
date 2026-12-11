@@ -6,7 +6,7 @@ use clap::{
     error::ErrorKind,
 };
 use trail_commands::Query;
-use trail_keys::{InvalidTaskRef, ProjectKey, TaskRef};
+use trail_keys::{InvalidTaskRef, ProjectKey, ProjectRef, TaskRef};
 use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
 use trail_one_line::{OneLine, Title};
@@ -64,7 +64,7 @@ pub enum Command {
         #[command(subcommand)]
         command: Option<crate::skill::Command>,
     },
-    /// Create, list, and show projects
+    /// Create, list, show, and update projects
     #[command(subcommand)]
     Project(ProjectCommand),
     /// Create, show, list, and change tasks
@@ -104,9 +104,10 @@ pub enum ProjectCommand {
         when_to_read: Option<OneLine>,
     },
     /// Change a project's key or name
+    #[command(group(clap::ArgGroup::new("fields").args(["new_key", "name"]).required(true).multiple(true)))]
     Update {
-        /// The current project key
-        project: ProjectKey,
+        /// The project key or full ID
+        project: ProjectRef,
         /// The new project key
         #[arg(long = "key", value_name = "NEW_KEY")]
         new_key: Option<ProjectKey>,
