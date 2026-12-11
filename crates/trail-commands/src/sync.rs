@@ -32,8 +32,8 @@ pub struct Integrated {
 
 impl<C: IdentityConfig> Session<C> {
     /// Brings in each of `sources` in order, after comparing all of them and
-    /// `destination` with this repository's data. `adopted` holds the checked
-    /// logs of an adoption that took place before this session opened.
+    /// `destination` with this repository's data. `adopted` holds the cache
+    /// projections checked during adoption, before this session opened.
     pub fn integrate<'source>(
         &self,
         sources: impl Clone + Iterator<Item = &'source SyncSource>,

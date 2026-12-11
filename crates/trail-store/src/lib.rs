@@ -145,6 +145,12 @@ pub enum Error {
         #[source]
         source: Classified,
     },
+    #[error("Trail produced an invalid combined history for {entity}")]
+    CombinedLog {
+        entity: EntityId,
+        #[source]
+        source: Classified,
+    },
     #[error("Couldn't combine changes for {entity}")]
     MergeObserver {
         entity: EntityId,
@@ -174,6 +180,7 @@ impl Recover for Error {
             | Self::EntityExists(_)
             | Self::CreateOnExistingItem(_)
             | Self::ChangeWithoutItem(_)
+            | Self::CombinedLog { .. }
             | Self::TreePlan => Some(Recovery::Bug),
             Self::Prolly(error) => error.recovery(),
             Self::Guard(error) => error.recovery(),

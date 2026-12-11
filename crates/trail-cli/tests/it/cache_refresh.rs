@@ -1026,6 +1026,7 @@ pub(super) fn assert_cache_matches_rebuild(trail: &Trail) {
     let lock = store.lock(|_| {}).unwrap();
     let head = lock.head().unwrap();
     let actual = Cache::open(&head, &schema).expect("sync did not publish a current cache");
+    // Rebuild replaces the stream files. The handles in `actual` still read the old files.
     let (_, cold) = Cache::rebuild(&lock, &schema, |warning| panic!("{warning}")).unwrap();
     assert_eq!(actual.tree(), cold.tree());
     for kind in EntityType::ALL {

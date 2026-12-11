@@ -29,7 +29,6 @@ pub struct PendingMerge<'a> {
     local: ObjectId,
     tracking: ObjectId,
     tree: ObjectId,
-    combined: Vec<(EntityType, EntityId)>,
 }
 
 impl fmt::Debug for PendingMerge<'_> {
@@ -42,22 +41,6 @@ impl fmt::Debug for PendingMerge<'_> {
 }
 
 impl PendingMerge<'_> {
-    /// The logs made by combining records from both sides, as they will be published.
-    pub fn combined_logs(
-        &self,
-    ) -> Result<impl Iterator<Item = Result<(EntityType, StoredLog), Error>> + '_, Error> {
-        let locations = staged_locations(
-            &self.locked.store.backend,
-            self.tree,
-            self.combined.iter().copied(),
-        )?;
-        Ok(self
-            .combined
-            .iter()
-            .zip(locations)
-            .map(|(&(kind, _), location)| Ok((kind, location.read()?))))
-    }
-
     /// Writes the merge commit and moves the ref to it.
     pub fn commit(self, author: &MergeAuthor) -> Result<Receipt, Error> {
         let backend = &self.locked.store.backend;
@@ -99,7 +82,7 @@ pub struct MergeLog<'a> {
 pub trait MergeObserver {
     type Error: Into<Classified>;
 
-    /// Judges a log that an integration brings in as the remote holds it.
+    /// Judges a log brought from the remote or staged by the merge.
     /// Refusing it leaves the local ref where it is.
     fn check(&mut self, ty: EntityType, log: StoredLog) -> Result<(), Self::Error>;
 
@@ -137,12 +120,19 @@ impl Locked<'_> {
         let Union { edits, combined } =
             union(self.store, [local, tracking], changes, merge, reads)?;
         let tree = edits.write(backend, &self.lock.guard, left.tree())?;
+        let locations = staged_locations(backend, tree, combined.iter().copied())?;
+        for ((ty, entity), location) in combined.into_iter().zip(locations) {
+            let log = location.read()?;
+            merge.check(ty, log).map_err(|source| Error::CombinedLog {
+                entity,
+                source: source.into(),
+            })?;
+        }
         Ok(Integration::Diverged(PendingMerge {
             locked: self,
             local,
             tracking,
             tree,
-            combined,
         }))
     }
 

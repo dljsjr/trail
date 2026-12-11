@@ -11,7 +11,7 @@ use trail_cache::Projected;
 use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
 use trail_schema::Schema;
-use trail_store::{Integration, Locked, LogReads, MergeAuthor, MergeObserver, Opened, Store};
+use trail_store::{Integration, Locked, LogReads, MergeAuthor, Opened, Store};
 
 use detector::Detector;
 
@@ -78,16 +78,6 @@ pub fn integrate<'source, E>(
                     Some(signature) => signature,
                     None => signature.insert(author().map_err(Error::Author)?),
                 };
-                for log in merge.combined_logs()? {
-                    let (ty, log) = log?;
-                    let entity = log.entity();
-                    detector.check(ty, log).map_err(|source| {
-                        trail_store::Error::MergeObserver {
-                            entity,
-                            source: source.into(),
-                        }
-                    })?;
-                }
                 merge.commit(signature)?;
             }
         }

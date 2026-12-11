@@ -617,6 +617,50 @@ fn the_brought_log_of_an_item_changed_on_both_sides_is_judged_before_it_is_combi
     assert_eq!(store.tip().unwrap(), local);
 }
 
+#[test]
+fn a_refused_combined_log_is_a_bug_and_cannot_become_the_tip() {
+    use std::error::Error as _;
+
+    let repo = GixFixture::new();
+    let backend = repo.open();
+    let store = initialized(repo.open());
+    let (base, task) = write(&store, None, create());
+    let id = task.entity();
+    let (remote, _) = write(&store, Some(id), body("remote"));
+    reset(&backend, remote, base);
+    let (local, _) = write(&store, Some(id), body("local"));
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = lock.integrate(remote, &mut RefuseCombined, &mut Default::default());
+
+    let error =
+        result.expect_err("the merge output must pass its check before it can be committed");
+    assert_eq!(error.recovery(), Some(Recovery::Bug));
+    assert_eq!(
+        error.source().unwrap().to_string(),
+        "Refused by test observer"
+    );
+    assert_eq!(store.tip().unwrap(), local);
+}
+
+struct RefuseCombined;
+
+impl MergeObserver for RefuseCombined {
+    type Error = Refused;
+
+    fn check(&mut self, _: EntityType, log: StoredLog) -> Result<(), Self::Error> {
+        if log.records().iter().len() == 3 {
+            Err(Refused)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn augment(&mut self, _: &Store, _: MergeLog<'_>) -> Result<Vec<Record>, Self::Error> {
+        Ok(Vec::new())
+    }
+}
+
 struct RefuseSecond(usize);
 
 #[derive(Debug, thiserror::Error)]
