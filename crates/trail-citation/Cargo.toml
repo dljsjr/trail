@@ -17,6 +17,8 @@ workspace = true
 pulldown-cmark.workspace = true
 trail-id = { path = "../trail-id" }
 trail-keys = { path = "../trail-keys" }
+trail-payload = { path = "../trail-payload" }
+trail-schema = { path = "../trail-schema" }
 
 [dev-dependencies]
 hegeltest.workspace = true

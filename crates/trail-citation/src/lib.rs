@@ -5,11 +5,22 @@ use std::{borrow::Cow, iter, ops::Range};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use trail_id::EntityId;
 use trail_keys::TaskRef;
+use trail_payload::Part;
+use trail_schema::fields;
 
 #[derive(Clone, Copy)]
 pub enum TextForm {
     Inline,
     Block,
+}
+
+/// The Markdown form of a stored task text part.
+pub fn task_form(part: &Part) -> Option<TextForm> {
+    match part {
+        Part::Field(name) if *name == fields::TITLE => Some(TextForm::Inline),
+        Part::Body => Some(TextForm::Block),
+        _ => None,
+    }
 }
 
 const TOKEN_PREFIX: &str = "<trail:task:";

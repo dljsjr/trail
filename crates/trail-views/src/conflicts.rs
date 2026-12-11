@@ -1,11 +1,12 @@
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use trail_conflict_view::ConflictView as Stored;
 use trail_entity::{CheckedField, TaskConflict};
 use trail_id::EntityId;
-use trail_payload::{ConflictPart, FieldName};
+use trail_jcs::Value;
+use trail_payload::{ConflictPart, FieldName, Part};
 
-use crate::{Error, FieldValue, Label};
+use crate::{Error, FieldValue, Label, PinnedBoard};
 
 pub use trail_conflict_view::ConflictSides;
 
@@ -45,32 +46,52 @@ impl ConflictView {
 }
 
 pub(crate) fn labeled(
+    board: &PinnedBoard<'_>,
     open: &[TaskConflict],
     identities: &BTreeMap<EntityId, String>,
-    mut label_parent: impl FnMut(EntityId) -> Result<ParentLabel, Error>,
 ) -> Result<Vec<ConflictView>, Error> {
     trail_conflict_view::conflicts(open)
         .into_iter()
         .map(|conflict| {
             Ok(match conflict {
-                Stored::Body(values) => ConflictView::Body(values),
-                Stored::Parent(values) => ConflictView::Parent(ConflictSides {
-                    ids: values.ids,
-                    base: label_parent(values.base)?,
-                    sides: values.sides.try_map(&mut label_parent)?,
-                }),
-                Stored::Field { name, values } => ConflictView::Field {
-                    name,
-                    values: values.map(|value| {
-                        value.map(|value| match value {
-                            CheckedField::Value(value) => FieldValue::Value(value),
-                            CheckedField::Identity(id) => {
-                                FieldValue::Identity(Label::of(id, identities))
-                            }
-                        })
-                    }),
-                },
+                Stored::Body(values) => {
+                    ConflictView::Body(values.try_map(|body| show_text(board, &Part::Body, body))?)
+                }
+                Stored::Parent(values) => {
+                    ConflictView::Parent(values.try_map(|id| board.parent_label(id))?)
+                }
+                Stored::Field { name, values } => {
+                    let part = Part::Field(name.clone());
+                    let values = values.try_map(|value| {
+                        value
+                            .map(|value| show_field(board, &part, value, identities))
+                            .transpose()
+                    })?;
+                    ConflictView::Field { name, values }
+                }
             })
         })
         .collect()
+}
+
+fn show_field(
+    board: &PinnedBoard<'_>,
+    part: &Part,
+    value: CheckedField,
+    identities: &BTreeMap<EntityId, String>,
+) -> Result<FieldValue, Error> {
+    Ok(match value {
+        CheckedField::Value(Value::String(text)) => {
+            FieldValue::Value(Value::String(show_text(board, part, text)?))
+        }
+        CheckedField::Value(value) => FieldValue::Value(value),
+        CheckedField::Identity(id) => FieldValue::Identity(Label::of(id, identities)),
+    })
+}
+
+fn show_text(board: &PinnedBoard<'_>, part: &Part, mut text: String) -> Result<String, Error> {
+    if let Cow::Owned(shown) = board.show_citations(part, &text)? {
+        text = shown;
+    }
+    Ok(text)
 }

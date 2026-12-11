@@ -1,9 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
-use trail_citation::{TextForm, show};
+use trail_citation::{show, task_form};
 use trail_entity::Task;
 use trail_id::EntityId;
-use trail_schema::TaskKind;
+use trail_payload::Part;
+use trail_schema::{TaskKind, fields};
 
 use crate::{Error, Label, ParentCycle, TaskSummary};
 
@@ -34,13 +38,18 @@ pub(crate) fn task_summary_with_key(
         kind: labels.kind,
         parent: labels.parent,
         divergent: labels.divergent,
-        title: show(TextForm::Inline, task.title.as_str(), &mut citation_key)?.into_owned(),
+        title: show_task_part(
+            &Part::Field(fields::TITLE),
+            task.title.as_str(),
+            &mut citation_key,
+        )?
+        .into_owned(),
         status: task.status.clone(),
         priority: task.priority.clone(),
         resolution: task.resolution.clone(),
         assignee: identity(task.assignee),
         reporter: identity(task.reporter),
-        body: show(TextForm::Block, &task.body, citation_key)?.into_owned(),
+        body: show_task_part(&Part::Body, &task.body, citation_key)?.into_owned(),
         relations: task
             .relations
             .iter()
@@ -49,6 +58,17 @@ pub(crate) fn task_summary_with_key(
         created_at: task.created_at,
         updated_at: task.updated_at,
     })
+}
+
+pub(crate) fn show_task_part<'text>(
+    part: &Part,
+    text: &'text str,
+    key: impl FnMut(EntityId) -> Result<Option<String>, Error>,
+) -> Result<Cow<'text, str>, Error> {
+    match task_form(part) {
+        Some(form) => show(form, text, key),
+        None => Ok(Cow::Borrowed(text)),
+    }
 }
 
 /// The label of each of `ids`, in the order of what they show.

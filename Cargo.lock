@@ -1904,6 +1904,8 @@ dependencies = [
  "pulldown-cmark",
  "trail-id",
  "trail-keys",
+ "trail-payload",
+ "trail-schema",
 ]
 
 [[package]]
@@ -2121,7 +2123,6 @@ dependencies = [
 name = "trail-history"
 version = "0.0.0"
 dependencies = [
- "trail-citation",
  "trail-entity",
  "trail-id",
  "trail-jcs",

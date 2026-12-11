@@ -5,15 +5,13 @@ use std::{
     collections::{BTreeMap, BTreeSet},
 };
 
-use trail_citation::TextForm;
-
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
 use trail_keys::TaskRef;
 use trail_log::Entry;
 use trail_op::{EntityType, ImportProvenance, Source, Timestamp};
 use trail_payload::{
-    Assignment, ConflictPart, Create, FieldName, Payload, RelationType, TaskLocation,
+    Assignment, ConflictPart, Create, FieldName, Part, Payload, RelationType, TaskLocation,
 };
 use trail_schema::{History, Schema, TaskData, fields};
 use trail_views::{Error, FieldValue, Label, PinnedBoard};
@@ -168,15 +166,15 @@ fn show_citations(board: &PinnedBoard<'_>, detail: &mut Detail) -> Result<(), Er
         Detail::Conflict(_) => return Ok(()),
     };
     for set in sets {
-        let (form, text) = match set {
-            Set::Body(body) => (TextForm::Block, body),
+        let (part, text) = match set {
+            Set::Body(body) => (Part::Body, body),
             Set::Field {
                 name,
-                value: FieldValue::Value(Value::String(title)),
-            } if *name == fields::TITLE => (TextForm::Inline, title),
+                value: FieldValue::Value(Value::String(text)),
+            } => (Part::Field(name.clone()), text),
             _ => continue,
         };
-        if let Cow::Owned(shown) = board.show_citations(form, text)? {
+        if let Cow::Owned(shown) = board.show_citations(&part, text)? {
             *text = shown;
         }
     }

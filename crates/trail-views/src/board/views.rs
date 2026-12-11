@@ -118,7 +118,7 @@ impl PinnedBoard<'_> {
         Ok(TaskView {
             summary,
             legacy_keys: task.legacy_keys,
-            conflicts: labeled(&task.conflicts, names, |id| self.parent_label(id))?,
+            conflicts: labeled(self, &task.conflicts, names)?,
             rule_conflicts,
         })
     }
@@ -127,7 +127,7 @@ impl PinnedBoard<'_> {
     pub fn edit_file(&self, task: &Task, identities: &Identities<'_>) -> Result<TaskFile, Error> {
         let identities = identities.labels().collect();
         let summary = self.task_summary(task, &identities, &Parents::new(), None)?;
-        let conflicts = labeled(&task.conflicts, &identities, |id| self.parent_label(id))?;
+        let conflicts = labeled(self, &task.conflicts, &identities)?;
         Ok(task_file(&summary, task.legacy_keys.as_deref(), &conflicts))
     }
 
@@ -199,7 +199,7 @@ impl PinnedBoard<'_> {
         })
     }
 
-    fn parent_label(&self, id: EntityId) -> Result<crate::ParentLabel, Error> {
+    pub(crate) fn parent_label(&self, id: EntityId) -> Result<crate::ParentLabel, Error> {
         Ok(match self.parent_type(id) {
             Some(EntityType::Project) => crate::ParentLabel::Project(self.project_label(id)?),
             _ => crate::ParentLabel::Parent(Label {

@@ -242,3 +242,70 @@ fn current_citations_flow_into_reads_task_files_and_search() {
     ]);
     assert_eq!(matches[0]["id"], id);
 }
+
+#[test]
+fn citation_keys_follow_the_target_in_every_text_conflict_value() {
+    let ours = Trail::initialized();
+    ours.ok(&["project", "create", "APP", "--name", "App"]);
+    ours.ok(&["project", "create", "NOTES", "--name", "Notes"]);
+    let target = ours.json(&["task", "create", "-p", "APP", "-t", "Target"]);
+    let key = target["key"].as_str().unwrap();
+    let title = |side| format!("{side} title cites {key}");
+    let body = |side| format!("{side} body cites {key}.");
+    let note = ours.json(&[
+        "task",
+        "create",
+        "-p",
+        "NOTES",
+        "-t",
+        &title("Base"),
+        "--desc",
+        &body("Base"),
+    ]);
+    let id = note["id"].as_str().unwrap();
+    let remote = ours.fixture.bare_repo("remote");
+    ours.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    ours.ok(&["sync", "--push"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    for (side, trail) in [("Left", &ours), ("Right", &theirs)] {
+        trail.ok(&[
+            "task",
+            "update",
+            id,
+            "-t",
+            &title(side),
+            "--desc",
+            &body(side),
+        ]);
+    }
+    theirs.ok(&["sync", "--push"]);
+    ours.ok(&["sync"]);
+
+    ours.ok(&["project", "update", "APP", "--key", "CORE"]);
+
+    let target = ours.json(&["task", "show", target["id"].as_str().unwrap()]);
+    let current = target["key"].as_str().unwrap();
+    let task = ours.json(&["task", "show", id]);
+    let conflicts = task["conflicts"].as_array().unwrap();
+    let mut expected = Vec::new();
+    for (part, label, suffix) in [("field:title", "title", ""), ("body", "body", ".")] {
+        let conflict = conflicts
+            .iter()
+            .find(|conflict| conflict["part"] == part)
+            .unwrap();
+        let [base, left, right] =
+            ["Base", "Left", "Right"].map(|side| format!("{side} {label} cites {current}{suffix}"));
+        assert_eq!(conflict["base"], base);
+        assert_eq!(conflict["sides"][0]["value"], left);
+        assert_eq!(conflict["sides"][1]["value"], right);
+        expected.extend([base, left, right]);
+    }
+    for shown in [ours.ok(&["task", "show", id]), ours.ok(&["md", "show", id])] {
+        for value in &expected {
+            assert!(shown.contains(value), "Missing {value} in {shown}");
+        }
+        assert!(!shown.contains("<trail:task:"), "{shown}");
+    }
+}
