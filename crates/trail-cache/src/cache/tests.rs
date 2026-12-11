@@ -424,7 +424,12 @@ fn legacy_keys_keep_arbitrary_strings_and_all_tasks_that_claim_one() {
             2,
             encode_set_field(
                 trail_schema::fields::LEGACY_KEYS,
-                Value::Array(vec![Value::String(key.clone())]),
+                Value::Array(
+                    ["A0", "A1", "A2", "A3", "A\"x", &key]
+                        .into_iter()
+                        .map(|text| Value::String(text.to_owned()))
+                        .collect(),
+                ),
             )
             .unwrap(),
         );
@@ -445,4 +450,120 @@ fn legacy_keys_keep_arbitrary_strings_and_all_tasks_that_claim_one() {
         ids
     );
     assert_eq!(cache.legacy_key("OLD-").count(), 0);
+    assert_eq!(
+        cache
+            .legacy_key("A\"x")
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap(),
+        ids
+    );
+}
+
+#[test]
+fn a_refresh_appends_to_the_published_extent_and_keeps_open_snapshots() {
+    use std::{fs::OpenOptions, io::Write};
+    use trail_payload::encode_set_body;
+
+    let (repo, store, schema, project_id) = project_cache();
+    let create = task(&schema, "Original", None);
+    let id = create.entity();
+    append_records(|| repo.open(), &[create]);
+    {
+        let lock = store.lock(|_| {}).unwrap();
+        Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+    }
+    let old_head = store.head().unwrap();
+    let dir = old_head.cache_dir();
+    let original_bytes = std::fs::read(dir.join("rows")).unwrap();
+    let old = Cache::open(&old_head, &schema).unwrap();
+    let stale_hint = Projected::read(
+        &schema,
+        EntityType::Task,
+        old_head
+            .log_location(EntityType::Task, id)
+            .unwrap()
+            .unwrap()
+            .read()
+            .unwrap(),
+    )
+    .unwrap();
+    OpenOptions::new()
+        .append(true)
+        .open(dir.join("rows"))
+        .unwrap()
+        .write_all(b"unpublished")
+        .unwrap();
+    assert!(Cache::open(&old_head, &schema).is_some());
+    append_records(
+        || repo.open(),
+        &[change(
+            Subject::Change(id),
+            OpKind::SetBody,
+            2,
+            encode_set_body("Changed\n".into()).unwrap(),
+        )],
+    );
+    let head = store.head().unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+
+    let updated = Cache::refresh(&lock, &schema, [stale_hint], |warning| {
+        panic!("{warning:?}")
+    })
+    .unwrap();
+
+    let reopened = Cache::open(&head, &schema).unwrap();
+    assert_eq!(updated.tree(), head.tree());
+    assert_eq!(updated.body(id).unwrap().as_deref(), Some("Changed\n"));
+    assert_eq!(reopened.body(id).unwrap(), updated.body(id).unwrap());
+    assert_eq!(
+        reopened.row(project_id).unwrap(),
+        old.row(project_id).unwrap()
+    );
+    assert_eq!(old.body(id).unwrap().as_deref(), Some("Initial body"));
+    assert!(
+        std::fs::read(dir.join("rows"))
+            .unwrap()
+            .starts_with(&original_bytes)
+    );
+}
+
+#[test]
+fn refresh_uses_an_exact_checked_hint_without_reopening_its_log() {
+    let (repo, store, schema, _) = project_cache();
+    let create = task(&schema, "Previously checked", None);
+    let id = create.entity();
+    append_records(|| repo.open(), &[create]);
+    let head = store.head().unwrap();
+    let location = head.log_location(EntityType::Task, id).unwrap().unwrap();
+    let tree = location.object_id().to_string();
+    let checked = Projected::read(&schema, EntityType::Task, location.read().unwrap()).unwrap();
+    std::fs::remove_file(
+        repo.path()
+            .join("objects")
+            .join(&tree[..2])
+            .join(&tree[2..]),
+    )
+    .unwrap();
+    let expected = checked.row().clone();
+    let lock = store.lock(|_| {}).unwrap();
+
+    let cache = Cache::refresh(&lock, &schema, [checked], |warning| panic!("{warning:?}")).unwrap();
+
+    assert_eq!(cache.row(id).unwrap().unwrap(), expected);
+}
+
+#[test]
+fn a_damaged_new_log_cannot_publish_the_target_root() {
+    let (repo, store, schema, _) = project_cache();
+    let original = store.head().unwrap();
+    let invalid = Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{}},"source":"command","ts":1,"type":"project","v":1}"#).unwrap();
+    append_records(|| repo.open(), &[invalid]);
+    let target = store.head().unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+
+    let result = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}"));
+
+    assert!(matches!(result, Err(Error::Projection(_))));
+    assert!(Cache::open(&target, &schema).is_none());
+    assert!(Cache::open(&original, &schema).is_some());
 }

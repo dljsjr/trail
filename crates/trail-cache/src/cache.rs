@@ -5,7 +5,7 @@ use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
-use trail_store::{Diff, Head, Joined, Locked, LogDelta, Store};
+use trail_store::{Head, Joined, Locked, Store};
 
 use crate::{
     EdgeKind, Projected, Row, RowData,
@@ -21,7 +21,7 @@ pub struct Doubt;
 
 #[derive(Debug, thiserror::Error)]
 #[error("Couldn't save Trail's local cache")]
-pub struct Warning(#[source] trail_atomic_write::Error);
+pub struct Warning(#[source] Box<dyn std::error::Error + Send + Sync>);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -101,6 +101,7 @@ impl<'lock> From<&'lock Joined> for WriteAccess<'lock> {
 pub struct Cache<'schema> {
     schema: &'schema Schema,
     tree: ObjectId,
+    generation: Digest,
     ids: Vec<IdEntry>,
     edges: Edges,
     legacy: LegacyKeys,
@@ -155,9 +156,12 @@ impl<'schema> Cache<'schema> {
 
     fn open_at(dir: &Path, tree: ObjectId, schema: &'schema Schema) -> Option<Self> {
         let root = Root::read(dir)?;
-        if root.tree != tree {
-            return None;
-        }
+        (root.tree == tree)
+            .then(|| Self::open_with_root(dir, root, schema))
+            .flatten()
+    }
+
+    fn open_with_root(dir: &Path, root: Root, schema: &'schema Schema) -> Option<Self> {
         let ids_bytes = root.table(dir, Table::Ids)?;
         let (chunks, []) = ids_bytes.as_chunks::<{ IdEntry::WIDTH }>() else {
             return None;
@@ -179,47 +183,13 @@ impl<'schema> Cache<'schema> {
         let bodies = Stream::open(dir, StreamName::Bodies, root.generation, root.bodies)?;
         Some(Self {
             schema,
-            tree,
+            tree: root.tree,
+            generation: root.generation,
             ids,
             edges,
             legacy,
             rows,
             bodies,
-        })
-    }
-
-    /// Rebuilds from the pinned tree under the caller's writer lock. If saving
-    /// fails, the checked rows can still answer queries for this command.
-    pub fn rebuild<'lock>(
-        lock: impl Into<WriteAccess<'lock>>,
-        schema: &'schema Schema,
-        warn: impl FnOnce(&Warning),
-    ) -> Result<Self, Error> {
-        let head = lock.into().0.head()?;
-        let Diff::Changes(changes) = head.diff_since(None)? else {
-            return Err(Error::Build);
-        };
-        let mut image = Image::default();
-        for change in changes {
-            let LogDelta::Upsert(log) = change else {
-                return Err(Error::Build);
-            };
-            image.push(&Projected::read(schema, log.ty, log.location.read()?)?)?;
-        }
-        image.ids.sort_unstable_by_key(|entry| entry.id);
-        image.edges.sort();
-        image.legacy.sort();
-        if let Err(error) = image.save(&head.cache_dir(), head.tree()) {
-            warn(&Warning(error));
-        }
-        Ok(Self {
-            schema,
-            tree: head.tree(),
-            ids: image.ids,
-            edges: image.edges,
-            legacy: image.legacy,
-            rows: Stream::memory(image.rows),
-            bodies: Stream::memory(image.bodies),
         })
     }
 
@@ -282,9 +252,9 @@ impl<'schema> Cache<'schema> {
                 }) => {
                     // The digest finds candidates. Only the complete key establishes a match.
                     row.legacy_keys?
-                        .binary_search_by(|candidate| candidate.as_str().cmp(key))
-                        .ok()
-                        .map(|_| Ok(id))
+                        .iter()
+                        .any(|candidate| candidate == key)
+                        .then_some(Ok(id))
                 }
                 _ => Some(Err(Doubt)),
             }
@@ -321,57 +291,7 @@ impl<'schema> Cache<'schema> {
     }
 }
 
-#[derive(Default)]
-struct Image {
-    ids: Vec<IdEntry>,
-    edges: Edges,
-    legacy: LegacyKeys,
-    rows: Vec<u8>,
-    bodies: Vec<u8>,
-}
-
-impl Image {
-    fn push(&mut self, projected: &Projected) -> Result<(), Error> {
-        let row = projected.row();
-        let bytes = codec::encode(row).ok_or(Error::Build)?;
-        self.edges.add(row);
-        self.legacy.add(row);
-        self.ids.push(IdEntry {
-            id: row.id,
-            kind: row.kind(),
-            row: files::push(&mut self.rows, &bytes),
-            body: projected
-                .body()
-                .map(|body| files::push(&mut self.bodies, body.as_bytes())),
-        });
-        Ok(())
-    }
-
-    fn generation(&self) -> Digest {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(blake3::hash(&self.rows).as_bytes());
-        hasher.update(blake3::hash(&self.bodies).as_bytes());
-        *hasher.finalize().as_bytes()
-    }
-
-    fn save(&self, dir: &Path, tree: ObjectId) -> Result<(), trail_atomic_write::Error> {
-        let generation = self.generation();
-        files::replace(dir, StreamName::Rows, generation, &self.rows)?;
-        files::replace(dir, StreamName::Bodies, generation, &self.bodies)?;
-        let mut ids = Pack(Vec::with_capacity(IdEntry::WIDTH * self.ids.len()));
-        for &entry in &self.ids {
-            entry.write(&mut ids);
-        }
-        files::publish_root(
-            dir,
-            tree,
-            generation,
-            self.rows.len() as u64,
-            self.bodies.len() as u64,
-            [&ids.0, &self.edges.encode(), &self.legacy.encode()],
-        )
-    }
-}
+mod maintenance;
 
 #[cfg(test)]
 mod tests;

@@ -1,4 +1,9 @@
-use std::{borrow::Cow, fs::File, os::unix::fs::FileExt, path::Path};
+use std::{
+    borrow::Cow,
+    fs::{File, OpenOptions},
+    os::unix::fs::FileExt,
+    path::Path,
+};
 
 use trail_object_id::ObjectId;
 
@@ -272,6 +277,35 @@ impl Stream {
             }
         }
     }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Couldn't append to {path}")]
+pub(crate) struct AppendError {
+    path: std::path::PathBuf,
+    #[source]
+    source: std::io::Error,
+}
+
+pub(crate) fn append(
+    dir: &Path,
+    name: StreamName,
+    committed: u64,
+    data: &[u8],
+) -> Result<(), AppendError> {
+    if data.is_empty() {
+        return Ok(());
+    }
+    let path = dir.join(name.filename());
+    let write = || {
+        let offset = name
+            .header_len()
+            .checked_add(committed)
+            .ok_or(std::io::ErrorKind::InvalidData)?;
+        let file = OpenOptions::new().write(true).open(&path)?;
+        file.write_all_at(data, offset)
+    };
+    write().map_err(|source| AppendError { path, source })
 }
 
 pub(crate) fn replace(

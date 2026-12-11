@@ -65,6 +65,10 @@ impl Edges {
             }));
     }
 
+    pub(crate) fn retain_sources(&mut self, mut keep: impl FnMut(EntityId) -> bool) {
+        self.0.retain(|edge| keep(edge.source));
+    }
+
     pub(crate) fn sort(&mut self) {
         self.0.sort_unstable();
     }

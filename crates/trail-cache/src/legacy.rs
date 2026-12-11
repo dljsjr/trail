@@ -10,12 +10,18 @@ use crate::{
 pub(crate) struct LegacyKeys(Vec<(Digest, EntityId)>);
 
 impl LegacyKeys {
+    const WIDTH: usize = blake3::OUT_LEN + 32;
+
     pub(crate) fn add(&mut self, row: &Row) {
         if let RowData::Task(task) = &row.data {
             for key in task.legacy_keys.iter().flatten() {
                 self.0.push((digest(key.as_bytes()), row.id));
             }
         }
+    }
+
+    pub(crate) fn retain_sources(&mut self, mut keep: impl FnMut(EntityId) -> bool) {
+        self.0.retain(|&(_, id)| keep(id));
     }
 
     pub(crate) fn sort(&mut self) {
@@ -35,7 +41,7 @@ impl LegacyKeys {
     }
 
     pub(crate) fn encode(&self) -> Vec<u8> {
-        let mut p = Pack(Vec::with_capacity(64 * self.0.len()));
+        let mut p = Pack(Vec::with_capacity(Self::WIDTH * self.0.len()));
         for (hash, id) in &self.0 {
             p.fixed(hash);
             p.entity(*id);
@@ -44,7 +50,7 @@ impl LegacyKeys {
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
-        let (records, []) = bytes.as_chunks::<64>() else {
+        let (records, []) = bytes.as_chunks::<{ Self::WIDTH }>() else {
             return None;
         };
         let entries: Vec<_> = records
