@@ -15,7 +15,7 @@ impl<C: IdentityConfig> Session<C> {
         let create = draft.create();
         self.with_writer(|writer, mut lock| {
             writer.with_board(&mut lock, |board, lock| {
-                match board.project_id(&key) {
+                match board.project_by_key(&key) {
                     Ok(_) | Err(trail_views::Error::AmbiguousProject(_)) => {
                         return Err(Error::DuplicateProject(key.clone()));
                     }
@@ -89,6 +89,9 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn project_show(&self, key: &ProjectKey) -> Result<ProjectView, Error> {
-        self.read_board(|board| board.project_view(board.project_id(key)?))
+        self.read_board(|board| {
+            let (id, row) = board.project_by_key(key)?;
+            board.project_view_from_row(id, &row)
+        })
     }
 }

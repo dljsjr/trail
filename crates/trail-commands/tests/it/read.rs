@@ -39,7 +39,7 @@ fn create_task_in(
                 title: title.parse().unwrap(),
                 kind: None,
                 priority: None,
-                body: Some("This body is not in the lookup index.".parse().unwrap()),
+                body: Some("The full task body.".parse().unwrap()),
             },
             Default::default(),
         )
@@ -63,16 +63,16 @@ fn show_reuses_the_cache_root_across_sessions_without_moving_the_ref() {
     let tip = repo.open().tip().unwrap();
     let root = repo.path().join("trail/cache/root");
 
-    assert_eq!(session.task_show(&reference).unwrap().summary, expected);
-    let first = root
+    let initial_root = root
         .metadata()
-        .expect("the first show should write a cache root");
+        .expect("creating a task should warm the cache");
+    assert_eq!(session.task_show(&reference).unwrap().summary, expected);
     assert_eq!(
         reopen(&repo).task_show(&reference).unwrap().summary,
         expected
     );
 
-    assert_eq!(root.metadata().unwrap().ino(), first.ino());
+    assert_eq!(root.metadata().unwrap().ino(), initial_root.ino());
     assert_eq!(repo.open().tip().unwrap(), tip);
 }
 
@@ -81,6 +81,10 @@ fn the_first_show_builds_checked_rows_for_other_tasks_too() {
     let (repo, mut session) = board_for_show();
     let expected = create_task(&mut session, "Selected");
     let peer = create_task(&mut session, "Not selected");
+    let cache = repo.path().join("trail/cache");
+    std::fs::remove_dir_all(&cache).unwrap();
+    assert!(!cache.exists());
+
     let reference = expected.key.parse().unwrap();
     assert_eq!(session.task_show(&reference).unwrap().summary, expected);
     let store = Store::open(repo.open()).unwrap();

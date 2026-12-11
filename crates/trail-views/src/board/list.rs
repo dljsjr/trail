@@ -66,7 +66,7 @@ impl PinnedBoard<'_> {
             rows.push((
                 row.created_at,
                 TaskListRow {
-                    key: self.task_key(id)?.ok_or(Error::Unnamed(id))?,
+                    key: self.display_key_for(id, row.placement.project)?,
                     kind: row.placement.kind,
                     status: row.status,
                     priority: row.priority,

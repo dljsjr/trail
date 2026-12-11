@@ -272,7 +272,7 @@ fn tasks_in_different_projects_with_the_same_key_share_the_prefix_range() {
 
     let named = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
         assert!(matches!(
-            board.project_id(&"APP".parse().unwrap()),
+            board.project_by_key(&"APP".parse().unwrap()),
             Err(Error::AmbiguousProject(_))
         ));
         let reference = qualified.parse().unwrap();
@@ -350,7 +350,7 @@ fn rules_read_only_the_selected_row_and_sorted_inbound_edges() {
         );
         assert_eq!(board.edges_in(target, Edge::Parent)?, [source]);
         assert_eq!(board.edges_in(target, Edge::Relation(&relation))?, [source]);
-        assert_eq!(board.project_id(&"APP".parse().unwrap())?, project);
+        assert_eq!(board.project_by_key(&"APP".parse().unwrap())?.0, project);
         Ok(())
     })
     .unwrap();

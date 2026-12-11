@@ -2,9 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_entity::Task;
 use trail_id::EntityId;
-use trail_op::EntityType;
 
-use crate::{Label, RuleConflict, TaskSummary, TaskView, conflicts::labeled, rule_conflict};
+use crate::{Label, TaskSummary};
 
 pub(crate) fn task_peers(task: &Task) -> impl Iterator<Item = EntityId> + '_ {
     task.relations
@@ -12,25 +11,6 @@ pub(crate) fn task_peers(task: &Task) -> impl Iterator<Item = EntityId> + '_ {
         .flatten()
         .copied()
         .chain(task.placement.parent)
-}
-
-pub(crate) fn task_view_with_key(
-    task: &Task,
-    key: &str,
-    project: Label,
-    keys: &BTreeMap<EntityId, String>,
-    identities: &BTreeMap<EntityId, String>,
-    mut rule_conflicts: Vec<RuleConflict>,
-    contains: impl Fn(EntityType, EntityId) -> bool,
-) -> TaskView {
-    let summary = task_summary_with_key(task, key, project, keys, identities);
-    rule_conflicts.extend(rule_conflict::missing_references(&summary, contains));
-    TaskView {
-        summary,
-        legacy_keys: task.legacy_keys.clone(),
-        conflicts: labeled(&task.conflicts, identities),
-        rule_conflicts,
-    }
 }
 
 pub(crate) fn task_summary_with_key(

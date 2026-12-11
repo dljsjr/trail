@@ -33,7 +33,7 @@ impl<C: IdentityConfig> Session<C> {
         relations: TaskRelations,
     ) -> Result<TaskSummary, Error> {
         self.write_task(|board, schema, author| {
-            let project = board.project_id(project)?;
+            let (project, _) = board.project_by_key(project)?;
             let parent = parent
                 .map(|reference| {
                     let id = board.resolve_task(reference)?;

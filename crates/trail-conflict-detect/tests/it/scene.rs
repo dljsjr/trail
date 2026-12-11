@@ -1,5 +1,4 @@
-//! A log built operation by operation, each with the operations that its
-//! writer had seen: the causality that the operation index would answer.
+//! A log built in causal order: each entry records what its writer had seen.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 

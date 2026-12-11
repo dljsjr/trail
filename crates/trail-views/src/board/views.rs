@@ -10,10 +10,10 @@ use trail_task_md::TaskFile;
 
 use super::PinnedBoard;
 use crate::{
-    Error, Label, RuleTask, TaskSummary, TaskView,
+    Error, Label, RuleConflict, RuleTask, TaskSummary, TaskView,
     conflicts::labeled,
     file::task_file,
-    render::{task_peers, task_summary_with_key, task_view_with_key},
+    render::{task_peers, task_summary_with_key},
     rule_conflict,
 };
 
@@ -35,9 +35,9 @@ impl PinnedBoard<'_> {
     pub fn task_view(&self, reference: &TaskRef) -> Result<TaskView, Error> {
         let id = self.resolve_task(reference)?;
         let row = self.task(id)?.ok_or(Error::Unnamed(id))?;
-        self.views_for_rows([(id, row)])?
-            .pop()
-            .ok_or(Error::Unnamed(id))
+        let names = self.identities()?.names().labels().collect();
+        let rules = self.labeled_rules([id])?.remove(&id).unwrap_or_default();
+        self.view_for_row(id, row, &names, rules)
     }
 
     pub fn history_task(&self, reference: &TaskRef) -> Result<Read<Task>, Error> {
@@ -68,32 +68,47 @@ impl PinnedBoard<'_> {
 
     pub(super) fn views_for_rows(
         &self,
-        rows: impl IntoIterator<Item = (EntityId, TaskRow)>,
+        rows: Vec<(EntityId, TaskRow)>,
     ) -> Result<Vec<TaskView>, Error> {
-        let rows: Vec<_> = rows.into_iter().collect();
         if rows.is_empty() {
             return Ok(Vec::new());
         }
         let names = self.identities()?.names().labels().collect();
-        let violations =
-            trail_rules::active(self.cache.schema(), self, rows.iter().map(|(id, _)| *id))?;
-        let mut rules = rule_conflict::labeled_with(violations, |id| self.rule_label(id))?;
+        let mut rules = self.labeled_rules(rows.iter().map(|(id, _)| *id))?;
         rows.into_iter()
             .map(|(id, row)| {
-                let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
-                let task = row.into_task(id, body);
-                let labels = self.labels_for(&task, None)?;
-                Ok(task_view_with_key(
-                    &task,
-                    &labels.key,
-                    labels.project,
-                    &labels.peers,
-                    &names,
-                    rules.remove(&id).unwrap_or_default(),
-                    |kind, id| self.contains(kind, id),
-                ))
+                self.view_for_row(id, row, &names, rules.remove(&id).unwrap_or_default())
             })
             .collect()
+    }
+
+    fn labeled_rules(
+        &self,
+        ids: impl IntoIterator<Item = EntityId>,
+    ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
+        let violations = trail_rules::active(self.cache.schema(), self, ids)?;
+        rule_conflict::labeled_with(violations, |id| self.rule_label(id))
+    }
+
+    fn view_for_row(
+        &self,
+        id: EntityId,
+        row: TaskRow,
+        names: &BTreeMap<EntityId, String>,
+        mut rule_conflicts: Vec<RuleConflict>,
+    ) -> Result<TaskView, Error> {
+        let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
+        let task = row.into_task(id, body);
+        let summary = self.task_summary(&task, names, None)?;
+        rule_conflicts.extend(rule_conflict::missing_references(&summary, |kind, id| {
+            self.contains(kind, id)
+        }));
+        Ok(TaskView {
+            summary,
+            legacy_keys: task.legacy_keys,
+            conflicts: labeled(&task.conflicts, names),
+            rule_conflicts,
+        })
     }
 
     /// The current editable file, without the advisory rule notes.

@@ -76,11 +76,6 @@ impl PinnedBoard<'_> {
         })
     }
 
-    pub fn project_view(&self, id: EntityId) -> Result<ProjectView, Error> {
-        let row = self.project(id)?.ok_or(trail_cache::Doubt)?;
-        self.project_view_from_row(id, &row)
-    }
-
     pub fn project_view_from_row(
         &self,
         id: EntityId,
@@ -90,11 +85,11 @@ impl PinnedBoard<'_> {
         Ok(ProjectView::from_row(id, row, body))
     }
 
-    pub fn project_id(&self, key: &ProjectKey) -> Result<EntityId, Error> {
+    pub fn project_by_key(&self, key: &ProjectKey) -> Result<(EntityId, ProjectRow), Error> {
         let mut selected = None;
         for project in self.projects() {
             let (id, row) = project?;
-            if row.key == *key && selected.replace(id).is_some() {
+            if row.key == *key && selected.replace((id, row)).is_some() {
                 return Err(Error::AmbiguousProject(key.clone()));
             }
         }

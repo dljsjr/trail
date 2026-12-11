@@ -7,14 +7,20 @@ mod properties;
 mod resolve;
 
 use trail_id::EntityId;
-use trail_keys::{ProjectKey, ResolveError, TaskQuery, TaskRef, key_with, resolve_with};
+use trail_keys::{
+    MIN_KEY_LENGTH, ProjectKey, ResolveError, TaskQuery, TaskRef, key_with, resolve_with,
+};
 use trail_testkit::KeyRow;
 
 fn key_for(row: KeyRow<'_>, rows: &[KeyRow<'_>]) -> String {
     let project = row.project_key.map(|key| key.parse().unwrap());
+    let encoded = row.id.to_string();
     let neighbors = rows
         .iter()
-        .filter(|other| other.project_key == row.project_key)
+        .filter(|other| {
+            other.project_key == row.project_key
+                && other.id.to_string().starts_with(&encoded[..MIN_KEY_LENGTH])
+        })
         .map(|other| other.id);
     key_with(row.id, project.as_ref(), neighbors, |key| {
         Ok::<_, ResolveError>(

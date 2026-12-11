@@ -44,7 +44,7 @@ pub(super) fn saved_draft(run: &Run) -> &Path {
 }
 
 #[test]
-fn the_first_draft_edit_without_a_local_identity_records_both_operations_in_the_index() {
+fn a_draft_edit_without_a_local_identity_creates_its_author() {
     let (trail, key) = new_task("Task");
     let old_identity = trail.git(&["config", "trail.identity"]);
     trail.git(&["config", "--unset", "trail.identity"]);
