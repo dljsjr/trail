@@ -265,6 +265,10 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
                 assert!(
                     matches!(changes.as_slice(), [LogDelta::Remove(EntityType::Project, id)] if id.to_string() == path[3])
                 );
+            } else if case == "config" {
+                assert!(
+                    matches!(head.diff_since(Some(before)), Ok(Diff::Changes(changes)) if changes.is_empty())
+                );
             }
         }
     }

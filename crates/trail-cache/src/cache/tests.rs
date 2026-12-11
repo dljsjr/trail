@@ -12,6 +12,8 @@ use trail_testkit::{GixFixture, append_records};
 
 use super::*;
 
+mod property;
+
 const META: CommitMeta<'static> = CommitMeta {
     name: "Cache Test",
     email: "cache@test.example",
@@ -683,4 +685,81 @@ fn a_failed_append_warns_once_but_keeps_the_old_and_new_records_readable() {
     assert_eq!(current.body(id).unwrap().as_deref(), Some("Initial body"));
     assert!(Cache::open(&target, &schema).is_none());
     assert!(Cache::open(&original, &schema).is_some());
+}
+
+#[test]
+fn a_doubtful_live_record_found_during_compaction_forces_a_rebuild() {
+    use trail_payload::encode_set_body;
+
+    let (repo, store, schema, project_id) = project_cache();
+    let create = task(&schema, "Temporary large body", None);
+    let id = create.entity();
+    let set_body = |lamport, body| {
+        change(
+            Subject::Change(id),
+            OpKind::SetBody,
+            lamport,
+            encode_set_body(body).unwrap(),
+        )
+    };
+    append_records(|| repo.open(), &[create, set_body(2, "a".repeat(100_000))]);
+    let old = store.head().unwrap();
+    {
+        let lock = store.lock(|_| {}).unwrap();
+        Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+    }
+    let path = old.cache_dir().join("rows");
+    let mut data = std::fs::read(&path).unwrap();
+    let field = b"Application";
+    let index = data
+        .windows(field.len())
+        .position(|bytes| bytes == field)
+        .unwrap();
+    data[index] = b'X';
+    std::fs::write(path, data).unwrap();
+    assert!(Cache::open(&old, &schema).unwrap().row(project_id).is_err());
+    append_records(|| repo.open(), &[set_body(3, "New body".into())]);
+    let lock = store.lock(|_| {}).unwrap();
+
+    let rebuilt = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
+
+    let fresh = Cache::open(&store.head().unwrap(), &schema).unwrap();
+    assert_eq!(
+        fresh.row(project_id).unwrap(),
+        rebuilt.row(project_id).unwrap()
+    );
+    assert_eq!(fresh.body(id).unwrap().as_deref(), Some("New body"));
+}
+
+#[test]
+fn a_few_dead_records_do_not_trigger_compaction() {
+    use trail_payload::encode_set_body;
+
+    let (repo, store, schema, _) = project_cache();
+    let create = task(&schema, "Small churn", None);
+    let id = create.entity();
+    let set_body = |time, body| {
+        change(
+            Subject::Change(id),
+            OpKind::SetBody,
+            time,
+            encode_set_body(body).unwrap(),
+        )
+    };
+    append_records(|| repo.open(), &[create, set_body(2, "x".repeat(4_096))]);
+    let dir = store.head().unwrap().cache_dir();
+    {
+        let lock = store.lock(|_| {}).unwrap();
+        Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+    }
+    let files = ["rows", "bodies"].map(|name| dir.join(name));
+    let before = files.each_ref().map(|file| std::fs::read(file).unwrap());
+    append_records(|| repo.open(), &[set_body(3, String::new())]);
+    let lock = store.lock(|_| {}).unwrap();
+
+    Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
+
+    for (path, committed) in files.into_iter().zip(before) {
+        assert!(std::fs::read(path).unwrap().starts_with(&committed));
+    }
 }
