@@ -5,7 +5,7 @@ use trail_object_id::ObjectId;
 use trail_op::EntityType;
 use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
-use trail_store::{Head, Joined, Locked, Store};
+use trail_store::{Head, Locked};
 
 use crate::{
     EdgeKind, Projected, Row, RowData,
@@ -80,21 +80,6 @@ impl FromStr for IdPrefix {
             lower,
             upper: EntityId::from_bytes(upper),
         })
-    }
-}
-
-/// The store read through a held writer guard, including the guard used to join.
-pub struct WriteAccess<'lock>(&'lock Store);
-
-impl<'lock> From<&'lock Locked<'_>> for WriteAccess<'lock> {
-    fn from(lock: &'lock Locked<'_>) -> Self {
-        Self(lock.store())
-    }
-}
-
-impl<'lock> From<&'lock Joined> for WriteAccess<'lock> {
-    fn from(join: &'lock Joined) -> Self {
-        Self(join.store())
     }
 }
 

@@ -16,7 +16,8 @@ use trail_op::{
 use trail_prolly::Tail;
 
 use crate::{
-    Error, HeldLock, Snapshot, Store, confirm_ref, publish_ref, stored_log, tree_edits::TreeEdits,
+    Error, Head, HeldLock, Snapshot, Store, confirm_ref, publish_ref, stored_log,
+    tree_edits::TreeEdits,
 };
 
 pub struct Locked<'a> {
@@ -160,6 +161,10 @@ impl Store {
 }
 
 impl<'store> Locked<'store> {
+    pub fn head(&self) -> Result<Head<'_>, Error> {
+        self.store.head()
+    }
+
     pub fn txn(&mut self) -> Result<Txn<'_, 'store>, Error> {
         let staging = self.store.staging()?;
         Ok(Txn {

@@ -273,7 +273,7 @@ fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_rea
 #[test]
 fn a_diff_reports_removals_even_when_the_whole_type_left_the_tree() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let original = project();
     let entity = original.entity();
     append_records(|| repo.open(), &[original]);
@@ -310,7 +310,7 @@ fn a_diff_reports_removals_even_when_the_whole_type_left_the_tree() {
 #[test]
 fn a_diff_without_a_base_lists_every_log() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let records = [project(), project_at(1)];
     for record in &records {
         append_records(|| repo.open(), std::slice::from_ref(record));
@@ -336,7 +336,7 @@ fn a_diff_without_a_base_lists_every_log() {
 #[test]
 fn a_missing_base_root_is_unavailable() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
 
     assert!(matches!(
         store.head().unwrap().diff_since(Some([9; 20].into())),
@@ -348,7 +348,7 @@ fn a_missing_base_root_is_unavailable() {
 fn an_unreadable_subtree_errors_at_the_target_but_only_invalidates_a_base() {
     let repo = GixFixture::new();
     let backend = repo.open();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let good = store.head().unwrap();
     let guard = backend.lock(|_| {}).unwrap();
     let missing: ObjectId = [9; 20].into();

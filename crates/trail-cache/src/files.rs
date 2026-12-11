@@ -13,6 +13,7 @@ use crate::{
 };
 
 const ROOT: &[u8] = b"trail-cache-root 1\n";
+// An incompatible change to encoding, validation or projection needs a new ID.
 const COMPATIBILITY: &[u8] = b"4b1f3644-0a2d-4322-b701-e217d4cbe5c2\n";
 #[derive(Clone, Copy)]
 pub(crate) enum Table {
@@ -148,6 +149,11 @@ pub(crate) struct Span {
 impl Span {
     const HASH_BYTES: usize = 16;
     pub(crate) const WIDTH: usize = 16 + Self::HASH_BYTES;
+    const FRAME_BYTES: u64 = 8 + Self::HASH_BYTES as u64;
+
+    pub(crate) fn record_len(self) -> u64 {
+        self.length.saturating_add(Self::FRAME_BYTES)
+    }
 
     fn hash(payload: &[u8]) -> [u8; Self::HASH_BYTES] {
         let mut short = [0; Self::HASH_BYTES];
@@ -158,7 +164,7 @@ impl Span {
     fn end(self) -> Option<u64> {
         self.offset
             .checked_add(self.length)?
-            .checked_add(8 + Self::HASH_BYTES as u64)
+            .checked_add(Self::FRAME_BYTES)
     }
 
     pub(crate) fn write(self, p: &mut Pack) {

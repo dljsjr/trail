@@ -41,11 +41,11 @@ pub struct Projected {
 }
 
 impl Projected {
-    pub fn row(&self) -> &Row {
+    pub(crate) fn row(&self) -> &Row {
         &self.row
     }
 
-    pub fn body(&self) -> Option<&str> {
+    pub(crate) fn body(&self) -> Option<&str> {
         self.body.as_deref()
     }
 

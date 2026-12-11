@@ -13,13 +13,13 @@ type Hints = BTreeMap<(EntityType, EntityId, ObjectId), Projected>;
 impl<'schema> Cache<'schema> {
     /// Reuses a checked cache for the pinned tree, or brings it up to date.
     /// A supplied projection is used only for the exact log checked in Git.
-    pub fn refresh<'lock>(
-        lock: impl Into<WriteAccess<'lock>>,
+    pub fn refresh(
+        lock: &Locked<'_>,
         schema: &'schema Schema,
         hints: impl IntoIterator<Item = Projected>,
         warn: impl FnOnce(&Warning),
     ) -> Result<Self, Error> {
-        let head = lock.into().0.head()?;
+        let head = lock.head()?;
         let dir = head.cache_dir();
         let base = match Root::read(&dir).and_then(|root| Self::open_with_root(&dir, root, schema))
         {
@@ -37,12 +37,12 @@ impl<'schema> Cache<'schema> {
     }
 
     /// Discards a doubtful cache, including one whose record failed to read.
-    pub fn rebuild<'lock>(
-        lock: impl Into<WriteAccess<'lock>>,
+    pub fn rebuild(
+        lock: &Locked<'_>,
         schema: &'schema Schema,
         warn: impl FnOnce(&Warning),
     ) -> Result<Self, Error> {
-        let head = lock.into().0.head()?;
+        let head = lock.head()?;
         Self::maintain(&head, schema, None, Hints::new(), warn)
     }
 
@@ -65,16 +65,20 @@ impl<'schema> Cache<'schema> {
             };
             let mut image = Image::from_base(base.as_mut());
             image.apply(schema, changes, &hints)?;
-            match image.finish(&dir, head.tree(), schema, base.as_ref()) {
-                Ok((cache, warning)) => {
-                    if let Some(warning) = warning {
-                        warn(&warning);
+            let (cache, warning) = match base.as_ref() {
+                Some(previous) => match image.finish_delta(&dir, head.tree(), schema, previous) {
+                    Ok(result) => result,
+                    Err(Doubt) => {
+                        base = None;
+                        continue;
                     }
-                    return Ok(cache);
-                }
-                Err(Doubt) if base.is_some() => base = None,
-                Err(Doubt) => return Err(Error::Build),
+                },
+                None => image.finish_whole(&dir, head.tree(), schema),
+            };
+            if let Some(warning) = warning {
+                warn(&warning);
             }
+            return Ok(cache);
         }
     }
 }
@@ -153,49 +157,77 @@ impl Image {
         Ok(())
     }
 
-    fn finish<'schema>(
+    fn finish_delta<'schema>(
         mut self,
         dir: &Path,
         tree: ObjectId,
         schema: &'schema Schema,
-        base: Option<&Cache<'_>>,
+        base: &Cache<'_>,
     ) -> Result<(Cache<'schema>, Option<Warning>), Doubt> {
-        let mut warning = None;
-        if let Some(base) = base {
-            let rows = self
-                .start_rows
-                .checked_add(self.rows.len() as u64)
-                .ok_or(Doubt)?;
-            let bodies = self
-                .start_bodies
-                .checked_add(self.bodies.len() as u64)
-                .ok_or(Doubt)?;
-            match self.save_delta(dir, tree, base, rows, bodies) {
-                Ok(()) => {
-                    if let (Some(rows), Some(bodies)) = (
-                        Stream::open(dir, StreamName::Rows, base.generation, rows),
-                        Stream::open(dir, StreamName::Bodies, base.generation, bodies),
-                    ) {
-                        return Ok((
-                            self.readable(schema, tree, base.generation, rows, bodies),
-                            None,
-                        ));
-                    }
-                }
-                Err(error) => warning = Some(error),
-            }
+        let rows = self
+            .start_rows
+            .checked_add(self.rows.len() as u64)
+            .ok_or(Doubt)?;
+        let bodies = self
+            .start_bodies
+            .checked_add(self.bodies.len() as u64)
+            .ok_or(Doubt)?;
+        if self.should_compact(rows, bodies) {
             self.copy_live(base)?;
+            return Ok(self.finish_whole(dir, tree, schema));
         }
+        let warning = match self.save_delta(dir, tree, base, rows, bodies) {
+            Ok(()) => {
+                if let (Some(rows), Some(bodies)) = (
+                    Stream::open(dir, StreamName::Rows, base.generation, rows),
+                    Stream::open(dir, StreamName::Bodies, base.generation, bodies),
+                ) {
+                    return Ok((
+                        self.readable(schema, tree, base.generation, rows, bodies),
+                        None,
+                    ));
+                }
+                None
+            }
+            Err(error) => Some(error),
+        };
+        self.copy_live(base)?;
+        Ok((self.in_memory(schema, tree, base.generation), warning))
+    }
+
+    fn finish_whole<'schema>(
+        self,
+        dir: &Path,
+        tree: ObjectId,
+        schema: &'schema Schema,
+    ) -> (Cache<'schema>, Option<Warning>) {
         let generation = self.generation();
-        if base.is_none() {
-            warning = self.save_whole(dir, tree, generation).err();
-        }
+        let warning = self.save_whole(dir, tree, generation).err();
+        (self.in_memory(schema, tree, generation), warning)
+    }
+
+    fn in_memory<'schema>(
+        mut self,
+        schema: &'schema Schema,
+        tree: ObjectId,
+        generation: Digest,
+    ) -> Cache<'schema> {
         let rows = Stream::memory(mem::take(&mut self.rows));
         let bodies = Stream::memory(mem::take(&mut self.bodies));
-        Ok((
-            self.readable(schema, tree, generation, rows, bodies),
-            warning,
-        ))
+        self.readable(schema, tree, generation, rows, bodies)
+    }
+
+    fn should_compact(&self, rows: u64, bodies: u64) -> bool {
+        const MIN_DEAD_BYTES: u64 = 64 * 1024;
+        let live = self
+            .ids
+            .iter()
+            .flat_map(|entry| [Some(entry.row), entry.body])
+            .flatten()
+            .map(Span::record_len)
+            .fold(0_u64, u64::saturating_add);
+        let dead = rows.saturating_add(bodies).saturating_sub(live);
+        dead > live && dead > MIN_DEAD_BYTES
     }
 
     fn copy_live(&mut self, base: &Cache<'_>) -> Result<(), Doubt> {

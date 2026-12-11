@@ -2,7 +2,6 @@
 
 use trail_backend_gix::CommitMeta;
 use trail_jcs::Value;
-use trail_nonce::Nonce;
 use trail_op::{
     Author, CanonicalObject, OpKind, Operation, OperationData, Origin, Record, Subject,
 };
@@ -59,7 +58,7 @@ fn change(subject: Subject, kind: OpKind, lamport: u64, payload: CanonicalObject
         kind,
         subject,
         Origin::Command {
-            nonce: Nonce::generate().unwrap(),
+            nonce: "00000000000000000000000000".parse().unwrap(),
             author: Author::Identity(EntityId::from_bytes([2; 32])),
         },
         OperationData {
@@ -78,7 +77,7 @@ fn change(subject: Subject, kind: OpKind, lamport: u64, payload: CanonicalObject
 fn a_rebuilt_cache_reopens_with_the_same_rows_and_bodies() {
     let schema = Schema::format_1();
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let create = project();
     let id = create.entity();
     append_records(|| repo.open(), &[create]);
@@ -98,7 +97,7 @@ fn a_rebuilt_cache_reopens_with_the_same_rows_and_bodies() {
 fn a_prefix_range_finds_the_same_ids_as_text_matching() {
     let schema = Schema::format_1();
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let create = project();
     let id = create.entity();
     append_records(|| repo.open(), &[create]);
@@ -150,7 +149,7 @@ fn row_queries_do_not_read_the_bodies() {
 
     let schema = Schema::format_1();
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let create = project();
     let id = create.entity();
     append_records(|| repo.open(), &[create]);
@@ -178,7 +177,7 @@ fn row_queries_do_not_read_the_bodies() {
 fn inbound_edges_distinguish_links_to_parents_and_named_relations() {
     let schema = Schema::format_1();
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let parent = EntityId::from_bytes([5; 32]);
     let create = task(&schema, "Child", Some(parent));
     let source = create.entity();
@@ -246,7 +245,7 @@ fn inbound_edges_distinguish_links_to_parents_and_named_relations() {
 fn project_cache() -> (GixFixture, Store, Schema, EntityId) {
     let schema = Schema::format_1();
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let create = project();
     let id = create.entity();
     append_records(|| repo.open(), &[create]);
@@ -412,7 +411,7 @@ fn a_write_failure_warns_once_and_preserves_the_checked_view() {
 fn legacy_keys_keep_arbitrary_strings_and_all_tasks_that_claim_one() {
     let schema = Schema::format_1();
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let key = format!("OLD-{}", "é".repeat(128));
     let mut ids = Vec::new();
     for title in ["First", "Second"] {
@@ -564,6 +563,124 @@ fn a_damaged_new_log_cannot_publish_the_target_root() {
     let result = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}"));
 
     assert!(matches!(result, Err(Error::Projection(_))));
+    assert!(Cache::open(&target, &schema).is_none());
+    assert!(Cache::open(&original, &schema).is_some());
+}
+
+#[test]
+fn compaction_copies_live_records_without_reopening_unchanged_git_logs() {
+    use trail_payload::encode_set_body;
+
+    let (repo, store, schema, project_id) = project_cache();
+    let create = task(&schema, "Body changes", None);
+    let id = create.entity();
+    let set_body = |lamport, body| {
+        change(
+            Subject::Change(id),
+            OpKind::SetBody,
+            lamport,
+            encode_set_body(body).unwrap(),
+        )
+    };
+    let large = "x".repeat(100_000);
+    append_records(|| repo.open(), &[create, set_body(2, large.clone())]);
+    let old_head = store.head().unwrap();
+    {
+        let lock = store.lock(|_| {}).unwrap();
+        Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+    }
+    let old = Cache::open(&old_head, &schema).unwrap();
+    let project_tree = old_head
+        .log_location(EntityType::Project, project_id)
+        .unwrap()
+        .unwrap()
+        .object_id()
+        .to_string();
+    append_records(|| repo.open(), &[set_body(3, String::new())]);
+    std::fs::remove_file(
+        repo.path()
+            .join("objects")
+            .join(&project_tree[..2])
+            .join(&project_tree[2..]),
+    )
+    .unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+
+    let current = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
+
+    let head = store.head().unwrap();
+    let disk = Cache::open(&head, &schema).unwrap();
+    assert_ne!(disk.generation, old.generation);
+    assert!(head.cache_dir().join("bodies").metadata().unwrap().len() < 1024);
+    assert_eq!(old.body(id).unwrap().as_deref(), Some(large.as_str()));
+    assert_eq!(disk.body(id).unwrap().as_deref(), Some(""));
+    assert_eq!(disk.row(project_id).unwrap(), old.row(project_id).unwrap());
+    assert_eq!(disk.row(id).unwrap(), current.row(id).unwrap());
+}
+
+#[test]
+fn refresh_rebuilds_when_git_no_longer_holds_the_cached_root() {
+    let (_repo, store, schema, id) = project_cache();
+    let head = store.head().unwrap();
+    let dir = head.cache_dir();
+    let root = Root::read(&dir).unwrap();
+    let ids = root.table(&dir, Table::Ids).unwrap();
+    let edges = root.table(&dir, Table::Edges).unwrap();
+    let legacy = root.table(&dir, Table::Legacy).unwrap();
+    files::publish_root(
+        &dir,
+        [9; 20].into(),
+        root.generation,
+        root.rows,
+        root.bodies,
+        [&ids, &edges, &legacy],
+    )
+    .unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+
+    let current = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
+
+    assert_eq!(current.tree(), head.tree());
+    assert_eq!(current.body(id).unwrap().as_deref(), Some("Project body"));
+    assert_eq!(
+        Cache::open(&head, &schema).unwrap().row(id).unwrap(),
+        current.row(id).unwrap()
+    );
+}
+
+#[test]
+fn a_failed_append_warns_once_but_keeps_the_old_and_new_records_readable() {
+    use std::{
+        fs::{OpenOptions, Permissions},
+        os::unix::fs::PermissionsExt,
+    };
+
+    let (repo, store, schema, project_id) = project_cache();
+    let original = store.head().unwrap();
+    let old = Cache::open(&original, &schema).unwrap();
+    let path = original.cache_dir().join("rows");
+    std::fs::set_permissions(&path, Permissions::from_mode(0o444)).unwrap();
+    if OpenOptions::new().write(true).open(&path).is_ok() {
+        // A privileged runner can write to this read-only file.
+        return;
+    }
+    let create = task(&schema, "New task", None);
+    let id = create.entity();
+    append_records(|| repo.open(), &[create]);
+    let target = store.head().unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    let mut warnings = 0;
+
+    let current = Cache::refresh(&lock, &schema, [], |_| warnings += 1).unwrap();
+
+    assert_eq!(warnings, 1);
+    assert_eq!(current.tree(), target.tree());
+    assert_eq!(
+        current.row(project_id).unwrap(),
+        old.row(project_id).unwrap()
+    );
+    assert!(current.row(id).unwrap().is_some());
+    assert_eq!(current.body(id).unwrap().as_deref(), Some("Initial body"));
     assert!(Cache::open(&target, &schema).is_none());
     assert!(Cache::open(&original, &schema).is_some());
 }

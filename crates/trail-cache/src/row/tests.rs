@@ -240,7 +240,7 @@ fn encoded_rows_preserve_conflict_bases_and_distinct_ordered_sides() {
 
 fn stored(records: &[Record]) -> StoredLog {
     let fixture = GixFixture::new();
-    let store = Store::init(fixture.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(fixture.open(), &META, |_| {}).unwrap();
     append_records(|| fixture.open(), records);
     let record = records.first().unwrap();
     store

@@ -7,6 +7,6 @@ mod files;
 mod legacy;
 mod row;
 
-pub use cache::{Cache, Doubt, Error, IdPrefix, InvalidIdPrefix, Warning, WriteAccess};
+pub use cache::{Cache, Doubt, Error, IdPrefix, InvalidIdPrefix, Warning};
 pub use edges::EdgeKind;
 pub use row::{ProjectRow, Projected, Row, RowData, TaskRow};
