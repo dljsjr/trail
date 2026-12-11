@@ -303,6 +303,15 @@ pub(crate) fn prepare<'a, 'store>(
     Ok((prepared, hints))
 }
 
+pub(crate) struct PlannedWrite<'a, 'store, R> {
+    pub prepared: PreparedTxn<'a, 'store>,
+    pub result: R,
+    pub hints: Vec<Projected>,
+    pub author: Author,
+    pub ts: Timestamp,
+    pub message: &'static str,
+}
+
 pub(crate) struct Writer<'a, C> {
     pub schema: &'a Schema,
     pub config: &'a C,
@@ -310,23 +319,13 @@ pub(crate) struct Writer<'a, C> {
 }
 
 impl<C: IdentityConfig> Writer<'_, C> {
-    pub(crate) fn publish(
-        &self,
-        prepared: PreparedTxn<'_, '_>,
-        author: &Author,
-        ts: Timestamp,
-        message: &str,
-    ) -> Result<(), Error> {
-        let published = prepared.publish(&author.meta(ts, message))?;
-        author.confirm(published, self.config, self.diagnostics)?;
-        Ok(())
-    }
-
-    /// A doubtful cache can rerun planning. All cache queries must finish before publish.
     pub(crate) fn with_board<R>(
         &self,
         lock: &mut Locked<'_>,
-        mut run: impl FnMut(&PinnedBoard<'_, '_>, &mut Locked<'_>) -> Result<(R, Vec<Projected>), Error>,
+        mut plan: impl for<'txn, 'store> FnMut(
+            &PinnedBoard<'_, '_>,
+            &'txn mut Locked<'store>,
+        ) -> Result<PlannedWrite<'txn, 'store, R>, Error>,
     ) -> Result<R, Error> {
         let warned = Cell::new(false);
         let warn = |warning: &trail_cache::Warning| {
@@ -335,16 +334,25 @@ impl<C: IdentityConfig> Writer<'_, C> {
             }
         };
         let board = PinnedBoard::locked(lock, self.schema, warn)?;
-        let (result, hints) = match run(&board, lock) {
+        let PlannedWrite {
+            prepared,
+            result,
+            hints,
+            author,
+            ts,
+            message,
+        } = match plan(&board, lock) {
             Err(Error::Views(trail_views::Error::CacheDoubt(_))) => {
                 let rebuilt = PinnedBoard::rebuild_locked(lock, self.schema, warn)?;
-                run(&rebuilt, lock)?
+                plan(&rebuilt, lock)?
             }
             result => result?,
         };
+        let published = prepared.publish(&author.meta(ts, message))?;
+        author.confirm(published, self.config, self.diagnostics)?;
         // A checked cache is optional after the Git publication succeeds.
-        if !hints.is_empty()
-            && let Err(error) = Cache::refresh(lock, self.schema, hints, warn)
+        if let Err(error) = Cache::refresh(lock, self.schema, hints, warn)
+            && !warned.replace(true)
         {
             self.diagnostics.warn(&error);
         }
@@ -478,6 +486,77 @@ mod tests {
         )?;
         prepare(txn, &board, &schema)?;
         Ok(())
+    }
+
+    #[test]
+    fn a_doubtful_plan_is_retried_but_only_one_transaction_publishes() {
+        struct Config;
+        impl IdentityConfig for Config {
+            fn identity(&self) -> Result<Option<EntityId>, BoxError> {
+                Ok(None)
+            }
+            fn user(&self) -> Result<trail_identity::Identity, BoxError> {
+                Ok(trail_identity::Identity::from_git_user(
+                    Some("Trail".into()),
+                    Some("trail@example.com".into()),
+                )
+                .unwrap())
+            }
+            fn set_identity(&self, _: EntityId) -> Result<(), BoxError> {
+                Ok(())
+            }
+        }
+        let repo = GixFixture::new();
+        let ts = Timestamp::EPOCH;
+        let store = Store::init(
+            repo.open(),
+            &commit_meta("Trail", "trail@example.com", ts, "Init"),
+            |_| {},
+        )
+        .unwrap();
+        let before = store.tip().unwrap();
+        let schema = Schema::format_1();
+        let mut attempts = 0;
+        let mut lock = store.lock(|_| {}).unwrap();
+        let writer = Writer {
+            schema: &schema,
+            config: &Config,
+            diagnostics: &(),
+        };
+
+        let id = writer
+            .with_board(&mut lock, |board, lock| {
+                let mut txn = lock.txn_at(board.tip())?;
+                let author =
+                    Author::load_with(&Config, |id| Ok(board.identity(id)?), txn.staging(), ts)?;
+                let id = author.id;
+                let (prepared, hints) = prepare(txn, board, &schema)?;
+                attempts += 1;
+                assert_eq!(store.tip().unwrap(), before);
+                if attempts == 1 {
+                    return Err(trail_views::Error::from(trail_cache::Doubt).into());
+                }
+                Ok(PlannedWrite {
+                    prepared,
+                    result: id,
+                    hints,
+                    author,
+                    ts,
+                    message: "Test write",
+                })
+            })
+            .unwrap();
+
+        assert_eq!(attempts, 2);
+        let after = store.tip().unwrap();
+        assert_eq!(repo.open().commit(after).unwrap().parents, vec![before]);
+        let logs = store
+            .snapshot()
+            .unwrap()
+            .logs(EntityType::Identity)
+            .unwrap();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs.first().unwrap().entity(), id);
     }
 
     #[test]

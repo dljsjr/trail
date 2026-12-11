@@ -7,7 +7,7 @@ use trail_views::{ProjectState, ProjectView};
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, append_create, prepare},
+    write::{Author, PlannedWrite, append_create, prepare},
 };
 
 impl<C: IdentityConfig> Session<C> {
@@ -46,17 +46,22 @@ impl<C: IdentityConfig> Session<C> {
                         let RowData::Project(project) = &row.data else {
                             return None;
                         };
-                        (row.id == id).then(|| {
-                            ProjectView::from_row(
-                                id,
-                                project,
-                                projection.body().unwrap_or_default().to_owned(),
-                            )
-                        })
+                        (row.id == id).then_some(())?;
+                        Some(ProjectView::from_row(
+                            id,
+                            project,
+                            projection.body()?.to_owned(),
+                        ))
                     })
                     .ok_or(Error::Unlisted(id))?;
-                writer.publish(prepared, &author, ts, "Create project")?;
-                Ok((view, hints))
+                Ok(PlannedWrite {
+                    prepared,
+                    result: view,
+                    hints,
+                    author,
+                    ts,
+                    message: "Create project",
+                })
             })
         })
     }
