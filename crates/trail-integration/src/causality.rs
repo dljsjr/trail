@@ -11,6 +11,9 @@ use trail_op::Record;
 use trail_recovery::Classified;
 use trail_store::{EntityCommit, EntityHistory, EntityLog, MergeLog, StoredLog};
 
+#[cfg(test)]
+mod tests;
+
 /// Answers causality from the introducing commits of the later operation.
 pub(crate) struct TreeOrder<'repo, 'merge> {
     tips: [ObjectId; 2],
