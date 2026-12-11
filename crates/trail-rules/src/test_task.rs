@@ -4,7 +4,7 @@ use trail_entity::{Placement, Task};
 use trail_id::EntityId;
 use trail_schema::{Schema, UNASSIGNED};
 
-use crate::{Query, RuleRow};
+use crate::{Edge, Query, RuleRow};
 
 pub(super) fn id(seed: u8) -> EntityId {
     EntityId::from_bytes([seed; 32])
@@ -35,15 +35,19 @@ pub(super) fn task(schema: &Schema, number: u8, status: &str) -> Task {
 
 pub(super) fn row(task: Task) -> RuleRow {
     RuleRow {
+        status: task.status,
+        resolution: task.resolution,
+        parent: task.placement.parent,
         relations: task.relations,
     }
 }
 
-pub(super) struct Known {
+pub(super) struct Known<'a> {
     pub rows: BTreeMap<EntityId, Option<RuleRow>>,
+    pub incoming: Vec<(EntityId, Edge<'a>, Vec<EntityId>)>,
 }
 
-impl Query for Known {
+impl Query for Known<'_> {
     type Error = &'static str;
 
     fn row(&self, target: EntityId) -> Result<Option<RuleRow>, Self::Error> {
@@ -51,5 +55,13 @@ impl Query for Known {
             .get(&target)
             .cloned()
             .ok_or("Read an unrelated task or a later edge")
+    }
+
+    fn edges_in(&self, target: EntityId, edge: Edge<'_>) -> Result<Vec<EntityId>, Self::Error> {
+        self.incoming
+            .iter()
+            .find(|(id, kind, _)| *id == target && *kind == edge)
+            .map(|(_, _, sources)| sources.clone())
+            .ok_or("Read an unrelated edge")
     }
 }

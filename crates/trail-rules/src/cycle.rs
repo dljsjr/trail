@@ -5,15 +5,16 @@ use trail_id::EntityId;
 use trail_payload::RelationType;
 use trail_schema::Schema;
 
-use crate::{Query, acyclic_relations};
+use crate::{Query, RuleRow, acyclic_relations};
 
 /// The first newly added link that would close a cycle.
-pub fn introduced_cycle<'a, Q: Query>(
+pub(super) fn introduced_cycle<'a, Q: Query>(
     schema: &'a Schema,
     query: &Q,
     changed: &Task,
+    previous: Option<&RuleRow>,
 ) -> Result<Option<(&'a RelationType, EntityId)>, Q::Error> {
-    let Some(previous) = query.row(changed.id)? else {
+    let Some(previous) = previous else {
         // A new task can only link to existing tasks. Nothing links back to it.
         return Ok(None);
     };

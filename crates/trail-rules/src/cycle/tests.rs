@@ -1,4 +1,7 @@
-use crate::test_task::{Known, id, row, task};
+use crate::{
+    Refusal, introduced,
+    test_task::{Known, id, row, task},
+};
 
 use super::*;
 
@@ -14,21 +17,27 @@ fn only_new_links_of_an_existing_task_probe_reachable_rows() {
         .insert(relation.clone(), [id(1), id(3)].into());
     let before = Known {
         rows: [(id(1), Some(previous)), (id(2), Some(peer)), (id(3), None)].into(),
+        incoming: Vec::new(),
     };
     assert_eq!(
-        introduced_cycle(&schema, &before, &changed),
-        Ok(Some((relation, id(2))))
+        introduced(&schema, &before, &changed),
+        Ok(Some(Refusal::Cycle {
+            task: id(1),
+            peer: id(2),
+            relation: relation.clone()
+        }))
     );
 
     let new_or_unchanged = |prior| Known {
         rows: [(id(1), prior)].into(),
+        incoming: Vec::new(),
     };
     assert_eq!(
-        introduced_cycle(&schema, &new_or_unchanged(None), &changed),
+        introduced(&schema, &new_or_unchanged(None), &changed),
         Ok(None)
     );
     assert_eq!(
-        introduced_cycle(
+        introduced(
             &schema,
             &new_or_unchanged(Some(row(changed.clone()))),
             &changed

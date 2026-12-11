@@ -105,12 +105,11 @@ pub(crate) fn introduced(
     before: &State,
     changed: &Task,
 ) -> Result<Option<RuleRefusal>, Error> {
-    let proposal = Proposal {
-        schema,
-        before,
-        changed,
+    let violation = match trail_rules::introduced(schema, before, changed) {
+        Ok(result) => result,
+        Err(never) => match never {},
     };
-    let Some(violation) = proposal.first_violation() else {
+    let Some(violation) = violation else {
         return Ok(None);
     };
     let entries = before.key_entries();
@@ -123,109 +122,4 @@ pub(crate) fn introduced(
         Ok(display.key_for(entry))
     })
     .map(Some)
-}
-
-struct Proposal<'a> {
-    schema: &'a Schema,
-    before: &'a State,
-    changed: &'a Task,
-}
-
-impl Proposal<'_> {
-    fn first_violation(&self) -> Option<Refusal> {
-        let tasks = self
-            .before
-            .tasks()
-            .filter(|task| task.id != self.changed.id)
-            .chain(std::iter::once(self.changed));
-        for task in tasks {
-            if let Some(violation) = self
-                .check_parent(task)
-                .or_else(|| self.check_blockers(task))
-            {
-                return Some(violation);
-            }
-        }
-        self.check_cycles()
-    }
-
-    fn previous(&self, id: EntityId) -> Option<&Task> {
-        self.before.task(id).map(|read| &read.entity)
-    }
-
-    fn task(&self, id: EntityId) -> Option<&Task> {
-        if id == self.changed.id {
-            Some(self.changed)
-        } else {
-            self.previous(id)
-        }
-    }
-
-    fn closed(&self, task: &Task) -> bool {
-        self.schema.is_closed(&task.status)
-    }
-
-    fn check_parent(&self, child: &Task) -> Option<Refusal> {
-        let parent = child.placement.parent?;
-        let subtask = child.id;
-        if parent != self.changed.id && subtask != self.changed.id {
-            return None;
-        }
-        if !trail_rules::open_subtask(self.schema, &self.task(parent)?.status, &child.status) {
-            return None;
-        }
-        if parent == self.changed.id && !self.previous(parent).is_some_and(|task| self.closed(task))
-        {
-            return Some(Refusal::OpenSubtask { parent, subtask });
-        }
-        match self.previous(subtask) {
-            None => Some(Refusal::NewSubtask { parent }),
-            Some(previous_child) if self.closed(previous_child) => {
-                Some(Refusal::ClosedParent { parent, subtask })
-            }
-            Some(_) => None,
-        }
-    }
-
-    fn check_blockers(&self, blocked: &Task) -> Option<Refusal> {
-        let task = blocked.id;
-        let changed = self.changed.id;
-        let previous = self.previous(changed);
-        let reopened = previous.is_some_and(|old| self.closed(old)) && !self.closed(self.changed);
-        if task != changed {
-            return (reopened
-                && trail_rules::required_blockers(self.schema, blocked)
-                    .is_some_and(|peers| peers.contains(&changed)))
-            .then_some(Refusal::ReopenedBlocker {
-                task,
-                blocker: changed,
-            });
-        }
-        let old_blockers =
-            previous.and_then(|old| trail_rules::required_blockers(self.schema, old));
-        let blockers = trail_rules::required_blockers(self.schema, blocked);
-        for blocker in trail_rules::open_blockers(self.schema, blockers, |id| {
-            self.task(id).map(|peer| &peer.status)
-        }) {
-            if !old_blockers.is_some_and(|peers| peers.contains(&blocker)) {
-                return Some(Refusal::OpenBlocker { task, blocker });
-            }
-            if blocker == changed && reopened {
-                return Some(Refusal::ReopenedBlocker { task, blocker });
-            }
-        }
-        None
-    }
-
-    fn check_cycles(&self) -> Option<Refusal> {
-        let cycle = match trail_rules::introduced_cycle(self.schema, self.before, self.changed) {
-            Ok(cycle) => cycle,
-            Err(never) => match never {},
-        };
-        cycle.map(|(relation, peer)| Refusal::Cycle {
-            task: self.changed.id,
-            peer,
-            relation: relation.clone(),
-        })
-    }
 }

@@ -14,9 +14,8 @@ mod query;
 
 use graph::Graph;
 
-pub use cycle::introduced_cycle;
-pub use proposed::Refusal;
-pub use query::{Query, RuleRow};
+pub use proposed::{Refusal, introduced};
+pub use query::{Edge, Query, RuleRow};
 
 #[cfg(test)]
 mod test_task;
