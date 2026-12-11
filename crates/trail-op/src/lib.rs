@@ -14,7 +14,8 @@ mod timestamp;
 pub use canonical_object::CanonicalObject;
 pub use error::{Error, NewerData};
 pub use operation::{
-    Author, ChangeKind, EntityType, OpKind, Operation, OperationData, Origin, Source, Subject,
+    Author, ChangeKind, EntityType, OpKind, Operation, OperationData, Origin, Revision, Source,
+    Subject,
 };
 pub use ordered::{OrderedRecords, RecordOrderError};
 pub use provenance::{ImportPath, ImportProvenance};

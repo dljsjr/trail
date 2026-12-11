@@ -99,22 +99,41 @@ impl From<ChangeKind> for OpKind {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u64)]
-pub(crate) enum Revision {
+pub enum Revision {
     Original = 1,
     Import = 2,
+    TaskChanges = 3,
 }
 
 impl Revision {
     pub(crate) fn from_number(number: u64) -> Option<Self> {
-        [Self::Original, Self::Import]
+        [Self::Original, Self::Import, Self::TaskChanges]
             .into_iter()
             .find(|revision| revision.number() == number)
     }
 
     pub(crate) fn number(self) -> u64 {
         self as u64
+    }
+
+    pub(crate) fn required(
+        entity_type: EntityType,
+        kind: &OpKind,
+        source: Source,
+        payload: &CanonicalObject,
+    ) -> Self {
+        if source == Source::Import {
+            Self::Import
+        } else if entity_type == EntityType::Task
+            && kind == &OpKind::Create
+            && payload.object().get("parent").is_some()
+        {
+            Self::TaskChanges
+        } else {
+            Self::Original
+        }
     }
 }
 
@@ -132,13 +151,6 @@ impl Source {
         [Self::Command, Self::ManualEdit, Self::Merge, Self::Import]
             .into_iter()
             .find(|source| source.as_str() == name)
-    }
-
-    pub(crate) fn revision(&self) -> Revision {
-        match self {
-            Self::Command | Self::ManualEdit | Self::Merge => Revision::Original,
-            Self::Import => Revision::Import,
-        }
     }
 
     pub fn as_str(&self) -> &str {
@@ -264,6 +276,7 @@ impl From<OperationData> for OperationData<ResolvedIds> {
 /// A change with a valid envelope. Its payload is decoded by the log reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Operation {
+    revision: Revision,
     entity_type: EntityType,
     kind: OpKind,
     subject: Subject,
@@ -282,10 +295,18 @@ impl Operation {
         origin: Origin,
         data: OperationData,
     ) -> Result<Self, Error> {
-        Self::with_ordered_resolves(entity_type, kind, subject, origin, data.into())
+        Self::with_ordered_resolves(
+            Revision::required(entity_type, &kind, origin.source(), &data.payload),
+            entity_type,
+            kind,
+            subject,
+            origin,
+            data.into(),
+        )
     }
 
     pub(crate) fn with_ordered_resolves(
+        revision: Revision,
         entity_type: EntityType,
         kind: OpKind,
         subject: Subject,
@@ -314,7 +335,14 @@ impl Operation {
         {
             return Err(Error::MissingMember("author"));
         }
-        Ok(Self::from_parts(entity_type, kind, subject, origin, data))
+        Ok(Self::from_parts(
+            revision,
+            entity_type,
+            kind,
+            subject,
+            origin,
+            data,
+        ))
     }
 
     /// A deterministic change a merge writes on an existing entity.
@@ -325,6 +353,7 @@ impl Operation {
         data: OperationData,
     ) -> Self {
         Self::from_parts(
+            Revision::Original,
             entity_type,
             kind.into(),
             Subject::Change(entity),
@@ -334,6 +363,7 @@ impl Operation {
     }
 
     fn from_parts(
+        revision: Revision,
         entity_type: EntityType,
         kind: OpKind,
         subject: Subject,
@@ -341,6 +371,7 @@ impl Operation {
         data: OperationData<ResolvedIds>,
     ) -> Self {
         Self {
+            revision,
             entity_type,
             kind,
             subject,
@@ -350,6 +381,10 @@ impl Operation {
             ts: data.ts,
             payload: data.payload,
         }
+    }
+
+    pub fn revision(&self) -> Revision {
+        self.revision
     }
 
     pub fn entity_type(&self) -> EntityType {

@@ -12,7 +12,7 @@ impl Operation {
         let mut members = BTreeMap::from([
             (
                 "v".to_owned(),
-                Value::Number(source.revision().number().into()),
+                Value::Number(self.revision().number().into()),
             ),
             ("type".to_owned(), text(self.entity_type().as_str())),
             ("op".to_owned(), text(self.kind().as_str())),

@@ -110,16 +110,18 @@ fn operation(
     let lamport = positive_integer(envelope.lamport, "lamport")?;
     let nonce = optional(envelope.nonce, "nonce", "a random value of 26 characters")?;
     let author = optional(envelope.author, "author", AN_ID)?;
+    let imported = revision == Revision::Import;
     let source = Source::from_name(&envelope.source)
-        .filter(|source| source.revision() == revision)
+        .filter(|source| (*source == Source::Import) == imported)
         .ok_or(Error::WrongForm {
             member: "source",
-            expected: match revision {
-                Revision::Original => "`command`, `manual_edit`, or `merge`",
-                Revision::Import => "`import`",
+            expected: if imported {
+                "`import`"
+            } else {
+                "`command`, `manual_edit`, or `merge`"
             },
         })?;
-    if revision == Revision::Original && envelope.provenance.is_some() {
+    if !imported && envelope.provenance.is_some() {
         return Err(Error::ForbiddenMember("provenance"));
     }
     let origin = match source {
@@ -151,6 +153,18 @@ fn operation(
             )?,
         },
     };
+    let payload = CanonicalObject::from_member(envelope.payload)?;
+    let expected = Revision::required(entity_type, &kind, source, &payload);
+    if revision != expected {
+        return Err(Error::WrongForm {
+            member: "v",
+            expected: match expected {
+                Revision::Original => "revision 1 for this change",
+                Revision::Import => "revision 2 for this import",
+                Revision::TaskChanges => "revision 3 for this task change",
+            },
+        });
+    }
     let data = OperationData {
         lamport,
         resolves: resolves(envelope.resolves)?,
@@ -158,9 +172,9 @@ fn operation(
             member: "ts",
             expected: "milliseconds from the Unix epoch through 9999-12-30T22:00:00.999Z",
         })?,
-        payload: CanonicalObject::from_member(envelope.payload)?,
+        payload,
     };
-    Operation::with_ordered_resolves(entity_type, kind, subject, origin, data)
+    Operation::with_ordered_resolves(revision, entity_type, kind, subject, origin, data)
 }
 
 fn provenance(object: &Object) -> Result<ImportProvenance, Error> {

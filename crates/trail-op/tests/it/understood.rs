@@ -1,5 +1,5 @@
 use trail_id::{EntityId, OpId};
-use trail_op::{EntityType, OpKind, Record, Source};
+use trail_op::{EntityType, Error, OpKind, Record, Source};
 
 use crate::support::{Members, id};
 
@@ -27,6 +27,38 @@ fn parses_a_create_into_a_typed_operation_that_keeps_its_bytes() {
     assert!(matches!(
         operation.payload.object().get("fields"),
         Some(trail_jcs::Value::Object(_))
+    ));
+}
+
+#[test]
+fn a_revision_three_command_creation_keeps_its_bytes_and_id() {
+    let bytes = Members::task_create()
+        .set("v", "3")
+        .set(
+            "payload",
+            format!(r#"{{"fields":{{"kind":"TASK"}},"parent":"{}"}}"#, id(2)),
+        )
+        .bytes();
+
+    let record = Record::parse(&bytes).unwrap();
+
+    assert_eq!(record.as_bytes(), bytes);
+    assert_eq!(record.id(), OpId::of(&bytes));
+    assert_eq!(record.operation().clone().encode().unwrap(), record);
+}
+
+#[test]
+fn an_ordinary_body_change_is_corrupt_at_revision_three() {
+    let bytes = Members::task_create()
+        .set("v", "3")
+        .set("op", r#""set_body""#)
+        .set("entity", format!(r#""{}""#, id(3)))
+        .set("payload", r#"{"body":"Text"}"#)
+        .bytes();
+
+    assert!(matches!(
+        Record::parse(&bytes),
+        Err(Error::WrongForm { member: "v", .. })
     ));
 }
 
