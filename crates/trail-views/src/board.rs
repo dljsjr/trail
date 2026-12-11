@@ -79,6 +79,7 @@ impl<'store, 'schema> PinnedBoard<'store, 'schema> {
 }
 
 mod lookup;
+mod views;
 pub use lookup::IdentityRows;
 
 #[cfg(test)]

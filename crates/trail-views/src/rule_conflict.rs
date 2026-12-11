@@ -207,13 +207,19 @@ pub(crate) fn labeled(
     keys: &BTreeMap<EntityId, impl AsRef<str>>,
     has_project_key: impl Fn(EntityId) -> bool,
 ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
-    let label = |id| -> Result<RuleTask, Error> {
+    labeled_with(violations, |id| {
         let key = keys.get(&id).ok_or(Error::Unnamed(id))?;
         Ok(RuleTask {
             id,
             key: has_project_key(id).then(|| key.as_ref().to_owned()),
         })
-    };
+    })
+}
+
+pub(crate) fn labeled_with(
+    violations: impl IntoIterator<Item = Violation>,
+    mut label: impl FnMut(EntityId) -> Result<RuleTask, Error>,
+) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
     let mut labeled = violations
         .into_iter()
         .map(|violation| {
@@ -229,7 +235,7 @@ pub(crate) fn labeled(
                 Violation::Cycle { relation, tasks } => {
                     let mut tasks = tasks
                         .into_iter()
-                        .map(label)
+                        .map(&mut label)
                         .collect::<Result<Vec<_>, _>>()?;
                     tasks.sort_by(|a, b| a.key_or_id().cmp(&b.key_or_id()));
                     RuleConflict::Cycle {

@@ -166,6 +166,25 @@ pub struct TaskRow {
 }
 
 impl TaskRow {
+    pub fn into_task(self, id: EntityId, body: String) -> Task {
+        Task {
+            id,
+            placement: self.placement,
+            title: self.title,
+            status: self.status,
+            priority: self.priority,
+            resolution: self.resolution,
+            assignee: self.assignee,
+            reporter: self.reporter,
+            legacy_keys: self.legacy_keys,
+            body,
+            relations: self.relations,
+            conflicts: self.conflicts,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+
     fn split(task: Task) -> (Self, String) {
         let Task {
             id: _,

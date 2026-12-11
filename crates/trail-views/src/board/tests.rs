@@ -456,3 +456,70 @@ fn another_tasks_legacy_claim_lengthens_a_key_but_its_own_claim_does_not() {
         assert_eq!(key, wanted);
     }
 }
+
+#[test]
+fn a_cached_task_view_combines_its_body_labels_and_missing_reference_warnings() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let schema = Schema::format_1();
+    let project = add_project(&repo);
+    let create = task_record(&schema, project, None, "Checked task", Some("OLD-1"));
+    let id = create.entity();
+    trail_testkit::append_records(|| repo.open(), &[create]);
+    let reference = "OLD-1".parse().unwrap();
+
+    let shown = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+        board.task_view(&schema, &reference)
+    })
+    .unwrap();
+
+    assert_eq!(shown.summary.id, id);
+    assert_eq!(shown.summary.title.as_str(), "Checked task");
+    assert_eq!(shown.summary.project.name.as_deref(), Some("APP"));
+    assert_eq!(shown.summary.body, "Body");
+    assert!(shown.summary.key.starts_with("APP-"));
+    assert!(shown.rule_conflicts.iter().any(|conflict| {
+        matches!(
+            conflict,
+            crate::RuleConflict::MissingReference {
+                reference: crate::Reference::Reporter,
+                ..
+            }
+        )
+    }));
+}
+
+#[test]
+fn an_unpublished_task_summary_can_name_its_staged_author() {
+    use trail_identity_labels::IdentityNames;
+    use trail_op::OrderedRecords;
+
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let schema = Schema::format_1();
+    let project = add_project(&repo);
+    let create = task_record(&schema, project, None, "Not published", None);
+    let id = create.entity();
+    let task = trail_entity::task(&schema, id, OrderedRecords::new([create]).unwrap())
+        .unwrap()
+        .entity;
+
+    let proposed = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+        assert!(board.task(id)?.is_none());
+        board.proposed_task_summary(
+            &task,
+            Some((
+                task.reporter,
+                IdentityNames {
+                    name: "New author",
+                    aliases: Vec::new(),
+                },
+            )),
+        )
+    })
+    .unwrap();
+
+    assert_eq!(proposed.id, id);
+    assert!(proposed.key.starts_with("APP-"));
+    assert_eq!(proposed.reporter.name.as_deref(), Some("New author"));
+}

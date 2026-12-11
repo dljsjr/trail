@@ -13,15 +13,27 @@ pub struct IdentityRows(Vec<(EntityId, Identity)>);
 
 impl IdentityRows {
     pub fn names(&self) -> Identities<'_> {
-        identity_names(self.0.iter().map(|(id, person)| {
-            (
-                *id,
-                IdentityNames {
-                    name: person.name.as_str(),
-                    aliases: person.aliases.iter().map(String::as_str).collect(),
-                },
-            )
-        }))
+        self.names_including(None)
+    }
+
+    pub(super) fn names_including<'a>(
+        &'a self,
+        extra: Option<(EntityId, IdentityNames<'a>)>,
+    ) -> Identities<'a> {
+        identity_names(
+            self.0
+                .iter()
+                .map(|(id, person)| {
+                    (
+                        *id,
+                        IdentityNames {
+                            name: person.name.as_str(),
+                            aliases: person.aliases.iter().map(String::as_str).collect(),
+                        },
+                    )
+                })
+                .chain(extra),
+        )
     }
 }
 
