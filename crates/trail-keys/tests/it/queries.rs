@@ -67,6 +67,7 @@ fn lookup_through_sorted_candidates_matches_the_whole_board(tc: TestCase) {
         }
     }
     let display = DisplayKeys::new(&rows);
+    let batch = display.display_keys();
     for ((row, (_, _, _, length)), text) in rows.iter().zip(&cases).zip(&ids) {
         let neighbors = prefix_range(&sorted, &text[..MIN_KEY_LENGTH])
             .filter(|other| other.project_key == row.project_key)
@@ -80,6 +81,7 @@ fn lookup_through_sorted_candidates_matches_the_whole_board(tc: TestCase) {
         })
         .unwrap();
         assert_eq!(new_key, display.key_for(row));
+        assert_eq!(batch.get(&row.id), Some(&new_key));
         let prefix = &text[..*length];
         let qualified = format!("AA-{prefix}");
         for reference in [

@@ -86,8 +86,10 @@ pub fn resolve_with<T: Copy, E: From<ResolveError>>(
     }
 }
 
-/// The key for a task using only its same-project-key neighbors and the
-/// legacy claims on the possible display spellings.
+/// The key for a task using only neighboring IDs and legacy claims.
+///
+/// Pass every task with the same project key whose ID shares at least
+/// `MIN_KEY_LENGTH` symbols. No other ID can lengthen the key.
 pub fn key_with<E>(
     id: EntityId,
     project: Option<&ProjectKey>,

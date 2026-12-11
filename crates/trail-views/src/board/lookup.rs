@@ -1,0 +1,176 @@
+use trail_cache::{EdgeKind, IdPrefix, ProjectRow, RowData, TaskRow};
+use trail_entity::Identity;
+use trail_id::EntityId;
+use trail_identity_labels::{Identities, IdentityNames};
+use trail_keys::{MIN_KEY_LENGTH, ProjectKey, TaskQuery, TaskRef, key_with, resolve_with};
+use trail_op::EntityType;
+use trail_rules::{Edge, Query, RuleRow};
+
+use super::PinnedBoard;
+use crate::{Error, state::identity_names};
+
+pub struct IdentityRows(Vec<(EntityId, Identity)>);
+
+impl IdentityRows {
+    pub fn names(&self) -> Identities<'_> {
+        identity_names(self.0.iter().map(|(id, person)| {
+            (
+                *id,
+                IdentityNames {
+                    name: person.name.as_str(),
+                    aliases: person.aliases.iter().map(String::as_str).collect(),
+                },
+            )
+        }))
+    }
+}
+
+impl PinnedBoard<'_, '_> {
+    pub fn contains(&self, kind: EntityType, id: EntityId) -> bool {
+        self.cache.contains(kind, id)
+    }
+
+    pub fn task(&self, id: EntityId) -> Result<Option<TaskRow>, Error> {
+        Ok(self.cache.row(id)?.and_then(|row| match row.data {
+            RowData::Task(task) => Some(*task),
+            _ => None,
+        }))
+    }
+
+    pub fn project(&self, id: EntityId) -> Result<Option<ProjectRow>, Error> {
+        Ok(self.cache.row(id)?.and_then(|row| match row.data {
+            RowData::Project(project) => Some(project),
+            _ => None,
+        }))
+    }
+
+    pub fn project_id(&self, key: &ProjectKey) -> Result<EntityId, Error> {
+        let mut selected = None;
+        for id in self.cache.ids(EntityType::Project) {
+            if self.project(id)?.is_some_and(|project| project.key == *key)
+                && selected.replace(id).is_some()
+            {
+                return Err(Error::AmbiguousProject(key.clone()));
+            }
+        }
+        selected.ok_or_else(|| Error::ProjectNotFound(key.clone()))
+    }
+
+    pub fn identity(&self, id: EntityId) -> Result<Option<Identity>, Error> {
+        Ok(self.cache.row(id)?.and_then(|row| match row.data {
+            RowData::Identity(identity) => Some(identity),
+            _ => None,
+        }))
+    }
+
+    pub fn identities(&self) -> Result<IdentityRows, Error> {
+        let mut rows = Vec::new();
+        for id in self.cache.ids(EntityType::Identity) {
+            if let Some(identity) = self.identity(id)? {
+                rows.push((id, identity));
+            }
+        }
+        Ok(IdentityRows(rows))
+    }
+
+    pub fn body(&self, id: EntityId) -> Result<Option<String>, Error> {
+        Ok(self.cache.body(id)?)
+    }
+
+    pub fn resolve_task(&self, reference: &TaskRef) -> Result<EntityId, Error> {
+        resolve_with(reference, |query| match query {
+            TaskQuery::Exact { id, project } => {
+                let mut candidates = Vec::new();
+                if self.contains(EntityType::Task, id) && self.matches_project(id, project)? {
+                    candidates.push((id, id));
+                }
+                Ok(candidates)
+            }
+            TaskQuery::Legacy(key) => self
+                .cache
+                .legacy_key(key)
+                .map(|result| result.map(|id| (id, id)).map_err(Error::from))
+                .collect(),
+            TaskQuery::Prefix { text, project } => {
+                let Ok(prefix) = text.parse::<IdPrefix>() else {
+                    return Ok(Vec::new());
+                };
+                Ok(self
+                    .neighbors(prefix, project)?
+                    .into_iter()
+                    .map(|id| (id, id))
+                    .collect())
+            }
+        })
+    }
+
+    pub fn task_key(&self, id: EntityId) -> Result<Option<String>, Error> {
+        self.task(id)?
+            .map(|task| self.display_key_for(id, task.placement.project))
+            .transpose()
+    }
+
+    /// Names a task or the ID a proposed task will have.
+    pub fn display_key_for(&self, id: EntityId, project: EntityId) -> Result<String, Error> {
+        let Some(project) = self.project(project)? else {
+            return Ok(id.to_string());
+        };
+        let text = id.to_string();
+        let prefix = text
+            .get(..MIN_KEY_LENGTH)
+            .and_then(|text| text.parse().ok())
+            .ok_or(Error::Unnamed(id))?;
+        let neighbors = self.neighbors(prefix, Some(project.key.as_str()))?;
+        key_with(id, Some(&project.key), neighbors, |key| {
+            for owner in self.cache.legacy_key(key) {
+                if owner? != id {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+    }
+
+    fn neighbors(&self, prefix: IdPrefix, project: Option<&str>) -> Result<Vec<EntityId>, Error> {
+        let mut ids = Vec::new();
+        for id in self.cache.prefix(EntityType::Task, prefix) {
+            if self.matches_project(id, project)? {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
+    fn matches_project(&self, id: EntityId, project: Option<&str>) -> Result<bool, Error> {
+        let Some(key) = project else {
+            return Ok(true);
+        };
+        let Some(task) = self.task(id)? else {
+            return Ok(false);
+        };
+        Ok(self
+            .project(task.placement.project)?
+            .is_some_and(|project| project.key.as_str() == key))
+    }
+}
+
+impl Query for PinnedBoard<'_, '_> {
+    type Error = Error;
+
+    fn row(&self, id: EntityId) -> Result<Option<RuleRow>, Error> {
+        Ok(self.task(id)?.map(|task| RuleRow {
+            status: task.status,
+            resolution: task.resolution,
+            parent: task.placement.parent,
+            relations: task.relations,
+        }))
+    }
+
+    fn edges_in(&self, target: EntityId, edge: Edge<'_>) -> Result<Vec<EntityId>, Error> {
+        let kind = match edge {
+            Edge::Parent => EdgeKind::Parent,
+            Edge::Relation(relation) => EdgeKind::Relation(relation),
+        };
+        Ok(self.cache.edges_in(target, kind).collect())
+    }
+}

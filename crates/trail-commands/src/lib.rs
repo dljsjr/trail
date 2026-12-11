@@ -105,6 +105,8 @@ impl From<trail_views::Error> for Error {
             trail_views::Error::Store(error) => Self::Store(error),
             trail_views::Error::Entity(error) => Self::Entity(error),
             trail_views::Error::Resolve(error) => Self::Resolve(error),
+            trail_views::Error::ProjectNotFound(key) => Self::ProjectNotFound(key),
+            trail_views::Error::AmbiguousProject(key) => Self::AmbiguousProject(key),
             error @ (trail_views::Error::Unnamed(_)
             | trail_views::Error::MissingIndexedTask(_)
             | trail_views::Error::Cache(_)

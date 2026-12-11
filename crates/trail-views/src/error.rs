@@ -13,6 +13,10 @@ pub enum Error {
     Cache(#[from] trail_cache::Error),
     #[error(transparent)]
     CacheDoubt(#[from] trail_cache::Doubt),
+    #[error("No project has the key `{0}`")]
+    ProjectNotFound(trail_keys::ProjectKey),
+    #[error("More than one project has the key `{0}`")]
+    AmbiguousProject(trail_keys::ProjectKey),
     #[error("Couldn't give task {0} a key")]
     Unnamed(EntityId),
     #[error("Couldn't find the history of task {0}, which Trail's local index had found")]
@@ -24,7 +28,7 @@ impl Recover for Error {
         match self {
             Self::Store(error) => error.recovery(),
             Self::Entity(error) => error.recovery(),
-            Self::Resolve(_) => None,
+            Self::Resolve(_) | Self::ProjectNotFound(_) | Self::AmbiguousProject(_) => None,
             Self::Cache(error) => error.recovery(),
             Self::CacheDoubt(_) | Self::Unnamed(_) | Self::MissingIndexedTask(_) => {
                 Some(Recovery::Bug)

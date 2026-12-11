@@ -179,3 +179,214 @@ fn add_project(repo: &GixFixture) -> trail_id::EntityId {
     trail_testkit::append_records(|| repo.open(), &[create]);
     entity
 }
+
+#[test]
+fn the_adapter_resolves_a_task_by_full_id_short_prefix_and_legacy_key() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let schema = Schema::format_1();
+    let project = add_project(&repo);
+    let create = task_record(&schema, project, None, "Checked task", Some("OLD-1"));
+    let id = create.entity();
+    trail_testkit::append_records(|| repo.open(), &[create]);
+    let text = id.to_string();
+    let prefix = format!("APP-{}", &text[..4]);
+
+    let resolved = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+        [text.as_str(), prefix.as_str(), "OLD-1"]
+            .into_iter()
+            .map(|text| board.resolve_task(&text.parse().unwrap()))
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .unwrap();
+
+    assert_eq!(resolved, [id, id, id]);
+}
+
+fn task_record(
+    schema: &Schema,
+    project: trail_id::EntityId,
+    parent: Option<trail_id::EntityId>,
+    title: &str,
+    legacy: Option<&str>,
+) -> trail_op::Record {
+    use trail_id::EntityId;
+    use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Subject};
+    use trail_task::{Draft, Parent};
+
+    let parent_kind = schema.parse_task_kind("task").unwrap();
+    let draft = Draft {
+        title: title.parse().unwrap(),
+        kind: parent.map(|_| schema.parse_task_kind("subtask").unwrap()),
+        priority: None,
+        body: Some("Body".parse().unwrap()),
+    };
+    let parent = parent.map(|id| Parent {
+        id,
+        project,
+        kind: &parent_kind,
+    });
+    let author = EntityId::from_bytes([2; 32]);
+    let mut payload = draft.create(schema, project, parent, author).unwrap();
+    if let Some(legacy) = legacy {
+        payload.fields.insert(
+            trail_schema::fields::LEGACY_KEYS,
+            trail_jcs::Value::Array(vec![trail_jcs::Value::String(legacy.to_owned())]),
+        );
+    }
+    Operation::new(
+        EntityType::Task,
+        OpKind::Create,
+        Subject::Create,
+        Origin::Command {
+            nonce: "00000000000000000000000000".parse().unwrap(),
+            author: Author::Identity(author),
+        },
+        OperationData {
+            lamport: 1_u64.try_into().unwrap(),
+            resolves: Default::default(),
+            ts: 1_u64.try_into().unwrap(),
+            payload: trail_payload::encode_create(payload).unwrap(),
+        },
+    )
+    .unwrap()
+    .encode()
+    .unwrap()
+}
+
+#[test]
+fn tasks_in_different_projects_with_the_same_key_share_the_prefix_range() {
+    use std::collections::BTreeMap;
+
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let schema = Schema::format_1();
+    let first = add_project(&repo);
+    let project = trail_op::Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{"key":"APP","name":"A second project"}},"source":"command","ts":1,"type":"project","v":1}"#).unwrap();
+    let second = project.entity();
+    trail_testkit::append_records(|| repo.open(), &[project]);
+    let mut seen = BTreeMap::new();
+    let (prefix, [a, b]) = (0..8192)
+        .find_map(|salt| {
+            let project = if salt % 2 == 0 { first } else { second };
+            let record = task_record(&schema, project, None, &format!("Task {salt}"), None);
+            let prefix = record.entity().to_string()[..4].to_owned();
+            if let Some(previous) = seen.remove(&(prefix.clone(), project != first)) {
+                Some((prefix, [previous, record]))
+            } else {
+                seen.insert((prefix, project == first), record);
+                None
+            }
+        })
+        .unwrap();
+    let mut ids = [a.entity(), b.entity()];
+    ids.sort_unstable();
+    trail_testkit::append_records(|| repo.open(), &[a]);
+    trail_testkit::append_records(|| repo.open(), &[b]);
+    let qualified = format!("APP-{prefix}");
+
+    let named = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+        let reference = qualified.parse().unwrap();
+        assert!(matches!(board.resolve_task(&reference),
+            Err(Error::Resolve(trail_keys::ResolveError::Ambiguous { candidates, .. }))
+            if candidates == ids));
+        ids.into_iter()
+            .map(|id| board.task_key(id))
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .unwrap();
+
+    assert!(
+        named
+            .iter()
+            .flatten()
+            .all(|key| key.starts_with(&qualified) && key.len() > qualified.len())
+    );
+    assert_ne!(named[0], named[1]);
+}
+
+#[test]
+fn rules_read_only_the_selected_row_and_sorted_inbound_edges() {
+    use trail_id::EntityId;
+    use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Subject};
+    use trail_rules::{Edge, Query};
+
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let schema = Schema::format_1();
+    let project = add_project(&repo);
+    let parent = task_record(&schema, project, None, "Parent", None);
+    let target = parent.entity();
+    trail_testkit::append_records(|| repo.open(), &[parent]);
+    let child = task_record(&schema, project, Some(target), "Child", None);
+    let source = child.entity();
+    let relation = schema.parse_relation_type("blocked_by").unwrap();
+    let link = Operation::new(
+        EntityType::Task,
+        OpKind::AddRelation,
+        Subject::Change(source),
+        Origin::Command {
+            nonce: "00000000000000000000000000".parse().unwrap(),
+            author: Author::Identity(EntityId::from_bytes([2; 32])),
+        },
+        OperationData {
+            lamport: 2_u64.try_into().unwrap(),
+            resolves: Default::default(),
+            ts: 2_u64.try_into().unwrap(),
+            payload: trail_payload::encode_relation(trail_payload::Relation {
+                relation: relation.clone(),
+                peer: target,
+            })
+            .unwrap(),
+        },
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+    trail_testkit::append_records(|| repo.open(), &[child, link]);
+    PinnedBoard::read(&store, &schema, no_wait, no_warning, |_| Ok(())).unwrap();
+    let path = store.head().unwrap().cache_dir().join("bodies");
+    let mut bytes = std::fs::read(&path).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(path, bytes).unwrap();
+
+    let mut calls = 0;
+    PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+        calls += 1;
+        let row = Query::row(board, source)?.unwrap();
+        assert_eq!(row.parent, Some(target));
+        assert_eq!(
+            row.relations[&relation],
+            std::collections::BTreeSet::from([target])
+        );
+        assert_eq!(board.edges_in(target, Edge::Parent)?, [source]);
+        assert_eq!(board.edges_in(target, Edge::Relation(&relation))?, [source]);
+        assert_eq!(board.project_id(&"APP".parse().unwrap())?, project);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn a_full_id_is_used_when_the_tasks_project_is_missing() {
+    let repo = GixFixture::new();
+    let store = store(&repo);
+    let schema = Schema::format_1();
+    let missing = trail_id::EntityId::from_bytes([1; 32]);
+    let task = task_record(&schema, missing, None, "Orphan", None);
+    let id = task.entity();
+    trail_testkit::append_records(|| repo.open(), &[task]);
+
+    let key = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+        let too_long = format!("APP-{:0<53}", "").parse().unwrap();
+        assert!(matches!(
+            board.resolve_task(&too_long),
+            Err(Error::Resolve(trail_keys::ResolveError::NotFound(_)))
+        ));
+        board.task_key(id)
+    })
+    .unwrap();
+
+    assert_eq!(key, Some(id.to_string()));
+}

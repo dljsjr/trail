@@ -12,7 +12,7 @@ mod single;
 mod state;
 mod view;
 
-pub use board::PinnedBoard;
+pub use board::{IdentityRows, PinnedBoard};
 pub use cache::{PinnedState, show};
 pub use conflicts::{ConflictSides, ConflictView};
 pub use error::Error;
