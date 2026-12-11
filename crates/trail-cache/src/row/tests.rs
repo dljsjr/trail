@@ -5,7 +5,7 @@ use trail_nonce::Nonce;
 use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
 use trail_payload::{encode_create, encode_set_body};
 use trail_schema::Schema;
-use trail_store::Store;
+use trail_store::{NewOperation, NewOrigin, Store};
 use trail_task::Draft;
 use trail_testkit::{GixFixture, append_records};
 
@@ -63,6 +63,73 @@ fn a_checked_task_has_a_compact_row_and_a_separate_body() {
     assert_eq!(task.title.as_str(), "Café");
     assert_eq!(task.placement.project, project);
     assert_eq!(projected.body(), Some("Body\n"));
+}
+
+#[test]
+fn a_staged_projection_checks_new_references_and_matches_the_published_log() {
+    let schema = Schema::format_1();
+    let fixture = GixFixture::new();
+    let store = Store::init(fixture.open(), &META, |_| {}).unwrap();
+    // The old task's project and author aren't in the tree.
+    let create = create(&schema);
+    let task = create.entity();
+    append_records(|| fixture.open(), &[create]);
+    let mut lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn().unwrap();
+    let ts = 1000_u64.try_into().unwrap();
+    let identity = NewOperation {
+        kind: OpKind::Create,
+        origin: NewOrigin::CreateIdentity,
+        payload: trail_op::CanonicalObject::from_bytes(br#"{"fields":{"name":"Author"}}"#).unwrap(),
+        ts,
+        resolves: BTreeSet::new(),
+    };
+    let author = txn
+        .append(EntityType::Identity, None, vec![identity])
+        .unwrap()
+        .entity();
+    let edit = NewOperation {
+        kind: OpKind::SetBody,
+        origin: NewOrigin::Command(author),
+        payload: encode_set_body("Edited".into()).unwrap(),
+        ts,
+        resolves: BTreeSet::new(),
+    };
+    txn.append(EntityType::Task, Some(task), vec![edit])
+        .unwrap();
+    let staged = txn.prepare().unwrap();
+    let rejected = staged
+        .staged_logs()
+        .unwrap()
+        .find_map(|log| Projected::read_staged(&schema, log.unwrap(), |_, _| false).err());
+    assert!(matches!(rejected, Some(trail_entity::Error::Log {
+        entity, source: trail_schema::LogError::MissingReference { kind: EntityType::Identity, target, .. }
+    }) if entity == task && target == author));
+
+    let projected = staged
+        .staged_logs()
+        .unwrap()
+        .map(|log| {
+            Projected::read_staged(&schema, log.unwrap(), |kind, id| {
+                staged.contains_staged(kind, id)
+            })
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    staged.publish(&META).unwrap().confirm().unwrap();
+    let head = store.head().unwrap();
+    for projection in projected {
+        let row = projection.row();
+        let stored = head
+            .log_location(row.kind(), row.id)
+            .unwrap()
+            .unwrap()
+            .read()
+            .unwrap();
+        let rebuilt = Projected::read(&schema, row.kind(), stored).unwrap();
+        assert_eq!(rebuilt.row(), row);
+        assert_eq!(rebuilt.body(), projection.body());
+    }
 }
 
 #[test]

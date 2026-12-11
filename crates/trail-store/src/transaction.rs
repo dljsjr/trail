@@ -254,6 +254,12 @@ impl<'a, 'store> Txn<'a, 'store> {
 }
 
 impl<'a, 'store> PreparedTxn<'a, 'store> {
+    pub fn contains_staged(&self, kind: EntityType, entity: EntityId) -> bool {
+        self.changes
+            .binary_search_by_key(&(kind, entity), |entry| (entry.kind, entry.entity))
+            .is_ok()
+    }
+
     /// Reads just the logs changed by this transaction, from its final tree.
     pub fn staged_logs(
         &self,
