@@ -7,7 +7,7 @@ use trail_jcs::Value;
 use trail_keys::{ProjectKey, ProjectRef};
 use trail_one_line::OneLine;
 use trail_op::EntityType;
-use trail_payload::{Assignment, ConflictPart, FieldName, Payload};
+use trail_payload::{Assignment, FieldName, Part};
 use trail_schema::fields;
 use trail_store::NewOrigin;
 use trail_views::{PinnedBoard, ProjectListRow, ProjectView};
@@ -112,11 +112,10 @@ fn project_for_update(
         )),
         ProjectRef::Key(key) => match board.project_by_key(key) {
             Err(trail_views::Error::AmbiguousProject(key)) => {
-                let mut candidates: Vec<_> = board
-                    .projects_by_key()?
-                    .into_iter()
-                    .filter_map(|(id, row)| (row.key == key).then_some(id))
-                    .collect();
+                let mut candidates = board
+                    .projects_matching_key(&key)
+                    .map(|project| project.map(|(id, _)| id))
+                    .collect::<Result<Vec<_>, _>>()?;
                 candidates.sort_unstable();
                 Err(Error::AmbiguousProjectUpdate { key, candidates })
             }
@@ -146,15 +145,14 @@ fn field_update(
     before: &str,
     after: &str,
 ) -> Option<(Assignment, BTreeSet<OpId>)> {
-    let part = ConflictPart::Field(field.clone());
+    let part = Part::Field(field.clone());
     let resolves: BTreeSet<_> = history
         .log
         .log()
         .open_conflicts()
-        .filter_map(|open| match open.entry().payload() {
-            Payload::Conflict(conflict) if conflict.part == part => Some(open.display.id),
-            _ => None,
-        })
+        .map(|open| open.display)
+        .filter(|open| open.targets(&part))
+        .map(|open| open.id)
         .collect();
     (before != after || !resolves.is_empty()).then(|| {
         (

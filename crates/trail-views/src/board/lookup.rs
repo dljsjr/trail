@@ -89,11 +89,20 @@ impl PinnedBoard<'_> {
         Ok(ProjectView::from_row(id, row, body))
     }
 
+    pub fn projects_matching_key<'a>(
+        &'a self,
+        key: &'a ProjectKey,
+    ) -> impl Iterator<Item = Result<(EntityId, ProjectRow), Error>> + 'a {
+        self.projects().filter(move |project| match project {
+            Ok((_, row)) => row.key == *key,
+            Err(_) => true,
+        })
+    }
+
     pub fn project_by_key(&self, key: &ProjectKey) -> Result<(EntityId, ProjectRow), Error> {
         let mut selected = None;
-        for project in self.projects() {
-            let (id, row) = project?;
-            if row.key == *key && selected.replace((id, row)).is_some() {
+        for project in self.projects_matching_key(key) {
+            if selected.replace(project?).is_some() {
                 return Err(Error::AmbiguousProject(key.clone()));
             }
         }

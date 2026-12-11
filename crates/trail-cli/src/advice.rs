@@ -152,8 +152,11 @@ fn session(error: &trail_commands::Error) -> Option<Advice> {
         trail_commands::Error::Import(ImportError::Nonempty) => {
             hint("Choose a destination that has no Trail data besides its initialization.")
         }
-        trail_commands::Error::ProjectNotFound(_) | trail_commands::Error::ProjectIdNotFound(_) => {
+        trail_commands::Error::ProjectNotFound(_) => {
             hint("Run `trail project list` to see the projects.")
+        }
+        trail_commands::Error::ProjectIdNotFound(_) => {
+            hint("Run `trail -f json project list` to see project IDs.")
         }
         trail_commands::Error::AmbiguousProjectUpdate { candidates, .. } => {
             let lines: String = candidates.iter().map(|id| format!("\n  {id}")).collect();

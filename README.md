@@ -132,8 +132,9 @@ Conflicts:
 
 `trail md show` shows the same conflict as a block of diff3 markers. Open it with `trail md edit` to resolve it in your editor. Replace the block with the value you want, or run `trail task update APP-hwec --priority LOW`, and the conflict closes.
 
-To change a project's key and name, run `trail project update APP --key WEB --name "Web app"`.
-You can give either flag on its own. Changing the project key also changes its tasks' display keys.
+### Rename a project
+
+To change a project's key and name, run `trail project update APP --key WEB --name "Web app"`. You can give either flag on its own. Changing the project key also changes its tasks' display keys.
 
 ### Work through a task
 

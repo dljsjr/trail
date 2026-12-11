@@ -53,6 +53,10 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             "More than one project has the key `APP`".to_owned(),
         ),
         (
+            Error::ProjectIdNotFound(item),
+            format!("No project has the ID {item}"),
+        ),
+        (
             Error::MissingStagedRow(item),
             format!("Couldn't find item {item}, which this command had found"),
         ),

@@ -289,6 +289,27 @@ fn a_full_project_id_can_repair_concurrent_renames_to_one_key() {
 }
 
 #[test]
+fn project_update_does_not_use_a_task_id_as_a_project_id() {
+    let trail = Trail::initialized();
+    trail.ok(&CREATE);
+    let task = trail.json(&["task", "create", "-p", "APP", "-t", "Not a project"]);
+    let id = task["id"].as_str().unwrap();
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+
+    let refused = trail.run(&["project", "update", id, "--key", "NEW"]);
+
+    assert_eq!(refused.code, 1);
+    assert!(refused.stdout.is_empty());
+    assert_eq!(
+        refused.stderr,
+        format!(
+            "Error: No project has the ID {id}\nHint: Run `trail -f json project list` to see project IDs.\n"
+        )
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
 fn text_project_list_does_not_read_bodies() {
     let trail = Trail::initialized();
     trail.ok(&CREATE);
