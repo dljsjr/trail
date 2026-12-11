@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use trail_id::EntityId;
+use trail_payload::RelationType;
 use trail_schema::Schema;
 
-use crate::{Edge, Query, RuleRow, Violation};
+use crate::{Edge, Query, RuleRow, Violation, acyclic_relations, graph::Graph};
 
-/// Parent and blocker violations that involve any selected task.
-pub fn active_pairs<Q: Query>(
+/// Violations that involve any selected task.
+pub fn active<Q: Query>(
     schema: &Schema,
     query: &Q,
     selected: impl IntoIterator<Item = EntityId>,
@@ -18,7 +19,8 @@ pub fn active_pairs<Q: Query>(
     let mut subtasks = BTreeSet::new();
     let mut blocked = BTreeSet::new();
     let blocking = schema.blocker_relation();
-    for id in selected {
+    let selected: BTreeSet<_> = selected.into_iter().collect();
+    for &id in &selected {
         let Some(row) = rows.get(id)? else {
             continue;
         };
@@ -66,7 +68,7 @@ pub fn active_pairs<Q: Query>(
             }
         }
     }
-    Ok(subtasks
+    let mut violations: Vec<_> = subtasks
         .into_iter()
         .map(|(parent, subtask)| Violation::OpenSubtask { parent, subtask })
         .chain(
@@ -74,7 +76,21 @@ pub fn active_pairs<Q: Query>(
                 .into_iter()
                 .map(|(task, blocker)| Violation::OpenBlocker { task, blocker }),
         )
-        .collect())
+        .collect();
+    for relation in acyclic_relations(schema) {
+        let graph = rows.graph_from(&selected, relation)?;
+        violations.extend(
+            graph
+                .cyclic_components()
+                .into_iter()
+                .filter(|tasks| tasks.iter().any(|id| selected.contains(id)))
+                .map(|tasks| Violation::Cycle {
+                    relation: relation.clone(),
+                    tasks,
+                }),
+        );
+    }
+    Ok(violations)
 }
 
 struct Rows<'a, Q> {
@@ -89,6 +105,28 @@ impl<Q: Query> Rows<'_, Q> {
             Entry::Vacant(entry) => entry.insert(self.query.row(id)?),
         };
         Ok(row.as_ref())
+    }
+
+    fn graph_from(
+        &mut self,
+        selected: &BTreeSet<EntityId>,
+        relation: &RelationType,
+    ) -> Result<Graph, Q::Error> {
+        let mut graph = Graph::default();
+        let mut visited = BTreeSet::new();
+        let mut pending: Vec<_> = selected.iter().copied().collect();
+        while let Some(from) = pending.pop() {
+            if !visited.insert(from) {
+                continue;
+            }
+            if let Some(peers) = self.get(from)?.and_then(|row| row.relations.get(relation)) {
+                for &peer in peers {
+                    graph.add_edge(from, peer);
+                    pending.push(peer);
+                }
+            }
+        }
+        Ok(graph)
     }
 }
 

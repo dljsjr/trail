@@ -277,16 +277,11 @@ impl State {
         keys: &BTreeMap<EntityId, impl AsRef<str>>,
         selected: impl IntoIterator<Item = EntityId>,
     ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
-        let selected: BTreeSet<_> = selected.into_iter().collect();
-        let pairs = match trail_rules::active_pairs(schema, self, selected.iter().copied()) {
+        let violations = match trail_rules::active(schema, self, selected) {
             Ok(violations) => violations,
             Err(never) => match never {},
         };
-        let facts = |task| trail_rules::TaskFacts::of(schema, task);
-        let cycles = trail_rules::cycles(schema, self.tasks().map(facts))
-            .into_iter()
-            .filter(|violation| rule_conflict::involves(violation, |id| selected.contains(&id)));
-        rule_conflict::labeled(pairs.into_iter().chain(cycles), keys, |id| {
+        rule_conflict::labeled(violations, keys, |id| {
             self.task(id)
                 .and_then(|read| self.project_key(read.entity.placement.project))
                 .is_some()

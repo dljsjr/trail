@@ -2,7 +2,9 @@ use std::{collections::BTreeMap, convert::Infallible};
 
 use hegel::{TestCase, generators as gs};
 
-use crate::{Edge, RuleRow, TaskFacts, active, test_task::id};
+use crate::test_task::id;
+
+mod oracle;
 
 use super::*;
 
@@ -90,40 +92,21 @@ fn normalized(violations: Vec<Violation>, selected: impl Fn(EntityId) -> bool) -
 }
 
 #[hegel::test]
-fn focused_pairs_match_whole_board_diagnostics(tc: TestCase) {
+fn focused_reports_match_whole_board_diagnostics(tc: TestCase) {
     let schema = Schema::format_1();
     let board = board(&tc, &schema);
-    let oracle = || {
-        active(
-            &schema,
-            board.0.iter().map(|(&id, row)| TaskFacts {
-                id,
-                parent: row.parent,
-                status: &row.status,
-                resolution: row.resolution.as_ref(),
-                blockers: row.relations.get(schema.blocker_relation()),
-                dependencies: row.relations.get(schema.dependency_relation()),
-            }),
-            |id| board.0.get(&id).map(|row| &row.status),
-        )
-    };
-    let pairs = || {
-        oracle()
-            .into_iter()
-            .filter(|violation| !matches!(violation, Violation::Cycle { .. }))
-            .collect()
-    };
+    let oracle = || oracle::whole_board(&schema, &board.0);
     for id in board.0.keys().copied() {
         assert_eq!(
-            normalized(active_pairs(&schema, &board, [id]).unwrap(), |_| true),
-            normalized(pairs(), |key| key == id)
+            normalized(active(&schema, &board, [id]).unwrap(), |_| true),
+            normalized(oracle(), |key| key == id)
         );
     }
     assert_eq!(
         normalized(
-            active_pairs(&schema, &board, board.0.keys().copied()).unwrap(),
+            active(&schema, &board, board.0.keys().copied()).unwrap(),
             |_| true
         ),
-        normalized(pairs(), |_| true)
+        normalized(oracle(), |_| true)
     );
 }

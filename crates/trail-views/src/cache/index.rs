@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, convert::Infallible};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    convert::Infallible,
+};
 
 use trail_entity::{Identity, Task};
 use trail_id::EntityId;
@@ -6,8 +9,9 @@ use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_list_index::{IdentityRow, Index, TaskRow};
 use trail_op::EntityType;
-use trail_rules::{Edge, Query, RuleRow, TaskFacts};
-use trail_schema::Schema;
+use trail_payload::RelationType;
+use trail_rules::{Edge, Query, RuleRow};
+use trail_schema::{Schema, TaskResolution, TaskStatus};
 
 use crate::{
     Error, Label, State, TaskView, rule_conflict,
@@ -33,15 +37,25 @@ pub(super) fn build(state: &State, schema: &Schema) -> Index {
 }
 
 pub(super) fn task_row(schema: &Schema, task: &Task) -> TaskRow {
-    let facts = TaskFacts::of(schema, task);
     TaskRow {
         project: task.placement.project,
-        status: facts.status.as_str().to_owned(),
-        resolution: facts.resolution.map(|word| word.as_str().to_owned()),
-        parent: facts.parent,
+        status: task.status.as_str().to_owned(),
+        resolution: task
+            .resolution
+            .as_ref()
+            .map(|word| word.as_str().to_owned()),
+        parent: task.placement.parent,
         legacy_keys: task.legacy_keys.clone().unwrap_or_default(),
-        blockers: facts.blockers.cloned().unwrap_or_default(),
-        dependencies: facts.dependencies.cloned().unwrap_or_default(),
+        blockers: task
+            .relations
+            .get(schema.blocker_relation())
+            .cloned()
+            .unwrap_or_default(),
+        dependencies: task
+            .relations
+            .get(schema.dependency_relation())
+            .cloned()
+            .unwrap_or_default(),
     }
 }
 
@@ -56,7 +70,13 @@ pub(super) struct Lookup<'a> {
     index: &'a Index,
     schema: &'a Schema,
     projects: BTreeMap<EntityId, ProjectKey>,
-    facts: BTreeMap<EntityId, TaskFacts<'a>>,
+    facts: BTreeMap<EntityId, Facts<'a>>,
+}
+
+struct Facts<'a> {
+    row: &'a TaskRow,
+    status: &'a TaskStatus,
+    resolution: Option<&'a TaskResolution>,
 }
 
 impl<'a> Lookup<'a> {
@@ -75,16 +95,13 @@ impl<'a> Lookup<'a> {
                 .map(|(&id, row)| {
                     Some((
                         id,
-                        TaskFacts {
-                            id,
-                            parent: row.parent,
+                        Facts {
+                            row,
                             status: schema.stored_task_status(&row.status)?,
                             resolution: match row.resolution.as_deref() {
                                 Some(word) => Some(schema.stored_task_resolution(word)?),
                                 None => None,
                             },
-                            blockers: Some(&row.blockers),
-                            dependencies: Some(&row.dependencies),
                         },
                     ))
                 })
@@ -123,14 +140,11 @@ impl<'a> Lookup<'a> {
         }))
         .labels()
         .collect();
-        let pairs = match trail_rules::active_pairs(schema, self, [task.id]) {
+        let violations = match trail_rules::active(schema, self, [task.id]) {
             Ok(violations) => violations,
             Err(never) => match never {},
         };
-        let cycles = trail_rules::cycles(schema, self.facts.values().copied())
-            .into_iter()
-            .filter(|violation| rule_conflict::involves(violation, |id| id == task.id));
-        let conflicts = rule_conflict::labeled(pairs.into_iter().chain(cycles), &keys, |id| {
+        let conflicts = rule_conflict::labeled(violations, &keys, |id| {
             self.index
                 .tasks
                 .get(&id)
@@ -166,7 +180,7 @@ impl Query for Lookup<'_> {
         Ok(self.facts.get(&id).map(|facts| RuleRow {
             status: facts.status.clone(),
             resolution: facts.resolution.cloned(),
-            parent: facts.parent,
+            parent: facts.row.parent,
             relations: [
                 self.schema.blocker_relation(),
                 self.schema.dependency_relation(),
@@ -183,7 +197,7 @@ impl Query for Lookup<'_> {
             .iter()
             .filter_map(|(&id, facts)| {
                 let matches = match edge {
-                    Edge::Parent => facts.parent == Some(target),
+                    Edge::Parent => facts.row.parent == Some(target),
                     Edge::Relation(name) => self
                         .peers(facts, name)
                         .is_some_and(|peers| peers.contains(&target)),
@@ -195,15 +209,11 @@ impl Query for Lookup<'_> {
 }
 
 impl Lookup<'_> {
-    fn peers<'a>(
-        &self,
-        facts: &TaskFacts<'a>,
-        name: &trail_payload::RelationType,
-    ) -> Option<&'a std::collections::BTreeSet<EntityId>> {
+    fn peers<'a>(&self, facts: &Facts<'a>, name: &RelationType) -> Option<&'a BTreeSet<EntityId>> {
         if name == self.schema.blocker_relation() {
-            facts.blockers
+            Some(&facts.row.blockers)
         } else if name == self.schema.dependency_relation() {
-            facts.dependencies
+            Some(&facts.row.dependencies)
         } else {
             None
         }

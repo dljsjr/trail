@@ -202,14 +202,6 @@ pub(crate) fn missing_references(
         })
 }
 
-pub(crate) fn involves(violation: &Violation, mut includes: impl FnMut(EntityId) -> bool) -> bool {
-    match violation {
-        Violation::OpenSubtask { parent, subtask } => includes(*parent) || includes(*subtask),
-        Violation::OpenBlocker { task, blocker } => includes(*task) || includes(*blocker),
-        Violation::Cycle { tasks, .. } => tasks.iter().copied().any(includes),
-    }
-}
-
 pub(crate) fn labeled(
     violations: impl IntoIterator<Item = Violation>,
     keys: &BTreeMap<EntityId, impl AsRef<str>>,
