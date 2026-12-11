@@ -19,8 +19,8 @@ fn repeated_refreshes_match_full_rebuilds_and_direct_projections(tc: TestCase) {
         .max_size(10),
     );
     let (repo, store, schema, project_id) = project_cache();
-    let (tips, [a, b]) = history(&repo, &store, &schema);
-    let all = [project_id, a, b];
+    let (tips, [a, b, c]) = history(&repo, &store, &schema);
+    let all = [project_id, a, b, c];
     let mut expected = Vec::new();
     for &tip in &tips {
         pin(&repo, &store, tip);
@@ -172,7 +172,7 @@ fn verify(
     }
 }
 
-fn history(repo: &GixFixture, store: &Store, schema: &Schema) -> ([ObjectId; 6], [EntityId; 2]) {
+fn history(repo: &GixFixture, store: &Store, schema: &Schema) -> ([ObjectId; 6], [EntityId; 3]) {
     let base = store.tip().unwrap();
     let create_b = task(schema, "Parent", None);
     let b = create_b.entity();
@@ -251,6 +251,15 @@ fn history(repo: &GixFixture, store: &Store, schema: &Schema) -> ([ObjectId; 6],
             related(OpKind::AddRelation, 7),
         ],
     );
+    let create_c = task(schema, "Second child", Some(b));
+    let c = create_c.entity();
+    let c_relation = change(
+        Subject::Change(c),
+        OpKind::AddRelation,
+        2,
+        encode_relation(relation.clone()).unwrap(),
+    );
+    append_records(|| repo.open(), &[create_c, c_relation]);
     let open_conflict = store.tip().unwrap();
 
     let resolved = Operation::new(
@@ -300,7 +309,7 @@ fn history(repo: &GixFixture, store: &Store, schema: &Schema) -> ([ObjectId; 6],
             resolved,
             parent_alone,
         ],
-        [a, b],
+        [a, b, c],
     )
 }
 
