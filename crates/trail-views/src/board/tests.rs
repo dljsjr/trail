@@ -286,6 +286,10 @@ fn tasks_in_different_projects_with_the_same_key_share_the_prefix_range() {
     let qualified = format!("APP-{prefix}");
 
     let named = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+        assert!(matches!(
+            board.project_id(&"APP".parse().unwrap()),
+            Err(Error::AmbiguousProject(_))
+        ));
         let reference = qualified.parse().unwrap();
         assert!(matches!(board.resolve_task(&reference),
             Err(Error::Resolve(trail_keys::ResolveError::Ambiguous { candidates, .. }))
@@ -389,4 +393,66 @@ fn a_full_id_is_used_when_the_tasks_project_is_missing() {
     .unwrap();
 
     assert_eq!(key, Some(id.to_string()));
+}
+
+#[test]
+fn another_tasks_legacy_claim_lengthens_a_key_but_its_own_claim_does_not() {
+    use trail_id::EntityId;
+    use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Subject};
+
+    for own_claim in [false, true] {
+        let repo = GixFixture::new();
+        let store = store(&repo);
+        let schema = Schema::format_1();
+        let project = add_project(&repo);
+        let a = task_record(&schema, project, None, "The task", None);
+        let id = a.entity();
+        let encoded = id.to_string();
+        let candidate = format!("APP-{}", &encoded[..4]);
+        trail_testkit::append_records(|| repo.open(), &[a]);
+        let claim = if own_claim {
+            let assignment = Operation::new(
+                EntityType::Task,
+                OpKind::SetField,
+                Subject::Change(id),
+                Origin::Command {
+                    nonce: "00000000000000000000000000".parse().unwrap(),
+                    author: Author::Identity(EntityId::from_bytes([2; 32])),
+                },
+                OperationData {
+                    lamport: 2_u64.try_into().unwrap(),
+                    resolves: Default::default(),
+                    ts: 2_u64.try_into().unwrap(),
+                    payload: trail_payload::encode_set_field(
+                        trail_schema::fields::LEGACY_KEYS,
+                        trail_jcs::Value::Array(vec![trail_jcs::Value::String(candidate.clone())]),
+                    )
+                    .unwrap(),
+                },
+            )
+            .unwrap()
+            .encode()
+            .unwrap();
+            trail_testkit::append_records(|| repo.open(), &[assignment]);
+            id
+        } else {
+            let other = task_record(&schema, project, None, "The claimant", Some(&candidate));
+            let other_id = other.entity();
+            trail_testkit::append_records(|| repo.open(), &[other]);
+            other_id
+        };
+
+        let key = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
+            assert_eq!(board.resolve_task(&candidate.parse().unwrap())?, claim);
+            board.display_key_for(id, project)
+        })
+        .unwrap();
+
+        let wanted = if own_claim {
+            candidate
+        } else {
+            format!("APP-{}", &encoded[..5])
+        };
+        assert_eq!(key, wanted);
+    }
 }
