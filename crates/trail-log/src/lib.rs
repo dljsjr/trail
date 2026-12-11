@@ -10,5 +10,5 @@ mod sides;
 pub use conflict::{ConflictValues, OpenConflict, Values};
 pub use entry::Entry;
 pub use error::Error;
-pub use log::{Log, ObservedConflict, check_record_location};
+pub use log::{Log, ObservedConflict};
 pub use sides::{CanonicalSides, Sides};

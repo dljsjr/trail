@@ -123,8 +123,6 @@ pub enum Error {
     },
     #[error("A write needs at least one change")]
     EmptyTransaction,
-    #[error("A project write can't change a task")]
-    TaskInProjectTransaction,
     #[error("An append needs at least one change")]
     EmptyAppend,
     #[error("The history is too long to append another change")]
@@ -172,7 +170,6 @@ impl Recover for Error {
             Self::NewerConfig(_) | Self::Newer(_) => Some(Recovery::UpdateTrail),
             Self::EmptyTransaction
             | Self::EmptyAppend
-            | Self::TaskInProjectTransaction
             | Self::MissingEntity(_)
             | Self::EntityExists(_)
             | Self::CreateOnExistingItem(_)

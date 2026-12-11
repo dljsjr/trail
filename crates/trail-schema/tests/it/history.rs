@@ -304,8 +304,9 @@ fn a_checked_task_carries_its_typed_placement_and_updated_fields() {
         )
         .unwrap(),
     );
-    let base = schema.read_task_log(entity, ordered([first])).unwrap();
-    let history = schema.append_log(&base, ordered([edit])).unwrap();
+    let history = schema
+        .read_task_log(entity, ordered([first, edit]))
+        .unwrap();
     let proof = history.typed();
     let task = proof.fields();
 
@@ -833,12 +834,9 @@ fn assert_rejected(schema: &Schema, initial: &Record, changed: Record, error: Fi
 }
 
 #[test]
-fn an_append_checks_its_references_without_rechecking_the_pinned_history() {
+fn a_checked_log_checks_written_references_only_in_its_appended_suffix() {
     let schema = Schema::format_1();
     let create = task();
-    let before = schema
-        .read_task_log(create.entity(), ordered([create.clone()]))
-        .unwrap();
     let assignee = id(9);
     let change = change(
         &create,
@@ -852,7 +850,7 @@ fn an_append_checks_its_references_without_rechecking_the_pinned_history() {
     let mut observed = Vec::new();
 
     let history = schema
-        .append_log(&before, ordered([change.clone()]))
+        .read_task_log(create.entity(), ordered([create.clone(), change.clone()]))
         .unwrap();
     history
         .check_written_references(1, |kind, target| {

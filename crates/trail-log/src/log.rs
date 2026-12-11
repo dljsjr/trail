@@ -109,25 +109,8 @@ impl Log {
             updated_at: created_at,
         };
         log.push_changes(changes)?;
-        log.conflicts = check_references(&log.entries, 0, log.conflicts)?;
+        log.conflicts = check_references(&log.entries)?;
         Ok((log, initial))
-    }
-
-    /// Checks a strictly later suffix without reinterpreting the existing log.
-    pub fn appended(&self, records: OrderedRecords) -> Result<Self, Error> {
-        let first = records.first();
-        if self
-            .entries
-            .last()
-            .is_some_and(|last| last.record().log_order() >= first.log_order())
-        {
-            return Err(Error::NotAfterLog(first.id()));
-        }
-        let mut log = self.clone();
-        let start = log.entries.len();
-        log.push_changes(records)?;
-        log.conflicts = check_references(&log.entries, start, log.conflicts)?;
-        Ok(log)
     }
 
     fn push_changes(&mut self, records: impl IntoIterator<Item = Record>) -> Result<(), Error> {
@@ -196,8 +179,7 @@ impl<'a> ObservedConflict<'a> {
     }
 }
 
-/// Also used by the operation index, which reads only the changes since a parent.
-pub fn check_record_location(
+fn check_record_location(
     entity_type: EntityType,
     entity: EntityId,
     record: &Record,
@@ -219,14 +201,11 @@ fn entry(record: Record) -> Result<Entry, Error> {
     Ok(Entry { record, payload })
 }
 
-fn check_references(
-    entries: &[Entry],
-    start: usize,
-    mut conflicts: Vec<Evidence>,
-) -> Result<Vec<Evidence>, Error> {
+fn check_references(entries: &[Entry]) -> Result<Vec<Evidence>, Error> {
     let mut by_id = None;
     let mut resolved_ids = BTreeSet::new();
-    for (position, entry) in entries.iter().enumerate().skip(start) {
+    let mut conflicts = Vec::new();
+    for (position, entry) in entries.iter().enumerate() {
         let observes = match entry.payload() {
             Payload::Conflict(conflict) => Some(conflict),
             _ => None,

@@ -10,8 +10,6 @@ pub enum Error {
     FirstNotCreate(OpId),
     #[error("Change {0} creates the item a second time")]
     SecondCreate(OpId),
-    #[error("Change {0} doesn't follow the existing history")]
-    NotAfterLog(OpId),
     #[error("Change {0} belongs to another item")]
     OtherEntity(OpId),
     #[error("Change {0} is for another kind of item")]

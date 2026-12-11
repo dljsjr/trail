@@ -1,5 +1,4 @@
 use std::{
-    cell::OnceCell,
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fmt::Display,
     iter,
@@ -65,14 +64,7 @@ impl StagedLog {
 
 pub struct Staging<'store> {
     head: Head<'store>,
-    snapshot: OnceCell<Snapshot<'store>>,
     pending: BTreeMap<(EntityType, EntityId), Pending>,
-    scope: Scope,
-}
-
-enum Scope {
-    Board,
-    Projects,
 }
 
 struct Pending {
@@ -190,7 +182,7 @@ impl Store {
 
     /// Starts an in-memory plan without taking the writer lock.
     pub fn staging(&self) -> Result<Staging<'_>, Error> {
-        Ok(Staging::new(self.head()?, Scope::Board))
+        Ok(Staging::new(self.head()?))
     }
 }
 
@@ -205,16 +197,7 @@ impl<'store> Locked<'store> {
 
     /// Plans against the same immutable tip as a caller's checked view.
     pub fn txn_at(&mut self, tip: ObjectId) -> Result<Txn<'_, 'store>, Error> {
-        let staging = Staging::new(Head::read(&self.store.backend, tip)?, Scope::Board);
-        Ok(Txn {
-            locked: self,
-            staging,
-        })
-    }
-
-    /// Opens a transaction that can change projects and identities, not tasks.
-    pub fn project_txn(&mut self) -> Result<Txn<'_, 'store>, Error> {
-        let staging = Staging::new(self.store.head()?, Scope::Projects);
+        let staging = Staging::new(Head::read(&self.store.backend, tip)?);
         Ok(Txn {
             locked: self,
             staging,
@@ -308,24 +291,16 @@ impl<'a, 'store> PreparedTxn<'a, 'store> {
 }
 
 impl<'store> Staging<'store> {
-    fn new(head: Head<'store>, scope: Scope) -> Self {
+    fn new(head: Head<'store>) -> Self {
         Self {
             head,
-            snapshot: OnceCell::new(),
             pending: BTreeMap::new(),
-            scope,
         }
     }
 
-    pub fn snapshot(&self) -> Result<&Snapshot<'_>, Error> {
-        if let Some(snapshot) = self.snapshot.get() {
-            return Ok(snapshot);
-        }
-        let snapshot = match self.scope {
-            Scope::Board => self.head.snapshot()?,
-            Scope::Projects => self.head.project_snapshot()?,
-        };
-        Ok(self.snapshot.get_or_init(|| snapshot))
+    /// Reads the base chosen for this plan, not any later tip or staged changes.
+    pub fn snapshot(&self) -> Result<Snapshot<'store>, Error> {
+        self.head.snapshot()
     }
 
     pub fn contains_staged(&self, ty: EntityType, entity: EntityId) -> bool {
@@ -352,9 +327,6 @@ impl<'store> Staging<'store> {
         entity: Option<EntityId>,
         ops: Vec<NewOperation>,
     ) -> Result<Appended<'_>, Error> {
-        if matches!(self.scope, Scope::Projects) && ty == EntityType::Task {
-            return Err(Error::TaskInProjectTransaction);
-        }
         let mut ops = ops.into_iter();
         let first = ops.next().ok_or(Error::EmptyAppend)?;
         let stage = |last| Batch::stage(ty, entity, last, first, ops);

@@ -272,23 +272,12 @@ impl<'a> Head<'a> {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot<'a>, Error> {
-        self.snapshot_directories(self.directories.iter())
-    }
-
-    /// Scans only the projects and identities at this tip.
-    pub fn project_snapshot(&self) -> Result<Snapshot<'a>, Error> {
-        self.snapshot_directories(
-            self.directories
-                .iter()
-                .filter(|dir| dir.ty != EntityType::Task),
-        )
-    }
-
-    fn snapshot_directories<'head>(
-        &self,
-        directories: impl Iterator<Item = &'head TypeDirectory>,
-    ) -> Result<Snapshot<'a>, Error> {
-        let logs = scan_logs(&self.backend.objects(), |_| None, directories, Scan::All)?;
+        let logs = scan_logs(
+            &self.backend.objects(),
+            |_| None,
+            self.directories.iter(),
+            Scan::All,
+        )?;
         Ok(self.with_locations(&logs))
     }
 

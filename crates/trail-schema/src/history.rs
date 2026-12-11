@@ -307,28 +307,6 @@ impl Schema {
         })
     }
 
-    /// Checks only the additions to a task read with this schema.
-    pub fn append_log(
-        &self,
-        base: &History<TaskData>,
-        added: OrderedRecords,
-    ) -> Result<History<TaskData>, LogError> {
-        let log = base.log().appended(added)?;
-        let mut task = base.fields.clone();
-        let mut identities = base.identities.clone();
-        self.check_changes(
-            EntityType::Task,
-            log.entries().iter().skip(base.log().entries().len()),
-            &mut task.fields,
-            &mut identities,
-        )?;
-        Ok(History {
-            log,
-            identities,
-            fields: task,
-        })
-    }
-
     fn task_create(
         &self,
         create: &Create<Placement>,
