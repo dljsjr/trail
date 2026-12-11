@@ -6,7 +6,7 @@ Trail is a task tracker that keeps its tasks in Git, written in Rust as a worksp
 
 - Run tests with `cargo nextest run`, never `cargo test`. Start narrow (`cargo nextest run -p <crate>`), then run the whole workspace.
 - nextest skips doctests, so never put a test in a doc comment; it would never run.
-- Before a commit, run `cargo xtask ci`. All four checks must pass with no warnings.
+- A change is ready to commit when `cargo xtask ci` passes.
 
 ## Boundaries
 
