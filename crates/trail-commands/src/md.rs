@@ -97,9 +97,8 @@ impl<C: IdentityConfig> Session<C> {
             .map_err(FileRefusal::from)?;
         self.with_writer(|writer, mut lock| {
             writer.with_board(&mut lock, |board, lock| {
-                let task = board
-                    .task_with_body(draft.id)?
-                    .ok_or(FileRefusal::MissingTarget)?;
+                let row = board.task(draft.id)?.ok_or(FileRefusal::MissingTarget)?;
+                let task = board.task_from_row(draft.id, row)?;
                 let roster = board.identities()?;
                 let names = roster.names();
                 let schema = writer.schema;

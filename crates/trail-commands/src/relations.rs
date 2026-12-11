@@ -41,9 +41,10 @@ impl TaskRelations {
             for reference in references {
                 let peer = board.resolve_task(reference)?;
                 if !peers.insert(peer) {
+                    let row = board.require_task(peer)?;
                     return Err(Error::RepeatedRelationPeer {
                         relation: relation.clone(),
-                        key: board.task_key(peer)?.ok_or(Error::Unlisted(peer))?,
+                        key: board.display_key_for(peer, row.placement.project)?,
                     });
                 }
             }

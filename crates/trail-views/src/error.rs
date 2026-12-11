@@ -1,4 +1,3 @@
-use trail_id::EntityId;
 use trail_recovery::{Recover, Recovery};
 
 #[derive(Debug, thiserror::Error)]
@@ -17,10 +16,6 @@ pub enum Error {
     ProjectNotFound(trail_keys::ProjectKey),
     #[error("More than one project has the key `{0}`")]
     AmbiguousProject(trail_keys::ProjectKey),
-    #[error("Couldn't give task {0} a key")]
-    Unnamed(EntityId),
-    #[error("Couldn't find the history of task {0}, which Trail's local cache had found")]
-    MissingCachedTask(EntityId),
 }
 
 impl Recover for Error {
@@ -30,9 +25,7 @@ impl Recover for Error {
             Self::Entity(error) => error.recovery(),
             Self::Resolve(_) | Self::ProjectNotFound(_) | Self::AmbiguousProject(_) => None,
             Self::Cache(error) => error.recovery(),
-            Self::CacheDoubt(_) | Self::Unnamed(_) | Self::MissingCachedTask(_) => {
-                Some(Recovery::Bug)
-            }
+            Self::CacheDoubt(_) => Some(Recovery::Bug),
         }
     }
 }

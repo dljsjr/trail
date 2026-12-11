@@ -66,20 +66,29 @@ impl FromStr for IdPrefix {
             .get_mut(..text.len())
             .ok_or(InvalidIdPrefix)?
             .copy_from_slice(text.as_bytes());
-        let lower: EntityId = std::str::from_utf8(&padded)
+        let id = std::str::from_utf8(&padded)
             .ok()
             .and_then(|text| text.parse().ok())
             .ok_or(InvalidIdPrefix)?;
-        let mut upper = *lower.as_bytes();
-        let bits = (text.len() * 5).min(256);
-        for (index, byte) in upper.iter_mut().enumerate() {
+        Ok(Self::from_id(id, text.len()))
+    }
+}
+
+impl IdPrefix {
+    pub fn from_id(id: EntityId, symbols: usize) -> Self {
+        let mut lower = *id.as_bytes();
+        let mut upper = lower;
+        let bits = symbols.saturating_mul(5).min(256);
+        for (index, (low, high)) in lower.iter_mut().zip(&mut upper).enumerate() {
             let specified = bits.saturating_sub(index * 8).min(8) as u32;
-            *byte |= u8::MAX.checked_shr(specified).unwrap_or(0);
+            let rest = u8::MAX.checked_shr(specified).unwrap_or(0);
+            *low &= !rest;
+            *high |= rest;
         }
-        Ok(Self {
-            lower,
+        Self {
+            lower: EntityId::from_bytes(lower),
             upper: EntityId::from_bytes(upper),
-        })
+        }
     }
 }
 

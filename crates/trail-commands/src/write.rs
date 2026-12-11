@@ -1,5 +1,3 @@
-use std::cell::Cell;
-
 use trail_cache::{Cache, Projected, RowData};
 use trail_entity::{Identity, Task, TaskConflict};
 use trail_id::EntityId;
@@ -10,7 +8,7 @@ use trail_schema::{Schema, UNASSIGNED};
 use trail_store::{
     Appended, Locked, NewOperation, NewOrigin, PreparedTxn, Published, Staging, Txn,
 };
-use trail_views::{PinnedBoard, TaskSummary};
+use trail_views::{PinnedBoard, TaskSummary, retry_on_doubt, warn_once};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
@@ -229,7 +227,7 @@ pub(crate) fn prepare_task<'a, 'store>(
                     .into_task(id, projection.body()?.to_owned()),
             )
         })
-        .ok_or(Error::Unlisted(id))?;
+        .ok_or(Error::MissingStagedRow(id))?;
     if let Some(refusal) = rules::introduced(schema, board, &task)? {
         return Err(refusal.into());
     }
@@ -264,21 +262,20 @@ impl<C: IdentityConfig> Writer<'_, C> {
             &'txn mut Locked<'store>,
         ) -> Result<BoardWrite<'txn, 'store, R>, Error>,
     ) -> Result<R, Error> {
-        let warned = Cell::new(false);
-        let warn = |warning: &trail_cache::Warning| self.warn_cache_once(&warned, warning);
-        let board = PinnedBoard::locked(lock, self.schema, warn)?;
-        let BoardWrite { result, write } = match plan(&board, lock) {
-            Err(Error::Views(trail_views::Error::CacheDoubt(_))) => {
-                let rebuilt = PinnedBoard::rebuild_locked(lock, self.schema, warn)?;
-                plan(&rebuilt, lock)?
-            }
-            result => result?,
-        };
-        if let Some(write) = write {
-            let hints = self.publish(write)?;
-            self.warm_cache(lock, hints, &warned);
-        }
-        Ok(result)
+        let warn = warn_once(|warning| self.diagnostics.warn(warning));
+        retry_on_doubt(
+            |rebuild| {
+                let board =
+                    PinnedBoard::locked(lock, self.schema, |warning| warn(warning), rebuild)?;
+                let BoardWrite { result, write } = plan(&board, lock)?;
+                if let Some(write) = write {
+                    let hints = self.publish(write)?;
+                    self.warm_cache(lock, hints, &warn);
+                }
+                Ok(result)
+            },
+            |error| matches!(error, Error::CacheDoubt(_)),
+        )
     }
 
     /// Imports must not create cache files unless the destination changes.
@@ -295,7 +292,7 @@ impl<C: IdentityConfig> Writer<'_, C> {
         }
         let (result, write) = plan(lock.txn_at(head.tip())?)?;
         let hints = self.publish(write)?;
-        self.warm_cache(lock, hints, &Cell::new(false));
+        self.warm_cache(lock, hints, |warning| self.diagnostics.warn(warning));
         Ok(Some(result))
     }
 
@@ -312,18 +309,15 @@ impl<C: IdentityConfig> Writer<'_, C> {
         Ok(hints)
     }
 
-    fn warm_cache(&self, lock: &Locked<'_>, hints: Vec<Projected>, warned: &Cell<bool>) {
+    fn warm_cache(
+        &self,
+        lock: &Locked<'_>,
+        hints: Vec<Projected>,
+        warn: impl Fn(&(dyn std::error::Error + 'static)),
+    ) {
         // A checked cache is optional after the Git publication succeeds.
-        if let Err(error) = Cache::refresh(lock, self.schema, hints, |warning| {
-            self.warn_cache_once(warned, warning)
-        }) {
-            self.warn_cache_once(warned, &error);
-        }
-    }
-
-    fn warn_cache_once(&self, warned: &Cell<bool>, warning: &(dyn std::error::Error + 'static)) {
-        if !warned.replace(true) {
-            self.diagnostics.warn(warning);
+        if let Err(error) = Cache::refresh(lock, self.schema, hints, |warning| warn(warning)) {
+            warn(&error);
         }
     }
 }
@@ -419,7 +413,7 @@ mod tests {
     ) -> Result<(), Error> {
         let schema = Schema::format_1();
         let mut lock = store.lock(|_| {}).unwrap();
-        let board = PinnedBoard::locked(&lock, &schema, |_| {}).unwrap();
+        let board = PinnedBoard::locked(&lock, &schema, |_| {}, false).unwrap();
         let mut txn = lock.txn_at(board.tip()).unwrap();
         append_create(
             txn.staging(),

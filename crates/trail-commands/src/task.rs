@@ -37,7 +37,7 @@ impl<C: IdentityConfig> Session<C> {
             let parent = parent
                 .map(|reference| {
                     let id = board.resolve_task(reference)?;
-                    let row = board.task(id)?.ok_or(Error::Unlisted(id))?;
+                    let row = board.require_task(id)?;
                     Ok::<_, Error>((id, row))
                 })
                 .transpose()?;
@@ -118,7 +118,7 @@ impl<C: IdentityConfig> Session<C> {
     ) -> Result<TaskSummary, Error> {
         self.write_task(|board, schema, author| {
             let id = board.resolve_task(task)?;
-            let task = board.task(id)?.ok_or(Error::Unlisted(id))?;
+            let task = board.require_task(id)?;
             let edit = edit(board, author)?;
             let mut assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
             let relations = relations.plan(board, schema, Some(&task))?;
@@ -127,10 +127,9 @@ impl<C: IdentityConfig> Session<C> {
             }
             assignments.extend(relations.unwrap_or_default());
             if assignments.is_empty() {
-                let body = board
-                    .body(id)?
-                    .ok_or(trail_views::Error::from(trail_cache::Doubt))?;
-                return Ok(TaskPlan::Unchanged(Box::new(task.into_task(id, body))));
+                return Ok(TaskPlan::Unchanged(Box::new(
+                    board.task_from_row(id, task)?,
+                )));
             }
             Ok(TaskPlan::Write(TaskCommand {
                 change: Change::Edit(id, task.conflicts, assignments),

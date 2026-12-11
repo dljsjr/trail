@@ -9,7 +9,7 @@ mod render;
 mod rule_conflict;
 mod view;
 
-pub use board::{IdentityRows, PinnedBoard, sort_oldest_first};
+pub use board::{IdentityRows, PinnedBoard, retry_on_doubt, sort_oldest_first, warn_once};
 pub use conflicts::{ConflictSides, ConflictView};
 pub use error::Error;
 pub use file::{task_document, task_markdown};

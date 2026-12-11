@@ -135,6 +135,8 @@ fn prefix_bounds_agree_with_text_matching_for_neighboring_ids(tc: hegel::TestCas
     for length in 1..=reference.len() {
         let prefix = &reference[..length];
         let bounds: IdPrefix = prefix.parse().unwrap();
+        let direct = IdPrefix::from_id(id, length);
+        assert_eq!((direct.lower, direct.upper), (bounds.lower, bounds.upper));
         for candidate in [id, neighbor] {
             assert_eq!(
                 bounds.lower <= candidate && candidate <= bounds.upper,

@@ -22,7 +22,7 @@ impl PinnedBoard<'_> {
         let children = parent.map(|id| self.cache.edges_in(id, EdgeKind::Parent));
         let rows: Box<dyn Iterator<Item = Result<_, Error>>> = match children {
             Some(children) => Box::new(children.map(|id| {
-                let row = self.task(id)?.ok_or(trail_cache::Doubt)?;
+                let row = self.require_task(id)?;
                 if row.placement.parent != parent {
                     return Err(trail_cache::Doubt.into());
                 }
@@ -90,10 +90,7 @@ impl PinnedBoard<'_> {
         }
         let names = self.identities()?.names().labels().collect();
         rows.into_iter()
-            .map(|(id, row)| {
-                let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
-                self.task_summary(&row.into_task(id, body), &names, None)
-            })
+            .map(|(id, row)| self.task_summary(&self.task_from_row(id, row)?, &names, None))
             .collect()
     }
 

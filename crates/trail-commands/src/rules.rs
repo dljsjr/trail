@@ -111,7 +111,8 @@ pub(crate) fn introduced(
         if id == changed.id {
             Ok(before.display_key_for(id, changed.placement.project)?)
         } else {
-            before.task_key(id)?.ok_or(Error::Unlisted(id))
+            let row = before.require_task(id)?;
+            Ok(before.display_key_for(id, row.placement.project)?)
         }
     })
     .map(Some)

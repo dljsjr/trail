@@ -53,7 +53,7 @@ impl<C: IdentityConfig> Session<C> {
                             projection.body()?.to_owned(),
                         ))
                     })
-                    .ok_or(Error::Unlisted(id))?;
+                    .ok_or(Error::MissingStagedRow(id))?;
                 Ok(BoardWrite {
                     result: view,
                     write: Some(PlannedWrite {

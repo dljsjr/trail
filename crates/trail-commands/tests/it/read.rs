@@ -143,6 +143,33 @@ fn show_rebuilds_if_the_rows_file_rolls_back_to_an_older_extent() {
 }
 
 #[test]
+fn a_write_rebuilds_a_doubtful_task_row_before_publishing() {
+    let (repo, mut session) = board_for_show();
+    let target = create_task(&mut session, "Before");
+    let tip = repo.open().tip().unwrap().unwrap();
+    let rows = repo.path().join("trail/cache/rows");
+    let mut bytes = std::fs::read(&rows).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&rows, bytes).unwrap();
+
+    let updated = session
+        .task_update(
+            &target.id.to_string().parse().unwrap(),
+            trail_task::Changes {
+                title: Some("After".parse().unwrap()),
+                ..Default::default()
+            },
+            Default::default(),
+        )
+        .unwrap();
+
+    assert_eq!(updated.title.as_str(), "After");
+    let backend = repo.open();
+    let published = backend.commit(backend.tip().unwrap().unwrap()).unwrap();
+    assert_eq!(published.parents, [tip]);
+}
+
+#[test]
 fn show_still_takes_a_cache_hit_with_git_replacements() {
     let (repo, mut session) = board_for_show();
     let shown = create_task(&mut session, "Selected");

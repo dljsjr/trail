@@ -53,7 +53,7 @@ fn each_error_says_what_is_wrong_and_what_to_do() {
             "More than one project has the key `APP`".to_owned(),
         ),
         (
-            Error::Unlisted(item),
+            Error::MissingStagedRow(item),
             format!("Couldn't find item {item}, which this command had found"),
         ),
         (
@@ -95,8 +95,8 @@ fn a_task_that_cannot_be_found_shows_only_the_reason() {
 fn a_command_failure_has_the_class_of_the_cause_below_it() {
     let error = Error::Store(trail_store::Error::NewerConfig(2));
     assert_eq!(error.recovery(), Some(Recovery::UpdateTrail), "{error}");
-    let unlisted = Error::Unlisted(id('0'));
-    assert_eq!(unlisted.recovery(), Some(Recovery::Bug), "{unlisted}");
+    let staged = Error::MissingStagedRow(id('0'));
+    assert_eq!(staged.recovery(), Some(Recovery::Bug), "{staged}");
     assert_eq!(Error::EmptyUpdate.recovery(), None);
 }
 
@@ -110,13 +110,10 @@ fn a_failure_to_read_the_state_is_the_command_s_own_failure_of_its_kind() {
         entity: id('0'),
         source: trail_op::RecordOrderError::Empty.into(),
     }));
-    let unnamed = Error::from(trail_views::Error::Unnamed(id('0')));
+    let doubt = Error::from(trail_views::Error::from(trail_cache::Doubt));
 
     assert!(matches!(store, Error::Store(_)), "{store}");
     assert!(matches!(entity, Error::Entity(_)), "{entity}");
-    assert_eq!(
-        unnamed.to_string(),
-        format!("Couldn't give task {} a key", id('0'))
-    );
-    assert_eq!(unnamed.recovery(), Some(Recovery::Bug));
+    assert!(matches!(doubt, Error::CacheDoubt(_)), "{doubt}");
+    assert_eq!(doubt.recovery(), Some(Recovery::Bug));
 }

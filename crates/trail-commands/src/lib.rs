@@ -43,9 +43,11 @@ pub enum Error {
     #[error(transparent)]
     Entity(#[from] trail_entity::Error),
     #[error(transparent)]
-    Views(trail_views::Error),
+    Cache(#[from] trail_cache::Error),
+    #[error(transparent)]
+    CacheDoubt(trail_cache::Doubt),
     #[error("Couldn't find item {0}, which this command had found")]
-    Unlisted(EntityId),
+    MissingStagedRow(EntityId),
     #[error("Trail prepared an invalid change for item {entity}")]
     StagedLog {
         entity: EntityId,
@@ -107,10 +109,8 @@ impl From<trail_views::Error> for Error {
             trail_views::Error::Resolve(error) => Self::Resolve(error),
             trail_views::Error::ProjectNotFound(key) => Self::ProjectNotFound(key),
             trail_views::Error::AmbiguousProject(key) => Self::AmbiguousProject(key),
-            error @ (trail_views::Error::Unnamed(_)
-            | trail_views::Error::MissingCachedTask(_)
-            | trail_views::Error::Cache(_)
-            | trail_views::Error::CacheDoubt(_)) => Self::Views(error),
+            trail_views::Error::CacheDoubt(error) => Self::CacheDoubt(error),
+            trail_views::Error::Cache(error) => Self::Cache(error),
         }
     }
 }
@@ -127,11 +127,12 @@ impl From<trail_integration::Error<Error>> for Error {
 impl Recover for Error {
     fn recovery(&self) -> Option<Recovery> {
         match self {
-            Self::StagedLog { .. } | Self::Unlisted(_) | Self::WriteMarkdown { .. } => {
-                Some(Recovery::Bug)
-            }
+            Self::StagedLog { .. }
+            | Self::MissingStagedRow(_)
+            | Self::CacheDoubt(_)
+            | Self::WriteMarkdown { .. } => Some(Recovery::Bug),
             Self::Entity(error) => error.recovery(),
-            Self::Views(error) => error.recovery(),
+            Self::Cache(error) => error.recovery(),
             Self::Store(error) => error.recovery(),
             Self::IdentityConfig(_)
             | Self::MissingIdentity(_)

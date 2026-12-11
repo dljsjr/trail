@@ -56,7 +56,11 @@ impl PinnedBoard<'_> {
         }))
     }
 
-    pub fn project(&self, id: EntityId) -> Result<Option<ProjectRow>, Error> {
+    pub fn require_task(&self, id: EntityId) -> Result<TaskRow, Error> {
+        Ok(self.task(id)?.ok_or(trail_cache::Doubt)?)
+    }
+
+    pub(super) fn project(&self, id: EntityId) -> Result<Option<ProjectRow>, Error> {
         Ok(self.cache.row(id)?.and_then(|row| match row.data {
             RowData::Project(project) => Some(project),
             _ => None,
@@ -81,7 +85,7 @@ impl PinnedBoard<'_> {
         id: EntityId,
         row: &ProjectRow,
     ) -> Result<ProjectView, Error> {
-        let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
+        let body = self.require_body(id)?;
         Ok(ProjectView::from_row(id, row, body))
     }
 
@@ -113,8 +117,8 @@ impl PinnedBoard<'_> {
         Ok(IdentityRows(rows))
     }
 
-    pub fn body(&self, id: EntityId) -> Result<Option<String>, Error> {
-        Ok(self.cache.body(id)?)
+    pub(super) fn require_body(&self, id: EntityId) -> Result<String, Error> {
+        Ok(self.cache.body(id)?.ok_or(trail_cache::Doubt)?)
     }
 
     pub fn resolve_task(&self, reference: &TaskRef) -> Result<EntityId, Error> {
@@ -165,8 +169,8 @@ impl PinnedBoard<'_> {
             return Ok(id.to_string());
         };
         let text = id.to_string();
-        let start = text.get(..MIN_KEY_LENGTH).ok_or(Error::Unnamed(id))?;
-        let prefix = start.parse().map_err(|_| Error::Unnamed(id))?;
+        let start = &text[..MIN_KEY_LENGTH];
+        let prefix = IdPrefix::from_id(id, MIN_KEY_LENGTH);
         let mut neighbors = self.neighbors(prefix, Some(project.key.as_str()))?;
         if let Some(task) = proposed {
             neighbors.retain(|&neighbor| neighbor != task.id);
@@ -211,9 +215,7 @@ impl PinnedBoard<'_> {
         let Some(key) = project else {
             return Ok(true);
         };
-        let Some(task) = self.task(id)? else {
-            return Ok(false);
-        };
+        let task = self.require_task(id)?;
         Ok(self
             .project(task.placement.project)?
             .is_some_and(|project| project.key.as_str() == key))

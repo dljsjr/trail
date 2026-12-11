@@ -24,17 +24,13 @@ struct TaskLabels {
 }
 
 impl PinnedBoard<'_> {
-    pub fn task_with_body(&self, id: EntityId) -> Result<Option<Task>, Error> {
-        let Some(row) = self.task(id)? else {
-            return Ok(None);
-        };
-        let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
-        Ok(Some(row.into_task(id, body)))
+    pub fn task_from_row(&self, id: EntityId, row: TaskRow) -> Result<Task, Error> {
+        Ok(row.into_task(id, self.require_body(id)?))
     }
 
     pub fn task_view(&self, reference: &TaskRef) -> Result<TaskView, Error> {
         let id = self.resolve_task(reference)?;
-        let row = self.task(id)?.ok_or(Error::Unnamed(id))?;
+        let row = self.require_task(id)?;
         let names = self.identities()?.names().labels().collect();
         let rules = self.labeled_rules([id])?.remove(&id).unwrap_or_default();
         self.view_for_row(id, row, &names, rules)
@@ -45,7 +41,7 @@ impl PinnedBoard<'_> {
         let location = self
             .head
             .log_location(EntityType::Task, id)?
-            .ok_or(Error::MissingCachedTask(id))?;
+            .ok_or(trail_cache::Doubt)?;
         let (entity, records) = location.read()?.into_parts();
         Ok(trail_entity::task(self.cache.schema(), entity, records)?)
     }
@@ -97,8 +93,7 @@ impl PinnedBoard<'_> {
         names: &BTreeMap<EntityId, String>,
         mut rule_conflicts: Vec<RuleConflict>,
     ) -> Result<TaskView, Error> {
-        let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
-        let task = row.into_task(id, body);
+        let task = self.task_from_row(id, row)?;
         let summary = self.task_summary(&task, names, None)?;
         rule_conflicts.extend(rule_conflict::missing_references(&summary, |kind, id| {
             self.contains(kind, id)
@@ -184,7 +179,7 @@ impl PinnedBoard<'_> {
     }
 
     fn rule_label(&self, id: EntityId) -> Result<RuleTask, Error> {
-        let task = self.task(id)?.ok_or(Error::Unnamed(id))?;
+        let task = self.require_task(id)?;
         let project = task.placement.project;
         let key = if self.contains(EntityType::Project, project) {
             Some(self.display_key_for(id, project)?)

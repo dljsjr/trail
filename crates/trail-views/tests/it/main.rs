@@ -111,7 +111,7 @@ fn a_selected_task_retains_its_log_location_after_the_tip_changes() {
     let original = snapshot.log_id(EntityType::Task, id).unwrap();
     let board = {
         let lock = store.lock(|_| {}).unwrap();
-        PinnedBoard::locked(&lock, &schema, |_| {}).unwrap()
+        PinnedBoard::locked(&lock, &schema, |_| {}, false).unwrap()
     };
     let body = trail_payload::encode_set_body("Changed after selection".into()).unwrap();
     append(&store, EntityType::Task, Some(id), (OpKind::SetBody, body));
@@ -283,7 +283,7 @@ fn a_proposed_task_summary_includes_its_author_and_disambiguates_parent_and_peer
         |_| {},
         |_| {},
         |board| {
-            let mut proposed = board.task_with_body(blocker)?.unwrap();
+            let mut proposed = board.task_from_row(blocker, board.require_task(blocker)?)?;
             proposed.id = proposed_id;
             proposed.legacy_keys = Some(vec![format!("APP-{}", &encoded[..5])]);
             proposed.placement.parent = Some(blocker);

@@ -316,7 +316,7 @@ fn rebuilt_view(
 ) -> trail_views::TaskView {
     let store = Store::open(repo.open()).unwrap();
     let lock = store.lock(|_| {}).unwrap();
-    trail_views::PinnedBoard::rebuild_locked(&lock, schema, |_| {})
+    trail_views::PinnedBoard::locked(&lock, schema, |_| {}, true)
         .unwrap()
         .task_view(task)
         .unwrap()

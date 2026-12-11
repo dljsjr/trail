@@ -13,7 +13,7 @@ pub struct PinnedBoard<'store> {
     cache: Cache<'store>,
 }
 
-impl PinnedBoard<'_> {
+impl<'store> PinnedBoard<'store> {
     /// The query must only read and return data; nothing may be printed or
     /// changed before a doubtful result has had its one retry.
     pub fn read<T>(
@@ -24,53 +24,60 @@ impl PinnedBoard<'_> {
         mut query: impl FnMut(&PinnedBoard<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let head = store.head()?;
-        let doubtful = if let Some(cache) = Cache::open(&head, schema) {
-            match query(&PinnedBoard { head, cache }) {
-                Err(Error::CacheDoubt(_)) => true,
-                result => return result,
-            }
-        } else {
-            false
-        };
-        let lock = store.lock(waiting)?;
-        let warned = Cell::new(false);
-        let warn_once = |warning: &Warning| {
-            if !warned.replace(true) {
-                warn(warning);
-            }
-        };
-        if !doubtful {
-            let board = PinnedBoard::locked(&lock, schema, warn_once)?;
-            match query(&board) {
-                Err(Error::CacheDoubt(_)) => (),
-                result => return result,
-            }
-        }
-        query(&PinnedBoard::rebuild_locked(&lock, schema, warn_once)?)
+        let mut cached = Cache::open(&head, schema).map(|cache| PinnedBoard { head, cache });
+        let mut lock = None;
+        let warn = warn_once(warn);
+        retry_on_doubt(
+            |rebuild| {
+                if let Some(board) = cached.take() {
+                    return query(&board);
+                }
+                let lock = match &mut lock {
+                    Some(lock) => lock,
+                    empty => empty.insert(store.lock(&waiting)?),
+                };
+                query(&PinnedBoard::locked(lock, schema, &warn, rebuild)?)
+            },
+            |error| matches!(error, Error::CacheDoubt(_)),
+        )
     }
 
     pub fn tip(&self) -> ObjectId {
         self.head.tip()
     }
-}
 
-impl<'store> PinnedBoard<'store> {
     pub fn locked(
         lock: &Locked<'store>,
         schema: &'store Schema,
         warn: impl FnOnce(&Warning),
+        rebuild: bool,
     ) -> Result<Self, Error> {
-        let (head, cache) = Cache::refresh(lock, schema, [], warn)?;
+        let (head, cache) = if rebuild {
+            Cache::rebuild(lock, schema, warn)?
+        } else {
+            Cache::refresh(lock, schema, [], warn)?
+        };
         Ok(Self { head, cache })
     }
+}
 
-    pub fn rebuild_locked(
-        lock: &Locked<'store>,
-        schema: &'store Schema,
-        warn: impl FnOnce(&Warning),
-    ) -> Result<Self, Error> {
-        let (head, cache) = Cache::rebuild(lock, schema, warn)?;
-        Ok(Self { head, cache })
+/// Give a doubtful attempt one retry on a full rebuild.
+pub fn retry_on_doubt<T, E>(
+    mut query: impl FnMut(bool) -> Result<T, E>,
+    is_doubt: impl FnOnce(&E) -> bool,
+) -> Result<T, E> {
+    match query(false) {
+        Err(error) if is_doubt(&error) => query(true),
+        result => result,
+    }
+}
+
+pub fn warn_once<W: ?Sized>(warn: impl Fn(&W)) -> impl Fn(&W) {
+    let warned = Cell::new(false);
+    move |warning| {
+        if !warned.replace(true) {
+            warn(warning);
+        }
     }
 }
 
