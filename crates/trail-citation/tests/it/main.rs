@@ -1,5 +1,7 @@
 use std::convert::Infallible;
 
+use hegel::{TestCase, generators as gs};
+
 use trail_citation::{TextForm, show, store};
 use trail_id::EntityId;
 
@@ -9,7 +11,7 @@ fn a_mention_takes_up_the_whole_ascii_word() {
     let token = format!("<trail:task:{id}>");
     let literal =
         "APP-K3X9 APP-k3x9i APP-k3x9- _APP-k3x9 APP-k3x9_ xAPP-k3x9 ABCDEFGHIJKLMNOPQ-k3x9";
-    let text = format!("(APP-k3x9), éAPP-k3x9漢 {literal} ZZ-0000");
+    let text = format!("(APP-k3x9), éAPP-k3x9漢 {literal} ZZ-0000 {token}");
     let mut looked_up = Vec::new();
 
     let stored = store(TextForm::Block, &text, |reference| {
@@ -18,7 +20,10 @@ fn a_mention_takes_up_the_whole_ascii_word() {
     })
     .unwrap();
 
-    assert_eq!(stored, format!("({token}), é{token}漢 {literal} ZZ-0000"));
+    assert_eq!(
+        stored,
+        format!("({token}), é{token}漢 {literal} ZZ-0000 {token}")
+    );
     assert_eq!(looked_up, ["APP-k3x9", "APP-k3x9", "ZZ-0000"]);
 }
 
@@ -72,4 +77,33 @@ fn showing_a_citation_keeps_code_and_unavailable_targets_as_written() {
 
     assert_eq!(shown, format!("SeeAPP-k3x9, {other}, {literal}"));
     assert_eq!(looked_up, [id, unavailable]);
+}
+
+#[hegel::test]
+fn stored_text_round_trips_through_display_when_the_key_stays_the_same(tc: TestCase) {
+    let id = EntityId::from_bytes([0; 32]);
+    let key = "APP-k3x9";
+    let blocks = tc.draw(
+        gs::vecs(gs::sampled_from(vec![
+            "See (APP-k3x9).",
+            "`APP-k3x9`",
+            "    APP-k3x9",
+            "~~~\nAPP-k3x9\n~~~",
+            "éAPP-k3x9漢 and UNKNOWN-1234",
+            "APP-k3x9_",
+        ]))
+        .max_size(8),
+    );
+    let source = format!("{key}\n\n{}", blocks.join("\n\n"));
+    let lookup = |reference: &trail_keys::TaskRef| {
+        Ok::<_, Infallible>((reference.as_str() == key).then_some(id))
+    };
+    let stored = store(TextForm::Block, &source, lookup).unwrap();
+    let shown = show(TextForm::Block, &stored, |target| {
+        Ok::<_, Infallible>((id == target).then(|| key.to_owned()))
+    })
+    .unwrap();
+    let written_back = store(TextForm::Block, &shown, lookup).unwrap();
+
+    assert_eq!(written_back, stored);
 }

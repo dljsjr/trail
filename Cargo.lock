@@ -1900,6 +1900,7 @@ dependencies = [
 name = "trail-citation"
 version = "0.0.0"
 dependencies = [
+ "hegeltest",
  "pulldown-cmark",
  "trail-id",
  "trail-keys",
@@ -1959,6 +1960,7 @@ dependencies = [
  "thiserror",
  "trail-backend-gix",
  "trail-cache",
+ "trail-citation",
  "trail-config",
  "trail-entity",
  "trail-history",

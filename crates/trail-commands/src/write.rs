@@ -401,7 +401,8 @@ impl<C: IdentityConfig> Session<C> {
         self.writer()?.with_board(
             message,
             |board, stage| match plan(board, &self.schema, &mut || stage.author_id())? {
-                Plan::Write(change) => {
+                Plan::Write(mut change) => {
+                    change.store_citations(board)?;
                     let (staging, author, ts) = stage.input()?;
                     let id = change.append_task(staging, origin(author), ts)?;
                     Ok(Plan::Write(id))

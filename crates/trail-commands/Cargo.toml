@@ -21,6 +21,7 @@ thiserror.workspace = true
 unicode-normalization.workspace = true
 
 trail-cache = { path = "../trail-cache" }
+trail-citation = { path = "../trail-citation" }
 trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }
 trail-entity = { path = "../trail-entity" }

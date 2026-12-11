@@ -48,6 +48,21 @@ pub enum TaskQuery<'a> {
 
 pub fn resolve_with<T: Copy, E: From<ResolveError>>(
     reference: &TaskRef,
+    candidates: impl FnMut(TaskQuery<'_>) -> Result<Vec<(EntityId, T)>, E>,
+) -> Result<T, E> {
+    resolve_with_minimum(reference, 1, candidates)
+}
+
+pub fn resolve_mention_with<T: Copy, E: From<ResolveError>>(
+    reference: &TaskRef,
+    candidates: impl FnMut(TaskQuery<'_>) -> Result<Vec<(EntityId, T)>, E>,
+) -> Result<T, E> {
+    resolve_with_minimum(reference, MIN_KEY_LENGTH, candidates)
+}
+
+fn resolve_with_minimum<T: Copy, E: From<ResolveError>>(
+    reference: &TaskRef,
+    minimum: usize,
     mut candidates: impl FnMut(TaskQuery<'_>) -> Result<Vec<(EntityId, T)>, E>,
 ) -> Result<T, E> {
     let (project, text) = reference.parts();
@@ -65,7 +80,7 @@ pub fn resolve_with<T: Copy, E: From<ResolveError>>(
     if let [(_, found)] = matches.as_slice() {
         return Ok(*found);
     }
-    if full.is_none() {
+    if full.is_none() && text.len() >= minimum {
         matches.extend(candidates(TaskQuery::Prefix { text, project })?);
     }
     matches.sort_unstable_by_key(|(id, _)| *id);

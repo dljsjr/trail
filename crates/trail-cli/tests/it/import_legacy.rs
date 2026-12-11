@@ -69,6 +69,41 @@ fn show_and_edit_accept_an_imported_task_alias() {
     );
 }
 
+#[test]
+fn re_saving_the_same_imported_body_stores_a_resolved_legacy_mention() {
+    let trail = Trail::initialized();
+    let (repo, _) = source(&trail);
+    let path = repo.join(SOURCE_PATH).join("APP/APP-1.md");
+    fs::write(
+        &path,
+        LEGACY_TASK.replace("Confirm the shipped files.", "See APP-1."),
+    )
+    .unwrap();
+    let commit = commit_source(&trail, &repo);
+    trail.ok(&import_args(&repo, &commit));
+    let before = trail.json(&["task", "show", "APP-1"]);
+    let raw = before["body"].as_str().unwrap();
+    assert!(raw.ends_with("See APP-1.\n"), "{raw}");
+
+    trail.ok(&["task", "update", "APP-1", "--desc", raw]);
+
+    let id = before["id"].as_str().unwrap();
+    let store = Store::open(trail.backend()).unwrap();
+    let log = store
+        .snapshot()
+        .unwrap()
+        .log(EntityType::Task, id.parse().unwrap())
+        .unwrap()
+        .unwrap();
+    let latest = log.records().iter().last().unwrap();
+    let written: Value = serde_json::from_slice(latest.as_bytes()).unwrap();
+    assert_eq!(written["op"], "set_body");
+    assert_eq!(
+        written["payload"]["body"],
+        raw.replace("APP-1", &format!("<trail:task:{id}>"))
+    );
+}
+
 fn with_fields(task: &str, fields: &str) -> String {
     task.replacen("\n---\n", &format!("\n{fields}\n---\n"), 1)
 }

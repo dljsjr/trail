@@ -6,7 +6,7 @@ mod display;
 mod project;
 mod reference;
 
-pub use display::{ResolveError, TaskQuery, key_with, resolve_with};
+pub use display::{ResolveError, TaskQuery, key_with, resolve_mention_with, resolve_with};
 
 pub use project::{InvalidProjectKey, InvalidProjectRef, ProjectKey, ProjectRef};
 pub use reference::{InvalidTaskRef, TaskRef};

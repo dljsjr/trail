@@ -3,6 +3,7 @@
 
 mod acceptance;
 mod cache_refresh;
+mod citations;
 mod conflicts;
 mod diagnostics;
 mod errors;

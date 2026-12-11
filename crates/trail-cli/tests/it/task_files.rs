@@ -482,7 +482,7 @@ fn creating_a_task_in_a_subdirectory_uses_the_discovered_repository() {
 }
 
 /// Two creations like `created` whose IDs start with the same four symbols.
-fn colliding(created: &Record) -> [Record; 2] {
+pub(super) fn colliding(created: &Record) -> [Record; 2] {
     let text = std::str::from_utf8(created.as_bytes()).unwrap();
     let operation: serde_json::Value = serde_json::from_str(text).unwrap();
     let nonce = operation["nonce"].as_str().unwrap();

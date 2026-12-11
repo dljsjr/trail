@@ -14,6 +14,7 @@ use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
 use trail_store::Store;
 
+mod citations;
 mod diagnostics;
 mod import_legacy;
 mod md;

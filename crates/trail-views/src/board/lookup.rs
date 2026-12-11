@@ -2,7 +2,10 @@ use trail_cache::{Cache, Doubt, EdgeKind, IdPrefix, ProjectRow, RowData, TaskRow
 use trail_entity::{Identity, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
-use trail_keys::{MIN_KEY_LENGTH, ProjectKey, TaskQuery, TaskRef, key_with, resolve_with};
+use trail_keys::{
+    MIN_KEY_LENGTH, ProjectKey, ResolveError, TaskQuery, TaskRef, key_with, resolve_mention_with,
+    resolve_with,
+};
 use trail_op::EntityType;
 use trail_rules::{Edge, Query, RuleRow};
 use trail_schema::{UNASSIGNED, UNASSIGNED_NAME};
@@ -135,7 +138,19 @@ impl PinnedBoard<'_> {
     }
 
     pub fn resolve_task(&self, reference: &TaskRef) -> Result<EntityId, Error> {
-        resolve_with(reference, |query| match query {
+        resolve_with(reference, |query| self.task_candidates(query))
+    }
+
+    pub fn mention_task(&self, reference: &TaskRef) -> Result<Option<EntityId>, Error> {
+        match resolve_mention_with(reference, |query| self.task_candidates(query)) {
+            Ok(id) => Ok(Some(id)),
+            Err(Error::Resolve(ResolveError::NotFound(_))) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn task_candidates(&self, query: TaskQuery<'_>) -> Result<Vec<(EntityId, EntityId)>, Error> {
+        match query {
             TaskQuery::Exact { id, project } => {
                 let mut candidates = Vec::new();
                 if self.contains(EntityType::Task, id)
@@ -160,7 +175,7 @@ impl PinnedBoard<'_> {
                     .map(|id| (id, id))
                     .collect())
             }
-        })
+        }
     }
 
     pub fn task_key(&self, id: EntityId) -> Result<Option<String>, Error> {
