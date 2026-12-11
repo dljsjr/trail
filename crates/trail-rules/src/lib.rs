@@ -9,12 +9,17 @@ use trail_schema::{Schema, TaskResolution, TaskStatus};
 
 mod cycle;
 mod graph;
+mod proposed;
 mod query;
 
 use graph::Graph;
 
 pub use cycle::introduced_cycle;
+pub use proposed::Refusal;
 pub use query::{Query, RuleRow};
+
+#[cfg(test)]
+mod test_task;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Violation {
