@@ -1,0 +1,2 @@
+# This development tool runs Cargo, so it does not take the workspace clippy.toml.
+allow-unwrap-in-tests = true

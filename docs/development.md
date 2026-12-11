@@ -38,16 +38,15 @@ The end-to-end acceptance scripts in `crates/trail-cli/tests/acceptance/` run in
 
 ## Checks before a commit
 
-A change is ready when all four of these pass with no warnings:
+Before a commit, run:
 
 ```sh
-cargo nextest run --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --check
-cargo deny --offline check
+cargo xtask ci
 ```
 
-`cargo deny --offline` checks against a local copy of the advisory database. Fetch or refresh it with `cargo deny fetch`.
+This runs the workspace tests, Clippy with warnings treated as errors, the format check, and `cargo deny --offline check`. It runs all four checks even if one fails. If any fail, it names them and exits with a nonzero status.
+
+`cargo deny --offline` uses a local copy of the advisory database. Fetch or refresh it with `cargo deny fetch`.
 
 ## How the code is organized
 
@@ -70,7 +69,7 @@ Shared settings and dependency versions live in the root `Cargo.toml` (`[workspa
 
 - Work test-first: write a failing test, make it pass, then refactor.
 - Shipped code does not panic. The workspace denies clippy's `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo`, and `unimplemented`, and every crate's manifest takes them with `[lints] workspace = true`, which `trail-workspace-checks` enforces. Tests may unwrap. Map indexing (`map[&key]`) has no lint, so avoid it by hand: use `get` with an error, or a type that guarantees the key. Slice indexing is fine when the bound is checked in the same function or guaranteed by construction (`windows(2)`, `chunks_exact`, a fixed-size array), not when the index comes from another structure's data. If a panic can't happen, change the code so the call isn't needed: a type that can't hold the bad state, a pattern that matches it, or an error.
-- Only two crates start processes. `trail-transport` runs `git fetch` and `git push`. `trail-editor` runs the editor for `trail md edit`. Clippy's `disallowed-methods` enforces this boundary.
+- In shipped code, only two crates start processes. `trail-transport` runs `git fetch` and `git push`. `trail-editor` runs the editor for `trail md edit`. Clippy's `disallowed-methods` enforces this boundary. The development-only `xtask` crate runs Cargo.
 - Absence is never a value. A field without a value is `None` in code, a missing key in JSON output, and a missing line in a task file, never `null` or a magic word.
 - Parse input once at the boundary into types that can only hold valid values, and decode stored data strictly: an unknown member or value is damage, not something to skip.
 - Messages that Trail prints follow one house style, modeled on jj's: `Error: …`, then `Caused by:` lines, then an optional `Hint: …`, each a plain sentence.
