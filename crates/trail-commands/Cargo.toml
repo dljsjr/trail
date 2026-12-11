@@ -20,6 +20,7 @@ regex.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 
+trail-cache = { path = "../trail-cache" }
 trail-config = { path = "../trail-config" }
 trail-layout = { path = "../trail-layout" }
 trail-object-id = { path = "../trail-object-id" }

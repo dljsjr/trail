@@ -195,12 +195,17 @@ impl Store {
 }
 
 impl<'store> Locked<'store> {
-    pub fn head(&self) -> Result<Head<'_>, Error> {
+    pub fn head(&self) -> Result<Head<'store>, Error> {
         self.store.head()
     }
 
     pub fn txn(&mut self) -> Result<Txn<'_, 'store>, Error> {
-        let staging = self.store.staging()?;
+        self.txn_at(self.store.tip()?)
+    }
+
+    /// Plans against the same immutable tip as a caller's checked view.
+    pub fn txn_at(&mut self, tip: ObjectId) -> Result<Txn<'_, 'store>, Error> {
+        let staging = Staging::new(Head::read(&self.store.backend, tip)?, Scope::Board);
         Ok(Txn {
             locked: self,
             staging,

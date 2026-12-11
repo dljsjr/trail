@@ -60,7 +60,7 @@ impl PinnedBoard<'_, '_> {
 
 impl<'store, 'schema> PinnedBoard<'store, 'schema> {
     pub fn locked(
-        lock: &'store Locked<'_>,
+        lock: &Locked<'store>,
         schema: &'schema Schema,
         warn: impl FnOnce(&Warning),
     ) -> Result<Self, Error> {
@@ -69,7 +69,7 @@ impl<'store, 'schema> PinnedBoard<'store, 'schema> {
     }
 
     pub fn rebuild_locked(
-        lock: &'store Locked<'_>,
+        lock: &Locked<'store>,
         schema: &'schema Schema,
         warn: impl FnOnce(&Warning),
     ) -> Result<Self, Error> {

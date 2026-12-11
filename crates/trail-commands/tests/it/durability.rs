@@ -79,6 +79,48 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
 }
 
 #[test]
+fn project_write_uses_the_pinned_cache_and_publishes_its_checked_projection() {
+    let repo = GixFixture::new();
+    let schema = crate::schema();
+    let mut session = Session::init(
+        repo.open(),
+        CloneConfig::default(),
+        Rc::new(()),
+        schema.clone(),
+    )
+    .unwrap();
+    let old = session.project_create(project("OLD")).unwrap();
+    let store = Store::open(repo.open()).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    trail_cache::Cache::refresh(&lock, &schema, [], |_| {}).unwrap();
+    drop(lock);
+    let location = store
+        .head()
+        .unwrap()
+        .log_location(EntityType::Project, old.id)
+        .unwrap()
+        .unwrap();
+    let backend = repo.open();
+    let part = backend
+        .tree(location.object_id())
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .id
+        .to_string();
+    let (prefix, suffix) = part.split_at(2);
+    std::fs::remove_file(repo.path().join("objects").join(prefix).join(suffix)).unwrap();
+
+    let created = session.project_create(project("APP")).unwrap();
+
+    let head = store.head().unwrap();
+    let refreshed = trail_cache::Cache::open(&head, &schema).expect("write warmed its cache");
+    assert!(refreshed.contains(EntityType::Project, old.id));
+    assert!(refreshed.contains(EntityType::Project, created.id));
+}
+
+#[test]
 fn a_config_write_failure_leaves_the_project_and_its_author_committed() {
     let repo = GixFixture::new();
     let saved = Rc::new(RefCell::new(Vec::new()));

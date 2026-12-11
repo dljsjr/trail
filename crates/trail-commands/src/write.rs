@@ -1,11 +1,16 @@
+use std::cell::Cell;
+
+use trail_cache::{Cache, Projected};
 use trail_entity::{Entity, Identity, Read, Task, TaskConflict};
 use trail_id::{EntityId, OpId};
 use trail_identity_labels::IdentityNames;
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{History, LogError, Schema, TaskData, UNASSIGNED};
-use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, Staging, Txn};
-use trail_views::{ProjectState, State, TaskSummary};
+use trail_store::{
+    Appended, Locked, NewOperation, NewOrigin, PreparedTxn, Published, Receipt, Staging, Txn,
+};
+use trail_views::{PinnedBoard, ProjectState, State, TaskSummary};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
@@ -98,6 +103,18 @@ pub(crate) fn stage_create<E: Entity>(
     check_staged(staging, entity, 1, E::read_log(schema, entity, records))
 }
 
+pub(crate) fn append_create(
+    staging: &mut Staging<'_>,
+    kind: EntityType,
+    create: Create,
+    origin: NewOrigin,
+    ts: Timestamp,
+) -> Result<EntityId, Error> {
+    Ok(staging
+        .append(kind, None, vec![create_operation(create, origin, ts)?])?
+        .entity())
+}
+
 fn create_operation(
     create: Create,
     origin: NewOrigin,
@@ -165,8 +182,22 @@ struct IdentitySaveWarning(#[source] BoxError);
 impl Author {
     pub(crate) fn load(
         config: &impl IdentityConfig,
-        schema: &Schema,
+        _schema: &Schema,
         state: &ProjectState,
+        staging: &mut Staging<'_>,
+        ts: Timestamp,
+    ) -> Result<Self, Error> {
+        Self::load_with(
+            config,
+            |id| Ok(state.identity(id).map(|read| read.entity.clone())),
+            staging,
+            ts,
+        )
+    }
+
+    pub(crate) fn load_with(
+        config: &impl IdentityConfig,
+        identity: impl FnOnce(EntityId) -> Result<Option<Identity>, Error>,
         staging: &mut Staging<'_>,
         ts: Timestamp,
     ) -> Result<Self, Error> {
@@ -174,7 +205,7 @@ impl Author {
             if id == UNASSIGNED {
                 return Err(Error::ReservedAuthor);
             }
-            let identity = &state.identity(id).ok_or(Error::MissingIdentity(id))?.entity;
+            let identity = identity(id)?.ok_or(Error::MissingIdentity(id))?;
             return Ok(Self {
                 id,
                 name: identity.name.as_str().to_owned(),
@@ -186,15 +217,13 @@ impl Author {
             });
         }
         let user = config.user().map_err(Error::IdentityConfig)?;
-        let id = stage_create::<Identity>(
+        let id = append_create(
             staging,
-            schema,
+            EntityType::Identity,
             user.create(),
             NewOrigin::CreateIdentity,
             ts,
-        )?
-        .log()
-        .entity();
+        )?;
         Ok(Self {
             id,
             name: user.name().into(),
@@ -223,7 +252,20 @@ impl Author {
         message: &str,
         diagnostics: &dyn Diagnostics,
     ) -> Result<Receipt, Error> {
-        let published = txn.commit(&commit_meta(&self.name, &self.email, ts, message))?;
+        let published = txn.commit(&self.meta(ts, message))?;
+        self.confirm(published, config, diagnostics)
+    }
+
+    fn meta<'a>(&'a self, ts: Timestamp, message: &'a str) -> trail_backend_gix::CommitMeta<'a> {
+        commit_meta(&self.name, &self.email, ts, message)
+    }
+
+    fn confirm(
+        &self,
+        published: Published<'_, '_>,
+        config: &impl IdentityConfig,
+        diagnostics: &dyn Diagnostics,
+    ) -> Result<Receipt, Error> {
         let saved = if self.created {
             config.set_identity(self.id)
         } else {
@@ -241,6 +283,26 @@ impl Author {
     }
 }
 
+pub(crate) fn prepare<'a, 'store>(
+    txn: Txn<'a, 'store>,
+    board: &PinnedBoard<'_, '_>,
+    schema: &Schema,
+) -> Result<(PreparedTxn<'a, 'store>, Vec<Projected>), Error> {
+    let prepared = txn.prepare()?;
+    let hints = prepared
+        .staged_logs()?
+        .map(|staged| {
+            Projected::read_staged(schema, staged?, |kind, id| {
+                board.contains(kind, id) || prepared.contains_staged(kind, id)
+            })
+            .map_err(
+                |trail_entity::Error::Log { entity, source }| Error::StagedLog { entity, source },
+            )
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok((prepared, hints))
+}
+
 pub(crate) struct Writer<'a, C> {
     pub schema: &'a Schema,
     pub config: &'a C,
@@ -248,6 +310,47 @@ pub(crate) struct Writer<'a, C> {
 }
 
 impl<C: IdentityConfig> Writer<'_, C> {
+    pub(crate) fn publish(
+        &self,
+        prepared: PreparedTxn<'_, '_>,
+        author: &Author,
+        ts: Timestamp,
+        message: &str,
+    ) -> Result<(), Error> {
+        let published = prepared.publish(&author.meta(ts, message))?;
+        author.confirm(published, self.config, self.diagnostics)?;
+        Ok(())
+    }
+
+    /// A doubtful cache can rerun planning. All cache queries must finish before publish.
+    pub(crate) fn with_board<R>(
+        &self,
+        lock: &mut Locked<'_>,
+        mut run: impl FnMut(&PinnedBoard<'_, '_>, &mut Locked<'_>) -> Result<(R, Vec<Projected>), Error>,
+    ) -> Result<R, Error> {
+        let warned = Cell::new(false);
+        let warn = |warning: &trail_cache::Warning| {
+            if !warned.replace(true) {
+                self.diagnostics.warn(warning);
+            }
+        };
+        let board = PinnedBoard::locked(lock, self.schema, warn)?;
+        let (result, hints) = match run(&board, lock) {
+            Err(Error::Views(trail_views::Error::CacheDoubt(_))) => {
+                let rebuilt = PinnedBoard::rebuild_locked(lock, self.schema, warn)?;
+                run(&rebuilt, lock)?
+            }
+            result => result?,
+        };
+        // A checked cache is optional after the Git publication succeeds.
+        if !hints.is_empty()
+            && let Err(error) = Cache::refresh(lock, self.schema, hints, warn)
+        {
+            self.diagnostics.warn(&error);
+        }
+        Ok(result)
+    }
+
     pub(crate) fn commit_task(
         self,
         mut txn: Txn<'_, '_>,
@@ -356,6 +459,27 @@ mod tests {
 
     use super::*;
 
+    fn checked_project(
+        store: &Store,
+        create: Create,
+        author: EntityId,
+        ts: Timestamp,
+    ) -> Result<(), Error> {
+        let schema = Schema::format_1();
+        let mut lock = store.lock(|_| {}).unwrap();
+        let board = PinnedBoard::locked(&lock, &schema, |_| {}).unwrap();
+        let mut txn = lock.txn_at(board.tip()).unwrap();
+        append_create(
+            txn.staging(),
+            EntityType::Project,
+            create,
+            NewOrigin::Command(author),
+            ts,
+        )?;
+        prepare(txn, &board, &schema)?;
+        Ok(())
+    }
+
     #[test]
     fn a_staged_write_refuses_a_reference_to_an_identity_outside_the_transaction() {
         let repo = GixFixture::new();
@@ -366,20 +490,12 @@ mod tests {
             |_| {},
         )
         .unwrap();
-        let mut lock = store.lock(|_| {}).unwrap();
-        let mut txn = lock.txn().unwrap();
         let create =
             trail_project::Draft::new("APP".parse().unwrap(), "App".parse().unwrap(), None, None)
                 .create();
         let author = OpId::of(b"missing author").into();
 
-        let result = stage_create::<trail_entity::Project>(
-            txn.staging(),
-            &Schema::format_1(),
-            create,
-            NewOrigin::Command(author),
-            ts,
-        );
+        let result = checked_project(&store, create, author, ts);
 
         assert!(
             matches!(result, Err(Error::StagedLog { source: trail_schema::LogError::MissingReference { kind: EntityType::Identity, target, .. }, .. }) if target == author),
@@ -397,8 +513,6 @@ mod tests {
             |_| {},
         )
         .unwrap();
-        let mut lock = store.lock(|_| {}).unwrap();
-        let mut txn = lock.txn().unwrap();
         let create = Create {
             fields: [
                 (fields::KEY, Value::String("APP".into())),
@@ -410,13 +524,7 @@ mod tests {
             placement: None,
         };
 
-        let result = stage_create::<trail_entity::Project>(
-            txn.staging(),
-            &Schema::format_1(),
-            create,
-            NewOrigin::Command(OpId::of(b"author").into()),
-            ts,
-        );
+        let result = checked_project(&store, create, OpId::of(b"author").into(), ts);
 
         assert!(
             matches!(result, Err(Error::StagedLog { source: trail_schema::LogError::InvalidOperation { source: trail_schema::FieldError::WrongForm { ref field, expected: fields::Form::ProjectStatus }, .. }, .. }) if field == &fields::STATUS),

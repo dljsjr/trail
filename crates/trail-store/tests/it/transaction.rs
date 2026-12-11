@@ -233,6 +233,33 @@ fn an_external_ref_advance_makes_a_pinned_transaction_stale() {
     assert_eq!(store.tip().unwrap(), newer);
 }
 
+#[test]
+fn a_transaction_does_not_repin_after_an_outside_ref_move() {
+    let fixture = GixFixture::new();
+    let store = Store::init(fixture.open(), &META, |_| {}).unwrap();
+    let pinned = store.head().unwrap();
+    let moved = {
+        let mut lock = store.lock(|_| {}).unwrap();
+        let mut txn = lock.txn().unwrap();
+        txn.append(EntityType::Task, None, vec![create()]).unwrap();
+        txn.commit(&META).unwrap().confirm().unwrap().new
+    };
+    assert_ne!(moved, pinned.tip());
+    let mut lock = store.lock(|_| {}).unwrap();
+    let mut txn = lock.txn_at(pinned.tip()).unwrap();
+    txn.append(EntityType::Task, None, vec![create()]).unwrap();
+
+    let Err(error) = txn.commit(&META) else {
+        panic!("a transaction cannot publish if its pinned tip is stale");
+    };
+
+    assert!(
+        matches!(error, Error::RefMoved { expected: Some(old), actual: Some(new) }
+        if old == pinned.tip() && new == moved)
+    );
+    assert_eq!(store.tip().unwrap(), moved);
+}
+
 fn append(backend: Git) {
     let store = Store::init(backend, &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();

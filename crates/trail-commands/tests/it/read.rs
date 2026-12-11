@@ -256,6 +256,7 @@ fn an_unwritable_cache_reports_one_warning_and_still_shows_the_task() {
     let (repo, mut session) = board_for_show();
     let expected = create_task(&mut session, "Cache cannot be reached");
     let cache = repo.path().join("trail/cache");
+    std::fs::remove_dir_all(&cache).unwrap();
     std::fs::write(&cache, b"A file blocks the cache directory").unwrap();
     let warnings = Rc::new(RecordWarnings::default());
     let session = Session::open(

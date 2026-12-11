@@ -1,39 +1,63 @@
+use trail_cache::RowData;
 use trail_entity::{Project, Read};
 use trail_keys::ProjectKey;
+use trail_op::EntityType;
 use trail_store::NewOrigin;
 use trail_views::{ProjectState, ProjectView};
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, stage_create},
+    write::{Author, append_create, prepare},
 };
 
 impl<C: IdentityConfig> Session<C> {
     pub fn project_create(&mut self, draft: trail_project::Draft) -> Result<ProjectView, Error> {
+        let key = draft.key().clone();
+        let create = draft.create();
         self.with_writer(|writer, mut lock| {
-            let mut txn = lock.project_txn()?;
-            let schema = writer.schema;
-            let state = ProjectState::read_snapshot(txn.staging().snapshot()?, schema)?;
-            let ts = now()?;
-            if state.projects().any(|read| read.entity.key == *draft.key()) {
-                return Err(Error::DuplicateProject(draft.key().clone()));
-            }
-            let author = Author::load(writer.config, schema, &state, txn.staging(), ts)?;
-            let history = stage_create::<Project>(
-                txn.staging(),
-                schema,
-                draft.create(),
-                NewOrigin::Command(author.id),
-                ts,
-            )?;
-            let project = Project::from_log(history.typed());
-            writer.commit(
-                txn,
-                &author,
-                ts,
-                "Create project",
-                ProjectView::from(&project),
-            )
+            writer.with_board(&mut lock, |board, lock| {
+                match board.project_id(&key) {
+                    Ok(_) | Err(trail_views::Error::AmbiguousProject(_)) => {
+                        return Err(Error::DuplicateProject(key.clone()));
+                    }
+                    Err(trail_views::Error::ProjectNotFound(_)) => (),
+                    Err(error) => return Err(error.into()),
+                }
+                let ts = now()?;
+                let mut txn = lock.txn_at(board.tip())?;
+                let author = Author::load_with(
+                    writer.config,
+                    |id| Ok(board.identity(id)?),
+                    txn.staging(),
+                    ts,
+                )?;
+                let id = append_create(
+                    txn.staging(),
+                    EntityType::Project,
+                    create.clone(),
+                    NewOrigin::Command(author.id),
+                    ts,
+                )?;
+                let (prepared, hints) = prepare(txn, board, writer.schema)?;
+                let view = hints
+                    .iter()
+                    .find_map(|projection| {
+                        let row = projection.row();
+                        let RowData::Project(project) = &row.data else {
+                            return None;
+                        };
+                        (row.id == id).then(|| {
+                            ProjectView::from_row(
+                                id,
+                                project,
+                                projection.body().unwrap_or_default().to_owned(),
+                            )
+                        })
+                    })
+                    .ok_or(Error::Unlisted(id))?;
+                writer.publish(prepared, &author, ts, "Create project")?;
+                Ok((view, hints))
+            })
         })
     }
 

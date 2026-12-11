@@ -79,6 +79,22 @@ pub struct ProjectView {
     pub updated_at: Timestamp,
 }
 
+impl ProjectView {
+    pub fn from_row(id: EntityId, project: &trail_cache::ProjectRow, body: String) -> Self {
+        Self {
+            id,
+            key: project.key.clone(),
+            name: project.name.clone(),
+            description: project.description.clone(),
+            when_to_read: project.when_to_read.clone(),
+            status: project.status.clone(),
+            body,
+            created_at: project.created_at,
+            updated_at: project.updated_at,
+        }
+    }
+}
+
 impl From<&Project> for ProjectView {
     fn from(project: &Project) -> Self {
         Self {

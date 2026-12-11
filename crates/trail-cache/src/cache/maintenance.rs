@@ -13,12 +13,12 @@ type Hints = BTreeMap<(EntityType, EntityId, ObjectId), Projected>;
 impl<'schema> Cache<'schema> {
     /// Reuses a checked cache for the pinned tree, or brings it up to date.
     /// A supplied projection is used only for the exact log checked in Git.
-    pub fn refresh<'lock>(
-        lock: &'lock Locked<'_>,
+    pub fn refresh<'store>(
+        lock: &Locked<'store>,
         schema: &'schema Schema,
         hints: impl IntoIterator<Item = Projected>,
         warn: impl FnOnce(&Warning),
-    ) -> Result<(Head<'lock>, Self), Error> {
+    ) -> Result<(Head<'store>, Self), Error> {
         let head = lock.head()?;
         let dir = head.cache_dir();
         let base = match Root::read(&dir).and_then(|root| Self::open_with_root(&dir, root, schema))
@@ -38,11 +38,11 @@ impl<'schema> Cache<'schema> {
     }
 
     /// Discards a doubtful cache, including one whose record failed to read.
-    pub fn rebuild<'lock>(
-        lock: &'lock Locked<'_>,
+    pub fn rebuild<'store>(
+        lock: &Locked<'store>,
         schema: &'schema Schema,
         warn: impl FnOnce(&Warning),
-    ) -> Result<(Head<'lock>, Self), Error> {
+    ) -> Result<(Head<'store>, Self), Error> {
         let head = lock.head()?;
         let cache = Self::maintain(&head, schema, None, Hints::new(), warn)?;
         Ok((head, cache))

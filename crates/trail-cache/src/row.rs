@@ -46,11 +46,11 @@ struct StagedReferences<'a> {
 }
 
 impl Projected {
-    pub(crate) fn row(&self) -> &Row {
+    pub fn row(&self) -> &Row {
         &self.row
     }
 
-    pub(crate) fn body(&self) -> Option<&str> {
+    pub fn body(&self) -> Option<&str> {
         self.body.as_deref()
     }
 
