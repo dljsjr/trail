@@ -9,7 +9,7 @@ use trail_keys::TaskRef;
 use trail_log::Entry;
 use trail_op::{ImportProvenance, Source, Timestamp};
 use trail_payload::{Assignment, ConflictPart, Create, FieldName, Payload, RelationType};
-use trail_schema::{History, Schema, TaskData, fields};
+use trail_schema::{History, TaskData, fields};
 use trail_views::{Error, FieldValue, Label, PinnedBoard};
 
 /// One operation of a task's log.
@@ -69,12 +69,8 @@ pub enum Set {
 }
 
 /// Reads the selected history and names its references at the same tip.
-pub fn history(
-    board: &PinnedBoard<'_, '_>,
-    schema: &Schema,
-    reference: &TaskRef,
-) -> Result<Vec<Change>, Error> {
-    let task = board.history_task(schema, reference)?;
+pub fn history(board: &PinnedBoard<'_>, reference: &TaskRef) -> Result<Vec<Change>, Error> {
+    let task = board.history_task(reference)?;
     let entries = task.log.log().entries();
     let placement = &task.entity.placement;
     let peers = entries.iter().filter_map(|entry| match entry.payload() {

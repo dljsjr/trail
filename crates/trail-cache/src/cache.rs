@@ -178,6 +178,10 @@ impl<'schema> Cache<'schema> {
         })
     }
 
+    pub fn schema(&self) -> &'schema Schema {
+        self.schema
+    }
+
     pub fn tree(&self) -> ObjectId {
         self.tree
     }

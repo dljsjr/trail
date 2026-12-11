@@ -101,7 +101,7 @@ impl RuleRefusal {
 /// Refuses only violations that this planned change would introduce.
 pub(crate) fn introduced(
     schema: &Schema,
-    before: &PinnedBoard<'_, '_>,
+    before: &PinnedBoard<'_>,
     changed: &Task,
 ) -> Result<Option<RuleRefusal>, Error> {
     let Some(violation) = trail_rules::introduced(schema, before, changed)? else {

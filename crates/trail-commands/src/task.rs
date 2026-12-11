@@ -114,7 +114,7 @@ impl<C: IdentityConfig> Session<C> {
         task: &TaskRef,
         message: &'static str,
         relations: TaskRelations,
-        mut edit: impl FnMut(&PinnedBoard<'_, '_>, &mut AuthorId<'_>) -> Result<Edit, Error>,
+        mut edit: impl FnMut(&PinnedBoard<'_>, &mut AuthorId<'_>) -> Result<Edit, Error>,
     ) -> Result<TaskSummary, Error> {
         self.write_task(|board, schema, author| {
             let id = board.resolve_task(task)?;
@@ -140,11 +140,11 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
-        self.read_board(|board| trail_history::history(board, &self.schema, task))
+        self.read_board(|board| trail_history::history(board, task))
     }
 
     pub fn task_show(&self, task: &TaskRef) -> Result<TaskView, Error> {
-        self.read_board(|board| board.task_view(&self.schema, task))
+        self.read_board(|board| board.task_view(task))
     }
 
     pub fn task_list(&self, filter: TaskFilter<'_>) -> Result<Vec<TaskSummary>, Error> {
@@ -155,9 +155,8 @@ impl<C: IdentityConfig> Session<C> {
             search,
         } = filter;
         if let Some(query) = search {
-            let views = self.read_board(|board| {
-                board.selected_task_views(&self.schema, project, status, parent)
-            })?;
+            let views =
+                self.read_board(|board| board.selected_task_views(project, status, parent))?;
             return query.select(views);
         }
         let mut tasks = self.read_board(|board| board.task_summaries(project, status, parent))?;
@@ -177,7 +176,7 @@ impl<C: IdentityConfig> Session<C> {
     }
 }
 
-fn resolve_assignee(choice: Assignee, board: &PinnedBoard<'_, '_>) -> Result<EntityId, Error> {
+fn resolve_assignee(choice: Assignee, board: &PinnedBoard<'_>) -> Result<EntityId, Error> {
     let Assignee::Name(name) = choice else {
         return Ok(UNASSIGNED);
     };

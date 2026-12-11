@@ -8,12 +8,12 @@ use trail_store::{Head, Locked, Store};
 use crate::Error;
 
 /// One checked view of a pinned tip.
-pub struct PinnedBoard<'store, 'schema> {
+pub struct PinnedBoard<'store> {
     head: Head<'store>,
-    cache: Cache<'schema>,
+    cache: Cache<'store>,
 }
 
-impl PinnedBoard<'_, '_> {
+impl PinnedBoard<'_> {
     /// The query must only read and return data; nothing may be printed or
     /// changed before a doubtful result has had its one retry.
     pub fn read<T>(
@@ -21,7 +21,7 @@ impl PinnedBoard<'_, '_> {
         schema: &Schema,
         waiting: impl Fn(&dyn Display),
         warn: impl Fn(&Warning),
-        mut query: impl FnMut(&PinnedBoard<'_, '_>) -> Result<T, Error>,
+        mut query: impl FnMut(&PinnedBoard<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let head = store.head()?;
         let doubtful = if let Some(cache) = Cache::open(&head, schema) {
@@ -52,16 +52,12 @@ impl PinnedBoard<'_, '_> {
     pub fn tip(&self) -> ObjectId {
         self.head.tip()
     }
-
-    pub fn tree(&self) -> ObjectId {
-        self.cache.tree()
-    }
 }
 
-impl<'store, 'schema> PinnedBoard<'store, 'schema> {
+impl<'store> PinnedBoard<'store> {
     pub fn locked(
         lock: &Locked<'store>,
-        schema: &'schema Schema,
+        schema: &'store Schema,
         warn: impl FnOnce(&Warning),
     ) -> Result<Self, Error> {
         let (head, cache) = Cache::refresh(lock, schema, [], warn)?;
@@ -70,7 +66,7 @@ impl<'store, 'schema> PinnedBoard<'store, 'schema> {
 
     pub fn rebuild_locked(
         lock: &Locked<'store>,
-        schema: &'schema Schema,
+        schema: &'store Schema,
         warn: impl FnOnce(&Warning),
     ) -> Result<Self, Error> {
         let (head, cache) = Cache::rebuild(lock, schema, warn)?;

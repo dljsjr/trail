@@ -34,7 +34,7 @@ fn a_current_cache_reads_the_pinned_tip_without_taking_the_writer_lock() {
     let expected = lock.head().unwrap();
 
     let actual = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
-        Ok((board.tip(), board.tree()))
+        Ok((board.tip(), board.cache.tree()))
     })
     .unwrap();
 
@@ -51,7 +51,7 @@ fn a_cache_miss_publishes_the_checked_root_before_the_query() {
 
     let actual = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
         assert!(Cache::open(&head, &schema).is_some());
-        Ok(board.tree())
+        Ok(board.cache.tree())
     })
     .unwrap();
 
@@ -469,7 +469,7 @@ fn a_cached_task_view_combines_its_body_labels_and_missing_reference_warnings() 
     let reference = "OLD-1".parse().unwrap();
 
     let shown = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
-        board.task_view(&schema, &reference)
+        board.task_view(&reference)
     })
     .unwrap();
 

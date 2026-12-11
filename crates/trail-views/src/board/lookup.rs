@@ -44,7 +44,7 @@ impl IdentityRows {
     }
 }
 
-impl PinnedBoard<'_, '_> {
+impl PinnedBoard<'_> {
     pub fn contains(&self, kind: EntityType, id: EntityId) -> bool {
         self.cache.contains(kind, id)
     }
@@ -225,7 +225,7 @@ impl PinnedBoard<'_, '_> {
     }
 }
 
-impl Query for PinnedBoard<'_, '_> {
+impl Query for PinnedBoard<'_> {
     type Error = Error;
 
     fn row(&self, id: EntityId) -> Result<Option<RuleRow>, Error> {

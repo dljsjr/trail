@@ -6,7 +6,6 @@ use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::TaskRef;
 use trail_op::EntityType;
-use trail_schema::Schema;
 use trail_task_md::TaskFile;
 
 use super::PinnedBoard;
@@ -24,7 +23,7 @@ struct TaskLabels {
     peers: BTreeMap<EntityId, String>,
 }
 
-impl PinnedBoard<'_, '_> {
+impl PinnedBoard<'_> {
     pub fn task_with_body(&self, id: EntityId) -> Result<Option<Task>, Error> {
         let Some(row) = self.task(id)? else {
             return Ok(None);
@@ -33,26 +32,26 @@ impl PinnedBoard<'_, '_> {
         Ok(Some(row.into_task(id, body)))
     }
 
-    pub fn task_view(&self, schema: &Schema, reference: &TaskRef) -> Result<TaskView, Error> {
+    pub fn task_view(&self, reference: &TaskRef) -> Result<TaskView, Error> {
         let id = self.resolve_task(reference)?;
         let row = self.task(id)?.ok_or(Error::Unnamed(id))?;
-        self.views_for_rows(schema, [(id, row)])?
+        self.views_for_rows([(id, row)])?
             .pop()
             .ok_or(Error::Unnamed(id))
     }
 
-    pub fn history_task(&self, schema: &Schema, reference: &TaskRef) -> Result<Read<Task>, Error> {
+    pub fn history_task(&self, reference: &TaskRef) -> Result<Read<Task>, Error> {
         let id = self.resolve_task(reference)?;
         let location = self
             .head
             .log_location(EntityType::Task, id)?
             .ok_or(Error::MissingCachedTask(id))?;
         let (entity, records) = location.read()?.into_parts();
-        Ok(trail_entity::task(schema, entity, records)?)
+        Ok(trail_entity::task(self.cache.schema(), entity, records)?)
     }
 
-    pub fn all_task_views(&self, schema: &Schema) -> Result<Vec<TaskView>, Error> {
-        self.views_for_rows(schema, self.task_rows()?.collect::<Result<Vec<_>, _>>()?)
+    pub fn all_task_views(&self) -> Result<Vec<TaskView>, Error> {
+        self.views_for_rows(self.task_rows()?.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub(super) fn task_rows(
@@ -69,7 +68,6 @@ impl PinnedBoard<'_, '_> {
 
     pub(super) fn views_for_rows(
         &self,
-        schema: &Schema,
         rows: impl IntoIterator<Item = (EntityId, TaskRow)>,
     ) -> Result<Vec<TaskView>, Error> {
         let rows: Vec<_> = rows.into_iter().collect();
@@ -77,7 +75,8 @@ impl PinnedBoard<'_, '_> {
             return Ok(Vec::new());
         }
         let names = self.identities()?.names().labels().collect();
-        let violations = trail_rules::active(schema, self, rows.iter().map(|(id, _)| *id))?;
+        let violations =
+            trail_rules::active(self.cache.schema(), self, rows.iter().map(|(id, _)| *id))?;
         let mut rules = rule_conflict::labeled_with(violations, |id| self.rule_label(id))?;
         rows.into_iter()
             .map(|(id, row)| {

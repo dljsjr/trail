@@ -6,7 +6,7 @@ mod project;
 mod task;
 
 use trail_id::EntityId;
-use trail_op::{EntityType, OrderedRecords};
+use trail_op::OrderedRecords;
 use trail_schema::{History, LogError, Schema, TypedLog};
 
 pub use error::Error;
@@ -17,7 +17,6 @@ pub use task::{CheckedField, Placement, Task, TaskConflict};
 /// Ties an entity kind to the checked fields its reader produces.
 pub trait Entity: Sized {
     type Fields;
-    const KIND: EntityType;
 
     fn read_log(
         schema: &Schema,

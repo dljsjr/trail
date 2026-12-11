@@ -4,12 +4,12 @@ use trail_cache::{EdgeKind, TaskRow};
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_op::Timestamp;
-use trail_schema::{Schema, TaskStatus};
+use trail_schema::TaskStatus;
 
 use super::PinnedBoard;
 use crate::{Error, TaskListRow, TaskSummary, TaskView};
 
-impl PinnedBoard<'_, '_> {
+impl PinnedBoard<'_> {
     fn selected_rows(
         &self,
         project: Option<&ProjectKey>,
@@ -99,12 +99,11 @@ impl PinnedBoard<'_, '_> {
 
     pub fn selected_task_views(
         &self,
-        schema: &Schema,
         project: Option<&ProjectKey>,
         status: Option<&TaskStatus>,
         parent: Option<&TaskRef>,
     ) -> Result<Vec<TaskView>, Error> {
-        self.views_for_rows(schema, self.selected_rows(project, status, parent)?)
+        self.views_for_rows(self.selected_rows(project, status, parent)?)
     }
 }
 

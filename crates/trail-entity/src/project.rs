@@ -1,7 +1,7 @@
 use trail_id::EntityId;
 use trail_keys::ProjectKey;
 use trail_one_line::OneLine;
-use trail_op::{EntityType, OrderedRecords, Timestamp};
+use trail_op::{OrderedRecords, Timestamp};
 use trail_schema::{History, LogError, ProjectStatus, Schema, TypedLog, fields::ProjectFields};
 
 use crate::Entity;
@@ -21,7 +21,6 @@ pub struct Project {
 
 impl Entity for Project {
     type Fields = ProjectFields;
-    const KIND: EntityType = EntityType::Project;
 
     fn read_log(
         schema: &Schema,
@@ -31,13 +30,7 @@ impl Entity for Project {
         schema.read_project_log(entity, records)
     }
 
-    fn project(log: TypedLog<'_, ProjectFields>) -> Self {
-        Self::from_log(log)
-    }
-}
-
-impl Project {
-    pub fn from_log(checked: TypedLog<'_, ProjectFields>) -> Self {
+    fn project(checked: TypedLog<'_, ProjectFields>) -> Self {
         let fields = checked.fields();
         let log = checked.log();
         Self {

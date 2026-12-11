@@ -207,7 +207,7 @@ pub(crate) fn prepare<'a, 'store>(
 
 pub(crate) fn prepare_task<'a, 'store>(
     mut txn: Txn<'a, 'store>,
-    board: &PinnedBoard<'_, '_>,
+    board: &PinnedBoard<'_>,
     schema: &Schema,
     change: Change,
     origin: NewOrigin,
@@ -260,7 +260,7 @@ impl<C: IdentityConfig> Writer<'_, C> {
         &self,
         lock: &mut Locked<'_>,
         mut plan: impl for<'txn, 'store> FnMut(
-            &PinnedBoard<'_, '_>,
+            &PinnedBoard<'_>,
             &'txn mut Locked<'store>,
         ) -> Result<BoardWrite<'txn, 'store, R>, Error>,
     ) -> Result<R, Error> {
@@ -347,11 +347,7 @@ impl<C: IdentityConfig> Session<C> {
 
     pub(crate) fn write_task(
         &mut self,
-        mut plan: impl FnMut(
-            &PinnedBoard<'_, '_>,
-            &Schema,
-            &mut AuthorId<'_>,
-        ) -> Result<TaskPlan, Error>,
+        mut plan: impl FnMut(&PinnedBoard<'_>, &Schema, &mut AuthorId<'_>) -> Result<TaskPlan, Error>,
     ) -> Result<TaskSummary, Error> {
         self.with_writer(|writer, mut lock| {
             writer.with_board(&mut lock, |board, lock| {

@@ -206,7 +206,7 @@ impl<C: IdentityConfig> Session<C> {
 impl<C> Session<C> {
     fn read_board<T>(
         &self,
-        query: impl FnMut(&trail_views::PinnedBoard<'_, '_>) -> Result<T, trail_views::Error>,
+        query: impl FnMut(&trail_views::PinnedBoard<'_>) -> Result<T, trail_views::Error>,
     ) -> Result<T, Error> {
         Ok(trail_views::PinnedBoard::read(
             &self.store,

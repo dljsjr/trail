@@ -42,7 +42,6 @@ pub struct Task {
 
 impl Entity for Task {
     type Fields = TaskData;
-    const KIND: EntityType = EntityType::Task;
 
     fn read_log(
         schema: &Schema,
@@ -52,14 +51,7 @@ impl Entity for Task {
         schema.read_task_log(entity, records)
     }
 
-    fn project(log: TypedLog<'_, TaskData>) -> Self {
-        Self::from_log(log)
-    }
-}
-
-impl Task {
-    /// Projects the task whose placement and fields were read with this history.
-    pub fn from_log(checked: TypedLog<'_, TaskData>) -> Self {
+    fn project(checked: TypedLog<'_, TaskData>) -> Self {
         let task = checked.fields();
         let fields = &task.fields;
         let log = checked.log();

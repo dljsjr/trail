@@ -57,7 +57,7 @@ impl ExportDocument {
 
 impl<C> Session<C> {
     pub fn md_documents(&self) -> Result<Vec<ExportDocument>, Error> {
-        self.read_board(|board| board.all_task_views(&self.schema))?
+        self.read_board(|board| board.all_task_views())?
             .into_iter()
             .map(|task| {
                 Ok(ExportDocument {
@@ -69,12 +69,12 @@ impl<C> Session<C> {
     }
 
     pub fn md_show(&self, task: &TaskRef) -> Result<String, Error> {
-        let view = self.read_board(|board| board.task_view(&self.schema, task))?;
+        let view = self.read_board(|board| board.task_view(task))?;
         task_markdown(&view)
     }
 
     pub fn md_draft(&self, task: &TaskRef) -> Result<MdDraft, Error> {
-        let view = self.read_board(|board| board.task_view(&self.schema, task))?;
+        let view = self.read_board(|board| board.task_view(task))?;
         let (base, markdown) = task_document(&view).map_err(|source| Error::WriteMarkdown {
             key: view.summary.key,
             source,

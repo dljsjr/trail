@@ -1,6 +1,6 @@
 use trail_id::EntityId;
 use trail_one_line::OneLine;
-use trail_op::{EntityType, OrderedRecords};
+use trail_op::OrderedRecords;
 use trail_schema::{History, LogError, Schema, TypedLog, fields::IdentityFields};
 
 use crate::Entity;
@@ -14,7 +14,6 @@ pub struct Identity {
 
 impl Entity for Identity {
     type Fields = IdentityFields;
-    const KIND: EntityType = EntityType::Identity;
 
     fn read_log(
         schema: &Schema,

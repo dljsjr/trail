@@ -318,7 +318,7 @@ fn rebuilt_view(
     let lock = store.lock(|_| {}).unwrap();
     trail_views::PinnedBoard::rebuild_locked(&lock, schema, |_| {})
         .unwrap()
-        .task_view(schema, task)
+        .task_view(task)
         .unwrap()
 }
 

@@ -121,7 +121,7 @@ fn a_selected_task_retains_its_log_location_after_the_tip_changes() {
         Some(original)
     );
     let history = board
-        .history_task(&schema, &id.to_string().parse().unwrap())
+        .history_task(&id.to_string().parse().unwrap())
         .unwrap();
     assert_eq!(board.tip(), snapshot.tip());
     assert_eq!(history.entity.body, "");
@@ -162,7 +162,7 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
         &schema,
         |_| {},
         |_| {},
-        |board| board.all_task_views(&schema),
+        |board| board.all_task_views(),
     )
     .unwrap();
 
@@ -199,7 +199,7 @@ fn a_new_tip_reuses_the_cache_for_the_same_tree_but_refreshes_a_new_cycle() {
             &schema,
             |_| {},
             |_| {},
-            |board| board.task_view(&schema, &reference),
+            |board| board.task_view(&reference),
         )
         .unwrap()
     };
@@ -344,7 +344,7 @@ fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
         &schema,
         |_| {},
         |_| {},
-        |board| board.task_view(&schema, &subject.to_string().parse().unwrap()),
+        |board| board.task_view(&subject.to_string().parse().unwrap()),
     )
     .unwrap();
     let peers: Vec<_> = shown.summary.relations[&blocked_by]

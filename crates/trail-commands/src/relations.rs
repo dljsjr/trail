@@ -19,7 +19,7 @@ pub struct TaskRelations {
 impl TaskRelations {
     pub(crate) fn plan(
         &self,
-        board: &PinnedBoard<'_, '_>,
+        board: &PinnedBoard<'_>,
         schema: &Schema,
         previous: Option<&TaskRow>,
     ) -> Result<Option<Vec<Assignment>>, Error> {
