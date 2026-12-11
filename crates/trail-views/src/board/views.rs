@@ -175,13 +175,8 @@ impl PinnedBoard<'_> {
         for peer in task_peers(task).chain(parent).collect::<BTreeSet<_>>() {
             if peer == task.id {
                 peers.insert(peer, key.clone());
-            } else if parents.contains_key(&peer) || self.contains(EntityType::Task, peer) {
-                let project = self
-                    .location(self.parent_from(peer, parents)?, parents)?
-                    .project();
-                if let Some(key) = self.key_including(peer, project, parents, proposed)? {
-                    peers.insert(peer, key);
-                }
+            } else if let Some(key) = self.task_key_including(peer, parents, proposed)? {
+                peers.insert(peer, key);
             }
         }
         let labels = TaskLabels {
@@ -199,7 +194,9 @@ impl PinnedBoard<'_> {
                 .clone(),
             peers,
         };
-        Ok(task_summary_with_key(task, labels, names))
+        task_summary_with_key(task, labels, names, |id| {
+            self.task_key_including(id, parents, proposed)
+        })
     }
 
     fn parent_label(&self, id: EntityId) -> Result<crate::ParentLabel, Error> {

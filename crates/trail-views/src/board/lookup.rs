@@ -179,10 +179,21 @@ impl PinnedBoard<'_> {
     }
 
     pub fn task_key(&self, id: EntityId) -> Result<Option<String>, Error> {
-        let Some(row) = self.task(id)? else {
+        self.task_key_including(id, &Parents::new(), None)
+    }
+
+    pub(super) fn task_key_including(
+        &self,
+        id: EntityId,
+        parents: &Parents,
+        proposed: Option<&Task>,
+    ) -> Result<Option<String>, Error> {
+        if !parents.contains_key(&id) && !self.contains(EntityType::Task, id) {
             return Ok(None);
-        };
-        self.key_including(id, self.task_project(row.parent)?, &Parents::new(), None)
+        }
+        let parent = self.parent_from(id, parents)?;
+        let project = self.location(parent, parents)?.project();
+        self.key_including(id, project, parents, proposed)
     }
 
     pub(super) fn key_including(

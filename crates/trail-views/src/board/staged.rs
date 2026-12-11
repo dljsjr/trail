@@ -50,9 +50,8 @@ impl StagedBoard<'_, '_> {
     }
 
     pub fn task_key(&self, task: &Task) -> Result<Option<String>, Error> {
-        let project = self.before.location(task.parent, &self.parents)?.project();
         self.before
-            .key_including(task.id, project, &self.parents, Some(task))
+            .task_key_including(task.id, &self.parents, Some(task))
     }
 }
 

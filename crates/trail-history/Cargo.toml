@@ -14,6 +14,7 @@ layer = "domain"
 workspace = true
 
 [dependencies]
+trail-citation = { path = "../trail-citation" }
 trail-entity = { path = "../trail-entity" }
 trail-id = { path = "../trail-id" }
 trail-keys = { path = "../trail-keys" }

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_keys::{ProjectKey, label_or_id};
-use trail_one_line::{OneLine, Title};
+use trail_one_line::OneLine;
 use trail_op::Timestamp;
 use trail_payload::RelationType;
 use trail_schema::{ProjectStatus, TaskKind, TaskPriority, TaskResolution, TaskStatus};
@@ -45,7 +45,7 @@ pub struct TaskSummary {
     pub divergent: Option<ParentCycle>,
     pub kind: TaskKind,
     pub parent: Option<Label>,
-    pub title: Title,
+    pub title: String,
     pub status: TaskStatus,
     pub priority: TaskPriority,
     pub resolution: Option<TaskResolution>,
@@ -64,7 +64,7 @@ pub struct TaskListRow {
     pub kind: TaskKind,
     pub status: TaskStatus,
     pub priority: TaskPriority,
-    pub title: Title,
+    pub title: String,
     pub divergent: bool,
 }
 

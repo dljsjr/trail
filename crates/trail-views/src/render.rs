@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use trail_citation::{TextForm, show};
 use trail_entity::Task;
 use trail_id::EntityId;
 use trail_schema::TaskKind;
 
-use crate::{Label, ParentCycle, TaskSummary};
+use crate::{Error, Label, ParentCycle, TaskSummary};
 
 pub(crate) struct TaskLabels {
     pub key: String,
@@ -23,22 +24,23 @@ pub(crate) fn task_summary_with_key(
     task: &Task,
     labels: TaskLabels,
     identities: &BTreeMap<EntityId, String>,
-) -> TaskSummary {
+    mut citation_key: impl FnMut(EntityId) -> Result<Option<String>, Error>,
+) -> Result<TaskSummary, Error> {
     let identity = |id| Label::of(id, identities);
-    TaskSummary {
+    Ok(TaskSummary {
         id: task.id,
         key: labels.key,
         project: labels.project,
         kind: labels.kind,
         parent: labels.parent,
         divergent: labels.divergent,
-        title: task.title.clone(),
+        title: show(TextForm::Inline, task.title.as_str(), &mut citation_key)?.into_owned(),
         status: task.status.clone(),
         priority: task.priority.clone(),
         resolution: task.resolution.clone(),
         assignee: identity(task.assignee),
         reporter: identity(task.reporter),
-        body: task.body.clone(),
+        body: show(TextForm::Block, &task.body, citation_key)?.into_owned(),
         relations: task
             .relations
             .iter()
@@ -46,7 +48,7 @@ pub(crate) fn task_summary_with_key(
             .collect(),
         created_at: task.created_at,
         updated_at: task.updated_at,
-    }
+    })
 }
 
 /// The label of each of `ids`, in the order of what they show.

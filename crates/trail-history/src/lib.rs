@@ -1,6 +1,11 @@
 //! A task's changes as shown.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
+
+use trail_citation::TextForm;
 
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
@@ -147,7 +152,35 @@ pub fn history(
             .collect(),
         history: &task.log,
     };
-    Ok(entries.iter().map(|entry| reader.change(entry)).collect())
+    entries
+        .iter()
+        .map(|entry| {
+            let mut change = reader.change(entry);
+            show_citations(board, &mut change.detail)?;
+            Ok(change)
+        })
+        .collect()
+}
+
+fn show_citations(board: &PinnedBoard<'_>, detail: &mut Detail) -> Result<(), Error> {
+    let sets = match detail {
+        Detail::Created(sets) | Detail::Sets(sets) => sets,
+        Detail::Conflict(_) => return Ok(()),
+    };
+    for set in sets {
+        let (form, text) = match set {
+            Set::Body(body) => (TextForm::Block, body),
+            Set::Field {
+                name,
+                value: FieldValue::Value(Value::String(title)),
+            } if *name == fields::TITLE => (TextForm::Inline, title),
+            _ => continue,
+        };
+        if let Cow::Owned(shown) = board.show_citations(form, text)? {
+            *text = shown;
+        }
+    }
+    Ok(())
 }
 
 /// Turns operations into changes that name things by their current labels.

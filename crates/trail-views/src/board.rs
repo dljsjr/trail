@@ -81,6 +81,7 @@ pub fn warn_once<W: ?Sized>(warn: impl Fn(&W)) -> impl Fn(&W) {
     }
 }
 
+mod citations;
 mod list;
 mod lookup;
 mod parents;

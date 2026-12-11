@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use trail_cache::{EdgeKind, TaskRow};
+use trail_citation::TextForm;
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_op::Timestamp;
@@ -108,7 +109,9 @@ impl PinnedBoard<'_> {
                         .clone(),
                     status: row.status,
                     priority: row.priority,
-                    title: row.title,
+                    title: self
+                        .show_citations(TextForm::Inline, row.title.as_str())?
+                        .into_owned(),
                     divergent: matches!(location, Location::Divergent(_)),
                 },
             ));

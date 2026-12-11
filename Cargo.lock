@@ -2121,6 +2121,7 @@ dependencies = [
 name = "trail-history"
 version = "0.0.0"
 dependencies = [
+ "trail-citation",
  "trail-entity",
  "trail-id",
  "trail-jcs",
@@ -2518,6 +2519,7 @@ dependencies = [
  "thiserror",
  "trail-backend-gix",
  "trail-cache",
+ "trail-citation",
  "trail-conflict-view",
  "trail-entity",
  "trail-id",

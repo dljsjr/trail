@@ -46,6 +46,39 @@ fn task_create_stores_citations_in_inline_titles_and_block_bodies() {
     );
 }
 
+#[test]
+fn task_write_results_show_keys_instead_of_stored_tokens() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    trail.ok(&["project", "create", "NOTES", "--name", "Notes"]);
+    let target = trail.json(&["task", "create", "-p", "APP", "-t", "Target"]);
+    let key = target["key"].as_str().unwrap();
+    let title = format!("About {key}");
+    let body = format!("Open {key}.");
+
+    let created = trail.json(&[
+        "task", "create", "-p", "NOTES", "-t", &title, "--desc", &body,
+    ]);
+    let note = created["id"].as_str().unwrap();
+    let title_after = format!("Also about {key}");
+    let body_after = format!("See {key}.");
+    let updated = trail.ok(&[
+        "task",
+        "update",
+        note,
+        "-t",
+        &title_after,
+        "--desc",
+        &body_after,
+    ]);
+
+    assert_eq!(created["title"], title);
+    assert_eq!(created["body"], body);
+    assert!(updated.contains(&title_after), "{updated}");
+    assert!(updated.contains(&body_after), "{updated}");
+    assert!(!updated.contains("<trail:task:"), "{updated}");
+}
+
 fn ambiguity(trail: &Trail, template: &str) -> (String, [String; 2]) {
     let store = Store::open(trail.backend()).unwrap();
     let log = store
@@ -90,4 +123,122 @@ fn an_ambiguous_mention_refuses_the_whole_update_and_names_its_matches() {
         )
     );
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
+fn task_history_shows_current_citation_keys_in_past_titles_and_bodies() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    trail.ok(&["project", "create", "NOTES", "--name", "Notes"]);
+    let target = trail.json(&["task", "create", "-p", "APP", "-t", "Target"]);
+    let original = target["key"].as_str().unwrap();
+    let note = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "NOTES",
+        "-t",
+        &format!("About {original}"),
+        "--desc",
+        &format!("See {original}."),
+    ]);
+    let note = note["id"].as_str().unwrap();
+    trail.ok(&[
+        "task",
+        "update",
+        note,
+        "-t",
+        &format!("Also about {original}"),
+        "--desc",
+        &format!("Read {original}."),
+    ]);
+    trail.ok(&["project", "update", "APP", "--key", "CORE"]);
+    let target = trail.json(&["task", "show", target["id"].as_str().unwrap()]);
+    let current = target["key"].as_str().unwrap();
+
+    let history = trail.json(&["task", "history", note]);
+
+    let changes = history.as_array().unwrap();
+    let titles = changes
+        .iter()
+        .filter_map(|change| change["set"]["title"].as_str())
+        .collect::<Vec<_>>();
+    let bodies = changes
+        .iter()
+        .filter_map(|change| change["set"]["body"].as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        titles,
+        [format!("About {current}"), format!("Also about {current}")]
+    );
+    assert_eq!(
+        bodies,
+        [format!("See {current}."), format!("Read {current}.")]
+    );
+    let text = trail.ok(&["task", "history", note]);
+    assert_eq!(text.matches(current).count(), 4, "{text}");
+    assert!(!text.contains("<trail:task:"), "{text}");
+}
+
+#[test]
+fn current_citations_flow_into_reads_task_files_and_search() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    trail.ok(&["project", "create", "NOTES", "--name", "Notes"]);
+    let target = trail.json(&["task", "create", "-p", "APP", "-t", "Target"]);
+    let original = target["key"].as_str().unwrap();
+    let note = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "NOTES",
+        "-t",
+        &format!("About {original}"),
+        "--desc",
+        &format!("Read {original}."),
+    ]);
+    let id = note["id"].as_str().unwrap();
+    let note_key = note["key"].as_str().unwrap();
+    let before = task_payloads(&trail, id);
+
+    trail.ok(&["project", "update", "APP", "--key", "CORE"]);
+
+    let target = trail.json(&["task", "show", target["id"].as_str().unwrap()]);
+    let current = target["key"].as_str().unwrap();
+    let title = format!("About {current}");
+    let body = format!("Read {current}.");
+    assert_eq!(task_payloads(&trail, id), before);
+    let text = trail.ok(&["task", "show", id]);
+    assert!(text.contains(&title), "{text}");
+    assert!(text.contains(&body), "{text}");
+    let shown = trail.json(&["task", "show", id]);
+    assert_eq!(shown["title"], title);
+    assert_eq!(shown["body"], body);
+    let list = trail.ok(&["task", "list", "-p", "NOTES"]);
+    assert!(list.contains(&title), "{list}");
+    let listed = trail.json(&["task", "list", "-p", "NOTES"]);
+    assert_eq!(listed[0]["title"], title);
+    assert_eq!(listed[0]["body"], body);
+    let markdown = trail.ok(&["md", "show", id]);
+    assert!(
+        markdown.contains(&format!("title: {title}\n")),
+        "{markdown}"
+    );
+    assert!(markdown.ends_with(&format!("{body}\n")), "{markdown}");
+    trail.ok(&["md", "export", "snapshot"]);
+    let exported =
+        std::fs::read_to_string(trail.dir.join(format!("snapshot/{note_key}.md"))).unwrap();
+    assert_eq!(exported, markdown);
+    let matches = trail.json(&["task", "list", "-p", "NOTES", "-q", current]);
+    assert_eq!(matches[0]["id"], id);
+    let matches = trail.json(&[
+        "task",
+        "list",
+        "-p",
+        "NOTES",
+        "-q",
+        &format!("Read {current}"),
+        "--regex",
+    ]);
+    assert_eq!(matches[0]["id"], id);
 }

@@ -69,6 +69,8 @@ APP-hwec  BUG  NOT STARTED  HIGH  Import crashes on empty files
 
 `APP-hwec` is the task's display key: the project key and the shortest unique prefix of the task's ID.
 
+Mention a task by key in a title or body, and Trail shows the citation using that task's current key. Mentions in Markdown code stay as written.
+
 Trail creates your identity from your Git `user.name` and `user.email` on your first write. It records your changes under that identity. `UNASSIGNED` means nobody owns the task.
 
 Text and Markdown output use the same identity labels. If the name is unambiguous, Trail shows it alone. Otherwise, Trail adds a short ID prefix or shows the full ID. JSON output always includes the full ID.
