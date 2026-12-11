@@ -2,7 +2,7 @@ use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
 use trail_task::{Changes, Draft, Edit, Parent};
-use trail_views::{PinnedBoard, TaskListRow, TaskSummary, TaskView};
+use trail_views::{PinnedBoard, TaskListRow, TaskSummary, TaskView, sort_oldest_first};
 
 use crate::{
     Error, IdentityConfig, Session, TaskRelations,
@@ -161,7 +161,7 @@ impl<C: IdentityConfig> Session<C> {
             return query.select(views);
         }
         let mut tasks = self.read_board(|board| board.task_summaries(project, status, parent))?;
-        sort_oldest_first(&mut tasks);
+        sort_oldest_first(&mut tasks, |task| (task.created_at, &task.key));
         Ok(tasks)
     }
 
@@ -175,10 +175,6 @@ impl<C: IdentityConfig> Session<C> {
         }
         self.read_board(|board| board.task_list_rows(filter.project, filter.status, filter.parent))
     }
-}
-
-pub(crate) fn sort_oldest_first(tasks: &mut [TaskSummary]) {
-    tasks.sort_by(|a, b| (a.created_at, &a.key).cmp(&(b.created_at, &b.key)));
 }
 
 fn resolve_assignee(choice: Assignee, board: &PinnedBoard<'_, '_>) -> Result<EntityId, Error> {

@@ -69,28 +69,23 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn project_list(&self) -> Result<Vec<ProjectView>, Error> {
-        let mut projects = self.read_board(|board| {
+        self.read_board(|board| {
             board
-                .projects()
-                .map(|project| {
-                    let (id, row) = project?;
-                    board.project_view_from_row(id, &row)
-                })
-                .collect::<Result<Vec<_>, _>>()
-        })?;
-        projects.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
-        Ok(projects)
+                .projects_by_key()?
+                .iter()
+                .map(|(id, row)| board.project_view_from_row(*id, row))
+                .collect()
+        })
     }
 
     pub fn project_list_rows(&self) -> Result<Vec<ProjectListRow>, Error> {
-        let mut projects = self.read_board(|board| {
-            board
-                .projects()
-                .map(|project| project.map(|(_, row)| ProjectListRow::from(row)))
-                .collect::<Result<Vec<_>, _>>()
-        })?;
-        projects.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
-        Ok(projects)
+        self.read_board(|board| {
+            Ok(board
+                .projects_by_key()?
+                .into_iter()
+                .map(|(_, row)| row.into())
+                .collect())
+        })
     }
 
     pub fn project_show(&self, key: &ProjectKey) -> Result<ProjectView, Error> {

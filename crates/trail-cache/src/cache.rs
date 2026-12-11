@@ -254,12 +254,19 @@ impl<'schema> Cache<'schema> {
         self.edges.incoming(target, kind)
     }
 
-    pub fn rows(&self) -> Result<impl Iterator<Item = Result<Row, Doubt>> + '_, Doubt> {
+    pub fn rows(
+        &self,
+        kind: EntityType,
+    ) -> Result<impl Iterator<Item = Result<Row, Doubt>> + '_, Doubt> {
         let bytes = self.rows.read_all()?;
-        Ok(self.ids.iter().map(move |entry| {
-            let payload = entry.row.payload_at(&bytes).ok_or(Doubt)?;
-            self.decode_row(entry, payload)
-        }))
+        Ok(self
+            .ids
+            .iter()
+            .filter(move |entry| entry.kind == kind)
+            .map(move |entry| {
+                let payload = entry.row.payload_at(&bytes).ok_or(Doubt)?;
+                self.decode_row(entry, payload)
+            }))
     }
 
     fn decode_row(&self, entry: &IdEntry, bytes: &[u8]) -> Result<Row, Doubt> {

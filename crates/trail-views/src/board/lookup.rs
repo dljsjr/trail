@@ -56,7 +56,13 @@ impl PinnedBoard<'_, '_> {
         }))
     }
 
-    pub fn projects(&self) -> impl Iterator<Item = Result<(EntityId, ProjectRow), Error>> + '_ {
+    pub fn projects_by_key(&self) -> Result<Vec<(EntityId, ProjectRow)>, Error> {
+        let mut projects = self.projects().collect::<Result<Vec<_>, _>>()?;
+        projects.sort_by(|(_, a), (_, b)| a.key.as_str().cmp(b.key.as_str()));
+        Ok(projects)
+    }
+
+    fn projects(&self) -> impl Iterator<Item = Result<(EntityId, ProjectRow), Error>> + '_ {
         self.cache.ids(EntityType::Project).map(|id| {
             let row = self.project(id)?.ok_or(trail_cache::Doubt)?;
             Ok((id, row))

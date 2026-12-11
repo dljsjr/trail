@@ -166,7 +166,10 @@ fn row_queries_do_not_read_the_bodies() {
     let disk = Cache::open(&head, &schema).unwrap();
 
     assert_eq!(
-        disk.rows().unwrap().collect::<Result<Vec<_>, _>>().unwrap(),
+        disk.rows(EntityType::Project)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap(),
         [built.row(id).unwrap().unwrap()]
     );
     assert_eq!(disk.ids(EntityType::Project).collect::<Vec<_>>(), [id]);

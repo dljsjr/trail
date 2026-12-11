@@ -81,6 +81,7 @@ impl<'store, 'schema> PinnedBoard<'store, 'schema> {
 mod list;
 mod lookup;
 mod views;
+pub use list::sort_oldest_first;
 pub use lookup::IdentityRows;
 
 #[cfg(test)]

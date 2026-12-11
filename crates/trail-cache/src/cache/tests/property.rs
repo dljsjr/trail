@@ -81,17 +81,19 @@ fn verify(
     known: &[EntityId],
 ) {
     assert_eq!(cache.tree(), tree);
-    assert_eq!(
-        cache
-            .rows()
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap(),
-        rows.values()
-            .map(|record| record.row().clone())
-            .collect::<Vec<_>>()
-    );
     for kind in EntityType::ALL {
+        assert_eq!(
+            cache
+                .rows(kind)
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap(),
+            rows.values()
+                .map(Projected::row)
+                .filter(|row| row.kind() == kind)
+                .cloned()
+                .collect::<Vec<_>>()
+        );
         let ids: Vec<_> = rows
             .iter()
             .filter(|(_, value)| value.row().kind() == kind)

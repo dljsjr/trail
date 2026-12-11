@@ -57,12 +57,12 @@ impl PinnedBoard<'_, '_> {
     pub(super) fn task_rows(
         &self,
     ) -> Result<impl Iterator<Item = Result<(EntityId, TaskRow), Error>> + '_, Error> {
-        Ok(self.cache.rows()?.filter_map(|row| match row {
-            Ok(row) => match row.data {
-                RowData::Task(task) => Some(Ok((row.id, *task))),
-                _ => None,
-            },
-            Err(error) => Some(Err(error.into())),
+        Ok(self.cache.rows(EntityType::Task)?.map(|row| {
+            let row = row?;
+            match row.data {
+                RowData::Task(task) => Ok((row.id, *task)),
+                _ => Err(trail_cache::Doubt.into()),
+            }
         }))
     }
 

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use trail_cache::{EdgeKind, TaskRow};
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
+use trail_op::Timestamp;
 use trail_schema::{Schema, TaskStatus};
 
 use super::PinnedBoard;
@@ -73,7 +74,7 @@ impl PinnedBoard<'_, '_> {
                 },
             ));
         }
-        rows.sort_by(|(a, left), (b, right)| (a, &left.key).cmp(&(b, &right.key)));
+        sort_oldest_first(&mut rows, |(created_at, row)| (*created_at, &row.key));
         Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
 
@@ -105,4 +106,8 @@ impl PinnedBoard<'_, '_> {
     ) -> Result<Vec<TaskView>, Error> {
         self.views_for_rows(schema, self.selected_rows(project, status, parent)?)
     }
+}
+
+pub fn sort_oldest_first<T>(rows: &mut [T], order: impl Fn(&T) -> (Timestamp, &str)) {
+    rows.sort_by(|left, right| order(left).cmp(&order(right)));
 }

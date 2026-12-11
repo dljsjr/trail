@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use regex::{Regex, RegexBuilder};
-use trail_views::{TaskSummary, TaskView};
+use trail_views::{TaskSummary, TaskView, sort_oldest_first};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::{Error, md::task_markdown, task::sort_oldest_first};
+use crate::{Error, md::task_markdown};
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
@@ -116,7 +116,7 @@ fn match_regex(regex: &Regex, tasks: Vec<TaskView>) -> Result<Vec<TaskSummary>, 
             matches.push(task.summary);
         }
     }
-    sort_oldest_first(&mut matches);
+    sort_oldest_first(&mut matches, |task| (task.created_at, &task.key));
     Ok(matches)
 }
 

@@ -219,6 +219,29 @@ fn a_current_show_reads_neither_the_task_directory_nor_its_log() {
 }
 
 #[test]
+fn text_task_list_does_not_decode_identity_rows() {
+    let (trail, _) = with_app();
+    let name = "Only in the actor row";
+    trail.git(&["config", "user.name", name]);
+    trail.git(&["config", "user.email", "actor@example.org"]);
+    trail.git(&["config", "--unset", "trail.identity"]);
+    let task = app_task(&trail, "One listed task");
+    trail.ok(&["task", "show", task["key"].as_str().unwrap()]);
+    let rows = trail.dir.join(".git/trail/cache/rows");
+    let mut bytes = fs::read(&rows).unwrap();
+    let offset = bytes
+        .windows(name.len())
+        .position(|bytes| bytes == name.as_bytes())
+        .unwrap();
+    bytes[offset] ^= 1;
+    fs::write(rows, bytes).unwrap();
+    let tree = trail.git(&["rev-parse", "refs/trail/data:task"]);
+    let _hidden = HiddenObject::by_id(&trail, &tree);
+
+    assert!(trail.ok(&["task", "list"]).contains("One listed task"));
+}
+
+#[test]
 fn plain_list_skips_bodies_and_filtered_json_reads_only_retained_bodies() {
     let (trail, _) = with_app();
     let kept = app_task(&trail, "Kept task");
@@ -816,17 +839,9 @@ fn an_invalid_delta_leaves_the_cache_unchanged_and_matches_the_full_rebuild_erro
         .parse()
         .unwrap();
     trail.ok(&["task", "show", key]);
-    append_records(
-        || trail.backend(),
-        &[set_field(
-            EntityType::Task,
-            damaged,
-            author,
-            "unlisted",
-            "x",
-            2,
-        )],
-    );
+    let bad = set_field(EntityType::Task, damaged, author, "unlisted", "x", 2);
+    let operation = bad.id();
+    append_records(|| trail.backend(), &[bad]);
     let nonce = Nonce::generate().unwrap();
     let unknown = format!(
         r#"{{"author":"{author}","entity":"{newer}","lamport":2,"nonce":"{nonce}","op":"teleport","payload":{{}},"source":"command","ts":1,"type":"task","v":1}}"#
@@ -839,7 +854,13 @@ fn an_invalid_delta_leaves_the_cache_unchanged_and_matches_the_full_rebuild_erro
     );
 
     // Refresh and rebuild both check the first changed log before moving on.
-    assert!(assert_same_git_error(&trail, key).contains("unlisted"));
+    assert_eq!(
+        assert_same_git_error(&trail, key),
+        format!(
+            "Error: Trail data is damaged: the history of item {damaged} isn't valid\n\
+             Caused by:\n1: Change {operation} has invalid data\n2: Unknown field `unlisted`\n"
+        )
+    );
 }
 
 #[test]
