@@ -4,11 +4,47 @@
 mod display;
 mod messages;
 mod properties;
-mod queries;
 mod resolve;
 
 use trail_id::EntityId;
-use trail_keys::{ProjectKey, TaskRef};
+use trail_keys::{ProjectKey, ResolveError, TaskQuery, TaskRef, key_with, resolve_with};
+use trail_testkit::KeyRow;
+
+fn key_for(row: KeyRow<'_>, rows: &[KeyRow<'_>]) -> String {
+    let project = row.project_key.map(|key| key.parse().unwrap());
+    let neighbors = rows
+        .iter()
+        .filter(|other| other.project_key == row.project_key)
+        .map(|other| other.id);
+    key_with(row.id, project.as_ref(), neighbors, |key| {
+        Ok::<_, ResolveError>(
+            rows.iter().all(|other| {
+                other.id == row.id || !other.legacy_keys.iter().any(|claim| claim == key)
+            }),
+        )
+    })
+    .unwrap()
+}
+
+fn resolve_task(rows: &[KeyRow<'_>], reference: &TaskRef) -> Result<EntityId, ResolveError> {
+    resolve_with(reference, |query| {
+        Ok(rows
+            .iter()
+            .filter(|row| {
+                let in_project =
+                    |project: Option<&str>| project.is_none_or(|key| row.project_key == Some(key));
+                match query {
+                    TaskQuery::Exact { id, project } => row.id == id && in_project(project),
+                    TaskQuery::Legacy(key) => row.legacy_keys.iter().any(|claim| claim == key),
+                    TaskQuery::Prefix { text, project } => {
+                        in_project(project) && row.id.to_string().starts_with(text)
+                    }
+                }
+            })
+            .map(|row| (row.id, row.id))
+            .collect())
+    })
+}
 
 #[test]
 fn parses_command_references_before_the_store_is_read() {

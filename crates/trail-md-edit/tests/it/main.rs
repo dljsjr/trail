@@ -6,7 +6,7 @@ mod blocks;
 use trail_id::EntityId;
 use trail_identity_labels::{Candidate, Identities, IdentityNames, LookupRefusal};
 use trail_jcs::Value;
-use trail_keys::{DisplayKeys, TaskKeyEntry};
+use trail_keys::ResolveError;
 use trail_md_edit::EditRefusal;
 use trail_payload::{Assignment, Relation};
 use trail_schema::{Schema, fields};
@@ -18,13 +18,23 @@ pub fn known(identities: Vec<(EntityId, IdentityNames<'_>)>) -> Identities<'_> {
     identities.into_iter().collect()
 }
 
+fn resolve_spelling(spelling: &str, tasks: &[(&str, EntityId)]) -> Result<EntityId, ResolveError> {
+    let candidates: Vec<_> = tasks
+        .iter()
+        .filter_map(|&(key, id)| (key == spelling).then_some(id))
+        .collect();
+    match candidates.as_slice() {
+        [] => Err(ResolveError::NotFound(spelling.to_owned())),
+        [id] => Ok(*id),
+        _ => Err(ResolveError::Ambiguous {
+            reference: spelling.to_owned(),
+            candidates,
+        }),
+    }
+}
+
 /// Build a generated input from the named values supplied by a test fixture.
-pub fn written(
-    file: &ParsedFile,
-    tasks: &[TaskKeyEntry<'_>],
-    identities: &Identities<'_>,
-) -> TaskFile {
-    let tasks = DisplayKeys::new(tasks);
+fn written(file: &ParsedFile, tasks: &[(&str, EntityId)], identities: &Identities<'_>) -> TaskFile {
     let schema = Schema::format_1();
     let fields = file
         .fields
@@ -73,7 +83,7 @@ pub fn written(
                 peers
                     .iter()
                     .map(|peer| SpelledId {
-                        id: tasks.resolve_task(peer).unwrap(),
+                        id: resolve_spelling(peer.as_str(), tasks).unwrap(),
                         spelling: peer.to_string(),
                     })
                     .collect(),
@@ -102,7 +112,7 @@ fn compare_written(
     edited: &ParsedFile,
     base: &TaskFile,
     tip: &TaskFile,
-    tasks: &[TaskKeyEntry<'_>],
+    tasks: &[(&str, EntityId)],
     identities: &Identities<'_>,
 ) -> Result<Vec<Assignment>, EditRefusal> {
     let schema = Schema::format_1();
@@ -114,12 +124,11 @@ fn compare_written(
         Some(FieldLine::Plain(WrittenValue::Resolution(resolution))) => Some(resolution),
         _ => None,
     };
-    let keys = DisplayKeys::new(tasks);
     trail_md_edit::compare(
         edited,
         base,
         tip,
-        |reference| keys.resolve_task(reference).map_err(EditRefusal::from),
+        |reference| resolve_spelling(reference.as_str(), tasks).map_err(EditRefusal::from),
         identities,
         &schema,
     )?
@@ -315,21 +324,17 @@ fn a_timestamp_is_derived_and_cannot_be_edited_or_removed() {
 
 #[test]
 fn related_peers_compare_by_id_even_when_a_display_key_grows() {
-    let project = "APP".parse().unwrap();
     let old_peer = id("abcd0");
     let retained = id("aced");
     let added = id("ad00");
     let remote_added = id("abcd1");
-    let base_entries = [old_peer, retained, added].map(|id| TaskKeyEntry {
-        id,
-        project_key: Some(&project),
-        legacy_keys: &[],
-    });
-    let tip_entries = [old_peer, retained, added, remote_added].map(|id| TaskKeyEntry {
-        id,
-        project_key: Some(&project),
-        legacy_keys: &[],
-    });
+    let base_entries = [("APP-abcd", old_peer), ("APP-aced", retained)];
+    let tip_entries = [
+        ("APP-abcd0", old_peer),
+        ("APP-aced", retained),
+        ("APP-ad00", added),
+        ("APP-abcd1", remote_added),
+    ];
     let base = task("title: First\nrelated: [APP-abcd, APP-aced]", "");
     let tip = task(
         "title: First\nrelated: [APP-abcd0, APP-aced, APP-abcd1]",
@@ -364,25 +369,10 @@ fn related_peers_compare_by_id_even_when_a_display_key_grows() {
 
 #[test]
 fn an_unchanged_peer_keeps_its_starting_id_when_the_tip_reuses_the_spelling() {
-    let app = "APP".parse().unwrap();
-    let other = "OTHER".parse().unwrap();
     let old = id("abcd0");
     let new = id("abcd1");
-    let before = [TaskKeyEntry {
-        id: old,
-        project_key: Some(&app),
-        legacy_keys: &[],
-    }];
-    let after = [
-        TaskKeyEntry {
-            project_key: Some(&other),
-            ..before[0]
-        },
-        TaskKeyEntry {
-            id: new,
-            ..before[0]
-        },
-    ];
+    let before = [("APP-abcd", old)];
+    let after = [("OTHER-abcd", old), ("APP-abcd", new)];
     let base = task("title: First\nrelated: [APP-abcd]", "");
     let tip = task("title: First\nrelated: [OTHER-abcd, APP-abcd]", "");
     let nobody = known(vec![]);
@@ -400,18 +390,13 @@ fn an_unchanged_peer_keeps_its_starting_id_when_the_tip_reuses_the_spelling() {
 
 #[test]
 fn a_spelling_copied_to_a_different_relation_resolves_at_the_tip() {
-    let project = "APP".parse().unwrap();
-    let before = [TaskKeyEntry {
-        id: id("abcd0"),
-        project_key: Some(&project),
-        legacy_keys: &[],
-    }];
+    let first = id("abcd0");
+    let second = id("abcd1");
+    let before = [("APP-abcd", first)];
     let after = [
-        before[0],
-        TaskKeyEntry {
-            id: id("abcd1"),
-            ..before[0]
-        },
+        ("APP-abcd0", first),
+        ("APP-abcd", first),
+        ("APP-abcd", second),
     ];
     let base = task("title: First\nrelated: [APP-abcd]", "");
     let tip = task("title: First\nrelated: [APP-abcd0]", "");
@@ -674,15 +659,10 @@ fn a_kind_written_in_another_way_is_no_move() {
 #[test]
 fn a_relation_that_the_tip_already_changed_the_same_way_is_no_edit() {
     let peer = id("abcd");
+    let spelling = peer.to_string();
     let without = task("title: First", "");
-    let with = task(&format!("title: First\nrelated: [\"{peer}\"]"), "");
-
-    let project = "APP".parse().unwrap();
-    let peers = [TaskKeyEntry {
-        id: peer,
-        project_key: Some(&project),
-        legacy_keys: &[],
-    }];
+    let with = task(&format!("title: First\nrelated: [\"{spelling}\"]"), "");
+    let peers = [(spelling.as_str(), peer)];
     let identities = known(vec![]);
     let with_known = written(&with, &peers, &identities);
     let without_known = written(&without, &peers, &identities);

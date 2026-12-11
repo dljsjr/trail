@@ -5,6 +5,8 @@ use trail_testkit::GixFixture;
 
 use super::*;
 
+mod proposed_keys;
+
 const META: CommitMeta<'static> = CommitMeta {
     name: "Cache test",
     email: "cache@test.example",
@@ -256,34 +258,17 @@ fn task_record(
 
 #[test]
 fn tasks_in_different_projects_with_the_same_key_share_the_prefix_range() {
-    use std::collections::BTreeMap;
-
     let repo = GixFixture::new();
     let store = store(&repo);
     let schema = Schema::format_1();
-    let first = add_project(&repo);
-    let project = trail_op::Record::parse(br#"{"author":"0000000000000000000000000000000000000000000000000000","lamport":1,"nonce":"00000000000000000000000000","op":"create","payload":{"fields":{"key":"APP","name":"A second project"}},"source":"command","ts":1,"type":"project","v":1}"#).unwrap();
-    let second = project.entity();
-    trail_testkit::append_records(|| repo.open(), &[project]);
-    let mut seen = BTreeMap::new();
-    let (prefix, [a, b]) = (0..8192)
-        .find_map(|salt| {
-            let project = if salt % 2 == 0 { first } else { second };
-            let record = task_record(&schema, project, None, &format!("Task {salt}"), None);
-            let prefix = record.entity().to_string()[..4].to_owned();
-            if let Some(previous) = seen.remove(&(prefix.clone(), project != first)) {
-                Some((prefix, [previous, record]))
-            } else {
-                seen.insert((prefix, project == first), record);
-                None
-            }
-        })
-        .unwrap();
+    let [first, second, _, a, b] = proposed_keys::collision_fixture(&schema);
     let mut ids = [a.entity(), b.entity()];
     ids.sort_unstable();
-    trail_testkit::append_records(|| repo.open(), &[a]);
-    trail_testkit::append_records(|| repo.open(), &[b]);
-    let qualified = format!("APP-{prefix}");
+    trail_testkit::append_records(
+        || repo.open(),
+        &[first.clone(), second.clone(), a.clone(), b.clone()],
+    );
+    let qualified = format!("APP-{}", &ids[0].to_string()[..4]);
 
     let named = PinnedBoard::read(&store, &schema, no_wait, no_warning, |board| {
         assert!(matches!(

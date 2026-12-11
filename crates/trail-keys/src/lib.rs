@@ -3,13 +3,10 @@
 use trail_id::EntityId;
 
 mod display;
-mod prefix;
 mod project;
 mod reference;
 
-pub use display::{
-    DisplayKeys, ResolveError, TaskKeyEntry, TaskKeyRow, TaskQuery, key_with, resolve_with,
-};
+pub use display::{ResolveError, TaskQuery, key_with, resolve_with};
 
 pub use project::{InvalidProjectKey, ProjectKey};
 pub use reference::{InvalidTaskRef, TaskRef};

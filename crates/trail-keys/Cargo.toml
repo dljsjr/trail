@@ -19,3 +19,4 @@ trail-id = { path = "../trail-id" }
 
 [dev-dependencies]
 hegeltest.workspace = true
+trail-testkit = { path = "../trail-testkit" }

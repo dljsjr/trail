@@ -3,10 +3,12 @@
 // This crate never ships, so it may stop at a failure (AGENTS.md).
 #![allow(clippy::panic, clippy::unwrap_used)]
 
+mod display_key;
 mod gc;
 mod gix_fixture;
 pub mod projection;
 
+pub use display_key::{KeyRow, whole_board_key};
 pub use gc::FrozenGc;
 pub use gix_fixture::GixFixture;
 

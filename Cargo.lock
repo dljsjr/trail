@@ -2182,6 +2182,7 @@ dependencies = [
  "hegeltest",
  "thiserror",
  "trail-id",
+ "trail-testkit",
 ]
 
 [[package]]
@@ -2489,6 +2490,7 @@ dependencies = [
 name = "trail-views"
 version = "0.0.0"
 dependencies = [
+ "hegeltest",
  "thiserror",
  "trail-backend-gix",
  "trail-cache",
