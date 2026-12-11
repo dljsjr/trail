@@ -14,6 +14,6 @@ mod yaml;
 pub use block::BlockValues;
 pub use body::written_body;
 pub use error::{Error, ValueError};
-pub use model::{Body, FieldLine, ParentReference, ParsedFile, Placement, ProjectReference};
+pub use model::{Body, FieldLine, ParentReference, ParsedFile, ParsedLocation, ProjectReference};
 pub use parse::parse_task;
-pub use write::{Markdown, SpelledId, TaskFile, WrittenParent, WrittenValue};
+pub use write::{Markdown, SpelledId, TaskFile, WrittenLocation, WrittenParent, WrittenValue};

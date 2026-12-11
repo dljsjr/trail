@@ -1,6 +1,8 @@
 use trail_log::Sides;
 use trail_schema::Schema;
-use trail_task_md::{BlockValues, Body, Error, FieldLine, ParentReference, parse_task};
+use trail_task_md::{
+    BlockValues, Body, Error, FieldLine, ParentReference, ParsedLocation, parse_task,
+};
 
 use crate::{field, parse, string};
 
@@ -29,9 +31,9 @@ parent: WEB-abcd
 fn a_parent_block_can_show_a_project_and_a_task_as_sides() {
     let file = parse(&format!("---\n{DIFF3_PARENT}kind: TASK\n---\n")).unwrap();
 
-    assert_eq!(file.placement.project, None);
-    assert_eq!(file.placement.parent, None);
-    let block = file.parent_block.unwrap();
+    let ParsedLocation::Block(block) = file.location else {
+        panic!("expected a parent block");
+    };
     let ParentReference::Project(base) = block.base else {
         panic!("expected a project base")
     };

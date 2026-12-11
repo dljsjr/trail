@@ -1,7 +1,10 @@
 use trail_jcs::Value;
 use trail_log::Sides;
 use trail_payload::{FieldName, RelationType};
-use trail_task_md::{BlockValues, Error, FieldLine, TaskFile, WrittenParent, WrittenValue};
+use trail_task_md::{
+    BlockValues, Error, FieldLine, ParsedLocation, TaskFile, WrittenLocation, WrittenParent,
+    WrittenValue,
+};
 
 use crate::{kind, shown, spelled};
 
@@ -22,10 +25,11 @@ const NOVEMBER_28_NOON: u64 = 1_795_867_200_000;
 
 fn task() -> TaskFile {
     TaskFile {
-        project: Some(spelled("APP")),
+        location: WrittenLocation::Lines {
+            project: Some(spelled("APP")),
+            parent: None,
+        },
         kind: kind("TASK"),
-        parent: None,
-        parent_block: None,
         fields: [(field("title"), shown(text("Import progress indicator")))].into(),
         created_at: NOVEMBER_27.try_into().unwrap(),
         updated_at: NOVEMBER_28_NOON.try_into().unwrap(),
@@ -63,8 +67,7 @@ status: DONE
 #[test]
 fn a_parent_conflict_is_written_in_place_of_both_location_lines() {
     let file = TaskFile {
-        parent: Some(spelled("APP-a")),
-        parent_block: Some(BlockValues {
+        location: WrittenLocation::Block(BlockValues {
             base: WrittenParent::Project(spelled("APP")),
             sides: Sides {
                 first: WrittenParent::Project(spelled("WEB")),
@@ -94,9 +97,7 @@ parent: APP-a
         rendered.text
     );
     let parsed = crate::parse(&rendered.text).unwrap();
-    assert!(parsed.parent_block.is_some());
-    assert_eq!(parsed.placement.project, None);
-    assert_eq!(parsed.placement.parent, None);
+    assert!(matches!(parsed.location, ParsedLocation::Block(_)));
 }
 
 fn priority_block(second: Option<&str>) -> FieldLine<WrittenValue> {
@@ -232,7 +233,10 @@ Show progress while large files import. See APP-q8w5 for the parser.
 fn a_subtask_shows_its_parent_after_its_kind() {
     let file = TaskFile {
         kind: kind("SUBTASK"),
-        parent: Some(spelled("APP-k3x9")),
+        location: WrittenLocation::Lines {
+            project: Some(spelled("APP")),
+            parent: Some(spelled("APP-k3x9")),
+        },
         ..task()
     };
 

@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use trail_jcs::Value;
 use trail_schema::fields;
-use trail_task_md::{BlockValues, FieldLine, Markdown, SpelledId, TaskFile, WrittenValue};
+use trail_task_md::{
+    BlockValues, FieldLine, Markdown, SpelledId, TaskFile, WrittenLocation, WrittenValue,
+};
 
 use crate::{ConflictView, FieldValue, Label, TaskSummary, TaskView};
 
@@ -78,10 +80,11 @@ pub(crate) fn task_file(
         }
     }
     TaskFile {
-        project: Some(spelled(&task.project)),
         kind: task.kind.clone(),
-        parent: task.parent.as_ref().map(spelled),
-        parent_block: None,
+        location: WrittenLocation::Lines {
+            project: Some(spelled(&task.project)),
+            parent: task.parent.as_ref().map(spelled),
+        },
         fields,
         created_at: task.created_at,
         updated_at: task.updated_at,

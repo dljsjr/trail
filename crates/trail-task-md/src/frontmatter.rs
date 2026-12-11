@@ -9,7 +9,7 @@ use trail_payload::FieldName;
 use trail_schema::{Schema, fields};
 
 use crate::{
-    Body, Error, FieldLine, ParsedFile, Placement, ProjectReference, ValueError,
+    Body, Error, FieldLine, ParsedFile, ParsedLocation, ProjectReference, ValueError,
     block::FrontmatterBlock,
 };
 
@@ -42,7 +42,7 @@ pub(crate) fn read(
         }
         values.insert(name, FieldLine::Block(block));
     }
-    let mut placement = Placement::default();
+    let (mut project_line, mut parent_line, mut kind) = (None, None, None);
     let mut relations = BTreeMap::new();
     let [mut created_at, mut updated_at] = [None, None];
     for trail_yaml::Entry { line, key, value } in entries {
@@ -71,15 +71,19 @@ pub(crate) fn read(
         }
         match key.as_str() {
             "project" => {
-                placement.project = Some(project(value).map_err(invalid)?);
+                project_line = Some(project(value).map_err(invalid)?);
             }
             "kind" => {
                 let word = text(value).map_err(invalid)?;
-                let kind = schema.parse_task_kind(&word).map_err(ValueError::from);
-                placement.kind = Some(kind.map_err(invalid)?);
+                kind = Some(
+                    schema
+                        .parse_task_kind(&word)
+                        .map_err(ValueError::from)
+                        .map_err(invalid)?,
+                );
             }
             "parent" => {
-                placement.parent = Some(task_value(value).map_err(invalid)?);
+                parent_line = Some(task_value(value).map_err(invalid)?);
             }
             "created_at" => created_at = Some(value),
             "updated_at" => updated_at = Some(value),
@@ -95,8 +99,14 @@ pub(crate) fn read(
         }
     }
     Ok(ParsedFile {
-        placement,
-        parent_block,
+        location: parent_block.map_or(
+            ParsedLocation::Lines {
+                project: project_line,
+                parent: parent_line,
+            },
+            ParsedLocation::Block,
+        ),
+        kind,
         relations,
         fields: values,
         created_at,

@@ -12,8 +12,8 @@ use crate::{BlockValues, ValueError};
 /// was removed, has no value here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedFile {
-    pub placement: Placement,
-    pub parent_block: Option<BlockValues<ParentReference>>,
+    pub location: ParsedLocation,
+    pub kind: Option<TaskKind>,
     pub relations: BTreeMap<RelationType, Vec<TaskRef>>,
     pub fields: BTreeMap<FieldName, FieldLine<Value>>,
     /// Trail writes the two times; a reader only compares them.
@@ -35,11 +35,13 @@ pub enum Body {
 }
 
 /// Where a task file says its task is.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Placement {
-    pub project: Option<ProjectReference>,
-    pub kind: Option<TaskKind>,
-    pub parent: Option<TaskRef>,
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParsedLocation {
+    Lines {
+        project: Option<ProjectReference>,
+        parent: Option<TaskRef>,
+    },
+    Block(BlockValues<ParentReference>),
 }
 
 /// One value in a parent conflict block.

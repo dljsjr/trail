@@ -11,7 +11,8 @@ use trail_payload::{Assignment, FieldName, Relation};
 use trail_schema::{Schema, TaskResolution, TaskStatus, fields};
 use trail_task::{ReadField, ResolutionChange};
 use trail_task_md::{
-    BlockValues, Body, FieldLine, ParsedFile, TaskFile, WrittenValue, written_body,
+    BlockValues, Body, FieldLine, ParsedFile, ParsedLocation, TaskFile, WrittenLocation,
+    WrittenValue, written_body,
 };
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -146,16 +147,24 @@ pub fn compare<E: From<EditRefusal>>(
 }
 
 fn refuse_fixed_changes(edited: &ParsedFile, written: [&TaskFile; 2]) -> Result<(), EditRefusal> {
-    let placement = &edited.placement;
     if !written.iter().any(|file| {
-        placement.project.as_ref().map(|project| project.as_str())
-            == file
-                .project
+        let (
+            ParsedLocation::Lines { project, parent },
+            WrittenLocation::Lines {
+                project: shown_project,
+                parent: shown_parent,
+            },
+        ) = (&edited.location, &file.location)
+        else {
+            return false;
+        };
+        project.as_ref().map(|project| project.as_str())
+            == shown_project
                 .as_ref()
                 .map(|project| project.spelling.as_str())
-            && placement.kind.as_ref() == Some(&file.kind)
-            && placement.parent.as_ref().map(TaskRef::as_str)
-                == file.parent.as_ref().map(|parent| parent.spelling.as_str())
+            && edited.kind.as_ref() == Some(&file.kind)
+            && parent.as_ref().map(TaskRef::as_str)
+                == shown_parent.as_ref().map(|parent| parent.spelling.as_str())
     }) {
         return Err(EditRefusal::Placement);
     }

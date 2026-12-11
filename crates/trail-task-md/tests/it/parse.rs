@@ -1,6 +1,6 @@
 use trail_jcs::Value;
 use trail_schema::Schema;
-use trail_task_md::{Body, FieldLine, ProjectReference};
+use trail_task_md::{Body, FieldLine, ParsedLocation, ProjectReference};
 
 use crate::{field, parse, peers, string};
 
@@ -25,16 +25,15 @@ Show progress while large files import. See APP-q8w5 for the parser.
 fn a_task_file_reads_as_its_parts() {
     let file = parse(TASK_FILE).unwrap();
 
-    let placement = &file.placement;
+    let ParsedLocation::Lines { project, parent } = &file.location else {
+        panic!("expected plain location lines");
+    };
+    assert_eq!(project.as_ref().map(ProjectReference::as_str), Some("APP"));
     assert_eq!(
-        placement.project.as_ref().map(ProjectReference::as_str),
-        Some("APP")
-    );
-    assert_eq!(
-        placement.kind,
+        file.kind,
         Some(Schema::format_1().parse_task_kind("TASK").unwrap())
     );
-    assert_eq!(placement.parent, None);
+    assert_eq!(*parent, None);
     let fields: Vec<_> = file
         .fields
         .iter()

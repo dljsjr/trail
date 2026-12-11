@@ -34,13 +34,20 @@ pub enum WrittenParent {
     Task(SpelledId),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum WrittenLocation {
+    Lines {
+        project: Option<SpelledId>,
+        parent: Option<SpelledId>,
+    },
+    Block(BlockValues<WrittenParent>),
+}
+
 /// The parts that Trail shows for a task. A conflict stands in its part's slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskFile {
-    pub project: Option<SpelledId>,
+    pub location: WrittenLocation,
     pub kind: TaskKind,
-    pub parent: Option<SpelledId>,
-    pub parent_block: Option<BlockValues<WrittenParent>>,
     pub fields: BTreeMap<FieldName, FieldLine<WrittenValue>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -61,23 +68,28 @@ impl TaskFile {
         if let Some(title) = self.fields.get(&fields::TITLE) {
             text.push_str(&write_field(&fields::TITLE, title)?);
         }
-        if self.parent_block.is_none()
-            && let Some(project) = &self.project
-        {
-            text.push_str(&text_line("project", &project.spelling)?);
-        }
-        text.push_str(&text_line("kind", self.kind.as_str())?);
-        if let Some(block) = &self.parent_block {
-            text.push_str(&write_block(
-                &BlockPart::Parent,
-                block,
-                |parent| match parent {
-                    WrittenParent::Project(project) => text_line("project", &project.spelling),
-                    WrittenParent::Task(task) => text_line("parent", &task.spelling),
-                },
-            )?);
-        } else if let Some(parent) = &self.parent {
-            text.push_str(&text_line("parent", &parent.spelling)?);
+        let kind = text_line("kind", self.kind.as_str())?;
+        match &self.location {
+            WrittenLocation::Lines { project, parent } => {
+                if let Some(project) = project {
+                    text.push_str(&text_line("project", &project.spelling)?);
+                }
+                text.push_str(&kind);
+                if let Some(parent) = parent {
+                    text.push_str(&text_line("parent", &parent.spelling)?);
+                }
+            }
+            WrittenLocation::Block(block) => {
+                text.push_str(&kind);
+                text.push_str(&write_block(
+                    &BlockPart::Parent,
+                    block,
+                    |parent| match parent {
+                        WrittenParent::Project(project) => text_line("project", &project.spelling),
+                        WrittenParent::Task(task) => text_line("parent", &task.spelling),
+                    },
+                )?);
+            }
         }
         for (name, line) in self
             .fields

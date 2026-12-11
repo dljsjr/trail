@@ -11,7 +11,8 @@ use trail_md_edit::EditRefusal;
 use trail_payload::{Assignment, Relation};
 use trail_schema::{Schema, fields};
 use trail_task_md::{
-    BlockValues, Body, FieldLine, ParsedFile, SpelledId, TaskFile, WrittenValue, parse_task,
+    BlockValues, Body, FieldLine, ParentReference, ParsedFile, ParsedLocation, SpelledId, TaskFile,
+    WrittenLocation, WrittenParent, WrittenValue, parse_task,
 };
 
 pub fn known(identities: Vec<(EntityId, IdentityNames<'_>)>) -> Identities<'_> {
@@ -95,17 +96,31 @@ fn written(file: &ParsedFile, tasks: &[(&str, EntityId)], identities: &Identitie
         Body::Plain(body) => (body.clone(), None),
         Body::Block(block) => (String::new(), Some(block.clone())),
     };
+    let spelled = |spelling: &str| SpelledId {
+        id: trail_id::OpId::of(spelling.as_bytes()).into(),
+        spelling: spelling.to_owned(),
+    };
+    let location = match &file.location {
+        ParsedLocation::Lines { project, parent } => WrittenLocation::Lines {
+            project: project.as_ref().map(|project| spelled(project.as_str())),
+            parent: parent.as_ref().map(|parent| spelled(parent.as_str())),
+        },
+        ParsedLocation::Block(values) => {
+            let show = |value: &ParentReference| match value {
+                ParentReference::Project(project) => {
+                    WrittenParent::Project(spelled(project.as_str()))
+                }
+                ParentReference::Task(parent) => WrittenParent::Task(spelled(parent.as_str())),
+            };
+            WrittenLocation::Block(BlockValues {
+                base: show(&values.base),
+                sides: values.sides.map_ref(show),
+            })
+        }
+    };
     TaskFile {
-        project: file.placement.project.as_ref().map(|project| SpelledId {
-            id: trail_id::OpId::of(project.as_str().as_bytes()).into(),
-            spelling: project.as_str().to_owned(),
-        }),
-        kind: file.placement.kind.clone().unwrap(),
-        parent: file.placement.parent.as_ref().map(|parent| SpelledId {
-            id: trail_id::OpId::of(parent.as_str().as_bytes()).into(),
-            spelling: parent.to_string(),
-        }),
-        parent_block: None,
+        location,
+        kind: file.kind.clone().unwrap(),
         fields,
         created_at: instant,
         updated_at: instant,
