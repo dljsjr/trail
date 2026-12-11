@@ -139,7 +139,7 @@ fn prefix_bounds_agree_with_text_matching_for_neighboring_ids(tc: hegel::TestCas
         assert_eq!((direct.lower, direct.upper), (bounds.lower, bounds.upper));
         for candidate in [id, neighbor] {
             assert_eq!(
-                bounds.lower <= candidate && candidate <= bounds.upper,
+                bounds.contains(candidate),
                 candidate.to_string().starts_with(prefix),
                 "candidate {candidate} against prefix {prefix}"
             );

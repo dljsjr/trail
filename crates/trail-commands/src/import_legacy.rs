@@ -1,9 +1,6 @@
 mod aliases;
 
-use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
-    time::SystemTime,
-};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use trail_id::EntityId;
 use trail_jcs::Value;
@@ -15,8 +12,8 @@ use trail_schema::{LogError, Schema, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
 
 use crate::{
-    Error, IdentityConfig, Session, now, timestamp_at,
-    write::{Author, Change, PlannedWrite, append_create, prepare},
+    Error, IdentityConfig, Session, now,
+    write::{Author, Change, append_create},
 };
 use aliases::Aliases;
 
@@ -98,38 +95,11 @@ impl<C: IdentityConfig> Session<C> {
                 staging.check()?;
                 identities
             }
-            ImportMode::Publish => {
-                // Capture the time before waiting for the lock, but refuse a bad destination first.
-                let captured = SystemTime::now();
-                self.with_writer(|writer, mut lock| {
-                    writer
-                        .with_empty_destination(&mut lock, |mut txn| {
-                            let ts = timestamp_at(captured)?;
-                            let author =
-                                Author::load_with(writer.config, |_| Ok(None), txn.staging(), ts)?;
-                            let identities = stage_import(
-                                source,
-                                &aliases,
-                                txn.staging(),
-                                writer.schema,
-                                author.id,
-                                ts,
-                            )?;
-                            let (prepared, hints) = prepare(txn, writer.schema, |_, _| false)?;
-                            Ok((
-                                identities,
-                                PlannedWrite {
-                                    prepared,
-                                    hints,
-                                    author,
-                                    ts,
-                                    message: "Import legacy tasks",
-                                },
-                            ))
-                        })?
-                        .ok_or_else(|| ImportError::Nonempty.into())
+            ImportMode::Publish => self
+                .write_empty(|staging, author, ts| {
+                    stage_import(source, &aliases, staging, &self.schema, author, ts)
                 })?
-            }
+                .ok_or(ImportError::Nonempty)?,
         };
         Ok(import_report(source, identities))
     }

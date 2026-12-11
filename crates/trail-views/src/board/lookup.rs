@@ -168,15 +168,13 @@ impl PinnedBoard<'_> {
         let Some(project) = self.project(project_id)? else {
             return Ok(id.to_string());
         };
-        let text = id.to_string();
-        let start = &text[..MIN_KEY_LENGTH];
         let prefix = IdPrefix::from_id(id, MIN_KEY_LENGTH);
         let mut neighbors = self.neighbors(prefix, Some(project.key.as_str()))?;
         if let Some(task) = proposed {
             neighbors.retain(|&neighbor| neighbor != task.id);
             let placement = task.placement.project;
             if task.id != id
-                && task.id.to_string().starts_with(start)
+                && prefix.contains(task.id)
                 && (placement == project_id
                     || self
                         .project(placement)?

@@ -75,6 +75,10 @@ impl FromStr for IdPrefix {
 }
 
 impl IdPrefix {
+    pub fn contains(self, id: EntityId) -> bool {
+        self.lower <= id && id <= self.upper
+    }
+
     pub fn from_id(id: EntityId, symbols: usize) -> Self {
         let mut lower = *id.as_bytes();
         let mut upper = lower;

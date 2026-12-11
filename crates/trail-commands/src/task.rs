@@ -1,13 +1,14 @@
 use trail_id::EntityId;
 use trail_keys::{ProjectKey, TaskRef};
 use trail_schema::{TaskResolution, TaskStatus, UNASSIGNED};
+use trail_store::NewOrigin;
 use trail_task::{Changes, Draft, Edit, Parent};
 use trail_views::{PinnedBoard, TaskListRow, TaskSummary, TaskView, sort_oldest_first};
 
 use crate::{
     Error, IdentityConfig, Session, TaskRelations,
     search::Query,
-    write::{AuthorId, Change, TaskCommand, TaskPlan},
+    write::{AuthorId, Change, TaskPlan},
 };
 
 #[derive(Debug, Clone)]
@@ -32,29 +33,31 @@ impl<C: IdentityConfig> Session<C> {
         draft: Draft,
         relations: TaskRelations,
     ) -> Result<TaskSummary, Error> {
-        self.write_task(|board, schema, author| {
-            let (project, _) = board.project_by_key(project)?;
-            let parent = parent
-                .map(|reference| {
-                    let id = board.resolve_task(reference)?;
-                    let row = board.require_task(id)?;
-                    Ok::<_, Error>((id, row))
-                })
-                .transpose()?;
-            let parent = parent.as_ref().map(|(id, row)| Parent {
-                id: *id,
-                project: row.placement.project,
-                kind: &row.placement.kind,
-            });
-            let create = draft.clone().create(schema, project, parent, author()?)?;
-            Ok(TaskPlan::Write(TaskCommand {
-                change: Change::Create(
+        self.write_task(
+            NewOrigin::Command,
+            "Create task",
+            |board, schema, author| {
+                let (project, _) = board.project_by_key(project)?;
+                let parent = parent
+                    .map(|reference| {
+                        let id = board.resolve_task(reference)?;
+                        let row = board.require_task(id)?;
+                        Ok::<_, Error>((id, row))
+                    })
+                    .transpose()?;
+                let parent = parent.as_ref().map(|(id, row)| Parent {
+                    id: *id,
+                    project: row.placement.project,
+                    kind: &row.placement.kind,
+                });
+                let create = draft.clone().create(schema, project, parent, author()?)?;
+                Ok(TaskPlan::Write(Change::Create(
                     create,
                     relations.plan(board, schema, None)?.unwrap_or_default(),
-                ),
-                message: "Create task",
-            }))
-        })
+                )))
+            },
+            |board, task, author| board.proposed_task_summary(task, author),
+        )
     }
 
     pub fn task_update(
@@ -116,26 +119,33 @@ impl<C: IdentityConfig> Session<C> {
         relations: TaskRelations,
         mut edit: impl FnMut(&PinnedBoard<'_>, &mut AuthorId<'_>) -> Result<Edit, Error>,
     ) -> Result<TaskSummary, Error> {
-        self.write_task(|board, schema, author| {
-            let id = board.resolve_task(task)?;
-            let task = board.require_task(id)?;
-            let edit = edit(board, author)?;
-            let mut assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
-            let relations = relations.plan(board, schema, Some(&task))?;
-            if assignments.is_empty() && relations.is_none() {
-                return Err(Error::EmptyUpdate);
-            }
-            assignments.extend(relations.unwrap_or_default());
-            if assignments.is_empty() {
-                return Ok(TaskPlan::Unchanged(Box::new(
-                    board.task_from_row(id, task)?,
-                )));
-            }
-            Ok(TaskPlan::Write(TaskCommand {
-                change: Change::Edit(id, task.conflicts, assignments),
-                message,
-            }))
-        })
+        self.write_task(
+            NewOrigin::Command,
+            message,
+            |board, schema, author| {
+                let id = board.resolve_task(task)?;
+                let task = board.require_task(id)?;
+                let edit = edit(board, author)?;
+                let mut assignments = edit.plan(schema, &task.status, task.resolution.as_ref())?;
+                let relations = relations.plan(board, schema, Some(&task))?;
+                if assignments.is_empty() && relations.is_none() {
+                    return Err(Error::EmptyUpdate);
+                }
+                assignments.extend(relations.unwrap_or_default());
+                if assignments.is_empty() {
+                    let task = board.task_from_row(id, task)?;
+                    return Ok(TaskPlan::Unchanged(
+                        board.proposed_task_summary(&task, None)?,
+                    ));
+                }
+                Ok(TaskPlan::Write(Change::Edit(
+                    id,
+                    task.conflicts,
+                    assignments,
+                )))
+            },
+            |board, task, author| board.proposed_task_summary(task, author),
+        )
     }
 
     pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {

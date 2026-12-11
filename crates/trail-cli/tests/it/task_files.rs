@@ -66,6 +66,24 @@ fn a_draft_edit_without_a_local_identity_creates_its_author() {
 }
 
 #[test]
+fn a_semantically_unchanged_draft_does_not_need_an_author() {
+    let (trail, key) = new_task("Task");
+    let missing_author = "0".repeat(52);
+    trail.git(&["config", "trail.identity", &missing_author]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
+    let original = trail.ok(&["md", "show", &key]);
+
+    let run = edit_to(
+        &trail,
+        &key,
+        &original.replace("title: Task", "title: \"Task\""),
+    );
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
+}
+
+#[test]
 fn a_current_read_does_not_wait_for_the_write_lock() {
     let (trail, key) = new_task("First");
     trail.ok(&["task", "show", &key]);
