@@ -1,9 +1,8 @@
 use trail_cache::RowData;
-use trail_entity::{Project, Read};
 use trail_keys::ProjectKey;
 use trail_op::EntityType;
 use trail_store::NewOrigin;
-use trail_views::{ProjectListRow, ProjectState, ProjectView};
+use trail_views::{ProjectListRow, ProjectView};
 
 use crate::{
     Error, IdentityConfig, Session, now,
@@ -96,18 +95,4 @@ impl<C: IdentityConfig> Session<C> {
     pub fn project_show(&self, key: &ProjectKey) -> Result<ProjectView, Error> {
         self.read_board(|board| board.project_view(board.project_id(key)?))
     }
-}
-
-pub(crate) fn resolve_project<'a>(
-    state: &'a ProjectState,
-    key: &ProjectKey,
-) -> Result<&'a Read<Project>, Error> {
-    let mut matches = state.projects().filter(|read| read.entity.key == *key);
-    let project = matches
-        .next()
-        .ok_or_else(|| Error::ProjectNotFound(key.clone()))?;
-    if matches.next().is_some() {
-        return Err(Error::AmbiguousProject(key.clone()));
-    }
-    Ok(project)
 }
