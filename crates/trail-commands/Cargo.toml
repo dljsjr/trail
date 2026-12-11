@@ -30,6 +30,7 @@ trail-history = { path = "../trail-history" }
 trail-id = { path = "../trail-id" }
 trail-identity = { path = "../trail-identity" }
 trail-identity-labels = { path = "../trail-identity-labels" }
+trail-one-line = { path = "../trail-one-line" }
 trail-integration = { path = "../trail-integration" }
 trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }

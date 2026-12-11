@@ -1952,6 +1952,7 @@ dependencies = [
  "trail-legacy",
  "trail-md-edit",
  "trail-object-id",
+ "trail-one-line",
  "trail-op",
  "trail-payload",
  "trail-project",

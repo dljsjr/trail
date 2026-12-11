@@ -68,6 +68,81 @@ fn project_list_and_show_read_what_create_wrote() {
 }
 
 #[test]
+fn project_update_changes_display_keys_without_writing_tasks() {
+    let trail = Trail::initialized();
+    let project = trail.json(&CREATE);
+    let parent = trail.json(&["task", "create", "-p", "APP", "-t", "Parent"]);
+    let subtask = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Child",
+        "--parent",
+        parent["key"].as_str().unwrap(),
+    ]);
+    let task_tree = trail.git(&["rev-parse", "refs/trail/data:task"]);
+
+    let updated = trail.json(&[
+        "project", "update", "APP", "--key", "CORE", "--name", "Core app",
+    ]);
+
+    assert_eq!(updated, trail.json(&["project", "show", "CORE"]));
+    assert_eq!(updated["id"], project["id"]);
+    assert_eq!(updated["key"], "CORE");
+    assert_eq!(updated["name"], "Core app");
+    assert_eq!(updated["description"], project["description"]);
+    assert_eq!(updated["when_to_read"], project["when_to_read"]);
+    for previous in [parent, subtask] {
+        let old_key = previous["key"].as_str().unwrap();
+        let key = format!("CORE-{}", old_key.strip_prefix("APP-").unwrap());
+        let current = trail.json(&["task", "show", &key]);
+        assert_eq!(current["key"], key);
+        assert_eq!(current["id"], previous["id"]);
+        assert_eq!(current["project"], "CORE");
+    }
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data:task"]), task_tree);
+    let store = Store::open(trail.backend()).unwrap();
+    let id = project["id"].as_str().unwrap().parse().unwrap();
+    let log = store
+        .snapshot()
+        .unwrap()
+        .log(EntityType::Project, id)
+        .unwrap()
+        .unwrap();
+    let mut set: Vec<_> = log
+        .records()
+        .iter()
+        .skip(1)
+        .map(|record| {
+            assert_eq!(record.operation().kind(), &OpKind::SetField);
+            let value: serde_json::Value = serde_json::from_slice(record.as_bytes()).unwrap();
+            value["payload"]["field"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    set.sort_unstable();
+    assert_eq!(set, ["key", "name"]);
+}
+
+#[test]
+fn project_update_refuses_a_taken_key_without_changing_the_name() {
+    let trail = Trail::initialized();
+    trail.ok(&CREATE);
+    trail.ok(&["project", "create", "LIB", "--name", "Library"]);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+
+    let result = trail.run(&[
+        "-f", "json", "project", "update", "APP", "--key", "LIB", "--name", "Renamed",
+    ]);
+
+    assert_eq!(result.code, 1, "{}", result.stderr);
+    assert_eq!(result.stderr, "Error: Project `LIB` already exists\n");
+    assert!(result.stdout.is_empty());
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
 fn text_project_list_does_not_read_bodies() {
     let trail = Trail::initialized();
     trail.ok(&CREATE);

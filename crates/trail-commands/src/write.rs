@@ -1,8 +1,8 @@
-use std::time::SystemTime;
+use std::{collections::BTreeSet, time::SystemTime};
 
 use trail_cache::{Cache, Projected, RowData};
 use trail_entity::{Identity, Task, TaskConflict};
-use trail_id::EntityId;
+use trail_id::{EntityId, OpId};
 use trail_identity_labels::IdentityNames;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, OpKind, Timestamp};
@@ -54,17 +54,36 @@ impl Change {
                 .filter(|open| open.targets(&part))
                 .map(|open| open.id)
                 .collect();
-            let (kind, payload) = trail_payload::encode_assignment(assignment)?;
-            ops.push(NewOperation {
-                kind: kind.into(),
-                payload,
-                origin: origin.clone(),
-                ts,
+            ops.push(assignment_operation(
+                assignment,
                 resolves,
-            });
+                origin.clone(),
+                ts,
+            )?);
         }
         Ok(staging.append(EntityType::Task, entity, ops)?.entity())
     }
+}
+
+pub(crate) enum ProjectChange {
+    Create(Create),
+    Edit(EntityId, Vec<Assignment>),
+}
+
+fn assignment_operation(
+    assignment: Assignment,
+    resolves: BTreeSet<OpId>,
+    origin: NewOrigin,
+    ts: Timestamp,
+) -> Result<NewOperation, Error> {
+    let (kind, payload) = trail_payload::encode_assignment(assignment)?;
+    Ok(NewOperation {
+        kind: kind.into(),
+        payload,
+        origin,
+        ts,
+        resolves,
+    })
 }
 
 pub(crate) fn append_create(
@@ -384,20 +403,34 @@ impl<C: IdentityConfig> Session<C> {
 
     pub(crate) fn write_project(
         &self,
-        mut plan: impl FnMut(&PinnedBoard<'_>) -> Result<Create, Error>,
+        message: &'static str,
+        mut plan: impl FnMut(&PinnedBoard<'_>) -> Result<ProjectChange, Error>,
     ) -> Result<ProjectView, Error> {
         self.writer()?.with_board(
-            "Create project",
+            message,
             |board, stage| {
-                let create = plan(board)?;
+                let change = plan(board)?;
                 let (staging, author, ts) = stage.input()?;
-                let id = append_create(
-                    staging,
-                    EntityType::Project,
-                    create,
-                    NewOrigin::Command(author),
-                    ts,
-                )?;
+                let origin = NewOrigin::Command(author);
+                let id = match change {
+                    ProjectChange::Create(create) => {
+                        append_create(staging, EntityType::Project, create, origin, ts)?
+                    }
+                    ProjectChange::Edit(id, assignments) => {
+                        let ops = assignments
+                            .into_iter()
+                            .map(|assignment| {
+                                assignment_operation(
+                                    assignment,
+                                    Default::default(),
+                                    origin.clone(),
+                                    ts,
+                                )
+                            })
+                            .collect::<Result<Vec<_>, Error>>()?;
+                        staging.append(EntityType::Project, Some(id), ops)?.entity()
+                    }
+                };
                 Ok(Plan::Write(id))
             },
             |_, id, _, row, body| {

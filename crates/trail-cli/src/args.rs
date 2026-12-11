@@ -103,6 +103,17 @@ pub enum ProjectCommand {
         #[arg(long)]
         when_to_read: Option<OneLine>,
     },
+    /// Change a project's key or name
+    Update {
+        /// The current project key
+        project: ProjectKey,
+        /// The new project key
+        #[arg(long = "key", value_name = "NEW_KEY")]
+        new_key: Option<ProjectKey>,
+        /// The new project name
+        #[arg(long)]
+        name: Option<OneLine>,
+    },
     /// List projects
     List,
     /// Show a project
