@@ -7,9 +7,14 @@ use trail_id::EntityId;
 use trail_payload::RelationType;
 use trail_schema::{Schema, TaskResolution, TaskStatus};
 
+mod cycle;
 mod graph;
+mod query;
 
 use graph::Graph;
+
+pub use cycle::introduced_cycle;
+pub use query::{Query, RuleRow};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Violation {

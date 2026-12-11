@@ -5,6 +5,7 @@ mod cache;
 mod conflicts;
 mod error;
 mod file;
+mod query;
 mod rule_conflict;
 mod single;
 mod state;

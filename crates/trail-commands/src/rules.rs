@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use trail_entity::Task;
 use trail_id::EntityId;
 use trail_keys::DisplayKeys;
@@ -247,42 +245,14 @@ impl Proposal<'_> {
     }
 
     fn check_cycles(&self) -> Option<Violation> {
-        let changed = self.changed.id;
-        let Some(previous) = self.previous(changed) else {
-            // A new task can only link to existing tasks. Its ID has no incoming edges.
-            return None;
+        let cycle = match trail_rules::introduced_cycle(self.schema, self.before, self.changed) {
+            Ok(cycle) => cycle,
+            Err(never) => match never {},
         };
-        for relation in trail_rules::acyclic_relations(self.schema) {
-            let old_peers = previous.relations.get(relation);
-            for &peer in self.changed.relations.get(relation).into_iter().flatten() {
-                if old_peers.is_some_and(|peers| peers.contains(&peer)) {
-                    continue;
-                }
-                if self.reaches(peer, changed, relation) {
-                    return Some(Violation::Cycle {
-                        task: changed,
-                        peer,
-                        relation: relation.clone(),
-                    });
-                }
-            }
-        }
-        None
-    }
-
-    fn reaches(&self, start: EntityId, goal: EntityId, relation: &RelationType) -> bool {
-        let mut visited = BTreeSet::new();
-        let mut pending = vec![start];
-        while let Some(id) = pending.pop() {
-            if id == goal {
-                return true;
-            }
-            if visited.insert(id)
-                && let Some(peers) = self.task(id).and_then(|task| task.relations.get(relation))
-            {
-                pending.extend(peers);
-            }
-        }
-        false
+        cycle.map(|(relation, peer)| Violation::Cycle {
+            task: self.changed.id,
+            peer,
+            relation: relation.clone(),
+        })
     }
 }
