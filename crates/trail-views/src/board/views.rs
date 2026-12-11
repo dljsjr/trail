@@ -14,8 +14,8 @@ use crate::{
     Error, Label, RuleTask, TaskSummary, TaskView,
     conflicts::labeled,
     file::task_file,
+    render::{task_peers, task_summary_with_key, task_view_with_key},
     rule_conflict,
-    state::{read_stored, task_peers, task_summary_with_key, task_view_with_key},
 };
 
 struct TaskLabels {
@@ -46,8 +46,9 @@ impl PinnedBoard<'_, '_> {
         let location = self
             .head
             .log_location(EntityType::Task, id)?
-            .ok_or(Error::MissingIndexedTask(id))?;
-        read_stored(schema, location.read()?, trail_entity::task)
+            .ok_or(Error::MissingCachedTask(id))?;
+        let (entity, records) = location.read()?.into_parts();
+        Ok(trail_entity::task(schema, entity, records)?)
     }
 
     pub fn all_task_views(&self, schema: &Schema) -> Result<Vec<TaskView>, Error> {

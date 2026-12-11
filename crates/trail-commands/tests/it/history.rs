@@ -212,18 +212,10 @@ fn lists_the_conflict_and_the_resolve_that_a_merge_appended() {
         r#"{"field":"priority","value":"LOW"}"#,
     );
     append_records(|| repo.open(), std::slice::from_ref(&conflict));
-    let store = Store::open(repo.open()).unwrap();
-    let view = trail_views::State::read(&store, session.schema())
-        .unwrap()
-        .view(session.schema())
-        .unwrap();
-    let expected = view
-        .tasks
-        .into_iter()
-        .find(|view| view.summary.id == id)
-        .unwrap();
+    let refreshed = session.task_show(&task).unwrap();
+    let expected = rebuilt_view(&repo, session.schema(), &task);
     assert_eq!(expected.conflicts.len(), 1);
-    assert_eq!(session.task_show(&task).unwrap(), expected);
+    assert_eq!(refreshed, expected);
     assert_eq!(session.task_show(&task).unwrap(), expected);
 
     append_records(|| repo.open(), &[resolve]);
@@ -308,22 +300,26 @@ fn a_cached_record_preserves_body_conflicts_and_unset_field_sides() {
         ))
     });
     append_records(|| repo.open(), &observations);
-    let store = Store::open(repo.open()).unwrap();
-    let view = trail_views::State::read(&store, session.schema())
-        .unwrap()
-        .view(session.schema())
-        .unwrap();
-    let expected = view
-        .tasks
-        .into_iter()
-        .find(|view| view.summary.id == id)
-        .unwrap();
+    let refreshed = session.task_show(&task).unwrap();
+    let expected = rebuilt_view(&repo, session.schema(), &task);
     assert!(matches!(&expected.conflicts[..], [
         trail_views::ConflictView::Field { values, .. }, trail_views::ConflictView::Body(_),
     ] if values.sides.iter().any(Option::is_none)));
+    assert_eq!(refreshed, expected);
     assert_eq!(session.task_show(&task).unwrap(), expected);
+}
 
-    assert_eq!(session.task_show(&task).unwrap(), expected);
+fn rebuilt_view(
+    repo: &GixFixture,
+    schema: &Schema,
+    task: &trail_keys::TaskRef,
+) -> trail_views::TaskView {
+    let store = Store::open(repo.open()).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    trail_views::PinnedBoard::rebuild_locked(&lock, schema, |_| {})
+        .unwrap()
+        .task_view(schema, task)
+        .unwrap()
 }
 
 /// Appends changes through the store's writer, as a hand edit import does.

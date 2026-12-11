@@ -5,9 +5,10 @@ use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::{MIN_KEY_LENGTH, ProjectKey, TaskQuery, TaskRef, key_with, resolve_with};
 use trail_op::EntityType;
 use trail_rules::{Edge, Query, RuleRow};
+use trail_schema::{UNASSIGNED, UNASSIGNED_NAME};
 
 use super::PinnedBoard;
-use crate::{Error, ProjectView, state::identity_names};
+use crate::{Error, ProjectView};
 
 pub struct IdentityRows(Vec<(EntityId, Identity)>);
 
@@ -20,20 +21,26 @@ impl IdentityRows {
         &'a self,
         extra: Option<(EntityId, IdentityNames<'a>)>,
     ) -> Identities<'a> {
-        identity_names(
-            self.0
-                .iter()
-                .map(|(id, person)| {
-                    (
-                        *id,
-                        IdentityNames {
-                            name: person.name.as_str(),
-                            aliases: person.aliases.iter().map(String::as_str).collect(),
-                        },
-                    )
-                })
-                .chain(extra),
-        )
+        self.0
+            .iter()
+            .map(|(id, person)| {
+                (
+                    *id,
+                    IdentityNames {
+                        name: person.name.as_str(),
+                        aliases: person.aliases.iter().map(String::as_str).collect(),
+                    },
+                )
+            })
+            .chain(extra)
+            .chain([(
+                UNASSIGNED,
+                IdentityNames {
+                    name: UNASSIGNED_NAME,
+                    aliases: Vec::new(),
+                },
+            )])
+            .collect()
     }
 }
 

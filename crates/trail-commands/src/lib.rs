@@ -108,7 +108,7 @@ impl From<trail_views::Error> for Error {
             trail_views::Error::ProjectNotFound(key) => Self::ProjectNotFound(key),
             trail_views::Error::AmbiguousProject(key) => Self::AmbiguousProject(key),
             error @ (trail_views::Error::Unnamed(_)
-            | trail_views::Error::MissingIndexedTask(_)
+            | trail_views::Error::MissingCachedTask(_)
             | trail_views::Error::Cache(_)
             | trail_views::Error::CacheDoubt(_)) => Self::Views(error),
         }

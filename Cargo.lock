@@ -1886,19 +1886,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-cache-file"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "trail-atomic-write",
- "trail-object-id",
-]
-
-[[package]]
 name = "trail-cli"
 version = "0.0.0"
 dependencies = [
@@ -2230,17 +2217,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-list-index"
-version = "0.0.0"
-dependencies = [
- "serde",
- "trail-cache-file",
- "trail-id",
- "trail-jcs",
- "trail-object-id",
-]
-
-[[package]]
 name = "trail-lock"
 version = "0.0.0"
 dependencies = [
@@ -2426,22 +2402,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-state-record"
-version = "0.0.0"
-dependencies = [
- "serde",
- "trail-cache-file",
- "trail-entity",
- "trail-id",
- "trail-jcs",
- "trail-log",
- "trail-object-id",
- "trail-op",
- "trail-payload",
- "trail-schema",
-]
-
-[[package]]
 name = "trail-store"
 version = "0.0.0"
 dependencies = [
@@ -2529,18 +2489,15 @@ dependencies = [
 name = "trail-views"
 version = "0.0.0"
 dependencies = [
- "serde_json",
  "thiserror",
  "trail-backend-gix",
  "trail-cache",
- "trail-cache-file",
  "trail-conflict-view",
  "trail-entity",
  "trail-id",
  "trail-identity-labels",
  "trail-jcs",
  "trail-keys",
- "trail-list-index",
  "trail-object-id",
  "trail-one-line",
  "trail-op",
@@ -2549,7 +2506,6 @@ dependencies = [
  "trail-recovery",
  "trail-rules",
  "trail-schema",
- "trail-state-record",
  "trail-store",
  "trail-task",
  "trail-task-md",

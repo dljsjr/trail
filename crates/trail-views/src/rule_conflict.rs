@@ -202,20 +202,6 @@ pub(crate) fn missing_references(
         })
 }
 
-pub(crate) fn labeled(
-    violations: impl IntoIterator<Item = Violation>,
-    keys: &BTreeMap<EntityId, impl AsRef<str>>,
-    has_project_key: impl Fn(EntityId) -> bool,
-) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
-    labeled_with(violations, |id| {
-        let key = keys.get(&id).ok_or(Error::Unnamed(id))?;
-        Ok(RuleTask {
-            id,
-            key: has_project_key(id).then(|| key.as_ref().to_owned()),
-        })
-    })
-}
-
 pub(crate) fn labeled_with(
     violations: impl IntoIterator<Item = Violation>,
     mut label: impl FnMut(EntityId) -> Result<RuleTask, Error>,

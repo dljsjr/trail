@@ -1,7 +1,9 @@
 // Test code stops at a failure; shipped code may not (AGENTS.md).
 #![allow(clippy::unwrap_used)]
 
-use trail_backend_gix::CommitMeta;
+use std::{fs, os::unix::fs::MetadataExt};
+
+use trail_backend_gix::{Commit, CommitMeta, Swap};
 use trail_id::EntityId;
 use trail_op::{CanonicalObject, EntityType, OpKind};
 use trail_payload::{Relation, encode_create, encode_relation};
@@ -9,8 +11,6 @@ use trail_schema::Schema;
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::GixFixture;
 use trail_views::{PinnedBoard, RuleConflict, RuleTask};
-
-mod cache;
 
 const META: CommitMeta<'static> = CommitMeta {
     name: "Test User",
@@ -184,6 +184,82 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
     for task in tasks.iter().filter(|task| task.summary.id != looped) {
         assert!(task.rule_conflicts.is_empty());
     }
+}
+
+#[test]
+fn a_new_tip_reuses_the_cache_for_the_same_tree_but_refreshes_a_new_cycle() {
+    let (repo, store) = initialized_store();
+    let schema = Schema::format_1();
+    let project = project(&store, "APP");
+    let [id, peer] = [(); 2].map(|()| task(&store, &schema, project));
+    let reference = id.to_string().parse().unwrap();
+    let show = || {
+        PinnedBoard::read(
+            &store,
+            &schema,
+            |_| {},
+            |_| {},
+            |board| board.task_view(&schema, &reference),
+        )
+        .unwrap()
+    };
+    let initial = show();
+    assert!(initial.rule_conflicts.is_empty());
+    let cache = repo.path().join("trail/cache");
+    let path = cache.join("root");
+    let root = fs::File::open(&path).unwrap();
+    let before = store.tip().unwrap();
+    let backend = repo.open();
+    let guard = backend.lock(|_| {}).unwrap();
+    let tree = backend.commit(before).unwrap().tree;
+    let next = backend
+        .write_commit(
+            &guard,
+            Commit {
+                tree,
+                parents: vec![before],
+            },
+            &META,
+        )
+        .unwrap();
+    assert_eq!(
+        backend
+            .compare_and_swap(&guard, Some(before), next)
+            .unwrap(),
+        Swap::Moved
+    );
+    drop(guard);
+
+    assert_eq!(show(), initial);
+    assert_eq!(
+        fs::metadata(&path).unwrap().ino(),
+        root.metadata().unwrap().ino()
+    );
+
+    let relation = schema.dependency_relation();
+    for (from, peer) in [(id, peer), (peer, id)] {
+        let payload = encode_relation(Relation {
+            relation: relation.clone(),
+            peer,
+        })
+        .unwrap();
+        append(
+            &store,
+            EntityType::Task,
+            Some(from),
+            (OpKind::AddRelation, payload),
+        );
+    }
+    let refreshed = show();
+    assert!(
+        matches!(&refreshed.rule_conflicts[..], [RuleConflict::Cycle { relation: cycle, .. }] if cycle == relation)
+    );
+    assert_ne!(
+        fs::metadata(path).unwrap().ino(),
+        root.metadata().unwrap().ino()
+    );
+    fs::remove_dir_all(cache).unwrap();
+    assert_eq!(show(), refreshed);
 }
 
 #[test]
