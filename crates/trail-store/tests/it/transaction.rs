@@ -102,6 +102,53 @@ fn a_refused_batch_does_not_extend_the_staged_tail() {
 }
 
 #[test]
+fn prepared_logs_are_the_exact_logs_the_commit_will_publish() {
+    let repo = GixFixture::new();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
+    let mut lock = store.lock(|_| {}).unwrap();
+    let ty = EntityType::Task;
+    let mut seed = lock.txn().unwrap();
+    let edited = seed.append(ty, None, vec![create()]).unwrap().entity();
+    seed.append(ty, None, vec![create()]).unwrap();
+    let old = seed.commit(&META).unwrap().confirm().unwrap().new;
+    let mut txn = lock.txn().unwrap();
+    let change = operation(OpKind::SetBody, br#"{"body":"edited"}"#);
+    txn.append(ty, Some(edited), vec![change.clone()]).unwrap();
+    txn.append(ty, Some(edited), vec![change]).unwrap();
+    let new = txn.append(ty, None, vec![create()]).unwrap().entity();
+
+    let prepared = txn.prepare().unwrap();
+    assert_eq!(store.tip().unwrap(), old);
+    let staged = prepared
+        .staged_logs()
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(staged.len(), 2);
+    let receipt = prepared.publish(&META).unwrap().confirm().unwrap();
+    assert_eq!(receipt.old, old);
+    assert_eq!(store.tip().unwrap(), receipt.new);
+    let head = store.head().unwrap();
+    for staged in staged {
+        let (kind, added, log) = staged.into_parts();
+        let id = log.entity();
+        assert_eq!(kind, ty);
+        assert_eq!(
+            (added, log.records().iter().len()),
+            if id == edited {
+                (2, 3)
+            } else {
+                assert_eq!(id, new);
+                (1, 1)
+            }
+        );
+        let location = head.log_location(kind, id).unwrap().unwrap();
+        assert_eq!(location.object_id(), log.object_id());
+        assert_eq!(location.read().unwrap(), log);
+    }
+}
+
+#[test]
 fn an_external_ref_advance_makes_a_pinned_transaction_stale() {
     let f = Fixture::new();
     let path = f.git_repo("repo");

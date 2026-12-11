@@ -23,7 +23,8 @@ pub use log_reads::LogReads;
 pub use snapshot::{Diff, Head, LogChange, LogDelta, LogLocation, Snapshot};
 pub use stored_log::StoredLog;
 pub use transaction::{
-    Appended, Locked, NewOperation, NewOrigin, Published, Receipt, Staging, Txn,
+    Appended, Locked, NewOperation, NewOrigin, PreparedTxn, Published, Receipt, StagedLog, Staging,
+    Txn,
 };
 
 pub struct Store {

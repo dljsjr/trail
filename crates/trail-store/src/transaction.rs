@@ -16,8 +16,8 @@ use trail_op::{
 use trail_prolly::Tail;
 
 use crate::{
-    Error, Head, HeldLock, Snapshot, Store, confirm_ref, publish_ref, stored_log,
-    tree_edits::TreeEdits,
+    Error, Head, HeldLock, Snapshot, Store, StoredLog, confirm_ref, publish_ref,
+    snapshot::staged_locations, stored_log, tree_edits::TreeEdits,
 };
 
 pub struct Locked<'a> {
@@ -28,6 +28,38 @@ pub struct Locked<'a> {
 pub struct Txn<'a, 'store> {
     locked: &'a mut Locked<'store>,
     staging: Staging<'store>,
+}
+
+/// A staged tree ready for checks before the ref moves.
+pub struct PreparedTxn<'a, 'store> {
+    locked: &'a mut Locked<'store>,
+    old: ObjectId,
+    tree: ObjectId,
+    changes: Vec<StagedEntry>,
+}
+
+struct StagedEntry {
+    kind: EntityType,
+    entity: EntityId,
+    added: usize,
+}
+
+struct PreparedParts {
+    edits: TreeEdits,
+    changes: Vec<StagedEntry>,
+}
+
+/// An exact history in the prepared tree and the count of new records in it.
+pub struct StagedLog {
+    kind: EntityType,
+    added: usize,
+    log: StoredLog,
+}
+
+impl StagedLog {
+    pub fn into_parts(self) -> (EntityType, usize, StoredLog) {
+        (self.kind, self.added, self.log)
+    }
 }
 
 pub struct Staging<'store> {
@@ -199,20 +231,59 @@ impl<'a, 'store> Txn<'a, 'store> {
 
     /// Advances the ref, without waiting for Git garbage collection.
     pub fn commit(self, meta: &CommitMeta<'_>) -> Result<Published<'a, 'store>, Error> {
+        self.prepare()?.publish(meta)
+    }
+
+    /// Writes the staged tree without moving the ref.
+    pub fn prepare(self) -> Result<PreparedTxn<'a, 'store>, Error> {
         let Snapshot {
             backend,
             tip: old,
             root,
             ..
         } = self.staging.snapshot;
-        let edits = self.staging.prepare()?;
-        let lock = &self.locked.lock;
-        let guard = &lock.guard;
-        let tree = edits.write(backend, guard, root)?;
+        let PreparedParts { edits, changes } = self.staging.prepare()?;
+        let tree = edits.write(backend, &self.locked.lock.guard, root)?;
+        Ok(PreparedTxn {
+            locked: self.locked,
+            old,
+            tree,
+            changes,
+        })
+    }
+}
+
+impl<'a, 'store> PreparedTxn<'a, 'store> {
+    /// Reads just the logs changed by this transaction, from its final tree.
+    pub fn staged_logs(
+        &self,
+    ) -> Result<impl Iterator<Item = Result<StagedLog, Error>> + '_, Error> {
+        let entities = self
+            .changes
+            .iter()
+            .map(|change| (change.kind, change.entity));
+        let locations = staged_locations(&self.locked.store.backend, self.tree, entities)?;
+        Ok(locations
+            .into_iter()
+            .zip(&self.changes)
+            .map(|(location, change)| {
+                Ok(StagedLog {
+                    kind: change.kind,
+                    added: change.added,
+                    log: location.read()?,
+                })
+            }))
+    }
+
+    /// Advances the ref after the caller accepts the staged histories.
+    pub fn publish(self, meta: &CommitMeta<'_>) -> Result<Published<'a, 'store>, Error> {
+        let backend = &self.locked.store.backend;
+        let guard = &self.locked.lock.guard;
+        let old = self.old;
         let new = backend.write_commit(
             guard,
             Commit {
-                tree,
+                tree: self.tree,
                 parents: vec![old],
             },
             meta,
@@ -299,15 +370,21 @@ impl<'store> Staging<'store> {
         Ok(pending.batch.appended())
     }
 
-    fn prepare(self) -> Result<TreeEdits, Error> {
+    fn prepare(self) -> Result<PreparedParts, Error> {
         if self.pending.is_empty() {
             return Err(Error::EmptyTransaction);
         }
         let mut edits = TreeEdits::new();
+        let mut changes = Vec::with_capacity(self.pending.len());
         for ((ty, entity), Pending { base, batch }) in self.pending {
             let mut records = Vec::with_capacity(batch.rest.len() + 1);
             records.push(batch.first);
             records.extend(batch.rest);
+            changes.push(StagedEntry {
+                kind: ty,
+                entity,
+                added: records.len(),
+            });
             let entity_path = entity_path(ty, entity);
             let target = edits.descend(entity_path.components().map(str::as_bytes))?;
             let append = match base {
@@ -327,7 +404,7 @@ impl<'store> Staging<'store> {
                     .blob(chunk.name.as_str().as_bytes(), chunk.bytes);
             }
         }
-        Ok(edits)
+        Ok(PreparedParts { edits, changes })
     }
 }
 

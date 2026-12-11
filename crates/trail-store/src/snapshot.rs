@@ -70,6 +70,54 @@ impl LogLocation<'_> {
     }
 }
 
+pub(crate) fn staged_locations(
+    backend: &Git,
+    root: ObjectId,
+    entities: impl IntoIterator<Item = (EntityType, EntityId)>,
+) -> Result<Vec<LogLocation<'_>>, Error> {
+    let root_entries = entries(&backend.objects(), root)?;
+    let types = type_directories(root, &root_entries)?;
+    entities
+        .into_iter()
+        .map(|(kind, id)| log_location(backend, &types, kind, id)?.ok_or(Error::TreePlan))
+        .collect()
+}
+
+fn type_tree(types: &[TypeDirectory], ty: EntityType) -> Option<ObjectId> {
+    types
+        .iter()
+        .find(|directory| directory.ty == ty)
+        .map(|directory| directory.tree)
+}
+
+fn log_location<'a>(
+    backend: &'a Git,
+    types: &[TypeDirectory],
+    ty: EntityType,
+    entity: EntityId,
+) -> Result<Option<LogLocation<'a>>, Error> {
+    let Some(mut tree) = type_tree(types, ty) else {
+        return Ok(None);
+    };
+    let path = entity_path(ty, entity);
+    let [_, first, second, leaf] = path.components();
+    let objects = backend.objects();
+    for name in [first, second, leaf] {
+        let Some(entry) = directories(&objects, tree)?
+            .into_iter()
+            .find(|entry| entry.name == name.as_bytes())
+        else {
+            return Ok(None);
+        };
+        tree = entry.id;
+    }
+    Ok(Some(LogLocation {
+        backend,
+        entity,
+        tree,
+    }))
+}
+
 impl Store {
     pub fn snapshot(&self) -> Result<Snapshot<'_>, Error> {
         self.head()?.snapshot()
@@ -116,10 +164,7 @@ impl<'a> Head<'a> {
     }
 
     fn directory(&self, ty: EntityType) -> Option<ObjectId> {
-        self.directories
-            .iter()
-            .find(|directory| directory.ty == ty)
-            .map(|directory| directory.tree)
+        type_tree(&self.directories, ty)
     }
 
     pub(crate) fn snapshot_and_changes_from(
@@ -142,26 +187,7 @@ impl<'a> Head<'a> {
         ty: EntityType,
         entity: EntityId,
     ) -> Result<Option<LogLocation<'a>>, Error> {
-        let Some(mut tree) = self.directory(ty) else {
-            return Ok(None);
-        };
-        let path = entity_path(ty, entity);
-        let [_, first, second, leaf] = path.components();
-        let objects = self.backend.objects();
-        for name in [first, second, leaf] {
-            let Some(entry) = directories(&objects, tree)?
-                .into_iter()
-                .find(|entry| entry.name == name.as_bytes())
-            else {
-                return Ok(None);
-            };
-            tree = entry.id;
-        }
-        Ok(Some(LogLocation {
-            backend: self.backend,
-            entity,
-            tree,
-        }))
+        log_location(self.backend, &self.directories, ty, entity)
     }
 
     /// Lists logs needing validation only when the change cannot invalidate a
