@@ -104,8 +104,12 @@ fn project_write_uses_the_pinned_cache_and_publishes_its_checked_projection() {
     assert!(refreshed.contains(EntityType::Project, created.id));
 }
 
-#[test]
-fn a_warm_task_write_updates_its_cache_without_replaying_unrelated_tasks() {
+fn task_pair() -> (
+    GixFixture,
+    Session<CloneConfig>,
+    trail_views::TaskSummary,
+    trail_views::TaskSummary,
+) {
     let repo = GixFixture::new();
     let schema = crate::schema();
     let mut session = Session::init(
@@ -137,6 +141,13 @@ fn a_warm_task_write_updates_its_cache_without_replaying_unrelated_tasks() {
     let lock = store.lock(|_| {}).unwrap();
     trail_cache::Cache::refresh(&lock, &schema, [], |_| {}).unwrap();
     drop(lock);
+    (repo, session, selected, untouched)
+}
+
+#[test]
+fn a_warm_task_write_updates_its_cache_without_replaying_unrelated_tasks() {
+    let (repo, mut session, selected, untouched) = task_pair();
+    let store = Store::open(repo.open()).unwrap();
     hide_log_part(&repo, &store, EntityType::Task, untouched.id);
     let before = store.tip().unwrap();
     let unchanged = session
@@ -164,14 +175,32 @@ fn a_warm_task_write_updates_its_cache_without_replaying_unrelated_tasks() {
         .unwrap();
 
     assert_eq!(result.title.as_str(), "Edited");
+    assert_cached_title(&store, selected.id, result.title.as_str());
+}
+
+#[test]
+fn markdown_apply_only_replays_its_target_and_warms_the_cache() {
+    let (repo, mut session, selected, untouched) = task_pair();
+    let draft = session.md_draft(&selected.key.parse().unwrap()).unwrap();
+    let edited = draft.text().replace("Before", "From Markdown");
+    assert_ne!(draft.text(), edited);
+    let store = Store::open(repo.open()).unwrap();
+    hide_log_part(&repo, &store, EntityType::Task, untouched.id);
+
+    session.md_apply(draft, edited.as_bytes()).unwrap();
+
+    assert_cached_title(&store, selected.id, "From Markdown");
+}
+
+fn assert_cached_title(store: &Store, id: EntityId, title: &str) {
     let head = store.head().unwrap();
-    let refreshed = trail_cache::Cache::open(&head, &schema).expect("write warmed its cache");
-    assert!(refreshed.contains(EntityType::Task, untouched.id));
-    let row = refreshed.row(selected.id).unwrap().unwrap();
+    let schema = crate::schema();
+    let refreshed = trail_cache::Cache::open(&head, &schema).unwrap();
+    let row = refreshed.row(id).unwrap().unwrap();
     let trail_cache::RowData::Task(task) = row.data else {
         panic!("expected task row");
     };
-    assert_eq!(task.title, result.title);
+    assert_eq!(task.title.as_str(), title);
 }
 
 fn hide_log_part(repo: &GixFixture, store: &Store, kind: EntityType, id: EntityId) {

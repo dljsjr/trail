@@ -1,5 +1,5 @@
 use trail_id::EntityId;
-use trail_keys::{DisplayKeys, TaskRef};
+use trail_keys::TaskRef;
 use trail_md_edit::EditRefusal;
 use trail_store::NewOrigin;
 use trail_task_md::{Markdown, TaskFile};
@@ -7,7 +7,7 @@ use trail_views::{TaskView, task_document};
 
 use crate::{
     Error, IdentityConfig, Session, now,
-    write::{Author, Change, TaskCommand},
+    write::{Author, BoardWrite, Change, PlannedWrite, prepare_task},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +20,12 @@ pub enum FileRefusal {
     Edit(#[from] EditRefusal),
     #[error("The task no longer exists")]
     MissingTarget,
+}
+
+impl From<EditRefusal> for Error {
+    fn from(value: EditRefusal) -> Self {
+        FileRefusal::from(value).into()
+    }
 }
 
 pub struct MdDraft {
@@ -89,44 +95,58 @@ impl<C: IdentityConfig> Session<C> {
         let edited = std::str::from_utf8(edited).map_err(FileRefusal::from)?;
         let edited = trail_task_md::parse_task(edited, &self.schema, draft.markdown.body_width)
             .map_err(FileRefusal::from)?;
-        self.with_write(|writer, mut txn, state| {
-            let schema = writer.schema;
-            let row = state.task_row(draft.id).ok_or(FileRefusal::MissingTarget)?;
-            let read = row.read();
-            let entries = state.key_entries();
-            let keys = DisplayKeys::new(&entries);
-            let identities = state.identity_names();
-            let tip = row.edit_file(&entries, &identities);
-            let changes = trail_md_edit::compare(
-                &edited,
-                &draft.base,
-                &tip,
-                |reference| keys.resolve_task(reference),
-                &identities,
-                schema,
-            )
-            .map_err(FileRefusal::from)?;
-            if changes.is_empty() {
-                return Ok(());
-            }
-            let assignments = changes
-                .assignments(schema, &read.entity.status, read.entity.resolution.as_ref())
-                .map_err(FileRefusal::from)?;
-            let ts = now()?;
-            let author = Author::load(
-                writer.config,
-                schema,
-                state.project_state(),
-                txn.staging(),
-                ts,
-            )?;
-            let origin = NewOrigin::ManualEdit(author.id);
-            let command = TaskCommand {
-                change: Change::Edit(read.entity.id, read.entity.conflicts.clone(), assignments),
-                message: "Edit task Markdown",
-            };
-            writer.commit_task(txn, state, command, &author, origin, ts)?;
-            Ok(())
+        self.with_writer(|writer, mut lock| {
+            writer.with_board(&mut lock, |board, lock| {
+                let task = board
+                    .task_with_body(draft.id)?
+                    .ok_or(FileRefusal::MissingTarget)?;
+                let roster = board.identities()?;
+                let names = roster.names();
+                let schema = writer.schema;
+                let tip = board.edit_file(&task, &names)?;
+                let changes = trail_md_edit::compare(
+                    &edited,
+                    &draft.base,
+                    &tip,
+                    |reference| {
+                        board.resolve_task(reference).map_err(|error| match error {
+                            trail_views::Error::Resolve(error) => EditRefusal::from(error).into(),
+                            other => Error::from(other),
+                        })
+                    },
+                    &names,
+                    schema,
+                )?;
+                if changes.is_empty() {
+                    return Ok(BoardWrite {
+                        result: (),
+                        write: None,
+                    });
+                }
+                let assignments =
+                    changes.assignments(schema, &task.status, task.resolution.as_ref())?;
+                let ts = now()?;
+                let mut txn = lock.txn_at(board.tip())?;
+                let author = Author::load_with(
+                    writer.config,
+                    |id| Ok(board.identity(id)?),
+                    txn.staging(),
+                    ts,
+                )?;
+                let origin = NewOrigin::ManualEdit(author.id);
+                let change = Change::Edit(task.id, task.conflicts, assignments);
+                let (prepared, hints, _) = prepare_task(txn, board, schema, change, origin, ts)?;
+                Ok(BoardWrite {
+                    result: (),
+                    write: Some(PlannedWrite {
+                        prepared,
+                        hints,
+                        author,
+                        ts,
+                        message: "Edit task Markdown",
+                    }),
+                })
+            })
         })
     }
 }

@@ -10,7 +10,7 @@ use trail_schema::{History, LogError, Schema, TaskData, UNASSIGNED};
 use trail_store::{
     Appended, Locked, NewOperation, NewOrigin, PreparedTxn, Published, Receipt, Staging, Txn,
 };
-use trail_views::{PinnedBoard, ProjectState, State, TaskSummary};
+use trail_views::{PinnedBoard, ProjectState, TaskSummary};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
@@ -312,7 +312,7 @@ pub(crate) fn prepare_task<'a, 'store>(
             )
         })
         .ok_or(Error::Unlisted(id))?;
-    if let Some(refusal) = rules::introduced_cached(schema, board, &task)? {
+    if let Some(refusal) = rules::introduced(schema, board, &task)? {
         return Err(refusal.into());
     }
     Ok((prepared, hints, task))
@@ -380,56 +380,9 @@ impl<C: IdentityConfig> Writer<'_, C> {
         }
         Ok(result)
     }
-
-    pub(crate) fn commit_task(
-        self,
-        mut txn: Txn<'_, '_>,
-        state: &State,
-        command: TaskCommand,
-        author: &Author,
-        origin: NewOrigin,
-        ts: Timestamp,
-    ) -> Result<Task, Error> {
-        let previous = match &command.change {
-            Change::Edit(id, _, _) => Some(&state.task(*id).ok_or(Error::Unlisted(*id))?.log),
-            Change::Create(..) => None,
-        };
-        let history =
-            command
-                .change
-                .stage_task(txn.staging(), self.schema, previous, origin, ts)?;
-        let task = Task::from_log(history.typed());
-        if let Some(refusal) = rules::introduced(self.schema, state, &task)? {
-            return Err(refusal.into());
-        }
-        self.commit(txn, author, ts, command.message, task)
-    }
-
-    pub(crate) fn commit<T>(
-        self,
-        txn: Txn<'_, '_>,
-        author: &Author,
-        ts: Timestamp,
-        message: &str,
-        result: T,
-    ) -> Result<T, Error> {
-        author.commit(txn, self.config, ts, message, self.diagnostics)?;
-        Ok(result)
-    }
 }
 
 impl<C: IdentityConfig> Session<C> {
-    pub(crate) fn with_write<R>(
-        &mut self,
-        run: impl FnOnce(Writer<'_, C>, Txn<'_, '_>, &State) -> Result<R, Error>,
-    ) -> Result<R, Error> {
-        self.with_writer(|writer, mut lock| {
-            let mut txn = lock.txn()?;
-            let state = State::read_snapshot(txn.staging().snapshot()?, writer.schema)?;
-            run(writer, txn, &state)
-        })
-    }
-
     pub(crate) fn with_writer<R>(
         &mut self,
         run: impl FnOnce(Writer<'_, C>, Locked<'_>) -> Result<R, Error>,

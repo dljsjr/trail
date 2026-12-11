@@ -3,14 +3,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_cache::{RowData, TaskRow};
 use trail_entity::{Read, Task};
 use trail_id::EntityId;
-use trail_identity_labels::IdentityNames;
+use trail_identity_labels::{Identities, IdentityNames};
 use trail_keys::TaskRef;
 use trail_op::EntityType;
 use trail_schema::Schema;
+use trail_task_md::TaskFile;
 
 use super::PinnedBoard;
 use crate::{
-    Error, Label, RuleTask, TaskSummary, TaskView, rule_conflict,
+    Error, Label, RuleTask, TaskSummary, TaskView,
+    conflicts::labeled,
+    file::task_file,
+    rule_conflict,
     state::{read_stored, task_peers, task_summary_with_key, task_view_with_key},
 };
 
@@ -90,6 +94,21 @@ impl PinnedBoard<'_, '_> {
                 ))
             })
             .collect()
+    }
+
+    /// The current editable file, without the advisory rule notes.
+    pub fn edit_file(&self, task: &Task, identities: &Identities<'_>) -> Result<TaskFile, Error> {
+        let labels = self.labels_for(task)?;
+        let identities = identities.labels().collect();
+        let summary = task_summary_with_key(
+            task,
+            &labels.key,
+            labels.project,
+            &labels.peers,
+            &identities,
+        );
+        let conflicts = labeled(&task.conflicts, &identities);
+        Ok(task_file(&summary, task.legacy_keys.as_deref(), &conflicts))
     }
 
     /// Names a staged task without reading its log or running the rules.

@@ -1,10 +1,9 @@
 use trail_entity::Task;
 use trail_id::EntityId;
-use trail_keys::DisplayKeys;
 use trail_payload::RelationType;
 use trail_rules::Refusal;
 use trail_schema::{Schema, TaskStatus};
-use trail_views::{PinnedBoard, State};
+use trail_views::PinnedBoard;
 
 use crate::Error;
 
@@ -100,7 +99,7 @@ impl RuleRefusal {
 }
 
 /// Refuses only violations that this planned change would introduce.
-pub(crate) fn introduced_cached(
+pub(crate) fn introduced(
     schema: &Schema,
     before: &PinnedBoard<'_, '_>,
     changed: &Task,
@@ -114,31 +113,6 @@ pub(crate) fn introduced_cached(
         } else {
             before.task_key(id)?.ok_or(Error::Unlisted(id))
         }
-    })
-    .map(Some)
-}
-
-/// The first rule refusal introduced by this one proposed change.
-pub(crate) fn introduced(
-    schema: &Schema,
-    before: &State,
-    changed: &Task,
-) -> Result<Option<RuleRefusal>, Error> {
-    let violation = match trail_rules::introduced(schema, before, changed) {
-        Ok(result) => result,
-        Err(never) => match never {},
-    };
-    let Some(violation) = violation else {
-        return Ok(None);
-    };
-    let entries = before.key_entries();
-    let display = DisplayKeys::new(&entries);
-    RuleRefusal::labeled(violation, schema, |id| {
-        let entry = entries
-            .iter()
-            .find(|entry| entry.id == id)
-            .ok_or(Error::Unlisted(id))?;
-        Ok(display.key_for(entry))
     })
     .map(Some)
 }

@@ -107,14 +107,14 @@ impl From<DraftChange> for Assignment {
 }
 
 /// Edits differ from both the starting document and the current task.
-pub fn compare(
+pub fn compare<E: From<EditRefusal>>(
     edited: &ParsedFile,
     base: &TaskFile,
     tip: &TaskFile,
-    resolve_task: impl Fn(&TaskRef) -> Result<EntityId, ResolveError>,
+    resolve_task: impl Fn(&TaskRef) -> Result<EntityId, E>,
     identities: &Identities<'_>,
     schema: &Schema,
-) -> Result<DraftEdits, EditRefusal> {
+) -> Result<DraftEdits, E> {
     let written = [base, tip];
     refuse_changed_blocks(edited, base)?;
     refuse_fixed_changes(edited, written)?;
@@ -253,11 +253,11 @@ fn matches_value(value: &Value, written: &WrittenValue) -> bool {
     }
 }
 
-fn relation_edits(
+fn relation_edits<E>(
     edited: &ParsedFile,
     written: [&TaskFile; 2],
-    resolve: impl Fn(&TaskRef) -> Result<EntityId, ResolveError>,
-) -> Result<Vec<DraftChange>, EditRefusal> {
+    resolve: impl Fn(&TaskRef) -> Result<EntityId, E>,
+) -> Result<Vec<DraftChange>, E> {
     let edited: BTreeSet<_> = edited
         .relations
         .iter()
@@ -276,7 +276,7 @@ fn relation_edits(
                 peer: shown.map_or_else(|| resolve(peer), |shown| Ok(shown.id))?,
             })
         })
-        .collect::<Result<_, ResolveError>>()?;
+        .collect::<Result<_, E>>()?;
     let [base, tip] = written.map(|file| {
         file.relations
             .iter()

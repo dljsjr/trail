@@ -119,7 +119,7 @@ fn compare_written(
         edited,
         base,
         tip,
-        |reference| keys.resolve_task(reference),
+        |reference| keys.resolve_task(reference).map_err(EditRefusal::from),
         identities,
         &schema,
     )?

@@ -2,15 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use trail_entity::Task;
 use trail_id::EntityId;
-use trail_identity_labels::{Identities, IdentityNames};
+use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, TaskKeyEntry};
 use trail_schema::Schema;
-use trail_task_md::TaskFile;
 
 use crate::{
     Error, Label, State, TaskRow, TaskSummary, TaskView,
-    conflicts::labeled,
-    file::task_file,
     state::{task_peers, task_summary_with_key, task_view_with_key},
 };
 
@@ -33,14 +30,6 @@ impl TaskRow<'_> {
             rules.remove(&task.id).unwrap_or_default(),
             |kind, id| state.contains(kind, id),
         ))
-    }
-
-    pub fn edit_file(self, entries: &[TaskKeyEntry<'_>], identities: &Identities<'_>) -> TaskFile {
-        let task = &self.read().entity;
-        let labels = identities.labels().collect();
-        let summary = focused_summary(task, self.entry, entries, &labels);
-        let conflicts = labeled(&task.conflicts, &labels);
-        task_file(&summary, task.legacy_keys.as_deref(), &conflicts)
     }
 }
 
