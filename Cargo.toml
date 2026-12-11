@@ -34,6 +34,7 @@ hegeltest = "=0.54.5"
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 libc = "0.2.191"
 nonempty = "0.12.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 regex = "1.13.2"
 rustix = "1.1.6"
 ryu-js = "1.0.4"
