@@ -5,10 +5,13 @@ use std::{
 };
 
 use serde_json::Value;
+use trail_cache::{Cache, EdgeKind, RowData};
 use trail_id::EntityId;
 use trail_layout::entity_path;
 use trail_nonce::Nonce;
 use trail_op::{Author, EntityType, OpKind, Operation, OperationData, Origin, Record, Subject};
+use trail_schema::Schema;
+use trail_store::Store;
 use trail_testkit::{append_records, append_unchecked_record};
 
 use crate::{Run, Trail, compile_preload, sync::bare_remote};
@@ -100,19 +103,54 @@ fn read_count(trace: &str, id: &str) -> usize {
 }
 
 #[test]
-fn adoption_reuses_the_checked_history_for_local_checks_and_the_lookup_index() {
+fn adoption_fills_the_cache_without_rereading_any_history() {
     let (seed, _) = with_app();
     let task = app_task(&seed, "Selected");
+    let parent = task["id"].as_str().unwrap();
+    seed.ok(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Child",
+        "--parent",
+        parent,
+        "--desc",
+        "Child body",
+    ]);
+    append_records(
+        || seed.backend(),
+        &[set_value(
+            EntityType::Task,
+            parent.parse().unwrap(),
+            task["reporter"]["id"].as_str().unwrap().parse().unwrap(),
+            "legacy_keys",
+            trail_jcs::Value::Array(vec![trail_jcs::Value::String("OLD-1".into())]),
+            2,
+        )],
+    );
     let peer = unjoined_peer(&seed);
-    let chunk = chunk_id(&seed, DATA, task["id"].as_str().unwrap());
+    let entries = seed.git(&["ls-tree", "-r", "--format=%(objectname)%x09%(path)", DATA]);
 
     let trace = trace_sync(&peer, "Joined the Trail data on Git remote `origin`.\n");
 
-    assert_eq!(read_count(&trace, &chunk), 1);
+    for (chunk, path) in entries.lines().map(|line| line.split_once('\t').unwrap()) {
+        if path != "config.json" {
+            assert_eq!(read_count(&trace, chunk), 1, "{path}");
+        }
+    }
+    let cache = peer.dir.join(".git/trail/cache");
+    assert!(cache.join("root").is_file(), "join didn't publish a cache");
+    assert!(!cache.join("index").exists());
+    assert_cache_matches_rebuild(&peer);
+    let key = task["key"].as_str().unwrap();
+    let shown = peer.json(&["task", "show", key]);
+    assert_eq!(shown["title"], "Selected");
 }
 
 #[test]
-fn fast_forward_reuses_both_unchanged_and_incoming_histories() {
+fn fast_forward_reuses_the_incoming_log_and_leaves_unchanged_rows_alone() {
     let (local, _) = with_app();
     let selected = app_task(&local, "Selected");
     let untouched = app_task(&local, "Untouched");
@@ -126,8 +164,30 @@ fn fast_forward_reuses_both_unchanged_and_incoming_histories() {
 
     let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
 
-    assert_eq!(read_count(&trace, &untouched), 1);
+    assert_eq!(read_count(&trace, &untouched), 0);
     assert_eq!(read_count(&trace, &incoming), 1);
+    assert_cache_matches_rebuild(&local);
+}
+
+#[test]
+fn a_later_source_can_supersede_a_log_checked_during_adoption() {
+    let (seed, _) = with_app();
+    let task = app_task(&seed, "First title");
+    let id = task["id"].as_str().unwrap();
+    let peer = unjoined_peer(&seed);
+    let later = bare_remote(&seed, "later");
+    seed.ok(&["task", "update", id, "--title", "Final title"]);
+    seed.git(&["push", "later", "refs/trail/data:refs/trail/data"]);
+    peer.git(&["remote", "add", "later", later.to_str().unwrap()]);
+    peer.git(&["config", "--add", "trail.fetch", "origin"]);
+    peer.git(&["config", "--add", "trail.fetch", "later"]);
+
+    let result = peer.json(&["sync"]);
+
+    assert_eq!(result["joined"], true);
+    assert_eq!(result["integrated"], 2);
+    assert_cache_matches_rebuild(&peer);
+    assert_eq!(peer.json(&["task", "show", id])["title"], "Final title");
 }
 
 #[test]
@@ -148,7 +208,7 @@ fn equal_tip_sync_reads_no_history_or_lookup_index() {
 }
 
 #[test]
-fn merge_reuses_the_local_history_reads_and_checks_the_combined_history_once() {
+fn merge_checks_the_combined_history_once_before_publishing() {
     let (local, _) = with_app();
     let selected = app_task(&local, "Selected");
     let untouched = app_task(&local, "Untouched");
@@ -165,43 +225,18 @@ fn merge_reuses_the_local_history_reads_and_checks_the_combined_history_once() {
     let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
 
     let combined = chunk_id(&local, DATA, id);
-    // The combined history is opened for validation, durability, and read-back.
+    let (before_move, _) = trace.split_once("data.lock\n").expect("ref lock trace");
+    // Validation and durability read the combined log before the ref moves;
+    // confirmation opens it after. The cache doesn't reopen it.
+    assert_eq!(read_count(before_move, &combined), 2);
     assert_eq!(
         [untouched, ours, theirs, combined].map(|chunk| read_count(&trace, &chunk)),
-        [1, 1, 1, 3]
+        [0, 1, 1, 3]
     );
+    assert_cache_matches_rebuild(&local);
     let shown = local.json(&["task", "show", id]);
     assert_eq!(shown["priority"], "HIGH");
     assert_eq!(shown["title"], "From sync");
-}
-
-#[test]
-fn joining_still_publishes_the_lookup_index_and_show_builds_the_read_cache() {
-    let (seed, project) = with_app();
-    let task = app_task(&seed, "Selected");
-    let key = task["key"].as_str().unwrap();
-    let joined = unjoined_peer(&seed);
-
-    let result = joined.json(&["sync"]);
-
-    assert_eq!(result["joined"], true);
-    let cache = joined.dir.join(".git/trail/cache");
-    let index = cache.join("index");
-    let old_index = fs::read(&index).unwrap();
-    let root = cache.join("root");
-    assert!(!root.exists());
-    let tip = joined.git(&["rev-parse", DATA]);
-
-    let shown = joined.json(&["task", "show", key]);
-
-    let hidden = HiddenObject::chunk(&joined, project["id"].as_str().unwrap());
-    assert_eq!(joined.json(&["task", "show", key]), shown);
-    drop(hidden);
-    assert_eq!(shown["title"], "Selected");
-    assert!(root.is_file());
-    assert_eq!(fs::read(index).unwrap(), old_index);
-    assert_cold_show_matches(&joined, key, &shown);
-    assert_eq!(joined.git(&["rev-parse", DATA]), tip);
 }
 
 #[test]
@@ -334,9 +369,9 @@ fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
 }
 
 #[test]
-fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
+fn an_incoming_sync_publishes_only_the_new_cache_root() {
     for merge in [false, true] {
-        let (trail, project) = with_app();
+        let (trail, _) = with_app();
         let upstream = bare_remote(&trail, "origin");
         let task = app_task(&trail, "Selected");
         let key = task["key"].as_str().unwrap();
@@ -344,7 +379,8 @@ fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
         assert_eq!(trail.json(&["task", "show", key])["title"], "Selected");
         let cache = trail.dir.join(".git/trail/cache");
         let index = cache.join("index");
-        let before_index = fs::read(&index).ok();
+        fs::write(&index, b"old lookup index").unwrap();
+        let prior = fs::File::open(&index).unwrap();
         let root = cache.join("root");
         let peer = Trail::default();
         peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
@@ -364,14 +400,51 @@ fn an_incoming_sync_warms_the_lookup_index_for_the_final_tree() {
             if merge { 3 } else { 2 }
         );
 
-        assert_ne!(before_index, Some(fs::read(&index).unwrap()));
-        assert_eq!(fs::read(root).unwrap(), before_root);
-
-        let shown = show_without_reopening(&trail, key, project["id"].as_str().unwrap());
+        assert_same_index(&index, &prior, b"old lookup index");
+        assert_ne!(fs::read(root).unwrap(), before_root);
+        let shown = trail.json(&["task", "show", key]);
 
         assert_eq!(shown["title"], "From sync");
         assert_eq!(shown["priority"], if merge { "HIGH" } else { "MEDIUM" });
     }
+}
+
+#[test]
+fn a_push_refreshes_a_cache_left_stale_by_an_external_write() {
+    let (trail, _) = with_app();
+    let upstream = bare_remote(&trail, "origin");
+    let task = app_task(&trail, "Selected");
+    let entity = task["id"].as_str().unwrap();
+    let author = task["reporter"]["id"].as_str().unwrap();
+    trail.ok(&["sync", "--push"]);
+    let root = trail.dir.join(".git/trail/cache/root");
+    let before = fs::read(&root).unwrap();
+    append_records(
+        || trail.backend(),
+        &[set_field(
+            EntityType::Task,
+            entity.parse().unwrap(),
+            author.parse().unwrap(),
+            "title",
+            "External edit",
+            100,
+        )],
+    );
+
+    let report = trail.json(&["sync", "--push"]);
+
+    assert_eq!(report["pushed"], 1);
+    assert_ne!(
+        fs::read(root).unwrap(),
+        before,
+        "push didn't publish the refreshed cache"
+    );
+    let shown = trail.json(&["task", "show", entity]);
+    assert_eq!(shown["title"], "External edit");
+    let remote = Trail::default();
+    remote.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
+    remote.ok(&["sync"]);
+    assert_eq!(remote.json(&["task", "show", entity]), shown);
 }
 
 #[test]
@@ -402,13 +475,13 @@ fn sync_without_incoming_changes_leaves_the_lookup_index_alone() {
     assert_eq!(result["pushed"], 1);
     assert_same_index(&index, &prior, &saved);
 
-    fs::remove_dir_all(cache).unwrap();
+    fs::remove_dir_all(&cache).unwrap();
     assert_eq!(trail.json(&["sync"])["integrated"], 0);
-    assert!(!index.exists());
+    assert!(!cache.exists());
 }
 
 #[test]
-fn a_code_replacement_does_not_stop_sync_from_warming_the_index() {
+fn a_code_replacement_does_not_stop_sync_from_refreshing_the_cache() {
     let (seed, _) = with_app();
     let task = app_task(&seed, "Selected");
     let key = task["key"].as_str().unwrap();
@@ -417,12 +490,12 @@ fn a_code_replacement_does_not_stop_sync_from_warming_the_index() {
     let tree = trail.git(&["rev-parse", "HEAD^{tree}"]);
     let replacement = trail.git(&["commit-tree", &tree, "-m", "Unrelated replacement"]);
     trail.git(&["replace", &before, &replacement]);
-    let index = trail.dir.join(".git/trail/cache/index");
+    let root = trail.dir.join(".git/trail/cache/root");
 
     let result = trail.json(&["sync"]);
 
     assert_eq!(result["joined"], true);
-    let adopted = fs::File::open(&index).unwrap();
+    let adopted = fs::File::open(&root).unwrap();
 
     seed.ok(&["task", "update", key, "--title", "From sync"]);
     seed.ok(&["sync", "--push"]);
@@ -435,19 +508,19 @@ fn a_code_replacement_does_not_stop_sync_from_warming_the_index() {
         seed.git(&["rev-parse", DATA])
     );
     assert_ne!(
-        index.metadata().unwrap().ino(),
+        root.metadata().unwrap().ino(),
         adopted.metadata().unwrap().ino()
     );
 }
 
 #[test]
-fn sync_warms_the_index_even_with_an_old_task_path_in_the_way() {
+fn sync_refreshes_the_cache_even_with_an_old_task_path_in_the_way() {
     let (seed, _) = with_app();
     app_task(&seed, "Selected");
     let trail = unjoined_peer(&seed);
     trail.ok(&["sync"]);
-    let index = trail.dir.join(".git/trail/cache/index");
-    let saved = fs::read(&index).unwrap();
+    let root = trail.dir.join(".git/trail/cache/root");
+    let saved = fs::read(&root).unwrap();
     let before = trail.git(&["rev-parse", DATA]);
     seed.ok(&["project", "create", "NEW", "--name", "New project"]);
     seed.ok(&["task", "create", "-p", "NEW", "-t", "New task"]);
@@ -462,7 +535,7 @@ fn sync_warms_the_index_even_with_an_old_task_path_in_the_way() {
     let after = trail.git(&["rev-parse", DATA]);
     assert_ne!(after, before);
     assert_eq!(after, seed.git(&["rev-parse", DATA]));
-    assert_ne!(fs::read(index).unwrap(), saved);
+    assert_ne!(fs::read(root).unwrap(), saved);
     assert_eq!(fs::read(old).unwrap(), b"not a directory");
 }
 
@@ -524,11 +597,25 @@ fn set_field(
     value: &str,
     time: u64,
 ) -> Record {
-    let payload = trail_payload::encode_set_field(
-        field.parse().unwrap(),
+    set_value(
+        ty,
+        entity,
+        author,
+        field,
         trail_jcs::Value::String(value.into()),
+        time,
     )
-    .unwrap();
+}
+
+fn set_value(
+    ty: EntityType,
+    entity: EntityId,
+    author: EntityId,
+    field: &str,
+    value: trail_jcs::Value,
+    time: u64,
+) -> Record {
+    let payload = trail_payload::encode_set_field(field.parse().unwrap(), value).unwrap();
     Operation::new(
         ty,
         OpKind::SetField,
@@ -927,6 +1014,53 @@ fn assert_same_index(path: &Path, prior: &fs::File, bytes: &[u8]) {
         prior.metadata().unwrap().ino()
     );
     assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+pub(super) fn assert_cache_matches_rebuild(trail: &Trail) {
+    let schema = Schema::format_1();
+    let store = Store::open(trail.backend()).unwrap();
+    let lock = store.lock(|_| {}).unwrap();
+    let head = lock.head().unwrap();
+    let actual = Cache::open(&head, &schema).expect("sync did not publish a current cache");
+    let (_, cold) = Cache::rebuild(&lock, &schema, |warning| panic!("{warning}")).unwrap();
+    assert_eq!(actual.tree(), cold.tree());
+    for kind in EntityType::ALL {
+        assert!(actual.ids(kind).eq(cold.ids(kind)), "{kind:?}");
+    }
+    let rows = |cache: &Cache<'_>| {
+        EntityType::ALL
+            .into_iter()
+            .flat_map(|kind| cache.rows(kind).unwrap())
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let actual_rows = rows(&actual);
+    assert_eq!(actual_rows, rows(&cold));
+    for row in actual_rows {
+        assert_eq!(actual.body(row.id).unwrap(), cold.body(row.id).unwrap());
+        for kind in std::iter::once(EdgeKind::Parent)
+            .chain(schema.relation_types().iter().map(EdgeKind::Relation))
+        {
+            assert!(
+                actual
+                    .edges_in(row.id, kind)
+                    .eq(cold.edges_in(row.id, kind)),
+                "item {}",
+                row.id
+            );
+        }
+        if let RowData::Task(task) = row.data {
+            for key in task.legacy_keys.into_iter().flatten() {
+                let matches = |cache: &Cache<'_>| {
+                    cache
+                        .legacy_key(&key)
+                        .collect::<Result<Vec<_>, _>>()
+                        .unwrap()
+                };
+                assert_eq!(matches(&actual), matches(&cold), "{key}");
+            }
+        }
+    }
 }
 
 fn assert_cold_show_matches(trail: &Trail, key: &str, shown: &Value) {

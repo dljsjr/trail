@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Records loose Git object and old operation-index reads by Trail.
+// Records loose Git object and old operation-index reads and ref lock opens.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -18,8 +18,9 @@ static void record_object(const char *path, int flags, int fd) {
     const char *file = getenv("TRAIL_TEST_OBJECT_READS");
     const char *object = strstr(path, "/objects/");
     const char *old_index = strstr(path, "trail/opindex");
-    const char *entry = old_index ? old_index : object ? object + strlen("/objects/") : NULL;
-    if (!file || !entry || strcmp(program, "trail") != 0 || (!old_index && (fd < 0 || (flags & O_ACCMODE) != O_RDONLY))) {
+    const char *ref_lock = strstr(path, "/refs/trail/data.lock");
+    const char *entry = ref_lock ? "data.lock" : old_index ? old_index : object ? object + strlen("/objects/") : NULL;
+    if (!file || !entry || strcmp(program, "trail") != 0 || (!old_index && (fd < 0 || (!ref_lock && (flags & O_ACCMODE) != O_RDONLY)))) {
         return;
     }
     FILE *out = fopen(file, "a");

@@ -308,6 +308,7 @@ fn sync_fetches_from_every_trail_fetch_remote_and_pushes_none() {
 
     let synced = trail.json(&["sync"]);
 
+    crate::cache_refresh::assert_cache_matches_rebuild(&trail);
     assert_eq!(titles(&trail), ["From the fork", "From upstream", "Shared"]);
     assert_eq!(synced["fetched"], serde_json::json!(["upstream", "fork"]));
     assert!(synced.get("pushed_to").is_none(), "{synced}");
@@ -318,7 +319,7 @@ fn sync_fetches_from_every_trail_fetch_remote_and_pushes_none() {
 }
 
 #[test]
-fn an_unwritable_lookup_index_warns_once_after_a_join_and_a_merge() {
+fn an_unwritable_cache_warns_once_after_a_join_and_a_merge() {
     let (_owners, upstream, fork) = two_remotes();
     let trail = receives_both(&upstream, &fork);
     let state = trail.dir.join(".git/trail");
@@ -334,11 +335,10 @@ fn an_unwritable_lookup_index_warns_once_after_a_join_and_a_merge() {
         report,
         serde_json::json!({"fetched": ["upstream", "fork"], "joined": true, "integrated": 2, "pushed": 0})
     );
-    let warning = format!(
-        "Warning: Couldn't save Trail's local read cache: {}",
-        cache.join("index").display()
+    assert_eq!(
+        result.stderr.lines().next(),
+        Some("Warning: Couldn't save Trail's local cache")
     );
-    assert_eq!(result.stderr.lines().next(), Some(warning.as_str()));
     assert_eq!(result.stderr.matches("Warning:").count(), 1);
     assert_eq!(fs::read(&cache).unwrap(), b"not a directory");
     fs::remove_file(cache).unwrap();
@@ -346,13 +346,13 @@ fn an_unwritable_lookup_index_warns_once_after_a_join_and_a_merge() {
 }
 
 #[test]
-fn a_rejected_later_remote_does_not_publish_the_intermediate_lookup_index() {
+fn a_rejected_later_remote_does_not_publish_an_intermediate_cache() {
     let ([owner, contributor], upstream, fork) = two_remotes();
     let trail = receives_both(&upstream, &fork);
     trail.ok(&["sync", "upstream"]);
-    let index = trail.dir.join(".git/trail/cache/index");
-    let prior = fs::File::open(&index).unwrap();
-    let saved = fs::read(&index).unwrap();
+    let root = trail.dir.join(".git/trail/cache/root");
+    let prior = fs::File::open(&root).unwrap();
+    let saved = fs::read(&root).unwrap();
     let before = trail.git(&["rev-parse", "refs/trail/data"]);
     owner.ok(&["task", "create", "-p", "APP", "-t", "Valid incoming task"]);
     owner.ok(&["sync", "--push"]);
@@ -378,10 +378,10 @@ fn a_rejected_later_remote_does_not_publish_the_intermediate_lookup_index() {
     assert_ne!(after, before);
     assert_eq!(after, owner.git(&["rev-parse", "refs/trail/data"]));
     assert_eq!(
-        fs::metadata(&index).unwrap().ino(),
+        fs::metadata(&root).unwrap().ino(),
         prior.metadata().unwrap().ino()
     );
-    assert_eq!(fs::read(index).unwrap(), saved);
+    assert_eq!(fs::read(root).unwrap(), saved);
 }
 
 #[test]
@@ -1117,6 +1117,32 @@ fn a_sync_that_only_moves_forward_needs_no_git_name_or_email() {
     behind.ok(&["sync"]);
 
     assert_eq!(behind.json(&["task", "show", &task])["priority"], "HIGH");
+}
+
+#[test]
+fn a_push_refuses_a_damaged_log_changed_outside_trail() {
+    let local = Trail::initialized();
+    let upstream = bare_remote(&local, "origin");
+    let task = new_task(&local, "First");
+    local.ok(&["sync", "--push"]);
+    let published = store_refs(&local, &upstream);
+    let root = local.dir.join(".git/trail/cache/root");
+    let checked = fs::read(&root).unwrap();
+    let bad = append_unknown_task_field(&local, &task);
+    let damaged = store_refs(&local, &local.dir);
+
+    let result = local.run(&["sync", "--push"]);
+
+    assert_eq!(result.code, 1, "{}", result.stdout);
+    assert!(result.stdout.is_empty());
+    assert!(
+        result.stderr.contains(&bad.id().to_string()),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(store_refs(&local, &upstream), published);
+    assert_eq!(store_refs(&local, &local.dir), damaged);
+    assert_eq!(fs::read(root).unwrap(), checked);
 }
 
 #[test]

@@ -52,6 +52,7 @@ trail-schema = { path = "../trail-schema" }
 trail-recovery = { path = "../trail-recovery" }
 
 [dev-dependencies]
+trail-cache = { path = "../trail-cache" }
 trail-id = { path = "../trail-id" }
 trail-jcs = { path = "../trail-jcs" }
 trail-op = { path = "../trail-op" }

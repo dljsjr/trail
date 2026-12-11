@@ -10,7 +10,9 @@ use trail_recovery::Classified;
 
 use crate::{
     Error, Head, Locked, LogReads, Receipt, Snapshot, Store, StoredLog, move_ref,
-    snapshot::ChangedLog, stored_log, tree_edits::TreeEdits,
+    snapshot::{ChangedLog, staged_locations},
+    stored_log,
+    tree_edits::TreeEdits,
 };
 
 #[derive(Debug)]
@@ -28,8 +30,8 @@ pub struct PendingMerge<'a> {
     locked: &'a Locked<'a>,
     local: ObjectId,
     tracking: ObjectId,
-    local_tree: ObjectId,
-    edits: TreeEdits,
+    tree: ObjectId,
+    combined: Vec<(EntityType, EntityId)>,
 }
 
 impl fmt::Debug for PendingMerge<'_> {
@@ -42,6 +44,22 @@ impl fmt::Debug for PendingMerge<'_> {
 }
 
 impl PendingMerge<'_> {
+    /// The logs made by combining records from both sides, as they will be published.
+    pub fn combined_logs(
+        &self,
+    ) -> Result<impl Iterator<Item = Result<(EntityType, StoredLog), Error>> + '_, Error> {
+        let locations = staged_locations(
+            &self.locked.store.backend,
+            self.tree,
+            self.combined.iter().copied(),
+        )?;
+        Ok(self
+            .combined
+            .iter()
+            .zip(locations)
+            .map(|(&(kind, _), location)| Ok((kind, location.read()?))))
+    }
+
     /// Writes the merge commit and moves the ref to it.
     pub fn commit(self, author: &MergeAuthor) -> Result<Receipt, Error> {
         let backend = &self.locked.store.backend;
@@ -52,11 +70,10 @@ impl PendingMerge<'_> {
             seconds: author.seconds,
             message: "Merge Trail data",
         };
-        let tree = self.edits.write(backend, guard, self.local_tree)?;
         let new = backend.write_commit(
             guard,
             Commit {
-                tree,
+                tree: self.tree,
                 parents: vec![self.local, self.tracking],
             },
             &meta,
@@ -86,7 +103,7 @@ pub trait MergeObserver {
 
     /// Judges a log that an integration brings in as the remote holds it.
     /// Refusing it leaves the local ref where it is.
-    fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), Self::Error>;
+    fn check(&mut self, ty: EntityType, log: StoredLog) -> Result<(), Self::Error>;
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error>;
 }
@@ -114,19 +131,20 @@ impl Locked<'_> {
         }
         if base == Some(local) {
             let remote = right.snapshot()?;
-            check_brought(&remote, Some(&left.snapshot()?), merge, reads)?;
+            check_brought(&remote, Some((&left.snapshot()?, reads)), merge)?;
             return self
                 .advance(local, tracking)
                 .map(Integration::FastForwarded);
         }
         let (remote, changes) = right.snapshot_and_changes_from(&left)?;
-        let edits = union(self.store, &left, &remote, changes, merge, reads)?;
+        let Union { edits, combined } = union(self.store, &left, &remote, changes, merge, reads)?;
+        let tree = edits.write(backend, &self.lock.guard, left.tree())?;
         Ok(Integration::Diverged(PendingMerge {
             locked: self,
             local,
             tracking,
-            local_tree: left.tree(),
-            edits,
+            tree,
+            combined,
         }))
     }
 
@@ -139,24 +157,31 @@ impl Locked<'_> {
 /// Judges the logs the candidate brings before it can become the new tip.
 pub(crate) fn check_brought(
     candidate: &Snapshot<'_>,
-    previous: Option<&Snapshot<'_>>,
+    mut previous: Option<(&Snapshot<'_>, &mut LogReads)>,
     observer: &mut impl MergeObserver,
-    reads: &mut LogReads,
 ) -> Result<(), Error> {
     for (ty, entity, tree) in candidate.locations() {
-        if previous.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
-            let log = reads.read(candidate.backend, entity, tree)?;
-            judge(observer, ty, &log)?;
-        }
+        let log = match &mut previous {
+            Some((prior, _)) if prior.log_id(ty, entity) == Some(tree) => continue,
+            Some((_, reads)) => (*reads.read(candidate.backend, entity, tree)?).clone(),
+            None => stored_log::read(candidate.backend, entity, tree)?,
+        };
+        judge(observer, ty, log)?;
     }
     Ok(())
 }
 
-fn judge(observer: &mut impl MergeObserver, ty: EntityType, log: &StoredLog) -> Result<(), Error> {
+fn judge(observer: &mut impl MergeObserver, ty: EntityType, log: StoredLog) -> Result<(), Error> {
+    let entity = log.entity();
     observer.check(ty, log).map_err(|source| Error::BroughtLog {
-        entity: log.entity(),
+        entity,
         source: source.into(),
     })
+}
+
+struct Union {
+    edits: TreeEdits,
+    combined: Vec<(EntityType, EntityId)>,
 }
 
 fn union(
@@ -166,9 +191,10 @@ fn union(
     changes: Vec<ChangedLog>,
     merge: &mut impl MergeObserver,
     reads: &mut LogReads,
-) -> Result<TreeEdits, Error> {
+) -> Result<Union, Error> {
     let backend = &store.backend;
     let mut edits = TreeEdits::new();
+    let mut combined = Vec::new();
     for change in changes {
         let ty = change.ty;
         let path = entity_path(ty, change.entity);
@@ -176,7 +202,7 @@ fn union(
         let parents = [kind, first, second];
         let Some(old) = change.old else {
             let theirs = reads.read(backend, change.entity, change.new)?;
-            judge(merge, ty, &theirs)?;
+            judge(merge, ty, (*theirs).clone())?;
             edits.descend(parents)?.keep_tree(leaf, change.new);
             continue;
         };
@@ -192,7 +218,7 @@ fn union(
         }
         // Judged as the remote holds it, so that damage in it isn't reported
         // as a failure to combine.
-        judge(merge, ty, &brought)?;
+        judge(merge, ty, (*brought).clone())?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
             edits.descend(parents)?.keep_tree(leaf, change.new);
@@ -234,8 +260,9 @@ fn union(
             target,
             united.into_entries(),
         )?;
+        combined.push((ty, change.entity));
     }
-    Ok(edits)
+    Ok(Union { edits, combined })
 }
 
 fn stage(

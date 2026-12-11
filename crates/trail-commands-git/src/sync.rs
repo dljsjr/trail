@@ -11,7 +11,6 @@ use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_repository::Checked;
 use trail_schema::Schema;
-use trail_store::LogReads;
 use trail_transport::PushStatus;
 
 use crate::{Error, Git, GitClone, read_settings};
@@ -60,21 +59,15 @@ pub fn sync(
     let selected = Sources::observe(&first, &others, push.as_ref(), source)?;
     let joining = selected.joining();
     let progress = |message: &dyn Display| diagnostics.progress(message);
-    let mut reads = LogReads::default();
-    let (store, joined) =
-        trail_integration::open_or_join(backend, joining, &schema, &mut reads, progress)?;
+    let (store, adopted) = trail_integration::open_or_join(backend, joining, &schema, progress)?;
+    let joined = adopted.is_some();
     let clone = GitClone {
         checked,
         config: Rc::clone(&config),
         durability: settings.durability,
     };
-    let mut session = Session::open(store, clone, diagnostics, schema);
-    let integrated = session.integrate(
-        selected.iter(),
-        selected.destination.as_ref(),
-        joined,
-        reads,
-    )?;
+    let session = Session::open(store, clone, diagnostics, schema);
+    let integrated = session.integrate(selected.iter(), selected.destination.as_ref(), adopted)?;
     let mut pushed = 0;
     if let Some(permit) = integrated.push {
         let remote = permit.remote().clone();

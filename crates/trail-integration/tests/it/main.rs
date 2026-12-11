@@ -136,13 +136,7 @@ impl Histories {
             remote,
         };
         let lock = self.store.lock(|_| {}).unwrap();
-        integrate(
-            &lock,
-            &[source],
-            &Schema::format_1(),
-            &mut Default::default(),
-            author,
-        )
+        integrate(&lock, &[source], &Schema::format_1(), author).map(|(changed, _)| changed)
     }
 
     fn tip(&self) -> ObjectId {

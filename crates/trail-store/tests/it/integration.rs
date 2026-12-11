@@ -411,7 +411,7 @@ struct NoTwoSidedLogs;
 impl MergeObserver for NoTwoSidedLogs {
     type Error = std::convert::Infallible;
 
-    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -589,7 +589,7 @@ struct RefuseBrought;
 impl MergeObserver for RefuseBrought {
     type Error = Refused;
 
-    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: StoredLog) -> Result<(), Self::Error> {
         Err(Refused)
     }
 
@@ -634,7 +634,7 @@ impl Recover for Refused {
 impl MergeObserver for RefuseSecond {
     type Error = Refused;
 
-    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -656,7 +656,7 @@ struct ObserveOne {
 impl MergeObserver for ObserveOne {
     type Error = std::convert::Infallible;
 
-    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 

@@ -1,10 +1,8 @@
+use trail_cache::{Cache, Projected};
 use trail_config::PushPermit;
 use trail_integration::SyncSource;
 use trail_layout::RemoteName;
-use trail_op::EntityType;
-use trail_schema::Schema;
-use trail_store::{LogReads, MergeAuthor, Snapshot};
-use trail_views::PinnedState;
+use trail_store::MergeAuthor;
 
 use crate::{Error, IdentityConfig, Session, now};
 
@@ -34,14 +32,13 @@ pub struct Integrated {
 
 impl<C: IdentityConfig> Session<C> {
     /// Brings in each of `sources` in order, after comparing all of them and
-    /// `destination` with this repository's data. `joined` marks an adoption
-    /// that took place before this session opened.
+    /// `destination` with this repository's data. `adopted` holds the checked
+    /// logs of an adoption that took place before this session opened.
     pub fn integrate<'source>(
-        &mut self,
+        &self,
         sources: impl Clone + Iterator<Item = &'source SyncSource>,
         destination: Option<&SyncSource>,
-        joined: bool,
-        mut reads: LogReads,
+        adopted: Option<Vec<Projected>>,
     ) -> Result<Integrated, Error> {
         let diagnostics = &self.diagnostics;
         let store = &self.store;
@@ -71,63 +68,32 @@ impl<C: IdentityConfig> Session<C> {
         let may_push = permit
             .as_ref()
             .is_some_and(|(tracking, _)| *tracking != Some(local_tip));
-        if !joined && !may_integrate && !may_push {
+        if adopted.is_none() && !may_integrate && !may_push {
             return Ok(Integrated {
                 changed_refs: 0,
                 push: None,
             });
         }
-        let local = store.snapshot_at(local_tip)?;
-        check_local_history(
-            &local,
-            schema,
-            (joined || may_integrate).then_some(&mut reads),
-        )?;
-        let changed_refs =
-            trail_integration::integrate(&lock, sources, schema, &mut reads, || {
-                merge_author(&self.clone_config)
-            })?;
+        let (changed_refs, hints) = trail_integration::integrate(&lock, sources, schema, || {
+            merge_author(&self.clone_config)
+        })?;
         let push = match permit {
             Some((tracking, permit)) => (Some(store.tip()?) != tracking).then_some(permit),
             None => None,
         };
-        if joined || changed_refs != 0 {
-            let pinned = PinnedState::read(store.head()?, schema, reads)?;
-            pinned.save_lookup_index(schema, |warning| {
-                diagnostics.warn(warning);
-            });
+        if adopted.is_some() || changed_refs != 0 || push.is_some() {
+            Cache::refresh(
+                &lock,
+                schema,
+                adopted.into_iter().flatten().chain(hints),
+                |warning| {
+                    diagnostics.warn(warning);
+                },
+            )
+            .map_err(trail_views::Error::from)?;
         }
         Ok(Integrated { changed_refs, push })
     }
-}
-
-/// A no-op or push-only sync still refuses damage already present locally.
-fn check_local_history(
-    snapshot: &Snapshot<'_>,
-    schema: &Schema,
-    mut reads: Option<&mut LogReads>,
-) -> Result<(), Error> {
-    for ty in [EntityType::Identity, EntityType::Project, EntityType::Task] {
-        let check = |entity, records| {
-            schema
-                .read_log(ty, entity, records)
-                .map_err(|source| trail_entity::Error::Log { entity, source })
-        };
-        match &mut reads {
-            Some(reads) => {
-                for log in reads.logs(snapshot, ty)? {
-                    check(log.entity(), log.records().clone())?;
-                }
-            }
-            None => {
-                for log in snapshot.logs(ty)? {
-                    let (entity, records) = log.into_parts();
-                    check(entity, records)?;
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Who signs the commits that combine changes.

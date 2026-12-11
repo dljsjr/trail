@@ -7,10 +7,11 @@ mod detector;
 use std::fmt::Display;
 
 use trail_backend_gix::Git;
+use trail_cache::Projected;
 use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
 use trail_schema::Schema;
-use trail_store::{Integration, Locked, LogReads, MergeAuthor, Opened, Store};
+use trail_store::{Integration, Locked, LogReads, MergeAuthor, MergeObserver, Opened, Store};
 
 use detector::Detector;
 
@@ -33,19 +34,21 @@ pub fn open_or_join(
     backend: Git,
     source: &SyncSource,
     schema: &Schema,
-    reads: &mut LogReads,
     waiting: impl Fn(&dyn Display),
-) -> Result<(Store, bool), trail_store::Error> {
+) -> Result<(Store, Option<Vec<Projected>>), trail_store::Error> {
+    let mut detector = Detector {
+        schema,
+        hints: Vec::new(),
+    };
     match Store::open_or_join(
         backend,
         &source.remote,
         source.tracking,
         waiting,
-        &mut Detector(schema),
-        reads,
+        &mut detector,
     )? {
-        Opened::Existing(store) => Ok((store, false)),
-        Opened::Joined(store) => Ok((store, true)),
+        Opened::Existing(store) => Ok((store, None)),
+        Opened::Joined(store) => Ok((store, Some(detector.hints))),
     }
 }
 
@@ -56,15 +59,18 @@ pub fn integrate<'source, E>(
     lock: &Locked<'_>,
     sources: impl IntoIterator<Item = &'source SyncSource>,
     schema: &Schema,
-    reads: &mut LogReads,
     mut author: impl FnMut() -> Result<MergeAuthor, E>,
-) -> Result<usize, Error<E>> {
-    let mut detector = Detector(schema);
+) -> Result<(usize, Vec<Projected>), Error<E>> {
+    let mut reads = LogReads::default();
+    let mut detector = Detector {
+        schema,
+        hints: Vec::new(),
+    };
     let mut signature = None;
     let mut changed_refs = 0;
     for source in sources {
         let Some(tip) = source.tracking else { continue };
-        match lock.integrate(tip, &mut detector, reads)? {
+        match lock.integrate(tip, &mut detector, &mut reads)? {
             Integration::Unchanged => continue,
             Integration::FastForwarded(_) => (),
             Integration::Diverged(merge) => {
@@ -72,10 +78,20 @@ pub fn integrate<'source, E>(
                     Some(signature) => signature,
                     None => signature.insert(author().map_err(Error::Author)?),
                 };
+                for log in merge.combined_logs()? {
+                    let (ty, log) = log?;
+                    let entity = log.entity();
+                    detector.check(ty, log).map_err(|source| {
+                        trail_store::Error::MergeObserver {
+                            entity,
+                            source: source.into(),
+                        }
+                    })?;
+                }
                 merge.commit(signature)?;
             }
         }
         changed_refs += 1;
     }
-    Ok(changed_refs)
+    Ok((changed_refs, detector.hints))
 }

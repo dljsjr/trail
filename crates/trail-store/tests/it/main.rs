@@ -34,7 +34,7 @@ struct UncheckedMerge;
 impl MergeObserver for UncheckedMerge {
     type Error = std::convert::Infallible;
 
-    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 

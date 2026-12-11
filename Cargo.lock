@@ -1911,6 +1911,7 @@ dependencies = [
  "thiserror",
  "trail-atomic-write",
  "trail-backend-gix",
+ "trail-cache",
  "trail-commands",
  "trail-commands-git",
  "trail-editor",
@@ -2158,7 +2159,9 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "trail-backend-gix",
+ "trail-cache",
  "trail-conflict-detect",
+ "trail-entity",
  "trail-fsync",
  "trail-id",
  "trail-jcs",

@@ -280,7 +280,6 @@ impl Store {
         tracking: Option<ObjectId>,
         waiting: impl Fn(&dyn Display),
         merge: &mut impl MergeObserver,
-        reads: &mut LogReads,
     ) -> Result<Opened, Error> {
         if let Some(tip) = backend.tip()? {
             return Self::open_at(backend, tip).map(Opened::Existing);
@@ -292,7 +291,7 @@ impl Store {
         let id = tracking.ok_or_else(|| Error::NoSyncStore(remote.clone()))?;
         let store = Self { backend };
         let candidate = Head::read(&store.backend, id)?.snapshot()?;
-        integration::check_brought(&candidate, None, merge, reads)?;
+        integration::check_brought(&candidate, None, merge)?;
         move_ref(&store.backend, &lock, None, id)?;
         Ok(Opened::Joined(store))
     }

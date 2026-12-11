@@ -17,17 +17,6 @@ pub struct LogReads {
 }
 
 impl LogReads {
-    pub fn logs(
-        &mut self,
-        snapshot: &Snapshot<'_>,
-        ty: EntityType,
-    ) -> Result<Vec<Rc<StoredLog>>, Error> {
-        snapshot
-            .locations_of(ty)
-            .map(|(entity, tree)| self.read(snapshot.backend, entity, tree))
-            .collect()
-    }
-
     pub fn take_logs(
         &mut self,
         snapshot: &Snapshot<'_>,
