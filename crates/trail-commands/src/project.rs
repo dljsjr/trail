@@ -3,7 +3,7 @@ use trail_entity::{Project, Read};
 use trail_keys::ProjectKey;
 use trail_op::EntityType;
 use trail_store::NewOrigin;
-use trail_views::{ProjectState, ProjectView};
+use trail_views::{ProjectListRow, ProjectState, ProjectView};
 
 use crate::{
     Error, IdentityConfig, Session, now,
@@ -67,19 +67,32 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn project_list(&self) -> Result<Vec<ProjectView>, Error> {
-        let state = ProjectState::read(&self.store, &self.schema)?;
-        let mut projects: Vec<_> = state
-            .projects()
-            .map(|read| ProjectView::from(&read.entity))
-            .collect();
+        let mut projects = self.read_board(|board| {
+            board
+                .projects()
+                .map(|project| {
+                    let (id, row) = project?;
+                    board.project_view_from_row(id, &row)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        projects.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
+        Ok(projects)
+    }
+
+    pub fn project_list_rows(&self) -> Result<Vec<ProjectListRow>, Error> {
+        let mut projects = self.read_board(|board| {
+            board
+                .projects()
+                .map(|project| project.map(|(_, row)| ProjectListRow::from(row)))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
         projects.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
         Ok(projects)
     }
 
     pub fn project_show(&self, key: &ProjectKey) -> Result<ProjectView, Error> {
-        let state = ProjectState::read(&self.store, &self.schema)?;
-        let project = resolve_project(&state, key)?;
-        Ok(ProjectView::from(&project.entity))
+        self.read_board(|board| board.project_view(board.project_id(key)?))
     }
 }
 

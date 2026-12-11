@@ -7,7 +7,7 @@ use trail_op::EntityType;
 use trail_rules::{Edge, Query, RuleRow};
 
 use super::PinnedBoard;
-use crate::{Error, state::identity_names};
+use crate::{Error, ProjectView, state::identity_names};
 
 pub struct IdentityRows(Vec<(EntityId, Identity)>);
 
@@ -56,12 +56,32 @@ impl PinnedBoard<'_, '_> {
         }))
     }
 
+    pub fn projects(&self) -> impl Iterator<Item = Result<(EntityId, ProjectRow), Error>> + '_ {
+        self.cache.ids(EntityType::Project).map(|id| {
+            let row = self.project(id)?.ok_or(trail_cache::Doubt)?;
+            Ok((id, row))
+        })
+    }
+
+    pub fn project_view(&self, id: EntityId) -> Result<ProjectView, Error> {
+        let row = self.project(id)?.ok_or(trail_cache::Doubt)?;
+        self.project_view_from_row(id, &row)
+    }
+
+    pub fn project_view_from_row(
+        &self,
+        id: EntityId,
+        row: &ProjectRow,
+    ) -> Result<ProjectView, Error> {
+        let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
+        Ok(ProjectView::from_row(id, row, body))
+    }
+
     pub fn project_id(&self, key: &ProjectKey) -> Result<EntityId, Error> {
         let mut selected = None;
-        for id in self.cache.ids(EntityType::Project) {
-            if self.project(id)?.is_some_and(|project| project.key == *key)
-                && selected.replace(id).is_some()
-            {
+        for project in self.projects() {
+            let (id, row) = project?;
+            if row.key == *key && selected.replace(id).is_some() {
                 return Err(Error::AmbiguousProject(key.clone()));
             }
         }

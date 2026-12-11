@@ -5,7 +5,8 @@ use trail_layout::RemoteName;
 use trail_payload::ConflictPart;
 use trail_schema::Schema;
 use trail_views::{
-    ConflictSides, ConflictView, FieldValue, Label, ProjectView, TaskSummary, TaskView,
+    ConflictSides, ConflictView, FieldValue, Label, ProjectListRow, ProjectView, TaskSummary,
+    TaskView,
 };
 
 use crate::{json, relations};
@@ -271,7 +272,7 @@ pub fn project(project: &ProjectView) -> String {
     )
 }
 
-pub fn projects(projects: &[ProjectView]) -> String {
+pub fn projects(projects: &[ProjectListRow]) -> String {
     let rows = projects
         .iter()
         .map(|project| {

@@ -19,4 +19,4 @@ pub use error::Error;
 pub use file::{task_document, task_markdown};
 pub use rule_conflict::{Reference, RuleConflict, RuleTask};
 pub use state::{ProjectState, State, TaskRow};
-pub use view::{FieldValue, Label, ProjectView, StoreView, TaskSummary, TaskView};
+pub use view::{FieldValue, Label, ProjectListRow, ProjectView, StoreView, TaskSummary, TaskView};

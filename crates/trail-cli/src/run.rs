@@ -88,7 +88,10 @@ fn project(
             let draft = trail_project::Draft::new(key, name, description, when_to_read);
             format.project(&session.project_create(draft)?)
         }
-        ProjectCommand::List => format.projects(&session.project_list()?),
+        ProjectCommand::List => match format {
+            Format::Text => Ok(trail_output::project_rows(&session.project_list_rows()?)),
+            Format::Json => format.projects(&session.project_list()?),
+        },
         ProjectCommand::Show { key } => format.project(&session.project_show(&key)?),
     }?)
 }

@@ -112,6 +112,33 @@ impl From<&Project> for ProjectView {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ProjectListRow {
+    pub key: ProjectKey,
+    pub name: OneLine,
+    pub description: Option<OneLine>,
+}
+
+impl From<&ProjectView> for ProjectListRow {
+    fn from(project: &ProjectView) -> Self {
+        Self {
+            key: project.key.clone(),
+            name: project.name.clone(),
+            description: project.description.clone(),
+        }
+    }
+}
+
+impl From<trail_cache::ProjectRow> for ProjectListRow {
+    fn from(project: trail_cache::ProjectRow) -> Self {
+        Self {
+            key: project.key,
+            name: project.name,
+            description: project.description,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct StoreView {
     pub tasks: Vec<TaskView>,
     pub projects: Vec<ProjectView>,

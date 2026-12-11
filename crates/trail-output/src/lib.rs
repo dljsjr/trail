@@ -8,7 +8,7 @@ use trail_commands::{ImportMode, ImportReport, SyncReport};
 use trail_history::Change;
 use trail_payload::RelationType;
 use trail_schema::Schema;
-use trail_views::{Label, ProjectView, TaskSummary, TaskView};
+use trail_views::{Label, ProjectListRow, ProjectView, TaskSummary, TaskView};
 
 mod json;
 mod text;
@@ -135,10 +135,19 @@ impl Format {
 
     pub fn projects(self, projects: &[ProjectView]) -> Result<String, JsonError> {
         Ok(match self {
-            Self::Text => text::projects(projects),
+            Self::Text => project_rows(
+                &projects
+                    .iter()
+                    .map(ProjectListRow::from)
+                    .collect::<Vec<_>>(),
+            ),
             Self::Json => write(&projects.iter().map(json::project).collect::<Vec<_>>())?,
         })
     }
+}
+
+pub fn project_rows(projects: &[ProjectListRow]) -> String {
+    text::projects(projects)
 }
 
 fn write(shape: &impl Serialize) -> Result<String, JsonError> {

@@ -68,6 +68,29 @@ fn project_list_and_show_read_what_create_wrote() {
 }
 
 #[test]
+fn text_project_list_does_not_read_bodies() {
+    let trail = Trail::initialized();
+    trail.ok(&CREATE);
+    let expected = trail.ok(&["project", "list"]);
+    let path = trail.dir.join(".git/trail/cache/bodies");
+    let mut bodies = std::fs::read(&path).unwrap();
+    *bodies.last_mut().unwrap() ^= 1;
+    std::fs::write(path, bodies).unwrap();
+    let tree = trail.git(&["rev-parse", "refs/trail/data:project"]);
+    let _hidden = HiddenObject::by_id(&trail, &tree);
+
+    assert_eq!(trail.ok(&["project", "list"]), expected);
+    let json = trail.run(&["-f", "json", "project", "list"]);
+    assert_eq!(json.code, 1);
+    assert!(json.stdout.is_empty());
+    assert!(
+        json.stderr.contains("Couldn't read Git tree"),
+        "{}",
+        json.stderr
+    );
+}
+
+#[test]
 fn project_commands_do_not_open_the_task_directory() {
     let trail = Trail::initialized();
     trail.ok(&CREATE);
