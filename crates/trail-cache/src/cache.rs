@@ -20,7 +20,7 @@ use crate::{
 pub struct Doubt;
 
 #[derive(Debug, thiserror::Error)]
-#[error("Couldn't save Trail's local cache")]
+#[error("Trail continued without saving its local cache.")]
 pub struct Warning(#[source] Box<dyn std::error::Error + Send + Sync>);
 
 #[derive(Debug, thiserror::Error)]

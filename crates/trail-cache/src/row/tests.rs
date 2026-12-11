@@ -273,22 +273,22 @@ fn encoded_rows_preserve_conflict_bases_and_distinct_ordered_sides() {
                 payload,
             )
         };
-        let left = change(2, "ours");
-        let right = change(3, "theirs");
+        let sides = [change(2, "ours"), change(3, "theirs"), change(4, "another")];
         let payload = encode_concurrent_conflict(
             id,
             &Conflict {
-                parents: vec![left.id(), right.id()],
+                parents: sides.iter().map(Record::id).collect(),
                 base: create.id(),
                 part,
             },
         )
         .unwrap();
-        let observation = record(4, OpKind::Conflict, Origin::Merge, payload);
+        let observation = record(5, OpKind::Conflict, Origin::Merge, payload);
+        let [left, right, third] = sides;
         let projected = Projected::read(
             &schema,
             EntityType::Task,
-            stored(&[create, left, right, observation]),
+            stored(&[create, left, right, third, observation]),
         )
         .unwrap();
         let RowData::Task(task) = &projected.row().data else {

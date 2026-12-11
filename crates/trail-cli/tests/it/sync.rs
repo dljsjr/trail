@@ -337,9 +337,11 @@ fn an_unwritable_cache_warns_once_after_a_join_and_a_merge() {
     );
     assert_eq!(
         result.stderr.lines().next(),
-        Some("Warning: Couldn't save Trail's local cache")
+        Some("Warning: Trail continued without saving its local cache.")
     );
     assert_eq!(result.stderr.matches("Warning:").count(), 1);
+    let rows = cache.join("rows");
+    assert_eq!(result.stderr.matches(rows.to_str().unwrap()).count(), 1);
     assert_eq!(fs::read(&cache).unwrap(), b"not a directory");
     fs::remove_file(cache).unwrap();
     assert_eq!(titles(&trail), ["From the fork", "From upstream", "Shared"]);

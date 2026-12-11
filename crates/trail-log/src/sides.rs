@@ -60,12 +60,8 @@ impl<T> CanonicalSides<T> {
     where
         T: Clone,
     {
-        let rest = other
-            .more
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()));
-        for entry in other.least.iter().cloned().chain(rest) {
-            self.insert(entry);
+        for (key, value) in other.entries() {
+            self.insert((key.clone(), value.clone()));
         }
     }
 
@@ -107,7 +103,14 @@ impl<T> CanonicalSides<T> {
         }
     }
 
-    pub fn into_entries(self) -> impl Iterator<Item = Entry<T>> {
-        self.least.into_iter().chain(self.more)
+    pub fn side_count(&self) -> usize {
+        self.least.len() + self.more.len()
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (&Key, &T)> {
+        self.least
+            .iter()
+            .map(|(key, value)| (key, value))
+            .chain(&self.more)
     }
 }

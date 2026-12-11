@@ -282,7 +282,7 @@ fn an_unwritable_cache_reports_one_warning_and_still_shows_the_task() {
     let [warning] = warnings.as_slice() else {
         panic!("expected one cache warning: {warnings:?}");
     };
-    assert!(warning == "Couldn't save Trail's local cache", "{warning}");
+    assert_eq!(warning, "Trail continued without saving its local cache.");
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn an_unwritable_cache_warns_once_without_stopping_a_write() {
     let [warning] = warnings.as_slice() else {
         panic!("expected one warning, found {warnings:?}");
     };
-    assert_eq!(warning, "Couldn't save Trail's local cache");
+    assert_eq!(warning, "Trail continued without saving its local cache.");
 }
 
 #[derive(Default)]

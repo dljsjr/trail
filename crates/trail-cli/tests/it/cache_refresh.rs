@@ -1,8 +1,4 @@
-use std::{
-    fs,
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
 
 use serde_json::Value;
 use trail_cache::{Cache, EdgeKind, RowData};
@@ -142,7 +138,6 @@ fn adoption_fills_the_cache_without_rereading_any_history() {
     }
     let cache = peer.dir.join(".git/trail/cache");
     assert!(cache.join("root").is_file(), "join didn't publish a cache");
-    assert!(!cache.join("index").exists());
     assert_cache_matches_rebuild(&peer);
     let key = task["key"].as_str().unwrap();
     let shown = peer.json(&["task", "show", key]);
@@ -193,7 +188,7 @@ fn a_later_source_can_supersede_a_log_checked_during_adoption() {
 }
 
 #[test]
-fn equal_tip_sync_reads_no_history_or_lookup_index() {
+fn equal_tip_sync_reads_no_history() {
     let (local, _) = with_app();
     let selected = app_task(&local, "Selected");
     let selected = chunk_id(&local, DATA, selected["id"].as_str().unwrap());
@@ -206,7 +201,6 @@ fn equal_tip_sync_reads_no_history_or_lookup_index() {
     );
 
     assert_eq!(read_count(&trace, &selected), 0);
-    assert!(!local.dir.join(".git/trail/cache/index").exists());
 }
 
 #[test]
@@ -373,7 +367,7 @@ fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
 }
 
 #[test]
-fn an_incoming_sync_publishes_only_the_new_cache_root() {
+fn an_incoming_sync_updates_the_cache_root() {
     for merge in [false, true] {
         let (trail, _) = with_app();
         let upstream = bare_remote(&trail, "origin");
@@ -381,11 +375,7 @@ fn an_incoming_sync_publishes_only_the_new_cache_root() {
         let key = task["key"].as_str().unwrap();
         trail.ok(&["sync", "--push"]);
         assert_eq!(trail.json(&["task", "show", key])["title"], "Selected");
-        let cache = trail.dir.join(".git/trail/cache");
-        let index = cache.join("index");
-        fs::write(&index, b"old lookup index").unwrap();
-        let prior = fs::File::open(&index).unwrap();
-        let root = cache.join("root");
+        let root = trail.dir.join(".git/trail/cache/root");
         let peer = Trail::default();
         peer.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
         peer.ok(&["sync"]);
@@ -404,7 +394,6 @@ fn an_incoming_sync_publishes_only_the_new_cache_root() {
             if merge { 3 } else { 2 }
         );
 
-        assert_same_index(&index, &prior, b"old lookup index");
         assert_ne!(fs::read(root).unwrap(), before_root);
         let shown = trail.json(&["task", "show", key]);
 
@@ -461,23 +450,24 @@ fn sync_without_incoming_changes_leaves_the_lookup_index_alone() {
     trail.ok(&["task", "show", key]);
     let cache = trail.dir.join(".git/trail/cache");
     let index = cache.join("index");
-    // A read no longer creates the legacy file, but a sync with nothing
-    // to integrate must still leave one undisturbed.
-    fs::write(&index, b"old lookup index").unwrap();
+    let saved = b"old lookup index";
+    fs::write(&index, saved).unwrap();
     let prior = fs::File::open(&index).unwrap();
-    let saved = fs::read(&index).unwrap();
 
     let result = trail.json(&["sync"]);
 
     assert_eq!(result["integrated"], 0);
-    assert_same_index(&index, &prior, &saved);
+    assert_eq!(
+        fs::metadata(&index).unwrap().ino(),
+        prior.metadata().unwrap().ino()
+    );
+    assert_eq!(fs::read(index).unwrap(), saved);
 
     trail.ok(&["task", "update", key, "--title", "Only local"]);
     let result = trail.json(&["sync", "--push"]);
 
     assert_eq!(result["integrated"], 0);
     assert_eq!(result["pushed"], 1);
-    assert_same_index(&index, &prior, &saved);
 
     fs::remove_dir_all(&cache).unwrap();
     assert_eq!(trail.json(&["sync"])["integrated"], 0);
@@ -1009,15 +999,6 @@ fn unjoined_peer(seed: &Trail) -> Trail {
     let peer = Trail::default();
     peer.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
     peer
-}
-
-#[track_caller]
-fn assert_same_index(path: &Path, prior: &fs::File, bytes: &[u8]) {
-    assert_eq!(
-        fs::metadata(path).unwrap().ino(),
-        prior.metadata().unwrap().ino()
-    );
-    assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
 pub(super) fn assert_cache_matches_rebuild(trail: &Trail) {

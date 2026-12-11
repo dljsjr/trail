@@ -252,17 +252,16 @@ fn pack_conflict(p: &mut Pack, conflict: &TaskConflict) -> Option<()> {
     }
 }
 
-fn pack_values<T: Clone>(
+fn pack_values<T>(
     p: &mut Pack,
     values: &Values<T>,
     mut write: impl FnMut(&mut Pack, &T) -> Option<()>,
 ) -> Option<()> {
     write(p, &values.base)?;
-    let sides: Vec<_> = values.sides.clone().into_entries().collect();
-    p.number(sides.len() as u64);
-    for (key, value) in sides {
+    p.number(values.sides.side_count() as u64);
+    for (key, value) in values.sides.entries() {
         p.optional(key.as_deref(), Pack::text);
-        write(p, &value)?;
+        write(p, value)?;
     }
     Some(())
 }
