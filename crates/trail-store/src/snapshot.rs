@@ -321,6 +321,10 @@ impl<'a> Snapshot<'a> {
         self.log_id(ty, entity).is_some()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.locations().next().is_none()
+    }
+
     /// Log paths in the same order as the Git tree.
     pub(crate) fn locations(&self) -> impl Iterator<Item = (EntityType, EntityId, ObjectId)> + '_ {
         let mut types = EntityType::ALL;

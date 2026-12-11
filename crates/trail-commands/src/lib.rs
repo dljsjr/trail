@@ -219,7 +219,11 @@ impl<C> Session<C> {
 }
 
 fn now() -> Result<Timestamp, Error> {
-    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    timestamp_at(SystemTime::now())
+}
+
+fn timestamp_at(time: SystemTime) -> Result<Timestamp, Error> {
+    let elapsed = time.duration_since(UNIX_EPOCH)?;
     let millis = u64::try_from(elapsed.as_millis())
         .map_err(|_| Error::TimeRange(trail_op::InvalidTimestamp))?;
     Timestamp::try_from(millis).map_err(Error::TimeRange)

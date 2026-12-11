@@ -332,6 +332,13 @@ impl<'store> Staging<'store> {
         self.pending.contains_key(&(ty, entity))
     }
 
+    /// Checks such as a dry run can inspect the appended operations without writing them.
+    pub fn appended(&self) -> impl Iterator<Item = (EntityType, Appended<'_>)> {
+        self.pending
+            .iter()
+            .map(|((kind, _), pending)| (*kind, pending.batch.appended()))
+    }
+
     /// Runs the same tree planning as a commit, without writing it.
     pub fn check(self) -> Result<(), Error> {
         self.prepare().map(|_| ())

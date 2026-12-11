@@ -37,7 +37,8 @@ impl<C: IdentityConfig> Session<C> {
                     NewOrigin::Command(author.id),
                     ts,
                 )?;
-                let (prepared, hints) = prepare(txn, board, writer.schema)?;
+                let (prepared, hints) =
+                    prepare(txn, writer.schema, |kind, id| board.contains(kind, id))?;
                 let view = hints
                     .iter()
                     .find_map(|projection| {

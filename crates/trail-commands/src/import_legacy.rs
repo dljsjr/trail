@@ -1,20 +1,22 @@
 mod aliases;
 
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::{
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    time::SystemTime,
+};
 
 use trail_id::EntityId;
 use trail_jcs::Value;
 use trail_legacy::{LegacyKey, Participant, Project, Snapshot, SourcePath, Task};
 use trail_object_id::ObjectId;
-use trail_op::{ImportPath, ImportProvenance, Timestamp};
+use trail_op::{EntityType, ImportPath, ImportProvenance, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Placement, Relation, RelationType};
-use trail_schema::{History, Schema, TaskData, UNASSIGNED, fields};
+use trail_schema::{LogError, Schema, UNASSIGNED, fields};
 use trail_store::{NewOrigin, Staging};
-use trail_views::State;
 
 use crate::{
-    Error, IdentityConfig, Session, now,
-    write::{Author, Change, stage_create},
+    Error, IdentityConfig, Session, now, timestamp_at,
+    write::{Author, Change, PlannedWrite, append_create, prepare},
 };
 use aliases::Aliases;
 
@@ -85,87 +87,92 @@ impl<C: IdentityConfig> Session<C> {
         let identities = match mode {
             ImportMode::Preview => {
                 let mut staging = self.store.staging()?;
-                let state = State::read_snapshot(staging.snapshot()?, &self.schema)?;
-                check_destination(&state)?;
-                let plan =
-                    self.plan_legacy_import(source, &aliases, &state, &mut staging, now()?)?;
+                if !staging.snapshot()?.is_empty() {
+                    return Err(ImportError::Nonempty.into());
+                }
+                let ts = now()?;
+                let author = Author::load_with(&self.clone_config, |_| Ok(None), &mut staging, ts)?;
+                let identities =
+                    stage_import(source, &aliases, &mut staging, &self.schema, author.id, ts)?;
+                check_preview(&staging, &self.schema)?;
                 staging.check()?;
-                plan.identities
+                identities
             }
             ImportMode::Publish => {
                 // Capture the time before waiting for the lock, but refuse a bad destination first.
-                let time = now();
-                let mut lock = self
-                    .store
-                    .lock(|message| self.diagnostics.progress(message))?;
-                let mut txn = lock.txn()?;
-                let state = State::read_snapshot(txn.staging().snapshot()?, &self.schema)?;
-                check_destination(&state)?;
-                let time = time?;
-                let PlannedImport { author, identities } =
-                    self.plan_legacy_import(source, &aliases, &state, txn.staging(), time)?;
-                author.commit(
-                    txn,
-                    &self.clone_config,
-                    time,
-                    "Import legacy tasks",
-                    self.diagnostics.as_ref(),
-                )?;
-                identities
+                let captured = SystemTime::now();
+                self.with_writer(|writer, mut lock| {
+                    writer
+                        .with_empty_destination(&mut lock, |mut txn| {
+                            let ts = timestamp_at(captured)?;
+                            let author =
+                                Author::load_with(writer.config, |_| Ok(None), txn.staging(), ts)?;
+                            let identities = stage_import(
+                                source,
+                                &aliases,
+                                txn.staging(),
+                                writer.schema,
+                                author.id,
+                                ts,
+                            )?;
+                            let (prepared, hints) = prepare(txn, writer.schema, |_, _| false)?;
+                            Ok((
+                                identities,
+                                PlannedWrite {
+                                    prepared,
+                                    hints,
+                                    author,
+                                    ts,
+                                    message: "Import legacy tasks",
+                                },
+                            ))
+                        })?
+                        .ok_or_else(|| ImportError::Nonempty.into())
+                })?
             }
         };
         Ok(import_report(source, identities))
     }
+}
 
-    fn plan_legacy_import(
-        &self,
-        source: &Snapshot,
-        aliases: &Aliases<'_>,
-        state: &State,
-        staging: &mut Staging<'_>,
-        time: Timestamp,
-    ) -> Result<PlannedImport, Error> {
-        let schema = &self.schema;
-        let author = Author::load(
-            &self.clone_config,
-            schema,
-            state.project_state(),
+fn stage_import(
+    source: &Snapshot,
+    aliases: &Aliases<'_>,
+    staging: &mut Staging<'_>,
+    schema: &Schema,
+    author: EntityId,
+    time: Timestamp,
+) -> Result<usize, Error> {
+    let (prepared, identities) = prepare_people(staging, source, author, time)?;
+    let mut projects = Vec::new();
+    for PreparedProject { project, families } in prepared {
+        let (create, time) = project_payload(project, source)?;
+        let id = append_create(
             staging,
+            EntityType::Project,
+            create,
+            import_origin(source.commit(), &project.path, author),
             time,
         )?;
-        let (prepared, identities) = prepare_people(staging, schema, source, author.id, time)?;
-        let mut projects = Vec::new();
-        for PreparedProject { project, families } in prepared {
-            let (create, time) = project_payload(project, source)?;
-            let id = stage_create::<trail_entity::Project>(
-                staging,
-                schema,
-                create,
-                import_origin(source.commit(), &project.path, author.id),
-                time,
-            )?;
-            projects.push((id.log().entity(), families));
-        }
-        stage_tasks(
-            staging,
-            schema,
-            source.commit(),
-            aliases,
-            projects,
-            author.id,
-        )?;
-        Ok(PlannedImport { author, identities })
+        projects.push((id, families));
     }
+    stage_tasks(staging, schema, source.commit(), aliases, projects, author)?;
+    Ok(identities)
 }
 
-struct PlannedImport {
-    author: Author,
-    identities: usize,
-}
-
-fn check_destination(state: &State) -> Result<(), Error> {
-    if !state.is_empty() {
-        return Err(ImportError::Nonempty.into());
+fn check_preview(staging: &Staging<'_>, schema: &Schema) -> Result<(), Error> {
+    // An import into an empty destination stages complete new logs, even
+    // for tasks with forward links added in a second batch.
+    for (kind, appended) in staging.appended() {
+        let entity = appended.entity();
+        let staged = |source| Error::StagedLog { entity, source };
+        let records = OrderedRecords::new(appended.records().cloned())
+            .map_err(LogError::from)
+            .map_err(staged)?;
+        let added = records.iter().len();
+        let log = schema.read_log(kind, entity, records).map_err(staged)?;
+        log.check_written_references(added, |kind, id| staging.contains_staged(kind, id))
+            .map_err(staged)?;
     }
     Ok(())
 }
@@ -202,7 +209,7 @@ type TaskTargets<'source> = BTreeMap<&'source LegacyKey, EntityId>;
 
 struct StagedTask<'source> {
     source: &'source Task,
-    log: History<TaskData>,
+    id: EntityId,
     time: Timestamp,
 }
 
@@ -219,22 +226,17 @@ fn stage_tasks<'source>(
     let mut create = |prepared: PreparedTask<'source>, project, parent| {
         let task = prepared.source;
         let time = stored_time(task.created_at.as_millisecond(), &task.path)?;
-        let log = Change::Create(
-            task_payload(&prepared, project, parent, aliases),
-            Vec::new(),
-        )
-        .stage_task(
+        let id = append_create(
             staging,
-            schema,
-            None,
+            EntityType::Task,
+            task_payload(&prepared, project, parent, aliases),
             import_origin(commit, &task.path, author),
             time,
         )?;
-        let id = log.log().entity();
         targets.insert(&task.key, id);
         staged.push(StagedTask {
             source: task,
-            log,
+            id,
             time,
         });
         Ok::<_, Error>(id)
@@ -261,10 +263,8 @@ fn stage_tasks<'source>(
     for row in staged {
         let assignments = relations(row.source, schema, &targets, aliases)?;
         if !assignments.is_empty() {
-            Change::Edit(row.log.log().entity(), Vec::new(), assignments).stage_task(
+            Change::Edit(row.id, Vec::new(), assignments).append_task(
                 staging,
-                schema,
-                Some(&row.log),
                 NewOrigin::Command(author),
                 row.time,
             )?;
@@ -345,7 +345,6 @@ impl<'source> PreparedTask<'source> {
 
 fn prepare_people<'source>(
     staging: &mut Staging<'_>,
-    schema: &Schema,
     source: &'source Snapshot,
     author: EntityId,
     time: Timestamp,
@@ -364,14 +363,14 @@ fn prepare_people<'source>(
                 body: String::new(),
                 placement: None,
             };
-            let id = stage_create::<trail_entity::Identity>(
+            let id = append_create(
                 staging,
-                schema,
+                EntityType::Identity,
                 create,
                 NewOrigin::Command(author),
                 time,
             )?;
-            Ok(*entry.insert(id.log().entity()))
+            Ok(*entry.insert(id))
         }
     };
     let projects = source
@@ -480,4 +479,38 @@ fn stored_time(millis: i64, path: &ImportPath) -> Result<Timestamp, Error> {
 
 fn text(value: impl Into<String>) -> Value {
     Value::String(value.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_checks_references_without_preparing_a_tree() {
+        let repo = trail_testkit::GixFixture::new();
+        let ts = Timestamp::EPOCH;
+        let meta = crate::commit_meta("Trail", "trail@example.com", ts, "Set up Trail");
+        let store = trail_store::Store::init(repo.open(), &meta, |_| {}).unwrap();
+        let mut staging = store.staging().unwrap();
+        let missing = EntityId::from_bytes([1; 32]);
+        let create =
+            trail_project::Draft::new("APP".parse().unwrap(), "App".parse().unwrap(), None, None)
+                .create();
+        let project = append_create(
+            &mut staging,
+            EntityType::Project,
+            create,
+            NewOrigin::Command(missing),
+            ts,
+        )
+        .unwrap();
+
+        let result = check_preview(&staging, &Schema::format_1());
+
+        assert!(
+            matches!(result, Err(Error::StagedLog { entity, source: LogError::MissingReference { kind: EntityType::Identity, target, .. } })
+            if entity == project && target == missing)
+        );
+        assert!(store.snapshot().unwrap().is_empty());
+    }
 }

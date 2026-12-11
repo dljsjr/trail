@@ -1,16 +1,16 @@
 use std::cell::Cell;
 
 use trail_cache::{Cache, Projected, RowData};
-use trail_entity::{Entity, Identity, Task, TaskConflict};
+use trail_entity::{Identity, Task, TaskConflict};
 use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
-use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
+use trail_op::{EntityType, OpKind, Timestamp};
 use trail_payload::{Assignment, Create};
-use trail_schema::{History, LogError, Schema, TaskData, UNASSIGNED};
+use trail_schema::{Schema, UNASSIGNED};
 use trail_store::{
-    Appended, Locked, NewOperation, NewOrigin, PreparedTxn, Published, Receipt, Staging, Txn,
+    Appended, Locked, NewOperation, NewOrigin, PreparedTxn, Published, Staging, Txn,
 };
-use trail_views::{PinnedBoard, ProjectState, TaskSummary};
+use trail_views::{PinnedBoard, TaskSummary};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
 
@@ -32,23 +32,6 @@ pub(crate) enum Change {
 }
 
 impl Change {
-    pub(crate) fn stage_task(
-        self,
-        staging: &mut Staging<'_>,
-        schema: &Schema,
-        previous: Option<&History<TaskData>>,
-        origin: NewOrigin,
-        ts: Timestamp,
-    ) -> Result<History<TaskData>, Error> {
-        let (entity, records) = ordered(self.append_task(staging, origin, ts)?)?;
-        let added = records.iter().len();
-        let checked = match previous {
-            Some(history) => schema.append_log(history, records),
-            None => schema.read_task_log(entity, records),
-        };
-        check_staged(staging, entity, added, checked)
-    }
-
     pub(crate) fn append_task<'a>(
         self,
         staging: &'a mut Staging<'_>,
@@ -86,18 +69,6 @@ impl Change {
     }
 }
 
-pub(crate) fn stage_create<E: Entity>(
-    staging: &mut Staging<'_>,
-    schema: &Schema,
-    create: Create,
-    origin: NewOrigin,
-    ts: Timestamp,
-) -> Result<History<E::Fields>, Error> {
-    let staged = staging.append(E::KIND, None, vec![create_operation(create, origin, ts)?])?;
-    let (entity, records) = ordered(staged)?;
-    check_staged(staging, entity, 1, E::read_log(schema, entity, records))
-}
-
 pub(crate) fn append_create(
     staging: &mut Staging<'_>,
     kind: EntityType,
@@ -124,32 +95,6 @@ fn create_operation(
     })
 }
 
-fn ordered(staged: Appended<'_>) -> Result<(EntityId, OrderedRecords), Error> {
-    let entity = staged.entity();
-    let records =
-        OrderedRecords::new(staged.records().cloned()).map_err(|source| Error::StagedLog {
-            entity,
-            source: source.into(),
-        })?;
-    Ok((entity, records))
-}
-
-fn check_staged<F>(
-    staging: &Staging<'_>,
-    entity: EntityId,
-    added: usize,
-    checked: Result<History<F>, LogError>,
-) -> Result<History<F>, Error> {
-    let staged = |source| Error::StagedLog { entity, source };
-    let log = checked.map_err(staged)?;
-    let snapshot = staging.snapshot()?;
-    log.check_written_references(added, |kind, id| {
-        staging.contains_staged(kind, id) || snapshot.contains(kind, id)
-    })
-    .map_err(staged)?;
-    Ok(log)
-}
-
 pub(crate) struct Author {
     pub id: EntityId,
     name: String,
@@ -164,21 +109,6 @@ pub(crate) struct Author {
 struct IdentitySaveWarning(#[source] BoxError);
 
 impl Author {
-    pub(crate) fn load(
-        config: &impl IdentityConfig,
-        _schema: &Schema,
-        state: &ProjectState,
-        staging: &mut Staging<'_>,
-        ts: Timestamp,
-    ) -> Result<Self, Error> {
-        Self::load_with(
-            config,
-            |id| Ok(state.identity(id).map(|read| read.entity.clone())),
-            staging,
-            ts,
-        )
-    }
-
     pub(crate) fn load_with(
         config: &impl IdentityConfig,
         identity: impl FnOnce(EntityId) -> Result<Option<Identity>, Error>,
@@ -228,18 +158,6 @@ impl Author {
         })
     }
 
-    pub(crate) fn commit(
-        &self,
-        txn: Txn<'_, '_>,
-        config: &impl IdentityConfig,
-        ts: Timestamp,
-        message: &str,
-        diagnostics: &dyn Diagnostics,
-    ) -> Result<Receipt, Error> {
-        let published = txn.commit(&self.meta(ts, message))?;
-        self.confirm(published, config, diagnostics)
-    }
-
     fn meta<'a>(&'a self, ts: Timestamp, message: &'a str) -> trail_backend_gix::CommitMeta<'a> {
         commit_meta(&self.name, &self.email, ts, message)
     }
@@ -249,14 +167,14 @@ impl Author {
         published: Published<'_, '_>,
         config: &impl IdentityConfig,
         diagnostics: &dyn Diagnostics,
-    ) -> Result<Receipt, Error> {
+    ) -> Result<(), Error> {
         let saved = if self.created {
             config.set_identity(self.id)
         } else {
             Ok(())
         };
         match published.confirm() {
-            Ok(receipt) => saved.map(|()| receipt).map_err(Error::SaveIdentity),
+            Ok(_) => saved.map_err(Error::SaveIdentity),
             Err(error) => {
                 if let Err(identity) = saved {
                     diagnostics.warn(&IdentitySaveWarning(identity));
@@ -269,15 +187,15 @@ impl Author {
 
 pub(crate) fn prepare<'a, 'store>(
     txn: Txn<'a, 'store>,
-    board: &PinnedBoard<'_, '_>,
     schema: &Schema,
+    contains: impl Fn(EntityType, EntityId) -> bool,
 ) -> Result<(PreparedTxn<'a, 'store>, Vec<Projected>), Error> {
     let prepared = txn.prepare()?;
     let hints = prepared
         .staged_logs()?
         .map(|staged| {
             Projected::read_staged(schema, staged?, |kind, id| {
-                board.contains(kind, id) || prepared.contains_staged(kind, id)
+                contains(kind, id) || prepared.contains_staged(kind, id)
             })
             .map_err(
                 |trail_entity::Error::Log { entity, source }| Error::StagedLog { entity, source },
@@ -296,7 +214,7 @@ pub(crate) fn prepare_task<'a, 'store>(
     ts: Timestamp,
 ) -> Result<(PreparedTxn<'a, 'store>, Vec<Projected>, Task), Error> {
     let id = change.append_task(txn.staging(), origin, ts)?.entity();
-    let (prepared, hints) = prepare(txn, board, schema)?;
+    let (prepared, hints) = prepare(txn, schema, |kind, id| board.contains(kind, id))?;
     let task = hints
         .iter()
         .find_map(|projection| {
@@ -347,11 +265,7 @@ impl<C: IdentityConfig> Writer<'_, C> {
         ) -> Result<BoardWrite<'txn, 'store, R>, Error>,
     ) -> Result<R, Error> {
         let warned = Cell::new(false);
-        let warn = |warning: &trail_cache::Warning| {
-            if !warned.replace(true) {
-                self.diagnostics.warn(warning);
-            }
-        };
+        let warn = |warning: &trail_cache::Warning| self.warn_cache_once(&warned, warning);
         let board = PinnedBoard::locked(lock, self.schema, warn)?;
         let BoardWrite { result, write } = match plan(&board, lock) {
             Err(Error::Views(trail_views::Error::CacheDoubt(_))) => {
@@ -360,25 +274,57 @@ impl<C: IdentityConfig> Writer<'_, C> {
             }
             result => result?,
         };
-        let Some(PlannedWrite {
+        if let Some(write) = write {
+            let hints = self.publish(write)?;
+            self.warm_cache(lock, hints, &warned);
+        }
+        Ok(result)
+    }
+
+    /// Imports must not create cache files unless the destination changes.
+    pub(crate) fn with_empty_destination<R>(
+        &self,
+        lock: &mut Locked<'_>,
+        plan: impl for<'txn, 'store> FnOnce(
+            Txn<'txn, 'store>,
+        ) -> Result<(R, PlannedWrite<'txn, 'store>), Error>,
+    ) -> Result<Option<R>, Error> {
+        let head = lock.head()?;
+        if !head.snapshot()?.is_empty() {
+            return Ok(None);
+        }
+        let (result, write) = plan(lock.txn_at(head.tip())?)?;
+        let hints = self.publish(write)?;
+        self.warm_cache(lock, hints, &Cell::new(false));
+        Ok(Some(result))
+    }
+
+    fn publish(&self, write: PlannedWrite<'_, '_>) -> Result<Vec<Projected>, Error> {
+        let PlannedWrite {
             prepared,
             hints,
             author,
             ts,
             message,
-        }) = write
-        else {
-            return Ok(result);
-        };
+        } = write;
         let published = prepared.publish(&author.meta(ts, message))?;
         author.confirm(published, self.config, self.diagnostics)?;
+        Ok(hints)
+    }
+
+    fn warm_cache(&self, lock: &Locked<'_>, hints: Vec<Projected>, warned: &Cell<bool>) {
         // A checked cache is optional after the Git publication succeeds.
-        if let Err(error) = Cache::refresh(lock, self.schema, hints, warn)
-            && !warned.replace(true)
-        {
-            self.diagnostics.warn(&error);
+        if let Err(error) = Cache::refresh(lock, self.schema, hints, |warning| {
+            self.warn_cache_once(warned, warning)
+        }) {
+            self.warn_cache_once(warned, &error);
         }
-        Ok(result)
+    }
+
+    fn warn_cache_once(&self, warned: &Cell<bool>, warning: &(dyn std::error::Error + 'static)) {
+        if !warned.replace(true) {
+            self.diagnostics.warn(warning);
+        }
     }
 }
 
@@ -486,7 +432,7 @@ mod tests {
             NewOrigin::Command(author),
             ts,
         )?;
-        prepare(txn, &board, &schema)?;
+        prepare(txn, &schema, |kind, id| board.contains(kind, id))?;
         Ok(())
     }
 
@@ -532,7 +478,7 @@ mod tests {
                 let author =
                     Author::load_with(&Config, |id| Ok(board.identity(id)?), txn.staging(), ts)?;
                 let id = author.id;
-                let (prepared, hints) = prepare(txn, board, &schema)?;
+                let (prepared, hints) = prepare(txn, &schema, |kind, id| board.contains(kind, id))?;
                 attempts += 1;
                 assert_eq!(store.tip().unwrap(), before);
                 if attempts == 1 {

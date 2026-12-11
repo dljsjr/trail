@@ -356,7 +356,10 @@ fn preview_and_publish_resolve_parents_and_forward_peer_links() {
     assert!(
         text.contains("Parent links: 1. Relations: 1 `blocked_by`, 1 `depends_on`, 1 `related`.")
     );
+    let root = trail.dir.join(".git/trail/cache/root");
+    assert!(!root.exists(), "preview did not publish a cache");
     let publish = trail.json(&args);
+    let warmed = fs::read(&root).unwrap();
 
     assert_eq!(preview["counts"], publish["counts"]);
     assert_eq!(preview["counts"]["parent_links"], 1);
@@ -365,6 +368,11 @@ fn preview_and_publish_resolve_parents_and_forward_peer_links() {
         json!({"blocked_by": 1, "depends_on": 1, "related": 1})
     );
     let parent = trail.json(&["task", "show", "APP-1"]);
+    assert_eq!(
+        fs::read(&root).unwrap(),
+        warmed,
+        "first read did not need to refresh"
+    );
     let child = trail.json(&["task", "show", "APP-2"]);
     assert_eq!(child["parent"], parent["key"]);
     assert_eq!(child["blocked_by"], json!([parent["key"]]));
