@@ -2113,6 +2113,7 @@ dependencies = [
  "trail-entity",
  "trail-id",
  "trail-jcs",
+ "trail-keys",
  "trail-log",
  "trail-op",
  "trail-payload",

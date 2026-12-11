@@ -3,7 +3,7 @@ use trail_keys::{DisplayKeys, TaskRef};
 use trail_md_edit::EditRefusal;
 use trail_store::NewOrigin;
 use trail_task_md::{Markdown, TaskFile};
-use trail_views::{State, TaskView, task_document};
+use trail_views::{TaskView, task_document};
 
 use crate::{
     Error, IdentityConfig, Session, now,
@@ -51,9 +51,7 @@ impl ExportDocument {
 
 impl<C> Session<C> {
     pub fn md_documents(&self) -> Result<Vec<ExportDocument>, Error> {
-        let state = State::read(&self.store, &self.schema)?;
-        state
-            .task_views(&self.schema, |_, _| true)?
+        self.read_board(|board| board.all_task_views(&self.schema))?
             .into_iter()
             .map(|task| {
                 Ok(ExportDocument {
@@ -65,13 +63,12 @@ impl<C> Session<C> {
     }
 
     pub fn md_show(&self, task: &TaskRef) -> Result<String, Error> {
-        let state = State::read(&self.store, &self.schema)?;
-        task_markdown(&state.select_task(task)?.view(&self.schema)?)
+        let view = self.read_board(|board| board.task_view(&self.schema, task))?;
+        task_markdown(&view)
     }
 
     pub fn md_draft(&self, task: &TaskRef) -> Result<MdDraft, Error> {
-        let state = State::read(&self.store, &self.schema)?;
-        let view = state.select_task(task)?.view(&self.schema)?;
+        let view = self.read_board(|board| board.task_view(&self.schema, task))?;
         let (base, markdown) = task_document(&view).map_err(|source| Error::WriteMarkdown {
             key: view.summary.key,
             source,

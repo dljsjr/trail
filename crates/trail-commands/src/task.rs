@@ -136,9 +136,7 @@ impl<C: IdentityConfig> Session<C> {
     }
 
     pub fn task_history(&self, task: &TaskRef) -> Result<Vec<trail_history::Change>, Error> {
-        let state = State::read(&self.store, &self.schema)?;
-        let selected = state.select_task(task)?;
-        Ok(trail_history::history(&state, selected.read()))
+        self.read_board(|board| trail_history::history(board, &self.schema, task))
     }
 
     pub fn task_show(&self, task: &TaskRef) -> Result<TaskView, Error> {

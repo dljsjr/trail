@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 trail-entity = { path = "../trail-entity" }
 trail-id = { path = "../trail-id" }
+trail-keys = { path = "../trail-keys" }
 trail-jcs = { path = "../trail-jcs" }
 trail-log = { path = "../trail-log" }
 trail-op = { path = "../trail-op" }

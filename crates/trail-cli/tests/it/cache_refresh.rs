@@ -219,6 +219,30 @@ fn a_current_show_reads_neither_the_task_directory_nor_its_log() {
 }
 
 #[test]
+fn history_reads_the_selected_git_log_but_not_an_unrelated_one() {
+    let (trail, _) = with_app();
+    let selected = app_task(&trail, "Selected");
+    let other = app_task(&trail, "Unrelated");
+    let key = selected["key"].as_str().unwrap();
+    trail.ok(&["task", "show", key]);
+    let expected = trail.json(&["task", "history", key]);
+    let unrelated = HiddenObject::chunk(&trail, other["id"].as_str().unwrap());
+
+    assert_eq!(trail.json(&["task", "history", key]), expected);
+
+    drop(unrelated);
+    let _selected = HiddenObject::chunk(&trail, selected["id"].as_str().unwrap());
+    let refused = trail.run(&["task", "history", key]);
+    assert_eq!(refused.code, 1);
+    assert!(refused.stdout.is_empty());
+    assert!(
+        refused.stderr.contains("Couldn't read Git blob"),
+        "{}",
+        refused.stderr
+    );
+}
+
+#[test]
 fn the_first_show_after_a_write_does_not_replay_an_unchanged_log() {
     let (trail, _) = with_app();
     let task = app_task(&trail, "Selected");

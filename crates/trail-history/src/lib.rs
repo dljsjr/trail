@@ -1,15 +1,16 @@
 //! A task's changes as shown.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::{Placement, Read, Task};
+use trail_entity::Placement;
 use trail_id::{EntityId, OpId};
 use trail_jcs::Value;
+use trail_keys::TaskRef;
 use trail_log::Entry;
 use trail_op::{ImportProvenance, Source, Timestamp};
 use trail_payload::{Assignment, ConflictPart, Create, FieldName, Payload, RelationType};
-use trail_schema::{History, TaskData};
-use trail_views::{FieldValue, Label, State};
+use trail_schema::{History, Schema, TaskData, fields};
+use trail_views::{Error, FieldValue, Label, PinnedBoard};
 
 /// One operation of a task's log.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,27 +68,60 @@ pub enum Set {
     },
 }
 
-/// The changes of `task` in log order, with things named as `state` names
-/// them.
-pub fn history(state: &State, task: &Read<Task>) -> Vec<Change> {
-    let reader = Reader {
-        tasks: state.task_keys(),
-        identities: state.identity_labels(),
-        placement: &task.entity.placement,
-        history: &task.log,
-        state,
-    };
-    task.log
-        .log()
-        .entries()
+/// Reads the selected history and names its references at the same tip.
+pub fn history(
+    board: &PinnedBoard<'_, '_>,
+    schema: &Schema,
+    reference: &TaskRef,
+) -> Result<Vec<Change>, Error> {
+    let task = board.history_task(schema, reference)?;
+    let entries = task.log.log().entries();
+    let placement = &task.entity.placement;
+    let peers = entries.iter().filter_map(|entry| match entry.payload() {
+        Payload::AddRelation(relation) | Payload::RemoveRelation(relation) => Some(relation.peer),
+        _ => None,
+    });
+    let task_ids: BTreeSet<_> = std::iter::once(task.entity.id)
+        .chain(placement.parent)
+        .chain(peers)
+        .collect();
+    let mut tasks = BTreeMap::new();
+    for id in task_ids {
+        if let Some(key) = board.task_key(id)? {
+            tasks.insert(id, key);
+        }
+    }
+    let identities = board.identities()?;
+    let names = identities.names();
+    let people: BTreeSet<_> = entries
         .iter()
-        .map(|entry| reader.change(entry))
-        .collect()
+        .flat_map(|entry| {
+            let record = entry.record();
+            [
+                record.operation().origin().author(),
+                task.log.identity_value(record.id(), &fields::ASSIGNEE),
+                task.log.identity_value(record.id(), &fields::REPORTER),
+            ]
+            .into_iter()
+            .flatten()
+        })
+        .collect();
+    let reader = Reader {
+        project: board.project_label(placement.project)?,
+        tasks,
+        identities: people
+            .into_iter()
+            .filter_map(|id| names.label(id).map(|label| (id, label)))
+            .collect(),
+        placement,
+        history: &task.log,
+    };
+    Ok(entries.iter().map(|entry| reader.change(entry)).collect())
 }
 
 /// Turns operations into changes that name things by their current labels.
 struct Reader<'a> {
-    state: &'a State,
+    project: Label,
     placement: &'a Placement,
     history: &'a History<TaskData>,
     tasks: BTreeMap<EntityId, String>,
@@ -161,7 +195,7 @@ impl Reader<'_> {
     fn placement(&self) -> Set {
         let placement = self.placement;
         Set::Placement {
-            project: self.state.project_label(placement.project),
+            project: self.project.clone(),
             kind: placement.kind.as_str().to_owned(),
             parent: placement.parent.map(|id| Label::of(id, &self.tasks)),
         }

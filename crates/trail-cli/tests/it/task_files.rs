@@ -77,8 +77,26 @@ fn a_current_read_does_not_wait_for_the_write_lock() {
 }
 
 #[test]
+fn markdown_reads_use_the_current_cache_without_opening_task_histories() {
+    let (trail, key) = new_task("Cached Markdown");
+    trail.ok(&["task", "show", &key]);
+    let original = trail.ok(&["md", "show", &key]);
+    let tree = trail.git(&["rev-parse", "refs/trail/data:task"]);
+    let _hidden = crate::cache_refresh::HiddenObject::by_id(&trail, &tree);
+
+    assert_eq!(trail.ok(&["md", "show", &key]), original);
+    trail.ok(&["md", "export", "exported"]);
+
+    assert_eq!(
+        fs::read_to_string(trail.dir.join("exported").join(format!("{key}.md"))).unwrap(),
+        original
+    );
+}
+
+#[test]
 fn invalid_editor_bytes_are_refused_without_waiting_for_the_writer_lock() {
     let (trail, key) = new_task("First");
+    trail.ok(&["task", "show", &key]);
     let invalid = b"\xff invalid UTF-8";
     let run = run_while_write_locked(&trail, || {
         let mut input = tempfile::NamedTempFile::new_in(trail.fixture.root()).unwrap();

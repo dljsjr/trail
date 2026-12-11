@@ -608,8 +608,9 @@ fn completion_is_checked_against_a_blocker_reopened_after_the_editor_opens() {
 }
 
 #[test]
-fn an_unchanged_draft_neither_waits_for_the_lock_nor_commits() {
+fn an_unchanged_current_draft_neither_waits_for_the_lock_nor_commits() {
     let (trail, key) = task_board();
+    trail.ok(&["md", "show", &key]);
     let tip = data_tip(&trail);
     let guard = trail_lock::Lock::default()
         .acquire(&trail.dir.join(".git/trail/lock"), |_| {})

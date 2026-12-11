@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use trail_entity::Task;
+use trail_cache::{RowData, TaskRow};
+use trail_entity::{Read, Task};
 use trail_id::EntityId;
 use trail_identity_labels::IdentityNames;
 use trail_keys::TaskRef;
@@ -10,14 +11,13 @@ use trail_schema::Schema;
 use super::PinnedBoard;
 use crate::{
     Error, Label, RuleTask, TaskSummary, TaskView, rule_conflict,
-    state::{task_peers, task_summary_with_key, task_view_with_key},
+    state::{read_stored, task_peers, task_summary_with_key, task_view_with_key},
 };
 
 struct TaskLabels {
     key: String,
     project: Label,
     peers: BTreeMap<EntityId, String>,
-    identities: BTreeMap<EntityId, String>,
 }
 
 impl PinnedBoard<'_, '_> {
@@ -31,20 +31,65 @@ impl PinnedBoard<'_, '_> {
 
     pub fn task_view(&self, schema: &Schema, reference: &TaskRef) -> Result<TaskView, Error> {
         let id = self.resolve_task(reference)?;
-        let task = self.task_with_body(id)?.ok_or(Error::Unnamed(id))?;
+        let row = self.task(id)?.ok_or(Error::Unnamed(id))?;
+        self.views_for_rows(schema, [(id, row)])?
+            .pop()
+            .ok_or(Error::Unnamed(id))
+    }
+
+    pub fn history_task(&self, schema: &Schema, reference: &TaskRef) -> Result<Read<Task>, Error> {
+        let id = self.resolve_task(reference)?;
+        let location = self
+            .head
+            .log_location(EntityType::Task, id)?
+            .ok_or(Error::MissingIndexedTask(id))?;
+        read_stored(schema, location.read()?, trail_entity::task)
+    }
+
+    pub fn all_task_views(&self, schema: &Schema) -> Result<Vec<TaskView>, Error> {
+        self.views_for_rows(schema, self.task_rows()?.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub(super) fn task_rows(
+        &self,
+    ) -> Result<impl Iterator<Item = Result<(EntityId, TaskRow), Error>> + '_, Error> {
+        Ok(self.cache.rows()?.filter_map(|row| match row {
+            Ok(row) => match row.data {
+                RowData::Task(task) => Some(Ok((row.id, *task))),
+                _ => None,
+            },
+            Err(error) => Some(Err(error.into())),
+        }))
+    }
+
+    pub(super) fn views_for_rows(
+        &self,
+        schema: &Schema,
+        rows: impl IntoIterator<Item = (EntityId, TaskRow)>,
+    ) -> Result<Vec<TaskView>, Error> {
+        let rows: Vec<_> = rows.into_iter().collect();
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
         let names = self.identities()?.names().labels().collect();
-        let labels = self.labels_for(&task, names)?;
-        let violations = trail_rules::active(schema, self, [id])?;
+        let violations = trail_rules::active(schema, self, rows.iter().map(|(id, _)| *id))?;
         let mut rules = rule_conflict::labeled_with(violations, |id| self.rule_label(id))?;
-        Ok(task_view_with_key(
-            &task,
-            &labels.key,
-            labels.project,
-            &labels.peers,
-            &labels.identities,
-            rules.remove(&id).unwrap_or_default(),
-            |kind, id| self.contains(kind, id),
-        ))
+        rows.into_iter()
+            .map(|(id, row)| {
+                let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
+                let task = row.into_task(id, body);
+                let labels = self.labels_for(&task)?;
+                Ok(task_view_with_key(
+                    &task,
+                    &labels.key,
+                    labels.project,
+                    &labels.peers,
+                    &names,
+                    rules.remove(&id).unwrap_or_default(),
+                    |kind, id| self.contains(kind, id),
+                ))
+            })
+            .collect()
     }
 
     /// Names a staged task without reading its log or running the rules.
@@ -59,21 +104,17 @@ impl PinnedBoard<'_, '_> {
             .into_iter()
             .filter_map(|id| names.label(id).map(|label| (id, label)))
             .collect();
-        let labels = self.labels_for(task, names)?;
+        let labels = self.labels_for(task)?;
         Ok(task_summary_with_key(
             task,
             &labels.key,
             labels.project,
             &labels.peers,
-            &labels.identities,
+            &names,
         ))
     }
 
-    fn labels_for(
-        &self,
-        task: &Task,
-        identities: BTreeMap<EntityId, String>,
-    ) -> Result<TaskLabels, Error> {
+    fn labels_for(&self, task: &Task) -> Result<TaskLabels, Error> {
         let mut peers = BTreeMap::new();
         for peer in task_peers(task).collect::<BTreeSet<_>>() {
             if let Some(key) = self.task_key(peer)? {
@@ -85,11 +126,10 @@ impl PinnedBoard<'_, '_> {
             key: self.display_key_for(task.id, project)?,
             project: self.project_label(project)?,
             peers,
-            identities,
         })
     }
 
-    fn project_label(&self, id: EntityId) -> Result<Label, Error> {
+    pub fn project_label(&self, id: EntityId) -> Result<Label, Error> {
         Ok(Label {
             id,
             name: self.project(id)?.map(|row| row.key.to_string()),
