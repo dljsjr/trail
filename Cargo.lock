@@ -2250,6 +2250,7 @@ dependencies = [
  "trail-one-line",
  "trail-op",
  "trail-payload",
+ "trail-rules",
  "trail-schema",
  "trail-task",
  "trail-task-md",

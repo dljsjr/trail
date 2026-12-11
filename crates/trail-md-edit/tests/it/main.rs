@@ -147,15 +147,19 @@ fn compare_written(
         Some(FieldLine::Plain(WrittenValue::Resolution(resolution))) => Some(resolution),
         _ => None,
     };
-    trail_md_edit::compare(
+    let edits = trail_md_edit::compare(
         edited,
         base,
         tip,
         |reference| resolve_spelling(reference.as_str(), tasks).map_err(EditRefusal::from),
+        |reference| Ok(trail_id::OpId::of(reference.as_str().as_bytes()).into()),
         identities,
         &schema,
-    )?
-    .assignments(&schema, status, resolution)
+    )?;
+    let destination = edits.destination();
+    let mut assignments = edits.assignments(&schema, status, resolution)?;
+    assignments.extend(destination.map(|value| Assignment::Parent(value.id())));
+    Ok(assignments)
 }
 
 /// Compares files from states that know the same tasks and identities.
@@ -443,7 +447,7 @@ fn a_spelling_copied_to_a_different_relation_resolves_at_the_tip() {
 }
 
 #[test]
-fn a_placement_edit_is_refused_as_one_change() {
+fn kind_is_fixed_and_removing_the_parent_selects_the_written_project() {
     let base_text = task_text("title: First", "");
     let base = read(&base_text);
     let tip = read(
@@ -453,24 +457,24 @@ fn a_placement_edit_is_refused_as_one_change() {
     );
     assert!(compare(&tip, &base, &tip).unwrap().is_empty());
 
-    for (before, after) in [
-        ("project: APP", "project: XYZ"),
-        ("project: APP\n", ""),
-        ("kind: TASK\n", ""),
-        ("kind: TASK\n", "kind: SUBTASK\nparent: APP-abcd\n"),
+    for (before, after, error) in [
+        ("project: APP\n", "", EditRefusal::ProjectRequired),
+        ("kind: TASK\n", "", EditRefusal::Kind),
+        (
+            "kind: TASK\n",
+            "kind: SUBTASK\nparent: APP-abcd\n",
+            EditRefusal::Kind,
+        ),
     ] {
         let edited = read(&base_text.replace(before, after));
-        assert_eq!(
-            compare(&edited, &base, &tip).unwrap_err(),
-            EditRefusal::Placement
-        );
+        assert_eq!(compare(&edited, &base, &tip).unwrap_err(), error);
     }
     let child_text = base_text.replace("kind: TASK", "kind: SUBTASK\nparent: APP-abcd");
     let child = read(&child_text);
     let without_parent = read(&child_text.replace("parent: APP-abcd\n", ""));
     assert_eq!(
-        compare(&without_parent, &child, &child).unwrap_err(),
-        EditRefusal::Placement
+        compare(&without_parent, &child, &child).unwrap(),
+        [Assignment::Parent(trail_id::OpId::of(b"APP").into())]
     );
 }
 

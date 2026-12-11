@@ -8,19 +8,26 @@ use trail_jcs::Value;
 use trail_keys::{ResolveError, TaskRef};
 use trail_op::{EntityType, Timestamp};
 use trail_payload::{Assignment, FieldName, Relation};
+use trail_rules::Destination;
 use trail_schema::{Schema, TaskResolution, TaskStatus, fields};
 use trail_task::{ReadField, ResolutionChange};
 use trail_task_md::{
-    BlockValues, Body, FieldLine, ParsedFile, ParsedLocation, TaskFile, WrittenLocation,
-    WrittenValue, written_body,
+    BlockValues, Body, FieldLine, ParsedFile, ProjectReference, TaskFile, WrittenValue,
+    written_body,
 };
+
+mod location;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EditRefusal {
     #[error("`{0}` is set by Trail and can't be changed in the file")]
     Timestamp(&'static str),
-    #[error("Moving a task by editing its project, kind, or parent isn't supported yet")]
-    Placement,
+    #[error("`kind` is set by Trail and can't be changed in the file")]
+    Kind,
+    #[error("Can't change `project` while the file names a parent task")]
+    DerivedProject,
+    #[error("The file needs a `project` line when it doesn't name a parent task")]
+    ProjectRequired,
     #[error("A conflict block was added or edited without removing its markers")]
     ConflictBlock,
     #[error(transparent)]
@@ -44,11 +51,18 @@ pub enum EditRefusal {
 }
 
 #[derive(Debug)]
-pub struct DraftEdits(Vec<DraftChange>);
+pub struct DraftEdits {
+    changes: Vec<DraftChange>,
+    destination: Option<Destination>,
+}
 
 impl DraftEdits {
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.changes.is_empty() && self.destination.is_none()
+    }
+
+    pub fn destination(&self) -> Option<Destination> {
+        self.destination
     }
 
     pub fn assignments(
@@ -59,7 +73,7 @@ impl DraftEdits {
     ) -> Result<Vec<Assignment>, EditRefusal> {
         let mut requested_status = None;
         let mut requested_resolution = ResolutionChange::Keep;
-        for change in &self.0 {
+        for change in &self.changes {
             match change {
                 DraftChange::Status(value) => requested_status = Some(value),
                 DraftChange::Resolution(Some(value)) => {
@@ -78,7 +92,7 @@ impl DraftEdits {
         )?;
         Ok(clear
             .into_iter()
-            .chain(self.0.into_iter().map(Assignment::from))
+            .chain(self.changes.into_iter().map(Assignment::from))
             .collect())
     }
 }
@@ -113,12 +127,19 @@ pub fn compare<E: From<EditRefusal>>(
     base: &TaskFile,
     tip: &TaskFile,
     resolve_task: impl Fn(&TaskRef) -> Result<EntityId, E>,
+    resolve_project: impl Fn(&ProjectReference) -> Result<EntityId, E>,
     identities: &Identities<'_>,
     schema: &Schema,
 ) -> Result<DraftEdits, E> {
     let written = [base, tip];
     refuse_changed_blocks(edited, base)?;
     refuse_fixed_changes(edited, written)?;
+    let destination = location::compare(
+        &edited.location,
+        written.map(|file| &file.location),
+        &resolve_task,
+        resolve_project,
+    )?;
     let mut edits = Vec::new();
     let names: BTreeSet<_> = edited.fields.keys().chain(base.fields.keys()).collect();
     for field in names {
@@ -143,30 +164,18 @@ pub fn compare<E: From<EditRefusal>>(
             body.as_str().to_owned(),
         )));
     }
-    Ok(DraftEdits(edits))
+    Ok(DraftEdits {
+        changes: edits,
+        destination,
+    })
 }
 
 fn refuse_fixed_changes(edited: &ParsedFile, written: [&TaskFile; 2]) -> Result<(), EditRefusal> {
-    if !written.iter().any(|file| {
-        let (
-            ParsedLocation::Lines { project, parent },
-            WrittenLocation::Lines {
-                project: shown_project,
-                parent: shown_parent,
-            },
-        ) = (&edited.location, &file.location)
-        else {
-            return false;
-        };
-        project.as_ref().map(|project| project.as_str())
-            == shown_project
-                .as_ref()
-                .map(|project| project.spelling.as_str())
-            && edited.kind.as_ref() == Some(&file.kind)
-            && parent.as_ref().map(TaskRef::as_str)
-                == shown_parent.as_ref().map(|parent| parent.spelling.as_str())
-    }) {
-        return Err(EditRefusal::Placement);
+    if !written
+        .iter()
+        .any(|file| edited.kind.as_ref() == Some(&file.kind))
+    {
+        return Err(EditRefusal::Kind);
     }
     let matches_time = |value: Option<&Value>, time: fn(&TaskFile) -> Timestamp| {
         value

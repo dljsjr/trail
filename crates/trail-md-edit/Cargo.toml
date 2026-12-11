@@ -23,6 +23,7 @@ trail-task-md = { path = "../trail-task-md" }
 trail-payload = { path = "../trail-payload" }
 trail-task = { path = "../trail-task" }
 trail-schema = { path = "../trail-schema" }
+trail-rules = { path = "../trail-rules" }
 trail-op = { path = "../trail-op" }
 
 [dev-dependencies]

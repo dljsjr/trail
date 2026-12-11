@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
-use trail_id::EntityId;
 use trail_jcs::Value;
-use trail_keys::{ProjectKey, TaskRef};
+use trail_keys::{ProjectRef, TaskRef};
 use trail_payload::{FieldName, RelationType};
 use trail_schema::TaskKind;
 
@@ -53,22 +52,31 @@ pub enum ParentReference {
 
 /// The spelling of a project key or ID in a draft.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ProjectReference(String);
+pub struct ProjectReference {
+    spelling: String,
+    reference: ProjectRef,
+}
 
 impl ProjectReference {
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.spelling
+    }
+
+    pub fn reference(&self) -> &ProjectRef {
+        &self.reference
     }
 }
 
 impl TryFrom<String> for ProjectReference {
     type Error = ValueError;
 
-    fn try_from(reference: String) -> Result<Self, ValueError> {
-        if reference.parse::<ProjectKey>().is_ok() || reference.parse::<EntityId>().is_ok() {
-            Ok(Self(reference))
-        } else {
-            Err(ValueError::ProjectReference(reference))
+    fn try_from(spelling: String) -> Result<Self, ValueError> {
+        match spelling.parse() {
+            Ok(reference) => Ok(Self {
+                spelling,
+                reference,
+            }),
+            Err(_) => Err(ValueError::ProjectReference(spelling)),
         }
     }
 }

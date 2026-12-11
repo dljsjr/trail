@@ -147,7 +147,28 @@ fn run_while_write_locked(trail: &Trail, run: impl FnOnce() -> Run + Send) -> Ru
 }
 
 #[test]
-fn another_spelling_of_the_same_placement_is_still_a_move() {
+fn editing_a_top_level_tasks_project_moves_it() {
+    let (trail, key) = new_task("Moving");
+    trail.ok(&["project", "create", "WEB", "--name", "Website"]);
+    let original = trail.json(&["task", "show", &key]);
+    let written = trail.ok(&["md", "show", &key]);
+    let run = edit_to(
+        &trail,
+        &key,
+        &written.replace("project: APP", "project: WEB"),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let id = original["id"].as_str().unwrap();
+    let moved = trail.json(&["task", "show", id]);
+    assert_eq!(moved["project"], "WEB");
+    let history = trail.json(&["task", "history", id]);
+    let last = history.as_array().unwrap().last().unwrap();
+    assert_eq!(last["source"], "manual_edit");
+    assert_eq!(last["op"], "move");
+}
+
+#[test]
+fn another_spelling_of_the_same_location_does_not_write_a_move() {
     let (trail, parent) = new_task("Parent");
     let child = trail.json(&[
         "task", "create", "-p", "APP", "-t", "Child", "--parent", &parent,
@@ -158,6 +179,7 @@ fn another_spelling_of_the_same_placement_is_still_a_move() {
     let project_id = trail.json(&["project", "show", "APP"]);
     let project_id = project_id["id"].as_str().unwrap();
     let written = trail.ok(&["md", "show", child]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
     for (before, after) in [
         ("project: APP".into(), format!("project: {project_id}")),
         (format!("parent: {parent}"), format!("parent: {parent_id}")),
@@ -165,15 +187,85 @@ fn another_spelling_of_the_same_placement_is_still_a_move() {
         let edited = written.replace(&before, &after);
         assert_ne!(edited, written);
         let run = edit_to(&trail, child, &edited);
-        assert_eq!(run.code, 1, "{}", run.stderr);
-        assert!(
-            run.stderr.contains(
-                "Moving a task by editing its project, kind, or parent isn't supported yet"
-            ),
-            "{}",
-            run.stderr
-        );
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
     }
+}
+
+#[test]
+fn editing_a_subtasks_parent_moves_it_and_removing_that_line_promotes_it() {
+    let (trail, parent) = new_task("Parent");
+    let other = trail.json(&["task", "create", "-p", "APP", "-t", "Other parent"]);
+    let other = other["key"].as_str().unwrap();
+    let child = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", &parent,
+    ]);
+    let child = child["key"].as_str().unwrap();
+    let draft = trail.ok(&["md", "show", child]);
+
+    let reparented = draft.replace(&format!("parent: {parent}"), &format!("parent: {other}"));
+    let run = edit_to(&trail, child, &reparented);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(trail.json(&["task", "show", child])["parent"], other);
+
+    let promoted = trail
+        .ok(&["md", "show", child])
+        .replace(&format!("parent: {other}\n"), "");
+    let run = edit_to(&trail, child, &promoted);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let shown = trail.json(&["task", "show", child]);
+    assert_eq!(shown["project"], "APP");
+    assert_eq!(shown["kind"], "TASK");
+    assert!(shown.get("parent").is_none());
+}
+
+#[test]
+fn a_subtasks_project_and_kind_are_read_only_in_markdown() {
+    let (trail, parent) = new_task("Parent");
+    trail.ok(&["project", "create", "WEB", "--name", "Website"]);
+    let child = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", &parent,
+    ]);
+    let child = child["key"].as_str().unwrap();
+    let draft = trail.ok(&["md", "show", child]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
+
+    for (old, new, reason) in [
+        ("project: APP", "project: WEB", "Can't change `project`"),
+        ("kind: SUBTASK", "kind: BUG", "`kind` is set by Trail"),
+    ] {
+        let edited = draft.replace(old, new);
+        let refused = edit_to(&trail, child, &edited);
+        assert_eq!(refused.code, 1, "{}", refused.stderr);
+        assert!(refused.stderr.contains(reason), "{}", refused.stderr);
+        assert_eq!(fs::read_to_string(saved_draft(&refused)).unwrap(), edited);
+    }
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), tip);
+}
+
+#[test]
+fn a_hand_edit_can_complete_and_demote_a_parent_in_one_batch() {
+    let (trail, parent) = new_task("Parent");
+    let destination = trail.json(&["task", "create", "-p", "APP", "-t", "Destination"]);
+    let destination = destination["key"].as_str().unwrap();
+    let child = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", &parent,
+    ]);
+    let child = child["key"].as_str().unwrap();
+    let draft = trail.ok(&["md", "show", &parent]);
+    let tip = trail.git(&["rev-parse", "refs/trail/data"]);
+    let edited = draft
+        .replace("status: NOT STARTED", "status: COMPLETE\nresolution: DONE")
+        .replace("kind: TASK", &format!("kind: TASK\nparent: {destination}"));
+
+    let run = edit_to(&trail, &parent, &edited);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let shown = trail.json(&["task", "show", &parent]);
+    assert_eq!(shown["status"], "COMPLETE");
+    assert_eq!(shown["parent"], destination);
+    assert_eq!(trail.json(&["task", "show", child])["parent"], destination);
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data^"]), tip);
 }
 
 #[test]

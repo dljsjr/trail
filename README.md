@@ -132,6 +132,12 @@ Conflicts:
 
 `trail md show` shows the same conflict as a block of diff3 markers. Open it with `trail md edit` to resolve it in your editor. Replace the block with the value you want, or run `trail task update APP-hwec --priority LOW`, and the conflict closes.
 
+### Move a task
+
+To move `APP-hwec` to project `WEB`, run `trail task move APP-hwec --project WEB`. Its subtasks follow it. To put it under another task, run `trail task move APP-hwec --parent APP-k3x9`. The task keeps its ID when its display key changes.
+
+In `trail md edit`, change `parent` to move the task under another task. To move a subtask to the top level, remove `parent` and set `project`. When the task has no `parent` line, change `project` to move it to another project.
+
 ### Rename a project
 
 To change a project's key and name, run `trail project update APP --key WEB --name "Web app"`. You can give either flag on its own. Changing the project key also changes its tasks' display keys.
@@ -156,7 +162,6 @@ Two clones can each make a valid change that breaks a rule when combined. For ex
 
 ## Limits
 
-- Tasks cannot move between projects.
 - Every command reads the whole store, so commands get slower as the store grows into the tens of thousands of tasks.
 - There is no web or terminal board. Use `trail md` for Markdown and `-f json` for structured output.
 
