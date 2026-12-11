@@ -1,4 +1,6 @@
-use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
 use trail_layout::entity_path;
 use trail_op::EntityType;
 
@@ -129,4 +131,104 @@ fn a_move_requires_one_destination_and_refuses_a_bad_parent_without_committing()
         assert!(refused.stderr.contains(message), "{}", refused.stderr);
     }
     assert_eq!(trail.git(&["rev-parse", DATA]), tip);
+}
+
+fn publish(trail: &Trail) -> PathBuf {
+    let remote = crate::sync::bare_remote(trail, "origin");
+    trail.ok(&["sync", "--push"]);
+    remote
+}
+
+fn connected(remote: &Path) -> Trail {
+    let trail = Trail::default();
+    trail.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    trail
+}
+
+fn join(remote: &Path) -> Trail {
+    let trail = connected(remote);
+    trail.ok(&["sync"]);
+    trail
+}
+
+fn demote_concurrently(left: &Trail, remote: &Path, alpha: &str, beta: &str) -> Trail {
+    let right = join(remote);
+    left.ok(&["task", "move", alpha, "--parent", beta]);
+    right.ok(&["task", "move", beta, "--parent", alpha]);
+    left.ok(&["sync", "--push"]);
+    right
+}
+
+fn assert_divergent(trail: &Trail, task: &str, cycle: &[&str]) {
+    let shown = trail.json(&["task", "show", task]);
+    assert_eq!(shown["key"], task);
+    assert!(shown.get("project").is_none());
+    assert_eq!(shown["kind"], "SUBTASK");
+    assert_eq!(
+        shown["divergent"],
+        json!({"kind": "parent_cycle", "tasks": cycle})
+    );
+    assert_eq!(shown["rule_conflicts"], json!([]));
+}
+
+#[test]
+fn a_parent_cycle_is_shown_separately_from_rule_conflicts_until_a_move_breaks_it() {
+    let left = projects();
+    let alpha = create(&left, "Alpha", &[]);
+    let beta = create(&left, "Beta", &[]);
+    let child = create(&left, "Child", &["--parent", id(&alpha)]);
+    let remote = publish(&left);
+    let right = demote_concurrently(&left, &remote, id(&alpha), id(&beta));
+    let sync = right.run(&["sync"]);
+    assert_eq!(sync.code, 0, "{}", sync.stderr);
+    let unrelated = create(&right, "Unrelated", &[]);
+    let mut cycle = [id(&alpha), id(&beta)];
+    cycle.sort_unstable();
+    let [first, second] = cycle;
+    let explanation =
+        format!("This task has no project: its parents form a cycle through {first} and {second}.");
+    let list = right.ok(&["task", "list"]);
+    let export = right.fixture.root().join("export");
+    right.ok(&["md", "export", export.to_str().unwrap()]);
+
+    for task in [&alpha, &beta, &child] {
+        let task = id(task);
+        assert_divergent(&right, task, &cycle);
+        let shown = right.ok(&["task", "show", task]);
+        assert!(shown.contains(&format!("\nDivergent:\n  {explanation}\n  Hint: Move one of them to a project, for example `trail task move {first} --project <key>`.\n")), "{shown}");
+        assert!(
+            list.lines()
+                .any(|line| line.contains(task) && line.ends_with("(divergent)")),
+            "{list}"
+        );
+        let markdown = right.ok(&["md", "show", task]);
+        assert!(!markdown.contains("\nproject:"), "{markdown}");
+        assert!(markdown.contains(&format!("\n# Divergent (generated):\n# {explanation}\n# To end it, change `parent` to a top-level task, or remove `parent` and add a `project` line.\n")), "{markdown}");
+        assert_eq!(
+            std::fs::read_to_string(export.join(format!("{task}.md"))).unwrap(),
+            markdown
+        );
+    }
+    assert_eq!(list.matches("(divergent)").count(), 3);
+    let shown = right.json(&["task", "show", id(&unrelated)]);
+    assert!(shown.get("divergent").is_none());
+    let filtered = right.run(&["-f", "json", "task", "list", "-p", "APP"]);
+    assert_eq!(filtered.code, 0, "{}", filtered.stderr);
+    let rows: Value = serde_json::from_str(&filtered.stdout).unwrap();
+    assert_eq!(rows, json!([unrelated]));
+    assert_eq!(
+        filtered.stderr,
+        "Warning: 3 tasks have no project because their parents form a cycle.\nHint: Run `trail task list` to see them.\n"
+    );
+    assert_cache_matches_rebuild(&right);
+
+    right.ok(&["task", "move", id(&alpha), "--project", "WEB"]);
+    for task in [&alpha, &beta, &child] {
+        let shown = right.json(&["task", "show", id(task)]);
+        assert!(shown.get("divergent").is_none());
+        assert_eq!(shown["project"], "WEB");
+    }
+    let child = right.json(&["task", "show", id(&child)]);
+    assert_eq!(child["rule_conflicts"][0]["kind"], "nested_subtask");
+    assert_cache_matches_rebuild(&right);
 }
