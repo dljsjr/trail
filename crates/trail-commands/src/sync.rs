@@ -64,10 +64,20 @@ impl<C: IdentityConfig> Session<C> {
                 store.compare_config(&push.remote, push.tracking)?,
             ));
         }
-        let local = store.snapshot()?;
+        let local_tip = store.tip()?;
         let may_integrate = sources
             .clone()
-            .any(|source| source.tracking.is_some_and(|tip| tip != local.tip()));
+            .any(|source| source.tracking.is_some_and(|tip| tip != local_tip));
+        let may_push = permit
+            .as_ref()
+            .is_some_and(|(tracking, _)| *tracking != Some(local_tip));
+        if !joined && !may_integrate && !may_push {
+            return Ok(Integrated {
+                changed_refs: 0,
+                push: None,
+            });
+        }
+        let local = store.snapshot_at(local_tip)?;
         check_local_history(
             &local,
             schema,

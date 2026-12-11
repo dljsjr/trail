@@ -1119,7 +1119,7 @@ fn a_sync_that_only_moves_forward_needs_no_git_name_or_email() {
 }
 
 #[test]
-fn equal_tip_sync_refuses_preexisting_local_history_damage() {
+fn equal_tip_sync_does_not_open_preexisting_damaged_history() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "First");
@@ -1144,9 +1144,9 @@ fn equal_tip_sync_refuses_preexisting_local_history_damage() {
 
     let sync = local.run(&["sync", "--push"]);
 
-    assert_eq!(sync.code, 1);
-    assert!(sync.stdout.is_empty());
-    assert_eq!(sync.stderr, read.stderr);
+    assert_eq!(sync.code, 0, "{}", sync.stderr);
+    assert!(sync.stderr.is_empty());
+    assert!(sync.stdout.contains("up to date"), "{}", sync.stdout);
     assert_eq!(store_refs(&local, &local.dir), before);
     assert_eq!(store_refs(&local, &upstream), before);
 }

@@ -131,7 +131,7 @@ fn fast_forward_reuses_both_unchanged_and_incoming_histories() {
 }
 
 #[test]
-fn equal_tip_sync_checks_each_local_history_without_building_a_lookup_index() {
+fn equal_tip_sync_reads_no_history_or_lookup_index() {
     let (local, _) = with_app();
     let selected = app_task(&local, "Selected");
     let selected = chunk_id(&local, DATA, selected["id"].as_str().unwrap());
@@ -143,7 +143,7 @@ fn equal_tip_sync_checks_each_local_history_without_building_a_lookup_index() {
         "Trail data is up to date with Git remote `origin`.\n",
     );
 
-    assert_eq!(read_count(&trace, &selected), 1);
+    assert_eq!(read_count(&trace, &selected), 0);
     assert!(!local.dir.join(".git/trail/cache/index").exists());
 }
 
