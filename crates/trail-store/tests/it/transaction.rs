@@ -93,7 +93,10 @@ fn a_refused_batch_does_not_extend_the_staged_tail() {
     txn.commit(&META).unwrap().confirm().unwrap();
     let log = store.snapshot().unwrap().log(ty, entity).unwrap().unwrap();
     assert_eq!(
-        log.records.iter().map(Record::lamport).collect::<Vec<_>>(),
+        log.records()
+            .iter()
+            .map(Record::lamport)
+            .collect::<Vec<_>>(),
         [1, 2, 3]
     );
 }
@@ -189,32 +192,18 @@ fn append(backend: Git) {
     assert_eq!(current.tip(), next.new);
     let mut records = vec![first.clone()];
     records.extend(updates);
-    assert_eq!(
-        current
-            .log(EntityType::Task, first.entity())
+    let log = |snapshot: &trail_store::Snapshot<'_>, id| {
+        snapshot
+            .log(EntityType::Task, id)
             .unwrap()
             .unwrap()
-            .records
-            .into_vec(),
-        records
-    );
-    assert_eq!(
-        old.log(EntityType::Task, first.entity())
-            .unwrap()
-            .unwrap()
-            .records
-            .into_vec(),
-        [first]
-    );
-    assert_eq!(
-        current
-            .log(EntityType::Task, second.entity())
-            .unwrap()
-            .unwrap()
-            .records
-            .into_vec(),
-        [second]
-    );
+            .into_parts()
+            .1
+            .into_vec()
+    };
+    assert_eq!(log(&current, first.entity()), records);
+    assert_eq!(log(&old, first.entity()), [first]);
+    assert_eq!(log(&current, second.entity()), [second]);
 }
 
 fn grows_an_index(backend: Git) {
@@ -240,7 +229,7 @@ fn grows_an_index(backend: Git) {
     txn.commit(&META).unwrap().confirm().unwrap();
     let snap = store.snapshot().unwrap();
     let log = snap.log(EntityType::Task, entity).unwrap().unwrap();
-    assert_eq!(log.records.into_vec(), expected);
+    assert_eq!(log.into_parts().1.into_vec(), expected);
 }
 
 #[test]

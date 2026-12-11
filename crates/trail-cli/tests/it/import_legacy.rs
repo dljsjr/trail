@@ -282,7 +282,7 @@ fn publish_appends_one_commit_and_preserves_current_task_data() {
     for (field, alias) in [("assignee", "Alex Owner"), ("reporter", "Terry Reporter")] {
         let id = task[field]["id"].as_str().unwrap().parse().unwrap();
         let log = snapshot.log(EntityType::Identity, id).unwrap().unwrap();
-        let create: Value = serde_json::from_slice(log.records.first().as_bytes()).unwrap();
+        let create: Value = serde_json::from_slice(log.records().first().as_bytes()).unwrap();
         assert_eq!(create["payload"]["fields"]["aliases"], json!([alias]));
     }
     assert_eq!(task["created_at"], "2026-12-05T02:44:08.274Z");
@@ -536,7 +536,7 @@ fn multi_hop_aliases_and_relations_resolve_to_an_archived_task_in_its_original_s
         .log(EntityType::Task, id)
         .unwrap()
         .unwrap();
-    let create: Value = serde_json::from_slice(log.records.first().as_bytes()).unwrap();
+    let create: Value = serde_json::from_slice(log.records().first().as_bytes()).unwrap();
     assert_eq!(
         create["payload"]["fields"]["legacy_keys"],
         json!(["APP-3", "MID-2", "OLD-1"])

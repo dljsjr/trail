@@ -3,9 +3,36 @@ use std::collections::{BTreeMap, BTreeSet};
 use trail_backend_gix::{BLOB_MODE, Git, Objects, TREE_MODE};
 use trail_id::EntityId;
 use trail_object_id::ObjectId;
+use trail_op::OrderedRecords;
 use trail_prolly::{ChunkName, Entry, Log, Tail};
 
-use crate::{Error, StoredLog};
+use crate::Error;
+
+/// A structurally valid history and the exact Git tree it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredLog {
+    entity: EntityId,
+    records: OrderedRecords,
+    tree: ObjectId,
+}
+
+impl StoredLog {
+    pub fn entity(&self) -> EntityId {
+        self.entity
+    }
+
+    pub fn records(&self) -> &OrderedRecords {
+        &self.records
+    }
+
+    pub fn into_parts(self) -> (EntityId, OrderedRecords) {
+        (self.entity, self.records)
+    }
+
+    pub fn object_id(&self) -> ObjectId {
+        self.tree
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {

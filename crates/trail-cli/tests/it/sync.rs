@@ -894,13 +894,13 @@ fn a_fast_forward_cant_bring_a_history_of_the_wrong_type() {
     theirs.ok(&["sync"]);
     let store = trail_store::Store::open(theirs.backend()).unwrap();
     let mut logs = store.snapshot().unwrap().logs(EntityType::Project).unwrap();
-    let log = logs.pop().unwrap();
-    let create = log.records.first().id();
+    let (entity, records) = logs.pop().unwrap().into_parts();
+    let create = records.first().id();
     trail_testkit::replace_log(
         &theirs.backend(),
         EntityType::Task,
-        log.entity,
-        log.records.into_vec(),
+        entity,
+        records.into_vec(),
     );
     theirs.git(&[
         "push",
@@ -919,7 +919,7 @@ fn a_fast_forward_cant_bring_a_history_of_the_wrong_type() {
         result.stderr,
         format!(
             "Error: Trail data is damaged: the history of item {} from the Git remote isn't valid\nCaused by: Change {create} is for another kind of item\n",
-            log.entity
+            entity
         )
     );
 }

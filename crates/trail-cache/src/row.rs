@@ -55,8 +55,7 @@ impl Projected {
         stored: StoredLog,
     ) -> Result<Self, trail_entity::Error> {
         let log_tree = stored.object_id();
-        let id = stored.entity;
-        let records = stored.records;
+        let (id, records) = stored.into_parts();
         let (data, body) = match kind {
             EntityType::Project => {
                 let Project {

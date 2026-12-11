@@ -73,7 +73,8 @@ fn records(trail: &Trail, task: EntityId) -> Vec<Record> {
         .log(EntityType::Task, task)
         .unwrap()
         .unwrap()
-        .records
+        .into_parts()
+        .1
         .into_vec()
 }
 

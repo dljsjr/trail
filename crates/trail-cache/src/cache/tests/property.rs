@@ -68,7 +68,7 @@ fn projections(store: &Store, schema: &Schema, tip: ObjectId) -> BTreeMap<Entity
                 .logs(ty)
                 .unwrap()
                 .into_iter()
-                .map(move |log| (log.entity, Projected::read(schema, ty, log).unwrap()))
+                .map(move |log| (log.entity(), Projected::read(schema, ty, log).unwrap()))
         })
         .collect()
 }

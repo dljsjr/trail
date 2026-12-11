@@ -94,7 +94,7 @@ impl EntityHistory<'_> {
     pub fn seed(&mut self, tip: &StoredLog) -> Result<(), Error> {
         let tree = tip.object_id();
         let mut seed = || -> Result<(), Error> {
-            let mut expected = Log::chunk_members(&tip.records);
+            let mut expected = Log::chunk_members(tip.records());
             let mut pending: Vec<_> = read_node(self.objects, tree)?.into_iter().rev().collect();
             while let Some(part) = pending.pop() {
                 if part.kind == Kind::Index {
@@ -113,7 +113,7 @@ impl EntityHistory<'_> {
             }
             Ok(())
         };
-        seed().map_err(|source| log_error(tip.entity, tree, source))
+        seed().map_err(|source| log_error(tip.entity(), tree, source))
     }
 
     pub fn contains(&mut self, log: EntityLog, record: &Record) -> Result<bool, Error> {

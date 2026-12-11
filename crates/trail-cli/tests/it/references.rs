@@ -33,9 +33,9 @@ impl Task {
             .log(EntityType::Task, id)
             .unwrap()
             .unwrap()
-            .records
-            .into_parts()
-            .0;
+            .records()
+            .first()
+            .clone();
         Self { id, author, create }
     }
 

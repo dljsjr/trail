@@ -198,7 +198,11 @@ fn histories_that_diverged_are_merged_with_the_conflict_that_they_make() {
 
     assert_eq!((changed, asked), (1, 1));
     let stored = histories.store.snapshot().unwrap();
-    let records = stored.log(TASKS, histories.task).unwrap().unwrap().records;
+    let (_, records) = stored
+        .log(TASKS, histories.task)
+        .unwrap()
+        .unwrap()
+        .into_parts();
     let log = Schema::format_1()
         .read_log(TASKS, histories.task, records)
         .unwrap();

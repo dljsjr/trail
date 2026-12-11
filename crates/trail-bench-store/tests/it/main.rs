@@ -60,7 +60,7 @@ fn builds_task_logs_with_the_sampled_field_and_body_operation_counts() {
     assert_eq!(logs.len(), 3);
     for log in logs {
         let kinds: Vec<_> = log
-            .records
+            .records()
             .iter()
             .map(|record| record.operation().kind().clone())
             .collect();
@@ -124,7 +124,8 @@ fn seeds_reproduce_different_sequences_of_distribution_rows() {
         build(&fixture, &repo, "5", seed, "2,0,1213\n3,1,797\n");
         let mut counts = Vec::new();
         for stored in task_logs(&repo) {
-            let log = Log::at(EntityType::Task, stored.entity, stored.records).unwrap();
+            let (entity, records) = stored.into_parts();
+            let log = Log::at(EntityType::Task, entity, records).unwrap();
             let Payload::Create(create) = log.entries()[0].payload() else {
                 panic!("expected a create operation");
             };

@@ -79,7 +79,7 @@ fn survives_git_gc_prune_now(durability: &'static str) {
         let snapshot = reopened.snapshot().unwrap();
         assert_eq!(snapshot.tip(), commit);
         let log = snapshot.log(EntityType::Task, task).unwrap();
-        assert_eq!(log.unwrap().records.iter().len(), 1);
+        assert_eq!(log.unwrap().records().iter().len(), 1);
     });
 }
 

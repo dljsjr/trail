@@ -41,7 +41,7 @@ pub fn append_unchecked_record(
     let guard = backend.lock(|_| {}).unwrap();
     let snapshot = store.snapshot().unwrap();
     let stored = snapshot.log(ty, entity).unwrap().unwrap();
-    let log = trail_prolly::Log::build(stored.records.into_vec()).unwrap();
+    let log = trail_prolly::Log::build(stored.into_parts().1.into_vec()).unwrap();
     let [trail_prolly::Entry::Chunk { name, bytes }] = log.entries() else {
         panic!("the fixture must hold a single history part");
     };
@@ -87,7 +87,7 @@ pub fn merge_commit(open: impl Fn() -> Git, other: ObjectId, appended: &[Record]
     let theirs = store.snapshot_at(other).unwrap();
     for ty in EntityType::ALL {
         for log in theirs.logs(ty).unwrap() {
-            extend(&mut logs, &ours, log.records.into_vec());
+            extend(&mut logs, &ours, log.into_parts().1.into_vec());
         }
     }
     extend(&mut logs, &ours, appended.to_vec());
@@ -107,7 +107,7 @@ fn extend(logs: &mut Logs, ours: &Snapshot<'_>, records: Vec<Record>) {
             .or_insert_with(|| {
                 ours.log(ty, entity)
                     .unwrap()
-                    .map_or_else(Vec::new, |stored| stored.records.into_vec())
+                    .map_or_else(Vec::new, |stored| stored.into_parts().1.into_vec())
             })
             .push(record);
     }

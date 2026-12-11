@@ -136,7 +136,7 @@ fn a_checked_tip_can_answer_membership_without_reopening_its_blob() {
     store.with_entity_history(TASKS, task, |mut history| {
         history.seed(&log).unwrap();
         let tree = history.commit(tip).unwrap().log.unwrap();
-        assert!(history.contains(tree, log.records.last()).unwrap());
+        assert!(history.contains(tree, log.records().last()).unwrap());
     });
 }
 

@@ -3,7 +3,7 @@ use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_op::EntityType;
 use trail_schema::Schema;
-use trail_store::{LogReads, MergeAuthor, Snapshot, StoredLog};
+use trail_store::{LogReads, MergeAuthor, Snapshot};
 use trail_views::PinnedState;
 
 use crate::{Error, IdentityConfig, Session, now};
@@ -106,14 +106,12 @@ fn check_local_history(
         match &mut reads {
             Some(reads) => {
                 for log in reads.logs(snapshot, ty)? {
-                    check(log.entity, log.records.clone())?;
+                    check(log.entity(), log.records().clone())?;
                 }
             }
             None => {
-                for StoredLog {
-                    entity, records, ..
-                } in snapshot.logs(ty)?
-                {
+                for log in snapshot.logs(ty)? {
+                    let (entity, records) = log.into_parts();
                     check(entity, records)?;
                 }
             }

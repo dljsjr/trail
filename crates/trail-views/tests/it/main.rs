@@ -25,7 +25,7 @@ fn author(store: &Store) -> EntityId {
         .unwrap()
         .logs(EntityType::Identity)
         .unwrap()[0]
-        .entity
+        .entity()
 }
 
 /// Appends one change to the history of `entity`, or creates an entity,

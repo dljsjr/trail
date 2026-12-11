@@ -437,7 +437,7 @@ fn load<T: Entity, R>(
 ) -> Result<BTreeMap<EntityId, R>, Error> {
     logs.into_iter()
         .map(|stored| {
-            let entity = stored.entity;
+            let entity = stored.entity();
             let object_id = stored.object_id();
             let read = read_stored(schema, stored, &read)?;
             Ok((entity, keep(read, object_id)))
@@ -450,5 +450,6 @@ pub(crate) fn read_stored<T: Entity>(
     stored: StoredLog,
     read: impl FnOnce(&Schema, EntityId, OrderedRecords) -> Result<Read<T>, trail_entity::Error>,
 ) -> Result<Read<T>, Error> {
-    Ok(read(schema, stored.entity, stored.records)?)
+    let (entity, records) = stored.into_parts();
+    Ok(read(schema, entity, records)?)
 }

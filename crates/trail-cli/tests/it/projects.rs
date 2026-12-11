@@ -147,7 +147,7 @@ fn an_open_project_conflict_does_not_change_the_shown_projection() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        merged.records.iter().last().unwrap().operation().kind(),
+        merged.records().iter().last().unwrap().operation().kind(),
         &OpKind::Conflict,
     );
     assert_eq!(commands.map(|args| ours.ok(args)), without_conflict);

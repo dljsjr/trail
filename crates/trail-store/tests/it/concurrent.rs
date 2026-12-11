@@ -162,17 +162,22 @@ fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
         let store = Store::open(open_git(path)).unwrap();
         let snapshot = store.snapshot().unwrap();
         let log = snapshot.log(EntityType::Task, entity).unwrap().unwrap();
-        let count = log.records.iter().len();
+        let count = log.records().iter().len();
         assert_eq!(count, 1 + WRITERS * WRITES);
         assert_eq!(
-            log.records
+            log.records()
                 .iter()
                 .skip(1)
                 .map(|record| record.id().to_string())
                 .collect::<BTreeSet<_>>(),
             acknowledged
         );
-        assert!(log.records.iter().map(Record::lamport).eq(1..=count as u64));
+        assert!(
+            log.records()
+                .iter()
+                .map(Record::lamport)
+                .eq(1..=count as u64)
+        );
     }
 }
 

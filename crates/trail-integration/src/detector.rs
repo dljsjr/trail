@@ -29,7 +29,7 @@ impl MergeObserver for Detector<'_> {
     type Error = DetectorError;
 
     fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), DetectorError> {
-        self.0.read_log(ty, log.entity, log.records.clone())?;
+        self.0.read_log(ty, log.entity(), log.records().clone())?;
         Ok(())
     }
 

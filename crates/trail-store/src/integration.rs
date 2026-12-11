@@ -154,7 +154,7 @@ pub(crate) fn check_brought(
 
 fn judge(observer: &mut impl MergeObserver, ty: EntityType, log: &StoredLog) -> Result<(), Error> {
     observer.check(ty, log).map_err(|source| Error::BroughtLog {
-        entity: log.entity,
+        entity: log.entity(),
         source: source.into(),
     })
 }
@@ -182,8 +182,8 @@ fn union(
         };
         let local = reads.read(backend, change.entity, old)?;
         let brought = reads.read(backend, change.entity, change.new)?;
-        let our_records = &local.records;
-        let their_records = &brought.records;
+        let our_records = local.records();
+        let their_records = brought.records();
         let our_ids: BTreeSet<_> = our_records.iter().map(Record::id).collect();
         let their_ids: BTreeSet<_> = their_records.iter().map(Record::id).collect();
         let their_additions: BTreeSet<_> = their_ids.difference(&our_ids).copied().collect();

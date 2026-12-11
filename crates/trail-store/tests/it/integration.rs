@@ -330,8 +330,8 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
         );
     }
     let log = store.snapshot().unwrap().log(TY, id).unwrap().unwrap();
-    assert!(log.records.iter().any(|record| record == &ours));
-    assert!(log.records.iter().any(|record| record == &theirs));
+    assert!(log.records().iter().any(|record| record == &ours));
+    assert!(log.records().iter().any(|record| record == &theirs));
 }
 
 #[test]
@@ -367,7 +367,7 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
             .log(TY, id)
             .unwrap()
             .unwrap()
-            .records
+            .records()
             .iter()
             .eq(&records)
     );
@@ -504,7 +504,7 @@ fn independent_histories_keep_both_sides_without_a_common_parent() {
     let snapshot = store.snapshot().unwrap();
     for task in [ours, theirs] {
         let log = snapshot.log(TY, task.entity()).unwrap().unwrap();
-        assert!(log.records.iter().eq([&task]));
+        assert!(log.records().iter().eq([&task]));
     }
 }
 
@@ -532,14 +532,14 @@ fn a_merge_passes_the_two_sides_to_the_observer_and_keeps_its_records() {
         .unwrap();
     commit(integrated);
 
-    let records = store
+    let (_, records) = store
         .snapshot()
         .unwrap()
         .logs(TY)
         .unwrap()
         .pop()
         .unwrap()
-        .records;
+        .into_parts();
     assert_eq!(records.last(), &conflict);
 }
 

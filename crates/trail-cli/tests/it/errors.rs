@@ -568,13 +568,13 @@ fn a_complete_history_in_the_wrong_directory_is_damaged() {
     let entity = task["id"].as_str().unwrap().parse().unwrap();
     let wrong = "0".repeat(52).parse().unwrap();
     let store = Store::open(trail.backend()).unwrap();
-    let records = store
+    let (_, records) = store
         .snapshot()
         .unwrap()
         .log(EntityType::Task, entity)
         .unwrap()
         .unwrap()
-        .records;
+        .into_parts();
     let create = records.first().id();
     trail_testkit::replace_log(
         &trail.backend(),
