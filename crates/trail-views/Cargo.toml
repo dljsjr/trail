@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 thiserror.workspace = true
+trail-cache = { path = "../trail-cache" }
 trail-conflict-view = { path = "../trail-conflict-view" }
 trail-entity = { path = "../trail-entity" }
 trail-task-md = { path = "../trail-task-md" }

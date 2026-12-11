@@ -105,10 +105,10 @@ impl From<trail_views::Error> for Error {
             trail_views::Error::Store(error) => Self::Store(error),
             trail_views::Error::Entity(error) => Self::Entity(error),
             trail_views::Error::Resolve(error) => Self::Resolve(error),
-            error
-            @ (trail_views::Error::Unnamed(_) | trail_views::Error::MissingIndexedTask(_)) => {
-                Self::Views(error)
-            }
+            error @ (trail_views::Error::Unnamed(_)
+            | trail_views::Error::MissingIndexedTask(_)
+            | trail_views::Error::Cache(_)
+            | trail_views::Error::CacheDoubt(_)) => Self::Views(error),
         }
     }
 }

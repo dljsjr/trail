@@ -1,6 +1,7 @@
 //! The entities of one state of the store, their names, and what is shown of
 //! them.
 
+mod board;
 mod cache;
 mod conflicts;
 mod error;
@@ -11,6 +12,7 @@ mod single;
 mod state;
 mod view;
 
+pub use board::PinnedBoard;
 pub use cache::{PinnedState, show};
 pub use conflicts::{ConflictSides, ConflictView};
 pub use error::Error;

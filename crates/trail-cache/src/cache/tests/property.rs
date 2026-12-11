@@ -27,7 +27,7 @@ fn repeated_refreshes_match_full_rebuilds_and_direct_projections(tc: TestCase) {
         let rows = projections(&store, &schema, tip);
         let tree = store.head().unwrap().tree();
         let lock = store.lock(|_| {}).unwrap();
-        let rebuilt = Cache::rebuild(&lock, &schema, fail_on_warning).unwrap();
+        let (_, rebuilt) = Cache::rebuild(&lock, &schema, fail_on_warning).unwrap();
         verify(&rebuilt, &schema, tree, &rows, &all);
         expected.push((tree, rows));
     }
@@ -46,7 +46,7 @@ fn repeated_refreshes_match_full_rebuilds_and_direct_projections(tc: TestCase) {
             hints.remove(&b);
         }
         let lock = store.lock(|_| {}).unwrap();
-        let refreshed =
+        let (_, refreshed) =
             Cache::refresh(&lock, &schema, hints.into_values(), fail_on_warning).unwrap();
         let (tree, rows) = &expected[target];
         verify(&refreshed, &schema, *tree, rows, &all);

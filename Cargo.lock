@@ -2527,6 +2527,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "trail-backend-gix",
+ "trail-cache",
  "trail-cache-file",
  "trail-conflict-view",
  "trail-entity",

@@ -13,17 +13,17 @@ type Hints = BTreeMap<(EntityType, EntityId, ObjectId), Projected>;
 impl<'schema> Cache<'schema> {
     /// Reuses a checked cache for the pinned tree, or brings it up to date.
     /// A supplied projection is used only for the exact log checked in Git.
-    pub fn refresh(
-        lock: &Locked<'_>,
+    pub fn refresh<'lock>(
+        lock: &'lock Locked<'_>,
         schema: &'schema Schema,
         hints: impl IntoIterator<Item = Projected>,
         warn: impl FnOnce(&Warning),
-    ) -> Result<Self, Error> {
+    ) -> Result<(Head<'lock>, Self), Error> {
         let head = lock.head()?;
         let dir = head.cache_dir();
         let base = match Root::read(&dir).and_then(|root| Self::open_with_root(&dir, root, schema))
         {
-            Some(cache) if cache.tree == head.tree() => return Ok(cache),
+            Some(cache) if cache.tree == head.tree() => return Ok((head, cache)),
             base => base,
         };
         let hints = hints
@@ -33,17 +33,19 @@ impl<'schema> Cache<'schema> {
                 ((row.kind(), row.id, row.log_tree), hint)
             })
             .collect();
-        Self::maintain(&head, schema, base, hints, warn)
+        let cache = Self::maintain(&head, schema, base, hints, warn)?;
+        Ok((head, cache))
     }
 
     /// Discards a doubtful cache, including one whose record failed to read.
-    pub fn rebuild(
-        lock: &Locked<'_>,
+    pub fn rebuild<'lock>(
+        lock: &'lock Locked<'_>,
         schema: &'schema Schema,
         warn: impl FnOnce(&Warning),
-    ) -> Result<Self, Error> {
+    ) -> Result<(Head<'lock>, Self), Error> {
         let head = lock.head()?;
-        Self::maintain(&head, schema, None, Hints::new(), warn)
+        let cache = Self::maintain(&head, schema, None, Hints::new(), warn)?;
+        Ok((head, cache))
     }
 
     fn maintain(

@@ -87,7 +87,7 @@ fn a_rebuilt_cache_reopens_with_the_same_rows_and_bodies() {
     let head = store.head().unwrap();
     assert!(Cache::open(&head, &schema).is_none());
 
-    let built = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+    let (_, built) = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
 
     let reopened = Cache::open(&head, &schema).unwrap();
     assert!(built.row(id).unwrap().is_some());
@@ -104,7 +104,7 @@ fn a_prefix_range_finds_the_same_ids_as_text_matching() {
     let id = create.entity();
     append_records(|| repo.open(), &[create]);
     let lock = store.lock(|_| {}).unwrap();
-    let built = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+    let (_, built) = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
     let text = id.to_string();
 
     for len in 1..=text.len() {
@@ -157,7 +157,7 @@ fn row_queries_do_not_read_the_bodies() {
     append_records(|| repo.open(), &[create]);
     let lock = store.lock(|_| {}).unwrap();
     let head = store.head().unwrap();
-    let built = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+    let (_, built) = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
     let path = head.cache_dir().join("bodies");
     let file = OpenOptions::new().write(true).open(path).unwrap();
     let end = file.metadata().unwrap().len();
@@ -283,7 +283,7 @@ fn damaged_headers_tables_and_extents_are_cache_misses() {
             "accepted changed {file}"
         );
         let lock = store.lock(|_| {}).unwrap();
-        let rebuilt = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
+        let (_, rebuilt) = Cache::rebuild(&lock, &schema, |warning| panic!("{warning:?}")).unwrap();
         assert!(rebuilt.row(id).unwrap().is_some());
         assert!(Cache::open(&head, &schema).is_some());
     }
@@ -402,7 +402,7 @@ fn a_write_failure_warns_once_and_preserves_the_checked_view() {
     let lock = store.lock(|_| {}).unwrap();
     let mut warnings = 0;
 
-    let rebuilt = Cache::rebuild(&lock, &schema, |_| warnings += 1).unwrap();
+    let (_, rebuilt) = Cache::rebuild(&lock, &schema, |_| warnings += 1).unwrap();
 
     assert_eq!(warnings, 1);
     assert_eq!(rebuilt.row(id).unwrap(), expected);
@@ -507,7 +507,7 @@ fn a_refresh_appends_to_the_published_extent_and_keeps_open_snapshots() {
     let head = store.head().unwrap();
     let lock = store.lock(|_| {}).unwrap();
 
-    let updated = Cache::refresh(&lock, &schema, [stale_hint], |warning| {
+    let (_, updated) = Cache::refresh(&lock, &schema, [stale_hint], |warning| {
         panic!("{warning:?}")
     })
     .unwrap();
@@ -548,7 +548,8 @@ fn refresh_uses_an_exact_checked_hint_without_reopening_its_log() {
     let expected = checked.row().clone();
     let lock = store.lock(|_| {}).unwrap();
 
-    let cache = Cache::refresh(&lock, &schema, [checked], |warning| panic!("{warning:?}")).unwrap();
+    let (_, cache) =
+        Cache::refresh(&lock, &schema, [checked], |warning| panic!("{warning:?}")).unwrap();
 
     assert_eq!(cache.row(id).unwrap().unwrap(), expected);
 }
@@ -608,7 +609,7 @@ fn compaction_copies_live_records_without_reopening_unchanged_git_logs() {
     .unwrap();
     let lock = store.lock(|_| {}).unwrap();
 
-    let current = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
+    let (_, current) = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
 
     let head = store.head().unwrap();
     let disk = Cache::open(&head, &schema).unwrap();
@@ -640,7 +641,7 @@ fn refresh_rebuilds_when_git_no_longer_holds_the_cached_root() {
     .unwrap();
     let lock = store.lock(|_| {}).unwrap();
 
-    let current = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
+    let (_, current) = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
 
     assert_eq!(current.tree(), head.tree());
     assert_eq!(current.body(id).unwrap().as_deref(), Some("Project body"));
@@ -673,7 +674,7 @@ fn a_failed_append_warns_once_but_keeps_the_old_and_new_records_readable() {
     let lock = store.lock(|_| {}).unwrap();
     let mut warnings = 0;
 
-    let current = Cache::refresh(&lock, &schema, [], |_| warnings += 1).unwrap();
+    let (_, current) = Cache::refresh(&lock, &schema, [], |_| warnings += 1).unwrap();
 
     assert_eq!(warnings, 1);
     assert_eq!(current.tree(), target.tree());
@@ -721,7 +722,7 @@ fn a_doubtful_live_record_found_during_compaction_forces_a_rebuild() {
     append_records(|| repo.open(), &[set_body(3, "New body".into())]);
     let lock = store.lock(|_| {}).unwrap();
 
-    let rebuilt = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
+    let (_, rebuilt) = Cache::refresh(&lock, &schema, [], |warning| panic!("{warning:?}")).unwrap();
 
     let fresh = Cache::open(&store.head().unwrap(), &schema).unwrap();
     assert_eq!(
