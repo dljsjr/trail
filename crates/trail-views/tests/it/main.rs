@@ -8,7 +8,7 @@ use trail_payload::{Relation, encode_create, encode_relation};
 use trail_schema::Schema;
 use trail_store::{NewOperation, NewOrigin, Store};
 use trail_testkit::GixFixture;
-use trail_views::{PinnedBoard, RuleConflict, RuleTask, State};
+use trail_views::{PinnedBoard, RuleConflict, RuleTask};
 
 mod cache;
 
@@ -90,21 +90,15 @@ fn initialized_store() -> (GixFixture, Store) {
 #[test]
 fn validation_reads_the_same_tip_as_the_staged_commands() {
     let (_repo, store) = initialized_store();
-    let schema = Schema::format_1();
     let staging = store.staging().unwrap();
     let old = store.tip().unwrap();
     let added = project(&store, "APP");
     assert_ne!(store.tip().unwrap(), old);
 
-    let state = State::read_snapshot(staging.snapshot().unwrap(), &schema).unwrap();
+    let snapshot = staging.snapshot().unwrap();
 
-    assert_eq!(staging.snapshot().unwrap().tip(), old);
-    assert!(
-        state
-            .project_state()
-            .projects()
-            .all(|project| project.entity.id != added)
-    );
+    assert_eq!(snapshot.tip(), old);
+    assert!(!snapshot.contains(EntityType::Project, added));
 }
 
 #[test]
@@ -115,8 +109,10 @@ fn a_selected_task_retains_its_log_location_after_the_tip_changes() {
     let id = task(&store, &schema, project);
     let snapshot = store.snapshot().unwrap();
     let original = snapshot.log_id(EntityType::Task, id).unwrap();
-    let state = State::read_snapshot(&snapshot, &schema).unwrap();
-    let selected = state.select_task(&id.to_string().parse().unwrap()).unwrap();
+    let board = {
+        let lock = store.lock(|_| {}).unwrap();
+        PinnedBoard::locked(&lock, &schema, |_| {}).unwrap()
+    };
     let body = trail_payload::encode_set_body("Changed after selection".into()).unwrap();
     append(&store, EntityType::Task, Some(id), (OpKind::SetBody, body));
 
@@ -124,8 +120,12 @@ fn a_selected_task_retains_its_log_location_after_the_tip_changes() {
         store.snapshot().unwrap().log_id(EntityType::Task, id),
         Some(original)
     );
-    assert_eq!(selected.object_id(), original);
-    assert_eq!(selected.view(&schema).unwrap().summary.body, "");
+    let history = board
+        .history_task(&schema, &id.to_string().parse().unwrap())
+        .unwrap();
+    assert_eq!(board.tip(), snapshot.tip());
+    assert_eq!(history.entity.body, "");
+    assert_eq!(history.log.log().entries().len(), 1);
 }
 
 #[test]
@@ -157,13 +157,16 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
         );
     }
 
-    let view = State::read(&store, &schema).unwrap().view(&schema).unwrap();
+    let tasks = PinnedBoard::read(
+        &store,
+        &schema,
+        |_| {},
+        |_| {},
+        |board| board.all_task_views(&schema),
+    )
+    .unwrap();
 
-    let shown = view
-        .tasks
-        .iter()
-        .find(|task| task.summary.id == looped)
-        .unwrap();
+    let shown = tasks.iter().find(|task| task.summary.id == looped).unwrap();
     let participant = RuleTask {
         id: looped,
         key: Some(shown.summary.key.clone()),
@@ -178,7 +181,7 @@ fn self_links_form_singleton_cycles_but_mixed_and_related_links_do_not() {
     for conflict in &shown.rule_conflicts {
         assert_eq!(conflict.participants().collect::<Vec<_>>(), [looped]);
     }
-    for task in view.tasks.iter().filter(|task| task.summary.id != looped) {
+    for task in tasks.iter().filter(|task| task.summary.id != looped) {
         assert!(task.rule_conflicts.is_empty());
     }
 }
@@ -260,13 +263,14 @@ fn the_peers_of_each_relation_type_are_in_the_order_of_their_labels() {
         );
     }
 
-    let view = State::read(&store, &schema).unwrap().view(&schema).unwrap();
-
-    let shown = view
-        .tasks
-        .iter()
-        .find(|task| task.summary.id == subject)
-        .unwrap();
+    let shown = PinnedBoard::read(
+        &store,
+        &schema,
+        |_| {},
+        |_| {},
+        |board| board.task_view(&schema, &subject.to_string().parse().unwrap()),
+    )
+    .unwrap();
     let peers: Vec<_> = shown.summary.relations[&blocked_by]
         .iter()
         .map(|peer| peer.id)

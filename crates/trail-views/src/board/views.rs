@@ -123,15 +123,16 @@ impl PinnedBoard<'_, '_> {
             .into_iter()
             .filter_map(|id| names.label(id).map(|label| (id, label)))
             .collect();
-        self.task_summary(task, &names)
+        self.task_summary(task, &names, Some(task))
     }
 
     pub(super) fn task_summary(
         &self,
         task: &Task,
         names: &BTreeMap<EntityId, String>,
+        proposed: Option<&Task>,
     ) -> Result<TaskSummary, Error> {
-        let labels = self.labels_for(task, Some(task))?;
+        let labels = self.labels_for(task, proposed)?;
         Ok(task_summary_with_key(
             task,
             &labels.key,

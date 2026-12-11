@@ -3,7 +3,7 @@ use std::os::unix::fs::MetadataExt;
 use trail_backend_gix::{Commit, Swap};
 use trail_keys::{DisplayKeys, TaskRef};
 use trail_payload::encode_set_field;
-use trail_views::{Error, TaskView, show};
+use trail_views::{Error, State, TaskView, show};
 
 use super::*;
 

@@ -281,6 +281,36 @@ fn an_unwritable_cache_reports_one_warning_and_still_shows_the_task() {
     assert!(warning == "Couldn't save Trail's local cache", "{warning}");
 }
 
+#[test]
+fn an_unwritable_cache_warns_once_without_stopping_a_write() {
+    let (repo, _) = board_for_show();
+    let cache = repo.path().join("trail/cache");
+    std::fs::remove_dir_all(&cache).unwrap();
+    std::fs::write(&cache, b"Cannot create the cache directory").unwrap();
+    let warnings = Rc::new(RecordWarnings::default());
+    let mut session = Session::open(
+        Store::open(repo.open()).unwrap(),
+        CloneConfig::default(),
+        warnings.clone(),
+        crate::schema(),
+    );
+
+    let created = session.project_create(project("NEW")).unwrap();
+
+    let store = Store::open(repo.open()).unwrap();
+    assert!(
+        store
+            .snapshot()
+            .unwrap()
+            .contains(trail_op::EntityType::Project, created.id)
+    );
+    let warnings = warnings.0.borrow();
+    let [warning] = warnings.as_slice() else {
+        panic!("expected one warning, found {warnings:?}");
+    };
+    assert_eq!(warning, "Couldn't save Trail's local cache");
+}
+
 #[derive(Default)]
 struct RecordWarnings(RefCell<Vec<String>>);
 

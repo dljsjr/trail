@@ -92,7 +92,7 @@ impl PinnedBoard<'_, '_> {
         rows.into_iter()
             .map(|(id, row)| {
                 let body = self.body(id)?.ok_or(trail_cache::Doubt)?;
-                self.task_summary(&row.into_task(id, body), &names)
+                self.task_summary(&row.into_task(id, body), &names, None)
             })
             .collect()
     }
