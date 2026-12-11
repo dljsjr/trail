@@ -1,7 +1,5 @@
-use std::{path::PathBuf, rc::Rc};
-
 use trail_config::PushPermit;
-use trail_integration::{CheckedReads, SyncSource};
+use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_op::EntityType;
 use trail_schema::Schema;
@@ -42,7 +40,6 @@ impl<C: IdentityConfig> Session<C> {
         &mut self,
         sources: impl Clone + Iterator<Item = &'source SyncSource>,
         destination: Option<&SyncSource>,
-        index_dir: PathBuf,
         joined: bool,
         mut reads: LogReads,
     ) -> Result<Integrated, Error> {
@@ -76,21 +73,10 @@ impl<C: IdentityConfig> Session<C> {
             schema,
             (joined || may_integrate).then_some(&mut reads),
         )?;
-        let changed_refs = trail_integration::integrate(
-            &lock,
-            sources,
-            CheckedReads {
-                schema,
-                histories: &mut reads,
-            },
-            index_dir,
-            {
-                let diagnostics = Rc::clone(diagnostics);
-                move |error| diagnostics.warn(error)
-            },
-            self.observer.as_mut(),
-            || merge_author(&self.clone_config),
-        )?;
+        let changed_refs =
+            trail_integration::integrate(&lock, sources, schema, &mut reads, || {
+                merge_author(&self.clone_config)
+            })?;
         let push = match permit {
             Some((tracking, permit)) => (Some(store.tip()?) != tracking).then_some(permit),
             None => None,

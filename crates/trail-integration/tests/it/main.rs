@@ -40,7 +40,7 @@ impl Histories {
     fn new() -> Self {
         let fixture = Fixture::new();
         let repository = fixture.git_repo("repo");
-        let store = Store::init(backend(&repository), &META, |_| {}, &mut ()).unwrap();
+        let store = Store::init(backend(&repository), &META, |_| {}).unwrap();
         let draft = trail_task::Draft {
             title: "Task".parse().unwrap(),
             kind: None,
@@ -78,7 +78,7 @@ impl Histories {
                 NewOrigin::Command(author),
             );
             (
-                txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,
+                txn.commit(&META).unwrap().confirm().unwrap().new,
                 task,
                 author,
             )
@@ -105,7 +105,7 @@ impl Histories {
             payload,
             NewOrigin::Command(self.author),
         );
-        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new
+        txn.commit(&META).unwrap().confirm().unwrap().new
     }
 
     fn reset(&self, to: ObjectId) {
@@ -139,13 +139,8 @@ impl Histories {
         integrate(
             &lock,
             &[source],
-            trail_integration::CheckedReads {
-                schema: &Schema::format_1(),
-                histories: &mut Default::default(),
-            },
-            self.fixture.root().to_owned(),
-            |error| panic!("{error}"),
-            &mut (),
+            &Schema::format_1(),
+            &mut Default::default(),
             author,
         )
     }
@@ -153,58 +148,6 @@ impl Histories {
     fn tip(&self) -> ObjectId {
         self.store.tip().unwrap()
     }
-}
-
-#[test]
-fn the_join_holds_the_writer_lock_while_saving_the_history_index() {
-    let history = Histories::new();
-    let tracking = history.tip();
-    history.fixture.git(
-        &history.repository,
-        &["update-ref", "-d", "refs/trail/data"],
-    );
-    let state = history.repository.join(".git/trail");
-    std::fs::create_dir(state.join("opindex")).unwrap();
-    let lock = std::rc::Rc::new(
-        std::fs::File::options()
-            .read(true)
-            .write(true)
-            .open(state.join("lock"))
-            .unwrap(),
-    );
-    let reported = std::rc::Rc::new(std::cell::Cell::new(false));
-    let source = SyncSource {
-        remote: "origin".parse().unwrap(),
-        tracking: Some(tracking),
-    };
-
-    let (store, joined) = trail_integration::open_or_join::<std::convert::Infallible>(
-        backend(&history.repository),
-        &source,
-        trail_integration::CheckedReads {
-            schema: &Schema::format_1(),
-            histories: &mut Default::default(),
-        },
-        state,
-        {
-            let lock = std::rc::Rc::clone(&lock);
-            let reported = std::rc::Rc::clone(&reported);
-            move |_| {
-                assert!(matches!(
-                    lock.try_lock(),
-                    Err(std::fs::TryLockError::WouldBlock)
-                ));
-                reported.set(true);
-            }
-        },
-        |_| {},
-    )
-    .unwrap();
-
-    assert!(joined);
-    assert!(reported.get());
-    assert_eq!(store.tip().unwrap(), tracking);
-    lock.try_lock().unwrap();
 }
 
 fn backend(repository: &std::path::Path) -> Git {

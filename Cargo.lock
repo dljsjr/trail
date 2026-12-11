@@ -1839,25 +1839,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trail-bench-opindex"
-version = "0.0.0"
-dependencies = [
- "trail-backend-gix",
- "trail-conflict-detect",
- "trail-fsync",
- "trail-id",
- "trail-jcs",
- "trail-log",
- "trail-object-id",
- "trail-op",
- "trail-opindex",
- "trail-payload",
- "trail-repository",
- "trail-store",
- "trail-testkit",
-]
-
-[[package]]
 name = "trail-bench-store"
 version = "0.0.0"
 dependencies = [
@@ -1957,7 +1938,6 @@ dependencies = [
  "trail-md-edit",
  "trail-object-id",
  "trail-op",
- "trail-opindex",
  "trail-payload",
  "trail-project",
  "trail-recovery",
@@ -1984,7 +1964,6 @@ dependencies = [
  "trail-identity",
  "trail-integration",
  "trail-layout",
- "trail-opindex",
  "trail-project",
  "trail-recovery",
  "trail-repository",
@@ -2158,7 +2137,6 @@ dependencies = [
  "trail-layout",
  "trail-object-id",
  "trail-op",
- "trail-opindex",
  "trail-payload",
  "trail-recovery",
  "trail-repository",
@@ -2315,29 +2293,6 @@ dependencies = [
  "trail-name-grammar",
  "trail-nonce",
  "trail-object-id",
-]
-
-[[package]]
-name = "trail-opindex"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "tempfile",
- "thiserror",
- "trail-atomic-write",
- "trail-backend-gix",
- "trail-config",
- "trail-conflict-detect",
- "trail-git-config",
- "trail-id",
- "trail-layout",
- "trail-log",
- "trail-object-id",
- "trail-op",
- "trail-recovery",
- "trail-repository",
- "trail-store",
- "trail-testkit",
 ]
 
 [[package]]

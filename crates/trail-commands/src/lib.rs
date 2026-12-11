@@ -12,7 +12,7 @@ use trail_identity::Identity;
 use trail_op::Timestamp;
 use trail_recovery::{Recover, Recovery};
 use trail_schema::Schema;
-use trail_store::{RefObserver, Store};
+use trail_store::Store;
 
 mod diagnostics;
 mod import_legacy;
@@ -40,8 +40,6 @@ type BoxError = Box<dyn StdError + Send + Sync>;
 pub enum Error {
     #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error(transparent)]
-    Index(#[from] trail_opindex::Error),
     #[error(transparent)]
     Entity(#[from] trail_entity::Error),
     #[error(transparent)]
@@ -119,7 +117,6 @@ impl From<trail_integration::Error<Error>> for Error {
     fn from(error: trail_integration::Error<Error>) -> Self {
         match error {
             trail_integration::Error::Store(error) => Self::Store(error),
-            trail_integration::Error::Index(error) => Self::Index(error),
             trail_integration::Error::Author(error) => error,
         }
     }
@@ -134,7 +131,6 @@ impl Recover for Error {
             Self::Entity(error) => error.recovery(),
             Self::Views(error) => error.recovery(),
             Self::Store(error) => error.recovery(),
-            Self::Index(error) => error.recovery(),
             Self::IdentityConfig(_)
             | Self::MissingIdentity(_)
             | Self::ReservedAuthor
@@ -166,7 +162,6 @@ pub trait IdentityConfig {
 
 pub struct Session<C> {
     store: Store,
-    observer: Box<dyn RefObserver>,
     clone_config: C,
     schema: Arc<Schema>,
     diagnostics: Rc<dyn Diagnostics>,
@@ -178,14 +173,13 @@ impl<C: IdentityConfig> Session<C> {
         clone_config: C,
         diagnostics: Rc<dyn Diagnostics>,
         schema: Arc<Schema>,
-        mut observer: Box<dyn RefObserver>,
     ) -> Result<Self, Error> {
         let user = clone_config.user().map_err(Error::IdentityConfig)?;
         let now = now()?;
         let meta = commit_meta(user.name(), user.email(), now, "Initialize Trail");
         let progress = |message: &dyn Display| diagnostics.progress(message);
-        let store = Store::init(backend, &meta, progress, observer.as_mut())?;
-        Ok(Self::open(store, clone_config, diagnostics, schema).observing(observer))
+        let store = Store::init(backend, &meta, progress)?;
+        Ok(Self::open(store, clone_config, diagnostics, schema))
     }
 
     pub fn open(
@@ -196,17 +190,10 @@ impl<C: IdentityConfig> Session<C> {
     ) -> Self {
         Self {
             store,
-            observer: Box::new(()),
             clone_config,
             schema,
             diagnostics,
         }
-    }
-
-    /// Has `observer` hear of every ref movement of this session's writes.
-    pub fn observing(mut self, observer: Box<dyn RefObserver>) -> Self {
-        self.observer = observer;
-        self
     }
 
     pub fn schema(&self) -> &Schema {

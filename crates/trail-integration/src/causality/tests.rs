@@ -162,7 +162,7 @@ fn compare(store: &Store, graph: &[Commit], bank: &[Record], tips: [usize; 2]) {
 #[test]
 fn the_walk_agrees_with_ancestry_across_real_commit_dags() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let create = encoded(
         OpKind::Create,
         Subject::Create,
@@ -193,12 +193,14 @@ fn the_walk_agrees_with_ancestry_across_real_commit_dags() {
     append(&repo, &mut graph, &bank, &[1], (1 << 3) | (1 << 4));
     append(&repo, &mut graph, &bank, &[1], 1 << 2);
     append(&repo, &mut graph, &bank, &[3, 4], 0);
-    for tips in [[2, 3], [2, 5], [4, 5]] {
+    // A merge can introduce a record even if one parent lacks the whole log.
+    append(&repo, &mut graph, &bank, &[1, 0], 1 << 5);
+    for tips in [[2, 3], [2, 5], [4, 5], [2, 6]] {
         compare(&store, &graph, &bank, tips);
     }
 
     for seed in 1..=12_u32 {
-        graph.truncate(6);
+        graph.truncate(7);
         let mut rng = seed;
         let mut choose = |bound: usize| {
             rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -207,7 +209,7 @@ fn the_walk_agrees_with_ancestry_across_real_commit_dags() {
         for _ in 0..20 {
             let n = graph.len() - 1;
             let left = 1 + choose(n);
-            let right = 1 + choose(n);
+            let right = choose(n + 1);
             if left != right && choose(3) == 0 {
                 append(&repo, &mut graph, &bank, &[left, right], 0);
             } else {

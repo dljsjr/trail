@@ -70,7 +70,7 @@ fn append_import_with(
         message: "Import a task",
     })
     .unwrap()
-    .confirm(&mut ())
+    .confirm()
     .unwrap();
     staged
 }

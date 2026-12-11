@@ -613,7 +613,7 @@ fn a_replaced_store_tip_cannot_drop_a_change_when_trail_writes_and_pushes() {
 }
 
 #[test]
-fn a_replacement_cannot_change_what_a_warm_history_index_merges() {
+fn a_git_replacement_does_not_change_the_operations_a_merge_sees() {
     let local = Trail::initialized();
     let upstream = bare_remote(&local, "origin");
     let task = new_task(&local, "Base");
@@ -633,8 +633,6 @@ fn a_replacement_cannot_change_what_a_warm_history_index_merges() {
     }
     let tip = local.git(&["rev-parse", "refs/trail/data"]);
     let other = replacement.git(&["rev-parse", "refs/trail/data"]);
-    let index = fs::read_to_string(local.dir.join(".git/trail/opindex")).unwrap();
-    assert!(index.lines().any(|line| line == format!("T {tip}")));
     local.git(&[
         "fetch",
         "--quiet",
@@ -700,89 +698,6 @@ fn a_deleted_remote_ref_is_republished_and_never_deletes_local_data() {
     assert_eq!(report["pushed"], 1);
     assert_eq!(store_refs(&local, &upstream), before);
     assert_eq!(store_refs(&local, &local.dir), before);
-}
-
-#[test]
-fn an_up_to_date_sync_does_not_rebuild_a_missing_operation_index() {
-    let trail = Trail::initialized();
-    bare_remote(&trail, "origin");
-    new_task(&trail, "First");
-    trail.ok(&["sync", "--push"]);
-    let index = trail.dir.join(".git/trail/opindex");
-    fs::remove_file(&index).unwrap();
-
-    let report = trail.json(&["sync", "--push"]);
-
-    assert_eq!(report["integrated"], 0);
-    assert_eq!(report["pushed"], 0);
-    assert!(!index.exists());
-}
-
-#[test]
-fn a_failed_history_index_save_warns_once_during_sync() {
-    let ([owner, contributor], upstream, fork) = two_remotes();
-    let local = receives_both(&upstream, &fork);
-    local.ok(&["sync", "upstream"]);
-    owner.ok(&["task", "create", "-p", "APP", "-t", "Later upstream task"]);
-    owner.ok(&["sync", "--push"]);
-    contributor.ok(&["task", "create", "-p", "APP", "-t", "Later fork task"]);
-    contributor.ok(&["sync", "--push"]);
-    let index = local.dir.join(".git/trail/opindex");
-    fs::remove_file(&index).unwrap();
-    fs::create_dir(&index).unwrap();
-
-    let run = local.run(&["-f", "json", "sync"]);
-
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
-    assert_eq!(report["integrated"], 2);
-    assert_eq!(
-        run.stderr
-            .matches("Warning: Couldn't save Trail's local history index")
-            .count(),
-        1,
-        "{}",
-        run.stderr
-    );
-    assert_eq!(
-        titles(&local),
-        [
-            "From the fork",
-            "From upstream",
-            "Later fork task",
-            "Later upstream task",
-            "Shared"
-        ]
-    );
-}
-
-#[test]
-fn adoption_and_fast_forward_record_the_store_tip() {
-    let local = Trail::initialized();
-    let upstream = bare_remote(&local, "origin");
-    let task = new_task(&local, "First");
-    local.ok(&["sync", "--push"]);
-    let fresh = Trail::default();
-    fresh.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    let index = fresh.dir.join(".git/trail/opindex");
-
-    fresh.ok(&["sync", "--push"]);
-
-    let adopted = fs::read_to_string(&index).unwrap();
-    let tips: Vec<_> = adopted
-        .lines()
-        .filter_map(|line| line.strip_prefix("T "))
-        .collect();
-    let tip = local.git(&["rev-parse", "refs/trail/data"]);
-    assert_eq!(tips, [&tip]);
-    local.ok(&["task", "update", &task, "--priority", "HIGH"]);
-    local.ok(&["sync", "--push"]);
-    let expected = local.git(&["rev-parse", "refs/trail/data"]);
-
-    fresh.ok(&["sync", "--push"]);
-
-    let index = fs::read_to_string(index).unwrap();
-    assert!(index.lines().any(|line| line == format!("T {expected}")));
 }
 
 #[test]
@@ -1099,7 +1014,7 @@ fn a_two_sided_newer_log_refuses_the_merge_before_moving_or_pushing() {
 }
 
 #[test]
-fn sync_records_and_indexes_the_conflict_found_in_a_two_sided_merge() {
+fn sync_records_the_conflict_found_in_a_two_sided_merge() {
     let ours = Trail::initialized();
     let upstream = bare_remote(&ours, "origin");
     let task = new_task(&ours, "First");
@@ -1123,10 +1038,6 @@ fn sync_records_and_indexes_the_conflict_found_in_a_two_sided_merge() {
         .find(|change| change["op"] == "conflict")
         .unwrap();
     assert_eq!(conflict["source"], "merge");
-    let tip = ours.git(&["rev-parse", "refs/trail/data"]);
-    let id = conflict["id"].as_str().unwrap();
-    let index = fs::read_to_string(ours.dir.join(".git/trail/opindex")).unwrap();
-    assert!(index.lines().any(|line| line == format!("I {id} {tip}")));
 }
 
 pub(super) fn executable(path: &Path, script: &str) {

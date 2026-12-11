@@ -26,7 +26,7 @@ fn joining_adopts_the_exact_validated_config_commit() {
     let Opened::Joined(joined) = opened else {
         panic!("expected an adoption");
     };
-    assert_eq!(joined.store().tip().unwrap(), tip);
+    assert_eq!(joined.tip().unwrap(), tip);
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn a_joiner_that_waited_accepts_the_same_config_and_refuses_a_different_one() {
 fn comparing_equal_tips_still_checks_the_configuration() {
     let repo = GixFixture::new();
     let backend = repo.open();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let old = store.tip().unwrap();
     let newer = std::str::from_utf8(GOOD_CONFIG)
         .unwrap()
@@ -167,7 +167,7 @@ fn candidate(backend: &Git, bytes: &[u8]) -> ObjectId {
 fn git_joins_in_the_state_that_open_refuses() {
     let fixture = Fixture::new();
     let path = fixture.git_repo("repo");
-    Store::init(open_git(&path), &META, |_| {}, &mut ()).unwrap();
+    Store::init(open_git(&path), &META, |_| {}).unwrap();
     let config = open_git(&path).tip().unwrap().unwrap();
     let local = DATA_REF;
     fixture.git(

@@ -5,10 +5,9 @@ use trail_config::{PushPermit, compare};
 use trail_id::EntityId;
 use trail_layout::{DATA_REF, RemoteName};
 use trail_object_id::ObjectId;
-use trail_op::{OpKind, Record};
+use trail_op::OpKind;
 use trail_recovery::{Classified, Recover, Recovery};
 
-mod added;
 mod history;
 mod integration;
 mod log_reads;
@@ -18,7 +17,6 @@ mod stored_log;
 mod transaction;
 mod tree_edits;
 
-pub use added::{HistoryCommit, HistoryReader, HistoryTree};
 pub use history::{EntityCommit, EntityHistory, EntityLog};
 pub use integration::{Integration, MergeAuthor, MergeLog, MergeObserver, PendingMerge};
 pub use log_reads::LogReads;
@@ -33,43 +31,7 @@ pub struct Store {
 
 pub enum Opened {
     Existing(Store),
-    Joined(Joined),
-}
-
-/// The adopted store and its writer guard. The caller records the adopted history
-/// before returning the store to other writers.
-pub struct Joined {
-    store: Store,
-    _guard: Guard,
-}
-
-impl Joined {
-    pub fn store(&self) -> &Store {
-        &self.store
-    }
-
-    /// Releases the adoption lock.
-    pub fn into_store(self) -> Store {
-        self.store
-    }
-}
-
-/// How a store ref moved.
-#[derive(Debug, Clone, Copy)]
-pub enum Movement<'a> {
-    /// The publisher knows all records this movement introduced. The first
-    /// commit contains only the configuration and introduces none.
-    KnownIntroductions { appended: &'a [Record] },
-    /// A fast-forward, adoption, or merge. Find introductions in Git history.
-    NeedsHistoryWalk,
-}
-
-pub trait RefObserver {
-    fn moved(&mut self, old: Option<ObjectId>, new: ObjectId, movement: Movement<'_>);
-}
-
-impl RefObserver for () {
-    fn moved(&mut self, _old: Option<ObjectId>, _new: ObjectId, _movement: Movement<'_>) {}
+    Joined(Store),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -302,11 +264,10 @@ impl Store {
         backend: Git,
         meta: &CommitMeta<'_>,
         waiting: impl Fn(&dyn Display),
-        observer: &mut dyn RefObserver,
     ) -> Result<Self, Error> {
         {
             let lock = HeldLock::acquire(&backend, waiting)?;
-            shared::create(&backend, &lock, meta, observer)?;
+            shared::create(&backend, &lock, meta)?;
         }
         Ok(Self { backend })
     }
@@ -330,18 +291,8 @@ impl Store {
         let store = Self { backend };
         let candidate = Head::read(&store.backend, id)?.snapshot()?;
         integration::check_brought(&candidate, None, merge, reads)?;
-        move_ref(
-            &store.backend,
-            &lock,
-            None,
-            id,
-            Movement::NeedsHistoryWalk,
-            &mut (),
-        )?;
-        Ok(Opened::Joined(Joined {
-            store,
-            _guard: lock.guard,
-        }))
+        move_ref(&store.backend, &lock, None, id)?;
+        Ok(Opened::Joined(store))
     }
 
     pub fn compare_config(
@@ -391,11 +342,9 @@ fn move_ref(
     lock: &HeldLock<'_>,
     old: Option<ObjectId>,
     new: ObjectId,
-    movement: Movement<'_>,
-    observer: &mut dyn RefObserver,
 ) -> Result<(), Error> {
     publish_ref(backend, &lock.guard, old, new)?;
-    confirm_ref(backend, lock, old, new, movement, observer)
+    confirm_ref(backend, lock, new)
 }
 
 fn publish_ref(
@@ -413,16 +362,12 @@ fn publish_ref(
     }
 }
 
-/// An error can leave the ref moved without notifying the observer.
-fn confirm_ref(
-    backend: &Git,
-    lock: &HeldLock<'_>,
-    old: Option<ObjectId>,
-    new: ObjectId,
-    movement: Movement<'_>,
-    observer: &mut dyn RefObserver,
-) -> Result<(), Error> {
-    trail_gc_guard::confirm(backend, &lock.guard, new, &lock.waiting)?;
-    observer.moved(old, new, movement);
-    Ok(())
+/// An error can leave the ref moved.
+fn confirm_ref(backend: &Git, lock: &HeldLock<'_>, new: ObjectId) -> Result<(), Error> {
+    Ok(trail_gc_guard::confirm(
+        backend,
+        &lock.guard,
+        new,
+        &lock.waiting,
+    )?)
 }

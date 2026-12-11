@@ -1,12 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use trail_backend_gix::{BLOB_MODE, Git, Objects, TREE_MODE};
-use trail_id::{EntityId, OpId};
+use trail_id::EntityId;
 use trail_object_id::ObjectId;
-use trail_op::Record;
 use trail_prolly::{ChunkName, Entry, Log, Tail};
 
-use crate::{Error, StoredLog, snapshot::ChangedLog};
+use crate::{Error, StoredLog};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -113,18 +112,6 @@ pub(crate) fn read(backend: &Git, entity: EntityId, tree: ObjectId) -> Result<St
     read().map_err(|source| log_error(entity, tree, source))
 }
 
-/// The records of a changed log that its old tree doesn't hold.
-pub(crate) fn added(objects: &Objects<'_>, log: &ChangedLog) -> Result<Vec<Record>, Error> {
-    let read = || -> Result<_, Error> {
-        let Differing { fresh, stale } = differing_chunks(objects, log.old, log.new)?;
-        let held: BTreeSet<OpId> = records(objects, &stale)?.iter().map(Record::id).collect();
-        let mut added = records(objects, &fresh)?;
-        added.retain(|record| !held.contains(&record.id()));
-        Ok(added)
-    };
-    read().map_err(|source| log_error(log.entity, log.new, source))
-}
-
 /// The history parts that only one of two log trees holds.
 pub(crate) struct Differing {
     pub fresh: Vec<Child>,
@@ -134,18 +121,18 @@ pub(crate) struct Differing {
 /// A subtree that both logs hold is not read, at whatever level it is.
 pub(crate) fn differing_chunks(
     objects: &Objects<'_>,
-    old: Option<ObjectId>,
+    old: ObjectId,
     new: ObjectId,
 ) -> Result<Differing, Error> {
     let new_height = height(objects, new)?;
-    let old_height = old.map(|tree| height(objects, tree)).transpose()?;
+    let old_height = height(objects, old)?;
     let (mut fresh, mut stale) = (Vec::new(), Vec::new());
-    for level in (1..=new_height.max(old_height.unwrap_or(0))).rev() {
+    for level in (1..=new_height.max(old_height)).rev() {
         if level == new_height {
             fresh.push(new);
         }
-        if old_height == Some(level) {
-            stale.extend(old);
+        if old_height == level {
+            stale.push(old);
         }
         drop_shared(&mut fresh, &mut stale, |&tree| tree);
         if level > 1 {
@@ -187,15 +174,6 @@ fn drop_shared<T>(left: &mut Vec<T>, right: &mut Vec<T>, id: impl Fn(&T) -> Obje
     let in_right: BTreeSet<ObjectId> = right.iter().map(&id).collect();
     left.retain(|item| !in_right.contains(&id(item)));
     right.retain(|item| !in_left.contains(&id(item)));
-}
-
-fn records(objects: &Objects<'_>, chunks: &[Child]) -> Result<Vec<Record>, Error> {
-    let mut records = Vec::new();
-    for chunk in chunks {
-        let bytes = objects.blob(chunk.id)?;
-        records.extend(trail_prolly::read_chunk(&chunk.name, &bytes)?);
-    }
-    Ok(records)
 }
 
 fn read_entries(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Entry>, Error> {
@@ -282,6 +260,7 @@ pub(crate) fn read_node(objects: &Objects<'_>, tree: ObjectId) -> Result<Vec<Chi
 
 #[cfg(test)]
 mod tests {
+    use trail_op::Record;
     use trail_testkit::GixFixture;
 
     use super::*;

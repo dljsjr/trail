@@ -323,7 +323,7 @@ fn an_ambiguous_relation_ref_lists_the_candidates_without_writing() {
         message: "Plant two matching legacy keys",
     })
     .unwrap()
-    .confirm(&mut ())
+    .confirm()
     .unwrap();
     drop(lock);
     let before = tip(&trail);

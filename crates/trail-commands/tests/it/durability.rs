@@ -57,14 +57,7 @@ fn commits_identity_before_setting_config_and_reuses_it_on_the_next_write() {
         saved: saved.clone(),
         fail: false,
     };
-    let mut session = Session::init(
-        repo.open(),
-        config,
-        Rc::new(()),
-        crate::schema(),
-        Box::new(()),
-    )
-    .unwrap();
+    let mut session = Session::init(repo.open(), config, Rc::new(()), crate::schema()).unwrap();
     assert_eq!(logs(&repo, EntityType::Identity), 0);
 
     let project_id = session.project_create(project("APP")).unwrap().id;
@@ -94,14 +87,7 @@ fn a_config_write_failure_leaves_the_project_and_its_author_committed() {
         saved: saved.clone(),
         fail: true,
     };
-    let mut session = Session::init(
-        repo.open(),
-        config,
-        Rc::new(()),
-        crate::schema(),
-        Box::new(()),
-    )
-    .unwrap();
+    let mut session = Session::init(repo.open(), config, Rc::new(()), crate::schema()).unwrap();
 
     let error = session.project_create(project("APP")).unwrap_err();
 
@@ -119,7 +105,6 @@ fn completing_a_task_publishes_both_fields_in_one_commit() {
         CloneConfig::default(),
         Rc::new(()),
         crate::schema(),
-        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();

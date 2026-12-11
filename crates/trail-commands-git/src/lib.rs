@@ -1,4 +1,4 @@
-use std::{error::Error as StdError, path::PathBuf, rc::Rc, sync::Arc};
+use std::{error::Error as StdError, rc::Rc, sync::Arc};
 
 mod sync;
 pub use sync::sync;
@@ -10,7 +10,6 @@ use trail_fsync::Durability;
 use trail_git_config::{GitConfig, Settings};
 use trail_id::EntityId;
 use trail_identity::Identity;
-use trail_opindex::Recorder;
 use trail_recovery::{Recover, Recovery};
 use trail_repository::Checked;
 use trail_schema::Schema;
@@ -84,10 +83,13 @@ pub fn open(
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
 ) -> Result<GitSession, Error> {
-    let recorder = recorder(&checked, &diagnostics);
     let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
-    let session = Session::open(Store::open(backend)?, clone, diagnostics, schema);
-    Ok(session.observing(recorder))
+    Ok(Session::open(
+        Store::open(backend)?,
+        clone,
+        diagnostics,
+        schema,
+    ))
 }
 
 pub fn init(
@@ -95,26 +97,8 @@ pub fn init(
     diagnostics: Rc<dyn Diagnostics>,
     schema: Arc<Schema>,
 ) -> Result<GitSession, Error> {
-    let recorder = recorder(&checked, &diagnostics);
     let (backend, clone) = git_components(checked, diagnostics.as_ref())?;
-    Ok(Session::init(
-        backend,
-        clone,
-        diagnostics,
-        schema,
-        recorder,
-    )?)
-}
-
-fn recorder(checked: &Checked, diagnostics: &Rc<dyn Diagnostics>) -> Box<Recorder> {
-    let diagnostics = Rc::clone(diagnostics);
-    Box::new(Recorder::new(index_dir(checked), move |error| {
-        diagnostics.warn(error)
-    }))
-}
-
-fn index_dir(checked: &Checked) -> PathBuf {
-    checked.common_dir().join("trail")
+    Ok(Session::init(backend, clone, diagnostics, schema)?)
 }
 
 fn git_components(

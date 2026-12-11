@@ -6,7 +6,7 @@ use trail_op::{CanonicalObject, EntityType, OpKind, Record};
 use trail_store::{Error, NewOperation, NewOrigin, Store};
 use trail_testkit::{Fixture, GixFixture};
 
-use crate::{META, Observer, open_git};
+use crate::{META, open_git};
 
 const ZERO: &str = "0000000000000000000000000000000000000000000000000000";
 
@@ -30,7 +30,7 @@ pub(super) fn operation(kind: OpKind, bytes: &[u8]) -> NewOperation {
 #[test]
 fn a_project_transaction_cannot_stage_a_task_without_its_snapshot() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();
     let mut txn = locked.project_txn().unwrap();
 
@@ -42,7 +42,7 @@ fn a_project_transaction_cannot_stage_a_task_without_its_snapshot() {
 #[test]
 fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();
     let mut txn = locked.txn().unwrap();
     let change = operation(OpKind::SetBody, br#"{"body":"append"}"#);
@@ -72,12 +72,12 @@ fn the_store_assigns_times_and_distinct_nonces_to_prepared_operations() {
 #[test]
 fn a_refused_batch_does_not_extend_the_staged_tail() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();
     let mut txn = locked.txn().unwrap();
     let ty = EntityType::Task;
     let entity = txn.append(ty, None, vec![create()]).unwrap().entity();
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
     let mut txn = locked.txn().unwrap();
     let change = operation(OpKind::SetBody, br#"{"body":"append"}"#);
 
@@ -90,7 +90,7 @@ fn a_refused_batch_does_not_extend_the_staged_tail() {
         assert_eq!(appended.entity(), entity);
         assert_eq!(appended.first().lamport(), lamport);
     }
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
     let log = store.snapshot().unwrap().log(ty, entity).unwrap().unwrap();
     assert_eq!(
         log.records.iter().map(Record::lamport).collect::<Vec<_>>(),
@@ -102,13 +102,13 @@ fn a_refused_batch_does_not_extend_the_staged_tail() {
 fn an_external_ref_advance_makes_a_pinned_transaction_stale() {
     let f = Fixture::new();
     let path = f.git_repo("repo");
-    let store = Store::init(open_git(&path), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(open_git(&path), &META, |_| {}).unwrap();
     let base = store.tip().unwrap();
     let newer = {
         let mut lock = store.lock(|_| {}).unwrap();
         let mut txn = lock.txn().unwrap();
         txn.append(EntityType::Task, None, vec![create()]).unwrap();
-        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new
+        txn.commit(&META).unwrap().confirm().unwrap().new
     };
     f.git(
         &path,
@@ -145,10 +145,9 @@ fn an_external_ref_advance_makes_a_pinned_transaction_stale() {
 }
 
 fn append(backend: Git) {
-    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(backend, &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();
     let before = store.snapshot().unwrap();
-    let mut observed = Observer(Vec::new());
     let mut txn = locked.txn().unwrap();
     let first = txn
         .append(EntityType::Task, None, vec![create()])
@@ -160,7 +159,7 @@ fn append(backend: Git) {
         .unwrap()
         .first()
         .clone();
-    let first_commit = txn.commit(&META).unwrap().confirm(&mut observed).unwrap();
+    let first_commit = txn.commit(&META).unwrap().confirm().unwrap();
     assert_eq!(store.tip().unwrap(), first_commit.new);
     assert!(before.logs(EntityType::Task).unwrap().is_empty());
 
@@ -183,15 +182,9 @@ fn append(backend: Git) {
         updates.iter().map(Record::lamport).collect::<Vec<_>>(),
         [2, 3]
     );
-    let next = txn.commit(&META).unwrap().confirm(&mut observed).unwrap();
+    let next = txn.commit(&META).unwrap().confirm().unwrap();
     assert_eq!(next.old, first_commit.new);
-    assert_eq!(
-        observed.0,
-        [
-            (Some(before.tip()), first_commit.new, Some(2)),
-            (Some(first_commit.new), next.new, Some(2))
-        ]
-    );
+    assert_eq!(first_commit.old, before.tip());
     let current = store.snapshot().unwrap();
     assert_eq!(current.tip(), next.new);
     let mut records = vec![first.clone()];
@@ -225,7 +218,7 @@ fn append(backend: Git) {
 }
 
 fn grows_an_index(backend: Git) {
-    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(backend, &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();
     let payload = format!(r#"{{"body":"{}"}}"#, "a".repeat(65_536));
     let update = operation(OpKind::SetBody, payload.as_bytes());
@@ -235,7 +228,7 @@ fn grows_an_index(backend: Git) {
     let created = txn.append(EntityType::Task, None, ops).unwrap();
     let entity = created.entity();
     let mut expected = created.records().cloned().collect::<Vec<_>>();
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
 
     let mut txn = locked.txn().unwrap();
     expected.extend(
@@ -244,7 +237,7 @@ fn grows_an_index(backend: Git) {
             .records()
             .cloned(),
     );
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
     let snap = store.snapshot().unwrap();
     let log = snap.log(EntityType::Task, entity).unwrap().unwrap();
     assert_eq!(log.records.into_vec(), expected);
@@ -258,7 +251,7 @@ fn git_grafts_the_old_root_when_the_log_grows_an_index() {
 }
 
 fn refuses_invalid_appends(backend: Git) {
-    let store = Store::init(backend, &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(backend, &META, |_| {}).unwrap();
     let mut locked = store.lock(|_| {}).unwrap();
     let body = operation(OpKind::SetBody, br#"{"body":"change"}"#);
 

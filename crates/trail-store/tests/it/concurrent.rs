@@ -68,7 +68,7 @@ fn run_writer() -> bool {
             .unwrap()
             .first()
             .id();
-        txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+        txn.commit(&META).unwrap().confirm().unwrap();
         acknowledged.push_str(&id.to_string());
         acknowledged.push('\n');
     }
@@ -78,7 +78,7 @@ fn run_writer() -> bool {
 
 fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
     fixture.git(primary, &["config", "--local", "trail.durability", "on"]);
-    let store = Store::init(open_git(primary), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(open_git(primary), &META, |_| {}).unwrap();
     let entity = {
         let mut locked = store.lock(|_| unreachable!()).unwrap();
         let mut txn = locked.txn().unwrap();
@@ -86,7 +86,7 @@ fn run_writers(fixture: &Fixture, primary: &Path, other: &Path, test: &str) {
             .append(EntityType::Task, None, vec![create()])
             .unwrap()
             .entity();
-        txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+        txn.commit(&META).unwrap().confirm().unwrap();
         entity
     };
 

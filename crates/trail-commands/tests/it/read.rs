@@ -16,7 +16,6 @@ fn board_for_show() -> (GixFixture, Session<CloneConfig>) {
         CloneConfig::default(),
         Rc::new(()),
         crate::schema(),
-        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -208,7 +207,7 @@ fn board_with_an_open_rule_conflict() -> (
         message: "Integrate the blocker",
     })
     .unwrap()
-    .confirm(&mut ())
+    .confirm()
     .unwrap();
     drop(guard);
     (repo, session, reference, peer.id)

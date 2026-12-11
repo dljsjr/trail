@@ -14,7 +14,7 @@ const TASKS: EntityType = EntityType::Task;
 const ZERO: &str = "0000000000000000000000000000000000000000000000000000";
 
 fn store(repo: &GixFixture) -> Store {
-    Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap()
+    Store::init(repo.open(), &META, |_| {}).unwrap()
 }
 
 fn operation(kind: OpKind, payload: &str) -> NewOperation {
@@ -57,47 +57,7 @@ fn commit(
                 .cloned(),
         );
     }
-    (
-        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,
-        appended,
-    )
-}
-
-fn sorted(
-    mut logs: Vec<(EntityType, EntityId, Vec<Record>)>,
-) -> Vec<(EntityType, EntityId, Vec<Record>)> {
-    logs.sort_by_key(|(_, entity, _)| *entity);
-    logs
-}
-
-#[test]
-fn a_commit_adds_to_its_parent_exactly_what_it_appended() {
-    let repo = GixFixture::new();
-    let store = store(&repo);
-    let (first, created) = commit(&store, vec![(None, vec![create()]), (None, vec![create()])]);
-    let entity = created[0].entity();
-    let (second, appended) = commit(&store, vec![(Some(entity), vec![body("a"), body("b")])]);
-
-    store.with_cached_history(|history| {
-        let before = history.commit(first).unwrap();
-        let after = history.commit(second).unwrap();
-        assert_eq!(before.parents.len(), 1);
-        assert_eq!(after.parents, [first]);
-        assert_eq!(
-            sorted(history.added(None, before.tree).unwrap()),
-            sorted(
-                created
-                    .into_iter()
-                    .map(|record| (TASKS, record.entity(), vec![record]))
-                    .collect()
-            )
-        );
-        assert_eq!(
-            history.added(Some(before.tree), after.tree).unwrap(),
-            [(TASKS, entity, appended)]
-        );
-        assert_eq!(history.added(Some(after.tree), after.tree).unwrap(), []);
-    });
+    (txn.commit(&META).unwrap().confirm().unwrap().new, appended)
 }
 
 #[test]
@@ -187,16 +147,15 @@ fn a_diff_of_loaded_trees_does_not_read_their_commits_again() {
     let (before, created) = commit(&store, vec![(None, vec![create()])]);
     let entity = created[0].entity();
     let (after, appended) = commit(&store, vec![(Some(entity), vec![body("New body")])]);
-    let (old_tree, new_tree) = store.with_cached_history(|history| {
-        let old = history.commit(before).unwrap();
-        let new = history.commit(after).unwrap();
-        (old.tree, new.tree)
+    store.with_entity_history(TASKS, entity, |mut history| {
+        let old = history.commit(before).unwrap().log.unwrap();
+        let new = history.commit(after).unwrap().log.unwrap();
+        remove_object(&repo, before);
+        assert_eq!(
+            history.additions(old, new).unwrap(),
+            [appended[0].id()].into()
+        );
     });
-    remove_object(&repo, before);
-
-    let added = store.with_cached_history(|history| history.added(Some(old_tree), new_tree));
-
-    assert_eq!(added.unwrap(), [(TASKS, entity, appended)]);
 }
 
 #[test]
@@ -216,11 +175,10 @@ fn a_newer_record_stops_store_reads_and_appends_without_reporting_damage() {
     for error in [
         snapshot.log(TASKS, entity).unwrap_err(),
         store
-            .with_cached_history(|history| {
-                history.added(
-                    Some(history.commit(before)?.tree),
-                    history.commit(tip)?.tree,
-                )
+            .with_entity_history(TASKS, entity, |mut history| {
+                let old = history.commit(before).unwrap().log.unwrap();
+                let new = history.commit(tip).unwrap().log.unwrap();
+                history.additions(old, new)
             })
             .unwrap_err(),
         txn.append(TASKS, Some(entity), vec![body("new body")])
@@ -246,21 +204,17 @@ fn a_merge_adds_to_each_parent_what_the_other_one_brought() {
 
     let merge = merge_commit(|| repo.open(), left, &[]);
 
-    store.with_cached_history(|history| {
+    store.with_entity_history(TASKS, task, |mut history| {
         let tip = history.commit(merge).unwrap();
         assert_eq!(tip.parents, [right, left]);
-        assert_eq!(
-            history
-                .added(Some(history.commit(right).unwrap().tree), tip.tree)
-                .unwrap(),
-            [(TASKS, task, left_appended)]
-        );
-        assert_eq!(
-            history
-                .added(Some(history.commit(left).unwrap().tree), tip.tree)
-                .unwrap(),
-            [(TASKS, task, right_appended)]
-        );
+        let log = tip.log.unwrap();
+        for (parent, added) in [(right, left_appended), (left, right_appended)] {
+            let parent = history.commit(parent).unwrap().log.unwrap();
+            assert_eq!(
+                history.additions(parent, log).unwrap(),
+                [added[0].id()].into()
+            );
+        }
     });
 }
 
@@ -296,13 +250,15 @@ fn a_commit_to_a_long_log_reads_only_the_history_parts_that_changed() {
     assert!(reopened.blob(unchanged).is_err());
     let store = Store::open(reopened).unwrap();
 
-    let added = store
-        .with_cached_history(|history| {
-            history.added(Some(history.commit(old)?.tree), history.commit(new)?.tree)
-        })
-        .unwrap();
-
-    assert_eq!(added, [(TASKS, entity, appended)]);
+    store.with_entity_history(TASKS, entity, |mut history| {
+        let old = history.commit(old).unwrap().log.unwrap();
+        let new = history.commit(new).unwrap().log.unwrap();
+        assert!(history.additions(old, old).unwrap().is_empty());
+        assert_eq!(
+            history.additions(old, new).unwrap(),
+            [appended[0].id()].into()
+        );
+    });
 }
 
 fn remove_object(repo: &GixFixture, id: GitId) {

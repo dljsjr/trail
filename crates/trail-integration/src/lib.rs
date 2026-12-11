@@ -1,18 +1,16 @@
 //! Brings fetched refs into this repository's: judges each history that comes
-//! in by the schema, finds the conflicts that a merge makes, and keeps the
-//! operation index up with the refs.
+//! in by the schema and finds the conflicts that a merge makes.
 
 mod causality;
 mod detector;
 
-use std::{fmt::Display, path::PathBuf};
+use std::fmt::Display;
 
 use trail_backend_gix::Git;
 use trail_layout::RemoteName;
 use trail_object_id::ObjectId;
-use trail_opindex::SaveError;
 use trail_schema::Schema;
-use trail_store::{Integration, Locked, LogReads, MergeAuthor, Opened, RefObserver, Store};
+use trail_store::{Integration, Locked, LogReads, MergeAuthor, Opened, Store};
 
 use detector::Detector;
 
@@ -26,40 +24,28 @@ pub struct SyncSource {
 pub enum Error<E> {
     #[error(transparent)]
     Store(#[from] trail_store::Error),
-    #[error(transparent)]
-    Index(#[from] trail_opindex::Error),
     /// Nobody can sign the commit that combines changes.
     #[error(transparent)]
     Author(E),
 }
 
-pub struct CheckedReads<'a> {
-    pub schema: &'a Schema,
-    pub histories: &'a mut LogReads,
-}
-
-pub fn open_or_join<E>(
+pub fn open_or_join(
     backend: Git,
     source: &SyncSource,
-    reads: CheckedReads<'_>,
-    index_dir: PathBuf,
-    report: impl Fn(&SaveError) + Clone + 'static,
+    schema: &Schema,
+    reads: &mut LogReads,
     waiting: impl Fn(&dyn Display),
-) -> Result<(Store, bool), Error<E>> {
-    let mut detector = Detector::new(reads.schema, index_dir, report);
+) -> Result<(Store, bool), trail_store::Error> {
     match Store::open_or_join(
         backend,
         &source.remote,
         source.tracking,
         waiting,
-        &mut detector,
-        reads.histories,
+        &mut Detector(schema),
+        reads,
     )? {
         Opened::Existing(store) => Ok((store, false)),
-        Opened::Joined(joined) => {
-            detector.index(joined.store())?;
-            Ok((joined.into_store(), true))
-        }
+        Opened::Joined(store) => Ok((store, true)),
     }
 }
 
@@ -69,30 +55,26 @@ pub fn open_or_join<E>(
 pub fn integrate<'source, E>(
     lock: &Locked<'_>,
     sources: impl IntoIterator<Item = &'source SyncSource>,
-    reads: CheckedReads<'_>,
-    index_dir: PathBuf,
-    report: impl Fn(&SaveError) + Clone + 'static,
-    observer: &mut dyn RefObserver,
+    schema: &Schema,
+    reads: &mut LogReads,
     mut author: impl FnMut() -> Result<MergeAuthor, E>,
 ) -> Result<usize, Error<E>> {
-    let store = lock.store();
-    let mut detector = Detector::new(reads.schema, index_dir, report);
+    let mut detector = Detector(schema);
     let mut signature = None;
     let mut changed_refs = 0;
     for source in sources {
         let Some(tip) = source.tracking else { continue };
-        let receipt = match lock.integrate(tip, &mut detector, observer, reads.histories)? {
+        match lock.integrate(tip, &mut detector, reads)? {
             Integration::Unchanged => continue,
-            Integration::FastForwarded(receipt) => receipt,
+            Integration::FastForwarded(_) => (),
             Integration::Diverged(merge) => {
                 let signature = match &signature {
                     Some(signature) => signature,
                     None => signature.insert(author().map_err(Error::Author)?),
                 };
-                merge.commit(signature, observer)?
+                merge.commit(signature)?;
             }
-        };
-        detector.index(store)?.moved(store, receipt.new)?;
+        }
         changed_refs += 1;
     }
     Ok(changed_refs)

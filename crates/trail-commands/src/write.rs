@@ -4,7 +4,7 @@ use trail_identity_labels::IdentityNames;
 use trail_op::{EntityType, OpKind, OrderedRecords, Timestamp};
 use trail_payload::{Assignment, Create, Part};
 use trail_schema::{History, LogError, Schema, TaskData, UNASSIGNED};
-use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, RefObserver, Staging, Txn};
+use trail_store::{Appended, Locked, NewOperation, NewOrigin, Receipt, Staging, Txn};
 use trail_views::{ProjectState, State, TaskSummary};
 
 use crate::{BoxError, Diagnostics, Error, IdentityConfig, Session, commit_meta, now, rules};
@@ -217,7 +217,6 @@ impl Author {
         &self,
         txn: Txn<'_, '_>,
         config: &impl IdentityConfig,
-        observer: &mut dyn RefObserver,
         ts: Timestamp,
         message: &str,
         diagnostics: &dyn Diagnostics,
@@ -228,7 +227,7 @@ impl Author {
         } else {
             Ok(())
         };
-        match published.confirm(observer) {
+        match published.confirm() {
             Ok(receipt) => saved.map(|()| receipt).map_err(Error::SaveIdentity),
             Err(error) => {
                 if let Err(identity) = saved {
@@ -244,7 +243,6 @@ pub(crate) struct Writer<'a, C> {
     pub schema: &'a Schema,
     pub config: &'a C,
     diagnostics: &'a dyn Diagnostics,
-    observer: &'a mut dyn RefObserver,
 }
 
 impl<C: IdentityConfig> Writer<'_, C> {
@@ -275,14 +273,7 @@ impl<C: IdentityConfig> Writer<'_, C> {
         message: &str,
         result: T,
     ) -> Result<T, Error> {
-        author.commit(
-            txn,
-            self.config,
-            self.observer,
-            ts,
-            message,
-            self.diagnostics,
-        )?;
+        author.commit(txn, self.config, ts, message, self.diagnostics)?;
         Ok(result)
     }
 }
@@ -310,7 +301,6 @@ impl<C: IdentityConfig> Session<C> {
                 schema: &self.schema,
                 config: &self.clone_config,
                 diagnostics,
-                observer: self.observer.as_mut(),
             },
             lock,
         )
@@ -372,7 +362,6 @@ mod tests {
             repo.open(),
             &commit_meta("Trail", "trail@example.com", ts, "Set up Trail"),
             |_| {},
-            &mut (),
         )
         .unwrap();
         let mut lock = store.lock(|_| {}).unwrap();
@@ -404,7 +393,6 @@ mod tests {
             repo.open(),
             &commit_meta("Trail", "trail@example.com", ts, "Set up Trail"),
             |_| {},
-            &mut (),
         )
         .unwrap();
         let mut lock = store.lock(|_| {}).unwrap();

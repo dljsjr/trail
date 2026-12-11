@@ -2,10 +2,10 @@
 #![allow(clippy::panic, clippy::unwrap_used)]
 
 use std::rc::Rc;
+mod acknowledge;
 mod durability;
 mod history;
 mod messages;
-mod observer;
 mod projects;
 mod read;
 mod tasks;
@@ -52,7 +52,6 @@ fn the_session_uses_the_schema_given_by_the_caller() {
         CloneConfig::default(),
         Rc::new(()),
         schema.clone(),
-        Box::new(()),
     )
     .unwrap();
 
@@ -71,7 +70,6 @@ fn refuses_a_duplicate_project_key_without_moving_the_ref() {
         CloneConfig::default(),
         Rc::new(()),
         crate::schema(),
-        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -91,7 +89,6 @@ fn creates_a_project_in_a_new_store() {
         CloneConfig::default(),
         Rc::new(()),
         crate::schema(),
-        Box::new(()),
     )
     .unwrap();
 

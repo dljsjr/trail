@@ -7,13 +7,12 @@ use trail_op::{
 };
 use trail_recovery::{Recover, Recovery};
 use trail_store::{
-    Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Receipt, RefObserver, Store,
-    StoredLog,
+    Integration, MergeAuthor, MergeLog, MergeObserver, NewOperation, Receipt, Store, StoredLog,
 };
 use trail_testkit::{Fixture, GixFixture};
 
 use crate::{
-    META, Observer, UncheckedMerge, open_git,
+    META, UncheckedMerge, open_git,
     transaction::{create, operation},
 };
 
@@ -28,15 +27,9 @@ fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
     let (remote, _) = write(&store, Some(task.entity()), body("remote"));
     reset(&backend, remote, old);
     let lock = store.lock(|_| {}).unwrap();
-    let mut moved = Observer(Vec::new());
 
     let result = lock
-        .integrate(
-            remote,
-            &mut UncheckedMerge,
-            &mut moved,
-            &mut Default::default(),
-        )
+        .integrate(remote, &mut UncheckedMerge, &mut Default::default())
         .unwrap();
 
     let Integration::FastForwarded(receipt) = result else {
@@ -45,7 +38,6 @@ fn fast_forward_moves_only_the_ref_to_the_existing_commit() {
     assert_eq!(receipt.old, old);
     assert_eq!(receipt.new, remote);
     assert_eq!(store.tip().unwrap(), remote);
-    assert_eq!(moved.0, [(Some(old), remote, None)]);
 }
 
 #[test]
@@ -73,12 +65,7 @@ fn a_fast_forward_reads_no_history_below_where_the_refs_part() {
     let lock = store.lock(|_| {}).unwrap();
 
     let result = lock
-        .integrate(
-            remote,
-            &mut UncheckedMerge,
-            &mut Observer(Vec::new()),
-            &mut Default::default(),
-        )
+        .integrate(remote, &mut UncheckedMerge, &mut Default::default())
         .unwrap();
 
     assert!(
@@ -145,12 +132,7 @@ fn a_commit_with_a_damaged_log_is_not_fast_forwarded_to() {
     let ahead = with_a_damaged_log(&backend, Some(local));
     let lock = store.lock(|_| {}).unwrap();
 
-    let result = lock.integrate(
-        ahead,
-        &mut UncheckedMerge,
-        &mut Observer(Vec::new()),
-        &mut Default::default(),
-    );
+    let result = lock.integrate(ahead, &mut UncheckedMerge, &mut Default::default());
 
     assert!(
         matches!(result, Err(trail_store::Error::InvalidLog { .. })),
@@ -169,12 +151,7 @@ fn a_merge_does_not_bring_in_a_damaged_log_that_only_the_remote_holds() {
     let (local, _) = write(&store, None, create());
     let lock = store.lock(|_| {}).unwrap();
 
-    let result = lock.integrate(
-        remote,
-        &mut UncheckedMerge,
-        &mut Observer(Vec::new()),
-        &mut Default::default(),
-    );
+    let result = lock.integrate(remote, &mut UncheckedMerge, &mut Default::default());
 
     assert!(
         matches!(result, Err(trail_store::Error::InvalidLog { .. })),
@@ -226,12 +203,7 @@ fn a_merge_checks_shard_layout_even_where_the_two_trees_agree() {
     reset(&backend, base, local);
     let lock = store.lock(|_| {}).unwrap();
 
-    let result = lock.integrate(
-        remote,
-        &mut UncheckedMerge,
-        &mut (),
-        &mut Default::default(),
-    );
+    let result = lock.integrate(remote, &mut UncheckedMerge, &mut Default::default());
 
     assert!(
         matches!(result, Err(trail_store::Error::TreeMode { tree, .. }) if tree == malformed),
@@ -247,21 +219,14 @@ fn equal_or_older_tracking_tips_leave_the_local_ref_alone() {
     let (older, task) = write(&store, None, create());
     let (local, _) = write(&store, Some(task.entity()), body("local"));
     let lock = store.lock(|_| {}).unwrap();
-    let mut moved = Observer(Vec::new());
 
     for tracking in [local, older] {
         let result = lock
-            .integrate(
-                tracking,
-                &mut UncheckedMerge,
-                &mut moved,
-                &mut Default::default(),
-            )
+            .integrate(tracking, &mut UncheckedMerge, &mut Default::default())
             .unwrap();
         assert!(matches!(result, Integration::Unchanged), "{result:?}");
         assert_eq!(store.tip().unwrap(), local);
     }
-    assert!(moved.0.is_empty());
 }
 
 #[test]
@@ -296,14 +261,9 @@ fn a_merge_reuses_a_chunk_even_when_it_has_no_index_tree() {
     let lock = store.lock(|_| {}).unwrap();
 
     let integrated = lock
-        .integrate(
-            remote,
-            &mut UncheckedMerge,
-            &mut (),
-            &mut Default::default(),
-        )
+        .integrate(remote, &mut UncheckedMerge, &mut Default::default())
         .unwrap();
-    let receipt = commit(integrated, &mut ());
+    let receipt = commit(integrated);
 
     let merged = fixture
         .git(&path, &["ls-tree", "-r", &receipt.new.to_string()])
@@ -331,7 +291,7 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
         let mut txn = lock.txn().unwrap();
         txn.append(TY, Some(id), vec![body(&"x".repeat(65_536)); 130])
             .unwrap();
-        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new
+        txn.commit(&META).unwrap().confirm().unwrap().new
     };
     let (remote, theirs) = write(&store, Some(id), body("remote"));
     reset(&backend, remote, base);
@@ -357,14 +317,9 @@ fn a_merge_reuses_existing_history_parts_and_index_trees() {
     let lock = store.lock(|_| {}).unwrap();
 
     let integrated = lock
-        .integrate(
-            remote,
-            &mut UncheckedMerge,
-            &mut (),
-            &mut Default::default(),
-        )
+        .integrate(remote, &mut UncheckedMerge, &mut Default::default())
         .unwrap();
-    commit(integrated, &mut ());
+    commit(integrated);
 
     for object in old_objects {
         assert_eq!(
@@ -391,27 +346,19 @@ fn divergence_builds_a_two_parent_commit_with_a_verbatim_union() {
     reset(&backend, remote, base);
     let (_, ours) = write(&store, Some(id), body("local"));
     let (local, local_only) = write(&store, None, create());
-    let mut moved = Observer(Vec::new());
     let lock = store.lock(|_| {}).unwrap();
 
     let integrated = lock
-        .integrate(
-            remote,
-            &mut UncheckedMerge,
-            &mut moved,
-            &mut Default::default(),
-        )
+        .integrate(remote, &mut UncheckedMerge, &mut Default::default())
         .unwrap();
     assert_eq!(store.tip().unwrap(), local);
-    assert!(moved.0.is_empty());
 
-    let receipt = commit(integrated, &mut moved);
+    let receipt = commit(integrated);
     assert_eq!(
         backend.commit(receipt.new).unwrap().parents,
         [local, remote]
     );
     assert_eq!(store.tip().unwrap(), receipt.new);
-    assert_eq!(moved.0, [(Some(local), receipt.new, None)]);
     let snapshot = store.snapshot().unwrap();
     let mut records = [task, ours, theirs];
     records.sort_by_key(|record| (record.lamport(), record.id()));
@@ -446,14 +393,9 @@ fn two_sides_editing_different_entities_keep_their_original_log_trees() {
     let lock = store.lock(|_| {}).unwrap();
 
     let integrated = lock
-        .integrate(
-            remote,
-            &mut NoTwoSidedLogs,
-            &mut (),
-            &mut Default::default(),
-        )
+        .integrate(remote, &mut NoTwoSidedLogs, &mut Default::default())
         .unwrap();
-    commit(integrated, &mut ());
+    commit(integrated);
 
     let merged = store.tip().unwrap();
     for (commit, id) in [(remote, first.entity()), (local, second.entity())] {
@@ -469,12 +411,7 @@ struct NoTwoSidedLogs;
 impl MergeObserver for NoTwoSidedLogs {
     type Error = std::convert::Infallible;
 
-    fn check(
-        &mut self,
-        _: &trail_store::Snapshot<'_>,
-        _: EntityType,
-        _: &StoredLog,
-    ) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -518,20 +455,13 @@ fn integration_refuses_a_different_config_even_in_a_descendant() {
             .unwrap()
     };
     let lock = store.lock(|_| {}).unwrap();
-    let mut moved = Observer::default();
 
-    let result = lock.integrate(
-        other,
-        &mut UncheckedMerge,
-        &mut moved,
-        &mut Default::default(),
-    );
+    let result = lock.integrate(other, &mut UncheckedMerge, &mut Default::default());
 
     assert!(
         matches!(result, Err(trail_store::Error::MergeConfig)),
         "{result:?}"
     );
-    assert!(moved.0.is_empty());
     assert_eq!(store.tip().unwrap(), before);
 }
 
@@ -563,15 +493,10 @@ fn independent_histories_keep_both_sides_without_a_common_parent() {
     let lock = store.lock(|_| {}).unwrap();
 
     let integrated = lock
-        .integrate(
-            remote,
-            &mut UncheckedMerge,
-            &mut (),
-            &mut Default::default(),
-        )
+        .integrate(remote, &mut UncheckedMerge, &mut Default::default())
         .unwrap();
 
-    let receipt = commit(integrated, &mut ());
+    let receipt = commit(integrated);
     assert_eq!(
         backend.commit(receipt.new).unwrap().parents,
         [local, remote]
@@ -603,9 +528,9 @@ fn a_merge_passes_the_two_sides_to_the_observer_and_keeps_its_records() {
     let locked = store.lock(|_| {}).unwrap();
 
     let integrated = locked
-        .integrate(remote, &mut observer, &mut (), &mut Default::default())
+        .integrate(remote, &mut observer, &mut Default::default())
         .unwrap();
-    commit(integrated, &mut ());
+    commit(integrated);
 
     let records = store
         .snapshot()
@@ -647,7 +572,7 @@ fn an_observer_refusal_leaves_the_ref_and_object_store_unchanged() {
     let lock = store.lock(|_| {}).unwrap();
     let mut observer = RefuseSecond(0);
 
-    let result = lock.integrate(remote, &mut observer, &mut (), &mut Default::default());
+    let result = lock.integrate(remote, &mut observer, &mut Default::default());
 
     let Err(trail_store::Error::MergeObserver { source, .. }) = result else {
         panic!("the observer's refusal should stop the whole ref: {result:?}");
@@ -664,12 +589,7 @@ struct RefuseBrought;
 impl MergeObserver for RefuseBrought {
     type Error = Refused;
 
-    fn check(
-        &mut self,
-        _: &trail_store::Snapshot<'_>,
-        _: EntityType,
-        _: &StoredLog,
-    ) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
         Err(Refused)
     }
 
@@ -690,7 +610,7 @@ fn the_brought_log_of_an_item_changed_on_both_sides_is_judged_before_it_is_combi
     let (local, _) = write(&store, Some(id), body("local"));
     let lock = store.lock(|_| {}).unwrap();
 
-    let result = lock.integrate(remote, &mut RefuseBrought, &mut (), &mut Default::default());
+    let result = lock.integrate(remote, &mut RefuseBrought, &mut Default::default());
 
     let Err(trail_store::Error::BroughtLog { entity, .. }) = result else {
         panic!("the brought log should be refused: {result:?}");
@@ -714,12 +634,7 @@ impl Recover for Refused {
 impl MergeObserver for RefuseSecond {
     type Error = Refused;
 
-    fn check(
-        &mut self,
-        _: &trail_store::Snapshot<'_>,
-        _: EntityType,
-        _: &StoredLog,
-    ) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -741,12 +656,7 @@ struct ObserveOne {
 impl MergeObserver for ObserveOne {
     type Error = std::convert::Infallible;
 
-    fn check(
-        &mut self,
-        _: &trail_store::Snapshot<'_>,
-        _: EntityType,
-        _: &StoredLog,
-    ) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -791,11 +701,11 @@ fn conflict(base: &Record, sides: [&Record; 2]) -> Record {
 }
 
 /// Commits the merge of a ref that diverged.
-fn commit(integrated: Integration<'_>, moved: &mut dyn RefObserver) -> Receipt {
+fn commit(integrated: Integration<'_>) -> Receipt {
     let Integration::Diverged(merge) = integrated else {
         panic!("expected a divergence, got {integrated:?}");
     };
-    merge.commit(&author(), moved).unwrap()
+    merge.commit(&author()).unwrap()
 }
 
 fn author() -> MergeAuthor {
@@ -822,17 +732,14 @@ fn body(text: &str) -> NewOperation {
 }
 
 fn initialized(backend: Git) -> Store {
-    Store::init(backend, &META, |_| {}, &mut ()).unwrap()
+    Store::init(backend, &META, |_| {}).unwrap()
 }
 
 fn write(store: &Store, entity: Option<EntityId>, op: NewOperation) -> (ObjectId, Record) {
     let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let record = txn.append(TY, entity, vec![op]).unwrap().first().clone();
-    (
-        txn.commit(&META).unwrap().confirm(&mut ()).unwrap().new,
-        record,
-    )
+    (txn.commit(&META).unwrap().confirm().unwrap().new, record)
 }
 
 /// The tree that holds the log of `entity` in `commit`.

@@ -6,7 +6,7 @@ use trail_layout::RemoteName;
 use trail_nonce::Nonce;
 use trail_object_id::ObjectId;
 
-use crate::{Error, HeldLock, Movement, RefObserver, move_ref};
+use crate::{Error, HeldLock, move_ref};
 
 pub(crate) struct ConfigBlob {
     pub id: ObjectId,
@@ -66,7 +66,6 @@ pub(crate) fn create(
     backend: &Git,
     lock: &HeldLock<'_>,
     meta: &CommitMeta<'_>,
-    observer: &mut dyn RefObserver,
 ) -> Result<(), Error> {
     if backend.tip()?.is_some() {
         return Err(Error::AlreadyInitialized);
@@ -93,12 +92,5 @@ pub(crate) fn create(
         },
         meta,
     )?;
-    move_ref(
-        backend,
-        lock,
-        None,
-        commit,
-        Movement::KnownIntroductions { appended: &[] },
-        observer,
-    )
+    move_ref(backend, lock, None, commit)
 }

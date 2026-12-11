@@ -311,28 +311,6 @@ pub(crate) struct ChangedLog {
     pub new: ObjectId,
 }
 
-pub(crate) fn changed_logs(
-    objects: &Objects<'_>,
-    old: Option<ObjectId>,
-    new: ObjectId,
-) -> Result<Vec<ChangedLog>, Error> {
-    if old == Some(new) {
-        return Ok(Vec::new());
-    }
-    let after = type_directories(new, &entries(objects, new)?)?;
-    let before = old
-        .map(|tree| entries(objects, tree))
-        .transpose()?
-        .unwrap_or_default();
-    scan_logs(
-        objects,
-        |ty| named(&before, ty.as_str().as_bytes()).map(|entry| entry.id),
-        &after,
-        Scan::Changes,
-        |_, _| {},
-    )
-}
-
 fn type_directories(tree: ObjectId, entries: &[Entry]) -> Result<Vec<TypeDirectory>, Error> {
     entries
         .iter()

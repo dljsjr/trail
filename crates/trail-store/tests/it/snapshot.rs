@@ -137,7 +137,7 @@ fn a_head_cannot_hold_a_newer_type_directory() {
 #[test]
 fn the_delta_lists_only_added_and_changed_locations() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let mut lock = store.lock(|_| {}).unwrap();
     let mut txn = lock.txn().unwrap();
     let edited = txn
@@ -145,7 +145,7 @@ fn the_delta_lists_only_added_and_changed_locations() {
         .unwrap()
         .entity();
     txn.append(EntityType::Task, None, vec![create()]).unwrap();
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
     let before = store.head().unwrap().tree();
     let mut txn = lock.txn().unwrap();
     let update = operation(OpKind::SetBody, br#"{"body":"Changed"}"#);
@@ -155,7 +155,7 @@ fn the_delta_lists_only_added_and_changed_locations() {
         .append(EntityType::Task, None, vec![create()])
         .unwrap()
         .entity();
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
 
     let head = store.head().unwrap();
     let changes = head.changed_since(before).unwrap();
@@ -185,7 +185,7 @@ fn the_delta_lists_only_added_and_changed_locations() {
 #[test]
 fn a_removed_entity_or_directory_changed_config_or_changed_mode_needs_a_full_read() {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     let original = project();
     let entity_path = entity_path(EntityType::Project, original.entity());
     let path = entity_path.components();

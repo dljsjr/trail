@@ -21,7 +21,6 @@ trail-id = { path = "../trail-id" }
 trail-layout = { path = "../trail-layout" }
 trail-object-id = { path = "../trail-object-id" }
 trail-op = { path = "../trail-op" }
-trail-opindex = { path = "../trail-opindex" }
 trail-recovery = { path = "../trail-recovery" }
 trail-schema = { path = "../trail-schema" }
 trail-store = { path = "../trail-store" }

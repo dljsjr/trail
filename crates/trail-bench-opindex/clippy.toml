@@ -1,1 +1,0 @@
-# This crate never ships and starts processes, so it does not take the workspace clippy.toml.

@@ -7,14 +7,14 @@ use std::{
 
 use trail_commands::{Diagnostics, Session, SyncReport};
 use trail_git_config::{GitConfig, SyncRemotes};
-use trail_integration::{CheckedReads, SyncSource};
+use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_repository::Checked;
 use trail_schema::Schema;
 use trail_store::LogReads;
 use trail_transport::PushStatus;
 
-use crate::{Error, Git, GitClone, index_dir, read_settings, recorder};
+use crate::{Error, Git, GitClone, read_settings};
 
 /// Brings in the changes of `from`, or of every remote in `trail.fetch`
 /// without one, and with `publish` shares the result with `trail.push`.
@@ -60,35 +60,18 @@ pub fn sync(
     let selected = Sources::observe(&first, &others, push.as_ref(), source)?;
     let joining = selected.joining();
     let progress = |message: &dyn Display| diagnostics.progress(message);
-    let report = {
-        let diagnostics = Rc::clone(&diagnostics);
-        move |error: &trail_opindex::SaveError| diagnostics.warn(error)
-    };
-    let directory = index_dir(&checked);
     let mut reads = LogReads::default();
-    let (store, joined) = trail_integration::open_or_join(
-        backend,
-        joining,
-        CheckedReads {
-            schema: &schema,
-            histories: &mut reads,
-        },
-        directory.clone(),
-        report,
-        progress,
-    )
-    .map_err(trail_commands::Error::from)?;
-    let observer = recorder(&checked, &diagnostics);
+    let (store, joined) =
+        trail_integration::open_or_join(backend, joining, &schema, &mut reads, progress)?;
     let clone = GitClone {
         checked,
         config: Rc::clone(&config),
         durability: settings.durability,
     };
-    let mut session = Session::open(store, clone, diagnostics, schema).observing(observer);
+    let mut session = Session::open(store, clone, diagnostics, schema);
     let integrated = session.integrate(
         selected.iter(),
         selected.destination.as_ref(),
-        directory,
         joined,
         reads,
     )?;

@@ -16,9 +16,7 @@ use trail_backend_gix::{BLOB_MODE, Commit, CommitMeta, Entry, Git, Swap};
 use trail_layout::DATA_REF;
 use trail_object_id::ObjectId;
 use trail_op::{EntityType, Record};
-use trail_store::{
-    Error, MergeLog, MergeObserver, Movement, RefObserver, Snapshot, Store, StoredLog,
-};
+use trail_store::{Error, MergeLog, MergeObserver, Store, StoredLog};
 use trail_testkit::{Fixture, GixFixture};
 
 const GOOD_CONFIG: &[u8] = b"{\"format\":1,\"store\":\"00000000000000000000000000\"}\n";
@@ -30,27 +28,13 @@ const META: CommitMeta<'static> = CommitMeta {
     message: "Initialize Trail\n",
 };
 
-/// Each movement, with the number of records of a write.
-#[derive(Default)]
-struct Observer(Vec<(Option<ObjectId>, ObjectId, Option<usize>)>);
-
-impl RefObserver for Observer {
-    fn moved(&mut self, old: Option<ObjectId>, new: ObjectId, movement: Movement<'_>) {
-        let written = match movement {
-            Movement::KnownIntroductions { appended } => Some(appended.len()),
-            Movement::NeedsHistoryWalk => None,
-        };
-        self.0.push((old, new, written));
-    }
-}
-
 /// Storage tests cover the tree mechanics without applying domain rules.
 struct UncheckedMerge;
 
 impl MergeObserver for UncheckedMerge {
     type Error = std::convert::Infallible;
 
-    fn check(&mut self, _: &Snapshot<'_>, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
+    fn check(&mut self, _: EntityType, _: &StoredLog) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -74,17 +58,14 @@ fn open_git(path: &Path) -> Git {
 
 fn creates_only_the_immutable_config_ref(fresh: impl Fn() -> Git) {
     assert!(matches!(Store::open(fresh()), Err(Error::MissingConfig)));
-    let mut observed = Observer(Vec::new());
-    let store = Store::init(fresh(), &META, |_| {}, &mut observed).unwrap();
-    let tip = store.tip().unwrap();
-    assert_eq!(observed.0, [(None, tip, Some(0))]);
+    Store::init(fresh(), &META, |_| {}).unwrap();
 }
 
 #[test]
 fn init_writes_only_the_data_ref_with_config_at_its_root() {
     let fixture = Fixture::new();
     let repo = fixture.git_repo("repo");
-    Store::init(open_git(&repo), &META, |_| {}, &mut ()).unwrap();
+    Store::init(open_git(&repo), &META, |_| {}).unwrap();
 
     let refs = fixture.git(
         &repo,
@@ -178,12 +159,10 @@ fn git_refuses_invalid_config_commits() {
 
 fn refuses_reinitialization(backend: Git) -> ObjectId {
     let tip = raw_ref(&backend, GOOD_CONFIG, BLOB_MODE, false, vec![]);
-    let mut observer = Observer(Vec::new());
     assert!(matches!(
-        Store::init(backend, &META, |_| {}, &mut observer),
+        Store::init(backend, &META, |_| {}),
         Err(Error::AlreadyInitialized)
     ));
-    assert!(observer.0.is_empty());
     tip
 }
 
@@ -206,9 +185,7 @@ fn refusals_beside(refs: &[&str], packed: bool) -> [Option<Error>; 2] {
     if packed {
         fixture.git(&path, &["pack-refs", "--all"]);
     }
-    let mut observer = Observer(Vec::new());
-    let init = Store::init(open_git(&path), &META, |_| {}, &mut observer).err();
-    assert!(observer.0.is_empty());
+    let init = Store::init(open_git(&path), &META, |_| {}).err();
     assert_eq!(open_git(&path).tip().unwrap(), None);
     [init, Store::open(open_git(&path)).err()]
 }

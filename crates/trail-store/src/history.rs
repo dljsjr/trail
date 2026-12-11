@@ -76,7 +76,7 @@ impl EntityHistory<'_> {
         let entity = self.entity;
         let mut read = || -> Result<_, Error> {
             let Differing { fresh, stale } =
-                stored_log::differing_chunks(self.objects, Some(before.0), after.0)?;
+                stored_log::differing_chunks(self.objects, before.0, after.0)?;
             let mut known = BTreeSet::new();
             for part in stale {
                 known.extend(self.ids(&part)?);

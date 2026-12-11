@@ -10,7 +10,6 @@ fn session(repo: &GixFixture) -> Session<CloneConfig> {
         CloneConfig::default(),
         Rc::new(()),
         crate::schema(),
-        Box::new(()),
     )
     .unwrap()
 }

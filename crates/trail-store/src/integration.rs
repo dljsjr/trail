@@ -9,8 +9,8 @@ use trail_prolly::{Entry, Log};
 use trail_recovery::Classified;
 
 use crate::{
-    Error, Head, Locked, LogReads, Movement, Receipt, RefObserver, Snapshot, Store, StoredLog,
-    move_ref, snapshot::ChangedLog, stored_log, tree_edits::TreeEdits,
+    Error, Head, Locked, LogReads, Receipt, Snapshot, Store, StoredLog, move_ref,
+    snapshot::ChangedLog, stored_log, tree_edits::TreeEdits,
 };
 
 #[derive(Debug)]
@@ -43,11 +43,7 @@ impl fmt::Debug for PendingMerge<'_> {
 
 impl PendingMerge<'_> {
     /// Writes the merge commit and moves the ref to it.
-    pub fn commit(
-        self,
-        author: &MergeAuthor,
-        moved: &mut dyn RefObserver,
-    ) -> Result<Receipt, Error> {
+    pub fn commit(self, author: &MergeAuthor) -> Result<Receipt, Error> {
         let backend = &self.locked.store.backend;
         let guard = &self.locked.lock.guard;
         let meta = CommitMeta {
@@ -65,7 +61,7 @@ impl PendingMerge<'_> {
             },
             &meta,
         )?;
-        self.locked.advance(self.local, new, moved)
+        self.locked.advance(self.local, new)
     }
 }
 
@@ -90,12 +86,7 @@ pub trait MergeObserver {
 
     /// Judges a log that an integration brings in as the remote holds it.
     /// Refusing it leaves the local ref where it is.
-    fn check(
-        &mut self,
-        candidate: &Snapshot<'_>,
-        ty: EntityType,
-        log: &StoredLog,
-    ) -> Result<(), Self::Error>;
+    fn check(&mut self, ty: EntityType, log: &StoredLog) -> Result<(), Self::Error>;
 
     fn augment(&mut self, store: &Store, log: MergeLog<'_>) -> Result<Vec<Record>, Self::Error>;
 }
@@ -105,7 +96,6 @@ impl Locked<'_> {
         &self,
         tracking: ObjectId,
         merge: &mut impl MergeObserver,
-        moved: &mut dyn RefObserver,
         reads: &mut LogReads,
     ) -> Result<Integration<'_>, Error> {
         let local = self.store.tip()?;
@@ -126,7 +116,7 @@ impl Locked<'_> {
             let remote = right.snapshot()?;
             check_brought(&remote, Some(&left.snapshot()?), merge, reads)?;
             return self
-                .advance(local, tracking, moved)
+                .advance(local, tracking)
                 .map(Integration::FastForwarded);
         }
         let (remote, changes) = right.snapshot_and_changes_from(&left)?;
@@ -140,20 +130,8 @@ impl Locked<'_> {
         }))
     }
 
-    fn advance(
-        &self,
-        old: ObjectId,
-        new: ObjectId,
-        moved: &mut dyn RefObserver,
-    ) -> Result<Receipt, Error> {
-        move_ref(
-            &self.store.backend,
-            &self.lock,
-            Some(old),
-            new,
-            Movement::NeedsHistoryWalk,
-            moved,
-        )?;
+    fn advance(&self, old: ObjectId, new: ObjectId) -> Result<Receipt, Error> {
+        move_ref(&self.store.backend, &self.lock, Some(old), new)?;
         Ok(Receipt { old, new })
     }
 }
@@ -168,24 +146,17 @@ pub(crate) fn check_brought(
     for (ty, entity, tree) in candidate.locations() {
         if previous.and_then(|prior| prior.log_id(ty, entity)) != Some(tree) {
             let log = reads.read(candidate.backend, entity, tree)?;
-            judge(observer, candidate, ty, &log)?;
+            judge(observer, ty, &log)?;
         }
     }
     Ok(())
 }
 
-fn judge(
-    observer: &mut impl MergeObserver,
-    candidate: &Snapshot<'_>,
-    ty: EntityType,
-    log: &StoredLog,
-) -> Result<(), Error> {
-    observer
-        .check(candidate, ty, log)
-        .map_err(|source| Error::BroughtLog {
-            entity: log.entity,
-            source: source.into(),
-        })
+fn judge(observer: &mut impl MergeObserver, ty: EntityType, log: &StoredLog) -> Result<(), Error> {
+    observer.check(ty, log).map_err(|source| Error::BroughtLog {
+        entity: log.entity,
+        source: source.into(),
+    })
 }
 
 fn union(
@@ -205,7 +176,7 @@ fn union(
         let parents = [kind, first, second];
         let Some(old) = change.old else {
             let theirs = reads.read(backend, change.entity, change.new)?;
-            judge(merge, remote, ty, &theirs)?;
+            judge(merge, ty, &theirs)?;
             edits.descend(parents)?.keep_tree(leaf, change.new);
             continue;
         };
@@ -221,7 +192,7 @@ fn union(
         }
         // Judged as the remote holds it, so that damage in it isn't reported
         // as a failure to combine.
-        judge(merge, remote, ty, &brought)?;
+        judge(merge, ty, &brought)?;
         let our_additions: BTreeSet<_> = our_ids.difference(&their_ids).copied().collect();
         if our_additions.is_empty() {
             edits.descend(parents)?.keep_tree(leaf, change.new);

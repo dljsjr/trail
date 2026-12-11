@@ -63,18 +63,6 @@ fn the_first_draft_edit_without_a_local_identity_records_both_operations_in_the_
     let edited = &history[1];
     assert_eq!(edited["author"]["id"], identity);
     assert_eq!(edited["source"], "manual_edit");
-    let tasks_tip = trail.git(&["rev-parse", "refs/trail/data"]);
-    let index = fs::read_to_string(trail.dir.join(".git/trail/opindex")).unwrap();
-    assert!(
-        index
-            .lines()
-            .any(|line| line == format!("I {} {tasks_tip}", edited["id"].as_str().unwrap()))
-    );
-    assert!(
-        index
-            .lines()
-            .any(|line| line == format!("I {identity} {tasks_tip}"))
-    );
 }
 
 #[test]

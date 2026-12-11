@@ -34,7 +34,6 @@ trail-jcs = { path = "../trail-jcs" }
 trail-keys = { path = "../trail-keys" }
 trail-legacy = { path = "../trail-legacy" }
 trail-op = { path = "../trail-op" }
-trail-opindex = { path = "../trail-opindex" }
 trail-task-md = { path = "../trail-task-md" }
 trail-payload = { path = "../trail-payload" }
 trail-project = { path = "../trail-project" }

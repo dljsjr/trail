@@ -50,7 +50,7 @@ fn append(
         resolves: Default::default(),
     };
     let entity = txn.append(ty, entity, vec![operation]).unwrap().entity();
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
     entity
 }
 
@@ -74,7 +74,7 @@ fn task(store: &Store, schema: &Schema, project: EntityId) -> EntityId {
 
 fn initialized_store() -> (GixFixture, Store) {
     let repo = GixFixture::new();
-    let store = Store::init(repo.open(), &META, |_| {}, &mut ()).unwrap();
+    let store = Store::init(repo.open(), &META, |_| {}).unwrap();
     append(
         &store,
         EntityType::Identity,

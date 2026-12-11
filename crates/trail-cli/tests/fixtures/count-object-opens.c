@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Records loose Git object reads by Trail, not by the transport child.
+// Records loose Git object and old operation-index reads by Trail.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -17,14 +17,16 @@ static void record_object(const char *path, int flags, int fd) {
 #endif
     const char *file = getenv("TRAIL_TEST_OBJECT_READS");
     const char *object = strstr(path, "/objects/");
-    if (fd < 0 || !file || !object || (flags & O_ACCMODE) != O_RDONLY || strcmp(program, "trail") != 0) {
+    const char *old_index = strstr(path, "trail/opindex");
+    const char *entry = old_index ? old_index : object ? object + strlen("/objects/") : NULL;
+    if (!file || !entry || strcmp(program, "trail") != 0 || (!old_index && (fd < 0 || (flags & O_ACCMODE) != O_RDONLY))) {
         return;
     }
     FILE *out = fopen(file, "a");
     if (!out) {
         abort();
     }
-    fprintf(out, "%s\n", object + strlen("/objects/"));
+    fprintf(out, "%s\n", entry);
     fclose(out);
 }
 

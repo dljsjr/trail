@@ -128,7 +128,7 @@ fn build(path: &Path, count: NonZeroUsize, rows: &[Row], seed: u64) -> Result<()
             seconds: (TIMESTAMP / 1000) as i64,
             message: "Build benchmark task logs",
         })?
-        .confirm(&mut ())?;
+        .confirm()?;
     }
     let (id, body) = probe.expect("the first task reserved a body update");
     let mut session = trail_commands_git::open(checked, Rc::new(()), schema)?;

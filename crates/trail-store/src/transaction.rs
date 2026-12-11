@@ -16,8 +16,7 @@ use trail_op::{
 use trail_prolly::Tail;
 
 use crate::{
-    Error, HeldLock, Movement, RefObserver, Snapshot, Store, confirm_ref, publish_ref, stored_log,
-    tree_edits::TreeEdits,
+    Error, HeldLock, Snapshot, Store, confirm_ref, publish_ref, stored_log, tree_edits::TreeEdits,
 };
 
 pub struct Locked<'a> {
@@ -39,11 +38,6 @@ pub struct Staging<'store> {
 enum Scope {
     Board,
     Projects,
-}
-
-struct Prepared {
-    edits: TreeEdits,
-    appended: Vec<Record>,
 }
 
 struct Pending {
@@ -139,20 +133,14 @@ pub struct Receipt {
 pub struct Published<'a, 'store> {
     locked: &'a mut Locked<'store>,
     receipt: Receipt,
-    appended: Vec<Record>,
 }
 
 impl Published<'_, '_> {
-    pub fn confirm(self, observer: &mut dyn RefObserver) -> Result<Receipt, Error> {
+    pub fn confirm(self) -> Result<Receipt, Error> {
         confirm_ref(
             &self.locked.store.backend,
             &self.locked.lock,
-            Some(self.receipt.old),
             self.receipt.new,
-            Movement::KnownIntroductions {
-                appended: &self.appended,
-            },
-            observer,
         )?;
         Ok(self.receipt)
     }
@@ -172,10 +160,6 @@ impl Store {
 }
 
 impl<'store> Locked<'store> {
-    pub fn store(&self) -> &'store Store {
-        self.store
-    }
-
     pub fn txn(&mut self) -> Result<Txn<'_, 'store>, Error> {
         let staging = self.store.staging()?;
         Ok(Txn {
@@ -216,7 +200,7 @@ impl<'a, 'store> Txn<'a, 'store> {
             root,
             ..
         } = self.staging.snapshot;
-        let Prepared { edits, appended } = self.staging.prepare()?;
+        let edits = self.staging.prepare()?;
         let lock = &self.locked.lock;
         let guard = &lock.guard;
         let tree = edits.write(backend, guard, root)?;
@@ -232,7 +216,6 @@ impl<'a, 'store> Txn<'a, 'store> {
         Ok(Published {
             locked: self.locked,
             receipt: Receipt { old, new },
-            appended,
         })
     }
 }
@@ -311,23 +294,21 @@ impl<'store> Staging<'store> {
         Ok(pending.batch.appended())
     }
 
-    fn prepare(self) -> Result<Prepared, Error> {
+    fn prepare(self) -> Result<TreeEdits, Error> {
         if self.pending.is_empty() {
             return Err(Error::EmptyTransaction);
         }
         let mut edits = TreeEdits::new();
-        let mut appended = Vec::new();
         for ((ty, entity), Pending { base, batch }) in self.pending {
-            let start = appended.len();
-            appended.push(batch.first);
-            appended.extend(batch.rest);
-            let records = &appended[start..];
+            let mut records = Vec::with_capacity(batch.rest.len() + 1);
+            records.push(batch.first);
+            records.extend(batch.rest);
             let entity_path = entity_path(ty, entity);
             let target = edits.descend(entity_path.components().map(str::as_bytes))?;
             let append = match base {
-                Base::New => trail_prolly::append(None, records)?,
+                Base::New => trail_prolly::append(None, &records)?,
                 Base::Existing { tree, tail } => {
-                    let append = trail_prolly::append(Some(tail), records)?;
+                    let append = trail_prolly::append(Some(tail), &records)?;
                     if let Some(graft) = &append.graft_root_under {
                         target
                             .graft_under(graft.iter().map(|name| name.as_str().as_bytes()), tree)?;
@@ -341,7 +322,7 @@ impl<'store> Staging<'store> {
                     .blob(chunk.name.as_str().as_bytes(), chunk.bytes);
             }
         }
-        Ok(Prepared { edits, appended })
+        Ok(edits)
     }
 }
 
@@ -450,7 +431,7 @@ mod tests {
     #[test]
     fn a_preview_leaves_the_ref_objects_and_writer_state_untouched() {
         let fixture = GixFixture::new();
-        let store = Store::init(fixture.open(), &META, |_| {}, &mut ()).unwrap();
+        let store = Store::init(fixture.open(), &META, |_| {}).unwrap();
         let writer_state = fixture.path().join("trail");
         std::fs::remove_dir_all(&writer_state).unwrap();
         let objects = fixture.path().join("objects");

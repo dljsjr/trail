@@ -30,7 +30,6 @@ fn session(repo: &GixFixture) -> Session<CloneConfig> {
         CloneConfig::default(),
         Rc::new(()),
         crate::schema(),
-        Box::new(()),
     )
     .unwrap();
     session.project_create(project("APP")).unwrap();
@@ -355,7 +354,7 @@ fn append(
         })
         .collect();
     txn.append(EntityType::Task, Some(task.id), ops).unwrap();
-    txn.commit(&META).unwrap().confirm(&mut ()).unwrap();
+    txn.commit(&META).unwrap().confirm().unwrap();
 }
 
 #[test]

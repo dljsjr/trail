@@ -7,11 +7,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{
-    Trail,
-    md::editor,
-    sync::{bare_remote, new_task},
-};
+use crate::{Trail, md::editor, sync::new_task};
 
 /// A pipe that nothing reads, so that every write to it fails.
 fn closed_pipe() -> Stdio {
@@ -122,39 +118,4 @@ fn a_reader_that_closed_both_pipes_ends_the_command_with_the_sigpipe_status() {
         .unwrap();
 
     assert_eq!(status.code(), Some(141));
-}
-
-/// Two repositories that share a task, and a change to it that `behind` hasn't
-/// brought in. The path of `behind`'s history index is a directory.
-fn behind_with_an_unsavable_index() -> (Trail, String) {
-    let behind = Trail::initialized();
-    let upstream = bare_remote(&behind, "origin");
-    let task = new_task(&behind, "First");
-    behind.ok(&["sync", "--push"]);
-    let ahead = Trail::default();
-    ahead.git(&["remote", "add", "origin", upstream.to_str().unwrap()]);
-    ahead.ok(&["sync", "--push"]);
-    ahead.ok(&["task", "update", &task, "--priority", "HIGH"]);
-    ahead.ok(&["sync", "--push"]);
-    let index = behind.dir.join(".git/trail/opindex");
-    fs::remove_file(&index).unwrap();
-    fs::create_dir(&index).unwrap();
-    (behind, task)
-}
-
-#[test]
-fn a_warning_numbers_its_causes_and_leaves_json_output_alone() {
-    let (trail, _) = behind_with_an_unsavable_index();
-
-    let run = trail.run(&["-f", "json", "sync"]);
-
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    serde_json::from_str::<serde_json::Value>(&run.stdout).unwrap();
-    let index = trail.dir.join(".git/trail/opindex").canonicalize().unwrap();
-    let start = format!(
-        "Warning: Couldn't save Trail's local history index: {}\nCaused by:\n1: ",
-        index.display()
-    );
-    assert!(run.stderr.starts_with(&start), "{}", run.stderr);
-    assert!(run.stderr.contains("\n2: "), "{}", run.stderr);
 }

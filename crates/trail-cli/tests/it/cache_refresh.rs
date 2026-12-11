@@ -108,8 +108,7 @@ fn adoption_reuses_the_checked_history_for_local_checks_and_the_lookup_index() {
 
     let trace = trace_sync(&peer, "Joined the Trail data on Git remote `origin`.\n");
 
-    // One read of the history and one separate operation-index walk.
-    assert_eq!(read_count(&trace, &chunk), 2);
+    assert_eq!(read_count(&trace, &chunk), 1);
 }
 
 #[test]
@@ -128,8 +127,7 @@ fn fast_forward_reuses_both_unchanged_and_incoming_histories() {
     let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
 
     assert_eq!(read_count(&trace, &untouched), 1);
-    // The operation index also reads each changed chunk.
-    assert_eq!(read_count(&trace, &incoming), 2);
+    assert_eq!(read_count(&trace, &incoming), 1);
 }
 
 #[test]
@@ -167,11 +165,10 @@ fn merge_reuses_the_local_history_reads_and_checks_the_combined_history_once() {
     let trace = trace_sync(&local, "Synced Trail data with Git remote `origin`.\n");
 
     let combined = chunk_id(&local, DATA, id);
-    // The operation index walks the merge after normal validation.
-    // The newly written object is also opened for durability and read-back.
+    // The combined history is opened for validation, durability, and read-back.
     assert_eq!(
         [untouched, ours, theirs, combined].map(|chunk| read_count(&trace, &chunk)),
-        [1, 2, 2, 4]
+        [1, 1, 1, 3]
     );
     let shown = local.json(&["task", "show", id]);
     assert_eq!(shown["priority"], "HIGH");

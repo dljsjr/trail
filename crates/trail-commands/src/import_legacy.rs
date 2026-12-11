@@ -107,7 +107,6 @@ impl<C: IdentityConfig> Session<C> {
                 author.commit(
                     txn,
                     &self.clone_config,
-                    self.observer.as_mut(),
                     time,
                     "Import legacy tasks",
                     self.diagnostics.as_ref(),
