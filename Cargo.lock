@@ -2397,6 +2397,7 @@ dependencies = [
 name = "trail-rules"
 version = "0.0.0"
 dependencies = [
+ "hegeltest",
  "trail-entity",
  "trail-id",
  "trail-payload",

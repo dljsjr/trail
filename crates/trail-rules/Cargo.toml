@@ -18,3 +18,6 @@ trail-entity = { path = "../trail-entity" }
 trail-id = { path = "../trail-id" }
 trail-payload = { path = "../trail-payload" }
 trail-schema = { path = "../trail-schema" }
+
+[dev-dependencies]
+hegeltest.workspace = true

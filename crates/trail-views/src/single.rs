@@ -23,7 +23,7 @@ impl TaskRow<'_> {
         let key = display.key_for(&self.entry);
         let keys = display.display_keys();
         let identities = state.identity_labels();
-        let mut rules = state.rule_conflicts(schema, &keys, |id| id == task.id)?;
+        let mut rules = state.rule_conflicts(schema, &keys, [task.id])?;
         Ok(task_view_with_key(
             task,
             &key,

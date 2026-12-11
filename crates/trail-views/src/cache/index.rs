@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, convert::Infallible};
 
 use trail_entity::{Identity, Task};
 use trail_id::EntityId;
@@ -6,7 +6,7 @@ use trail_identity_labels::IdentityNames;
 use trail_keys::{DisplayKeys, ProjectKey, TaskKeyEntry};
 use trail_list_index::{IdentityRow, Index, TaskRow};
 use trail_op::EntityType;
-use trail_rules::TaskFacts;
+use trail_rules::{Edge, Query, RuleRow, TaskFacts};
 use trail_schema::Schema;
 
 use crate::{
@@ -54,6 +54,7 @@ pub(super) fn identity_row(identity: &Identity) -> IdentityRow {
 
 pub(super) struct Lookup<'a> {
     index: &'a Index,
+    schema: &'a Schema,
     projects: BTreeMap<EntityId, ProjectKey>,
     facts: BTreeMap<EntityId, TaskFacts<'a>>,
 }
@@ -62,6 +63,7 @@ impl<'a> Lookup<'a> {
     pub(super) fn new(index: &'a Index, schema: &'a Schema) -> Option<Self> {
         Some(Self {
             index,
+            schema,
             projects: index
                 .projects
                 .iter()
@@ -121,10 +123,14 @@ impl<'a> Lookup<'a> {
         }))
         .labels()
         .collect();
-        let violations = trail_rules::active(schema, self.facts.values().copied(), |id| {
-            self.facts.get(&id).map(|facts| facts.status)
-        });
-        let conflicts = rule_conflict::labeled(violations, &keys, |id| {
+        let pairs = match trail_rules::active_pairs(schema, self, [task.id]) {
+            Ok(violations) => violations,
+            Err(never) => match never {},
+        };
+        let cycles = trail_rules::cycles(schema, self.facts.values().copied())
+            .into_iter()
+            .filter(|violation| rule_conflict::involves(violation, |id| id == task.id));
+        let conflicts = rule_conflict::labeled(pairs.into_iter().chain(cycles), &keys, |id| {
             self.index
                 .tasks
                 .get(&id)
@@ -150,5 +156,56 @@ impl<'a> Lookup<'a> {
                 EntityType::Identity => self.index.identities.contains_key(&id),
             },
         ))
+    }
+}
+
+impl Query for Lookup<'_> {
+    type Error = Infallible;
+
+    fn row(&self, id: EntityId) -> Result<Option<RuleRow>, Self::Error> {
+        Ok(self.facts.get(&id).map(|facts| RuleRow {
+            status: facts.status.clone(),
+            resolution: facts.resolution.cloned(),
+            parent: facts.parent,
+            relations: [
+                self.schema.blocker_relation(),
+                self.schema.dependency_relation(),
+            ]
+            .into_iter()
+            .filter_map(|name| Some((name.clone(), self.peers(facts, name)?.clone())))
+            .collect(),
+        }))
+    }
+
+    fn edges_in(&self, target: EntityId, edge: Edge<'_>) -> Result<Vec<EntityId>, Self::Error> {
+        Ok(self
+            .facts
+            .iter()
+            .filter_map(|(&id, facts)| {
+                let matches = match edge {
+                    Edge::Parent => facts.parent == Some(target),
+                    Edge::Relation(name) => self
+                        .peers(facts, name)
+                        .is_some_and(|peers| peers.contains(&target)),
+                };
+                matches.then_some(id)
+            })
+            .collect())
+    }
+}
+
+impl Lookup<'_> {
+    fn peers<'a>(
+        &self,
+        facts: &TaskFacts<'a>,
+        name: &trail_payload::RelationType,
+    ) -> Option<&'a std::collections::BTreeSet<EntityId>> {
+        if name == self.schema.blocker_relation() {
+            facts.blockers
+        } else if name == self.schema.dependency_relation() {
+            facts.dependencies
+        } else {
+            None
+        }
     }
 }

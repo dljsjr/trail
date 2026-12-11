@@ -253,8 +253,7 @@ impl State {
         let keys = names_by_id(&named);
         let selected_ids: BTreeSet<_> = selected.iter().map(|(row, _)| row.entry.id).collect();
         let identities = self.identity_labels();
-        let mut rule_conflicts =
-            self.rule_conflicts(schema, &keys, |id| selected_ids.contains(&id))?;
+        let mut rule_conflicts = self.rule_conflicts(schema, &keys, selected_ids)?;
         Ok(selected
             .into_iter()
             .map(|(row, key)| {
@@ -276,16 +275,18 @@ impl State {
         &self,
         schema: &Schema,
         keys: &BTreeMap<EntityId, impl AsRef<str>>,
-        includes: impl Fn(EntityId) -> bool,
+        selected: impl IntoIterator<Item = EntityId>,
     ) -> Result<BTreeMap<EntityId, Vec<RuleConflict>>, Error> {
+        let selected: BTreeSet<_> = selected.into_iter().collect();
+        let pairs = match trail_rules::active_pairs(schema, self, selected.iter().copied()) {
+            Ok(violations) => violations,
+            Err(never) => match never {},
+        };
         let facts = |task| trail_rules::TaskFacts::of(schema, task);
-        let violations = trail_rules::active(schema, self.tasks().map(facts), |id| {
-            self.task(id).map(|read| &read.entity.status)
-        });
-        let relevant = violations
+        let cycles = trail_rules::cycles(schema, self.tasks().map(facts))
             .into_iter()
-            .filter(|violation| rule_conflict::involves(violation, &includes));
-        rule_conflict::labeled(relevant, keys, |id| {
+            .filter(|violation| rule_conflict::involves(violation, |id| selected.contains(&id)));
+        rule_conflict::labeled(pairs.into_iter().chain(cycles), keys, |id| {
             self.task(id)
                 .and_then(|read| self.project_key(read.entity.placement.project))
                 .is_some()
