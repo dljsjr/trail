@@ -541,3 +541,111 @@ fn concurrent_reparents_show_one_parent_and_an_explicit_move_resolves_the_confli
     assert_eq!(last["resolves"], conflicts[0]["ids"]);
     assert_cache_matches_rebuild(&right);
 }
+
+#[test]
+fn replacing_a_parent_block_with_the_shown_side_records_one_resolving_move() {
+    let left = projects();
+    let original = create(&left, "Original parent", &[]);
+    let other = create(&left, "Other parent", &[]);
+    let child = create(&left, "Child", &["--parent", id(&original)]);
+    let child = id(&child);
+    let remote = publish(&left);
+    let right = join(&remote);
+    left.ok(&["task", "move", child, "--parent", id(&other)]);
+    right.ok(&["task", "move", child, "--project", "WEB"]);
+    left.ok(&["sync", "--push"]);
+    right.ok(&["sync"]);
+    let shown = right.json(&["task", "show", child]);
+    let conflicts = shown["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["part"], "parent");
+    let parent_key = right.json(&["task", "show", id(&other)])["key"].clone();
+    let sides = conflicts[0]["sides"].as_array().unwrap();
+    assert_eq!(sides.len(), 2);
+    assert!(sides.contains(&json!({"value": {"project": "WEB"}})));
+    assert!(sides.contains(&json!({"value": {"parent": parent_key}})));
+    let (chosen, expected_set, kind, project) = if let Some(parent) = shown["parent"].as_str() {
+        assert_eq!(parent, parent_key);
+        (
+            format!("parent: {parent}\n"),
+            json!({"parent": parent}),
+            "SUBTASK",
+            "APP",
+        )
+    } else {
+        (
+            "project: WEB\n".into(),
+            json!({"project": "WEB"}),
+            "TASK",
+            "WEB",
+        )
+    };
+    let history = right.json(&["task", "history", child]);
+    let markdown = right.ok(&["md", "show", child]);
+    let (before, block) = markdown
+        .split_once("<<<<<<< conflict parent: side 1 of 2\n")
+        .unwrap();
+    let (block, after) = block
+        .split_once(">>>>>>> conflict parent: side 2 of 2\n")
+        .unwrap();
+    assert!(
+        block.lines().any(|line| line == chosen.trim_end()),
+        "{block}"
+    );
+    for outside in [before, after] {
+        assert!(
+            !outside
+                .lines()
+                .any(|line| line.starts_with("project:") || line.starts_with("parent:")),
+            "{outside}"
+        );
+    }
+    let edited = format!("{before}{chosen}{after}");
+
+    let saved = crate::task_files::edit_to(&right, child, &edited);
+
+    assert_eq!(saved.code, 0, "{}", saved.stderr);
+    let resolved = right.json(&["task", "show", child]);
+    assert_eq!(resolved.get("parent"), shown.get("parent"));
+    assert_eq!(resolved["kind"], kind);
+    assert_eq!(resolved["project"], project);
+    assert_eq!(resolved["conflicts"], json!([]));
+    let after = right.json(&["task", "history", child]);
+    let after = after.as_array().unwrap();
+    assert_eq!(after.len(), history.as_array().unwrap().len() + 1);
+    let last = after.last().unwrap();
+    assert_eq!(last["op"], "move");
+    assert_eq!(last["source"], "manual_edit");
+    assert_eq!(last["set"], expected_set);
+    assert_eq!(last["resolves"], conflicts[0]["ids"]);
+}
+
+#[test]
+fn saving_a_body_edit_with_the_starting_parent_leaves_a_concurrent_move_intact() {
+    let trail = projects();
+    let original = create(&trail, "Original parent", &[]);
+    let other = create(&trail, "New parent", &[]);
+    let child = create(&trail, "Child", &["--parent", id(&original)]);
+    let child = id(&child);
+    let starting = trail.json(&["task", "show", child]);
+    let original_line = format!("parent: {}", starting["parent"].as_str().unwrap());
+
+    crate::conflicts::edit_markdown(&trail, child, |draft| {
+        assert!(draft.lines().any(|line| line == original_line), "{draft}");
+        trail.ok(&["task", "move", child, "--parent", id(&other)]);
+        format!("{draft}\nA note written while the editor was open.\n")
+    });
+
+    let shown = trail.json(&["task", "show", child]);
+    let other = trail.json(&["task", "show", id(&other)]);
+    assert_eq!(shown["parent"], other["key"]);
+    assert_eq!(shown["body"], "A note written while the editor was open.");
+    let history = trail.json(&["task", "history", child]);
+    let operations = history.as_array().unwrap();
+    assert_eq!(operations.len(), 3);
+    assert_eq!(operations[1]["op"], "move");
+    assert_eq!(operations[1]["source"], "command");
+    assert_eq!(operations[1]["set"], json!({"parent": other["key"]}));
+    assert_eq!(operations[2]["op"], "set_body");
+    assert_eq!(operations[2]["source"], "manual_edit");
+}
