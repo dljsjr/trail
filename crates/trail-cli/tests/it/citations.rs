@@ -1,9 +1,13 @@
 use serde_json::Value;
+use trail_id::EntityId;
 use trail_op::EntityType;
 use trail_store::Store;
 use trail_testkit::append_records;
 
-use crate::Trail;
+use crate::{
+    Trail,
+    task_files::{edit_to, saved_draft},
+};
 
 fn task_payloads(trail: &Trail, id: &str) -> Vec<Value> {
     let store = Store::open(trail.backend()).unwrap();
@@ -47,6 +51,29 @@ fn task_create_stores_citations_in_inline_titles_and_block_bodies() {
 }
 
 #[test]
+fn a_typed_citation_of_a_missing_task_is_stored_and_shown_as_text() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let missing = EntityId::from_bytes([0; 32]);
+    let token = format!("<trail:task:{missing}>");
+    let title = format!("About {token}");
+    let body = format!("See {token}.");
+    let note = trail.json(&["task", "create", "-p", "APP", "-t", &title, "--desc", &body]);
+    let note = note["id"].as_str().unwrap();
+
+    let shown = trail.json(&["task", "show", note]);
+    let updated = trail.json(&["task", "update", note, "--priority", "HIGH"]);
+
+    let payloads = task_payloads(&trail, note);
+    assert_eq!(payloads[0]["fields"]["title"], title);
+    assert_eq!(payloads[0]["body"], body);
+    for output in [shown, updated] {
+        assert_eq!(output["title"], title);
+        assert_eq!(output["body"], body);
+    }
+}
+
+#[test]
 fn task_write_results_show_keys_instead_of_stored_tokens() {
     let trail = Trail::initialized();
     trail.ok(&["project", "create", "APP", "--name", "App"]);
@@ -87,9 +114,14 @@ fn ambiguity(trail: &Trail, template: &str) -> (String, [String; 2]) {
         .log(EntityType::Task, template.parse().unwrap())
         .unwrap()
         .unwrap();
-    let pair = crate::task_files::colliding(log.records().first());
-    let mut ids = pair.each_ref().map(|record| record.entity().to_string());
-    ids.sort();
+    let (pair, ids) = loop {
+        let pair = crate::task_files::colliding(log.records().first());
+        let mut ids = pair.each_ref().map(|record| record.entity().to_string());
+        ids.sort();
+        if !template.starts_with(&ids[0][..4]) {
+            break (pair, ids);
+        }
+    };
     let mention = format!("APP-{}", &ids[0][..4]);
     append_records(|| trail.backend(), &pair);
     (mention, ids)
@@ -123,6 +155,116 @@ fn an_ambiguous_mention_refuses_the_whole_update_and_names_its_matches() {
         )
     );
     assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
+fn markdown_refuses_an_ambiguous_citation_and_keeps_the_draft() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let task = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Note", "--desc", "Body.",
+    ]);
+    let id = task["id"].as_str().unwrap();
+    let (mention, [first, second]) = ambiguity(&trail, id);
+    let before = trail.git(&["rev-parse", "refs/trail/data"]);
+    let original = trail.ok(&["md", "show", id]);
+    let edited = original.replace("\nBody.\n", &format!("\nSee {mention}.\n"));
+    assert_ne!(edited, original);
+
+    let refused = edit_to(&trail, id, &edited);
+
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    assert!(refused.stdout.is_empty());
+    assert!(
+        refused
+            .stderr
+            .contains(&format!("More than one task matches `{mention}`")),
+        "{}",
+        refused.stderr,
+    );
+    for candidate in [first, second] {
+        assert!(
+            refused.stderr.contains(&format!("\n  {candidate}\n")),
+            "{}",
+            refused.stderr
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(saved_draft(&refused)).unwrap(),
+        edited
+    );
+    assert_eq!(trail.git(&["rev-parse", "refs/trail/data"]), before);
+}
+
+#[test]
+fn markdown_edits_keep_unchanged_citations_when_their_shown_key_changes() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    trail.ok(&["project", "create", "NOTES", "--name", "Notes"]);
+    let target = trail.json(&["task", "create", "-p", "APP", "-t", "Target"]);
+    let original = target["key"].as_str().unwrap();
+    let title = format!("About {original}");
+    let body = format!("See {original}.");
+    let note = trail.json(&[
+        "task", "create", "-p", "NOTES", "-t", &title, "--desc", &body,
+    ]);
+    let note = note["id"].as_str().unwrap();
+    let before = task_payloads(&trail, note);
+
+    crate::conflicts::edit_markdown(&trail, note, |draft| {
+        assert!(draft.contains(&format!("title: {title}\n")), "{draft}");
+        assert!(draft.ends_with(&format!("{body}\n")), "{draft}");
+        trail.ok(&["project", "update", "APP", "--key", "CORE"]);
+        draft
+            .replace(
+                &format!("title: {title}\n"),
+                &format!("title: \"{title}\"\n"),
+            )
+            .replace("priority: MEDIUM\n", "priority: HIGH\n")
+    });
+
+    let after = task_payloads(&trail, note);
+    assert_eq!(&after[..before.len()], before);
+    assert_eq!(
+        &after[before.len()..],
+        [serde_json::json!({"field": "priority", "value": "HIGH"})]
+    );
+    let target = trail.json(&["task", "show", target["id"].as_str().unwrap()]);
+    let current = target["key"].as_str().unwrap();
+    let shown = trail.json(&["task", "show", note]);
+    assert_eq!(shown["title"], format!("About {current}"));
+    assert_eq!(shown["body"], format!("See {current}."));
+}
+
+#[test]
+fn mentions_typed_in_markdown_are_stored_as_citations() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    let target = trail.json(&["task", "create", "-p", "APP", "-t", "Target"]);
+    let key = target["key"].as_str().unwrap();
+    let token = format!("<trail:task:{}>", target["id"].as_str().unwrap());
+    trail.ok(&["project", "create", "NOTES", "--name", "Notes"]);
+    let note = trail.json(&[
+        "task", "create", "-p", "NOTES", "-t", "Note", "--desc", "Body.",
+    ]);
+    let id = note["id"].as_str().unwrap();
+    let before = task_payloads(&trail, id);
+    let edited = trail
+        .ok(&["md", "show", id])
+        .replace("title: Note\n", &format!("title: About {key}\n"))
+        .replace("\nBody.\n", &format!("\nSee {key}.\n"));
+
+    let run = edit_to(&trail, id, &edited);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let after = task_payloads(&trail, id);
+    assert_eq!(
+        &after[before.len()..],
+        [
+            serde_json::json!({"field": "title", "value": format!("About {token}")}),
+            serde_json::json!({"body": format!("See {token}.")}),
+        ]
+    );
 }
 
 #[test]
@@ -244,6 +386,74 @@ fn current_citations_flow_into_reads_task_files_and_search() {
 }
 
 #[test]
+fn a_citation_of_a_subtask_follows_its_parent_to_another_project() {
+    let trail = Trail::initialized();
+    trail.ok(&["project", "create", "APP", "--name", "App"]);
+    trail.ok(&["project", "create", "CORE", "--name", "Core"]);
+    let parent = trail.json(&["task", "create", "-p", "APP", "-t", "Parent"]);
+    let parent = parent["id"].as_str().unwrap();
+    let child = trail.json(&[
+        "task", "create", "-p", "APP", "-t", "Child", "--parent", parent,
+    ]);
+    let old_key = child["key"].as_str().unwrap();
+    let note = trail.json(&[
+        "task",
+        "create",
+        "-p",
+        "APP",
+        "-t",
+        "Note",
+        "--desc",
+        &format!("See {old_key}."),
+    ]);
+    let note = note["id"].as_str().unwrap();
+    let before = task_payloads(&trail, note);
+
+    trail.ok(&["task", "move", parent, "--project", "CORE"]);
+
+    let moved = trail.json(&["task", "show", child["id"].as_str().unwrap()]);
+    let new_key = moved["key"].as_str().unwrap();
+    assert!(new_key.starts_with("CORE-"), "{new_key}");
+    let shown = trail.json(&["task", "show", note]);
+    assert_eq!(shown["body"], format!("See {new_key}."));
+    assert_eq!(task_payloads(&trail, note), before);
+}
+
+#[test]
+fn a_citation_stays_a_token_while_the_task_has_no_display_key() {
+    let ours = Trail::initialized();
+    ours.ok(&["project", "create", "APP", "--name", "App"]);
+    let first = ours.json(&["task", "create", "-p", "APP", "-t", "First"]);
+    let second = ours.json(&["task", "create", "-p", "APP", "-t", "Second"]);
+    let key = first["key"].as_str().unwrap();
+    let first = first["id"].as_str().unwrap();
+    let second = second["id"].as_str().unwrap();
+    let note = ours.json(&["task", "create", "-p", "APP", "-t", &format!("See {key}")]);
+    let note = note["id"].as_str().unwrap();
+    let theirs = fork(&ours);
+    ours.ok(&["task", "move", first, "--parent", second]);
+    theirs.ok(&["task", "move", second, "--parent", first]);
+    theirs.ok(&["sync", "--push"]);
+    let sync = ours.run(&["sync"]);
+    assert_eq!(sync.code, 0, "{}", sync.stderr);
+
+    let target = ours.json(&["task", "show", first]);
+    assert_eq!(target["divergent"]["kind"], "parent_cycle");
+    let shown = ours.json(&["task", "show", note]);
+    assert_eq!(shown["title"], format!("See <trail:task:{first}>"));
+}
+
+fn fork(ours: &Trail) -> Trail {
+    let remote = ours.fixture.bare_repo("remote");
+    ours.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    ours.ok(&["sync", "--push"]);
+    let theirs = Trail::default();
+    theirs.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    theirs.ok(&["sync"]);
+    theirs
+}
+
+#[test]
 fn citation_keys_follow_the_target_in_every_text_conflict_value() {
     let ours = Trail::initialized();
     ours.ok(&["project", "create", "APP", "--name", "App"]);
@@ -263,12 +473,7 @@ fn citation_keys_follow_the_target_in_every_text_conflict_value() {
         &body("Base"),
     ]);
     let id = note["id"].as_str().unwrap();
-    let remote = ours.fixture.bare_repo("remote");
-    ours.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
-    ours.ok(&["sync", "--push"]);
-    let theirs = Trail::default();
-    theirs.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
-    theirs.ok(&["sync"]);
+    let theirs = fork(&ours);
     for (side, trail) in [("Left", &ours), ("Right", &theirs)] {
         trail.ok(&[
             "task",

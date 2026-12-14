@@ -1,6 +1,6 @@
 use std::{borrow::Cow, iter};
 
-use trail_citation::{store, task_form};
+use trail_citation::store;
 use trail_jcs::Value;
 use trail_payload::{Assignment, Part};
 use trail_views::PinnedBoard;
@@ -44,9 +44,7 @@ fn store_assignments(board: &PinnedBoard<'_>, assignments: &mut [Assignment]) ->
 }
 
 fn store_text(board: &PinnedBoard<'_>, part: &Part, text: &mut String) -> Result<(), Error> {
-    if let Some(form) = task_form(part)
-        && let Cow::Owned(cited) = store(form, text, |reference| board.mention_task(reference))?
-    {
+    if let Cow::Owned(cited) = store(part, text, |reference| board.mention_task(reference))? {
         *text = cited;
     }
     Ok(())

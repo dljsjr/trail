@@ -2,8 +2,10 @@ use std::convert::Infallible;
 
 use hegel::{TestCase, generators as gs};
 
-use trail_citation::{TextForm, show, store};
+use trail_citation::{show, store};
 use trail_id::EntityId;
+use trail_payload::Part;
+use trail_schema::fields;
 
 #[test]
 fn a_mention_takes_up_the_whole_ascii_word() {
@@ -14,7 +16,7 @@ fn a_mention_takes_up_the_whole_ascii_word() {
     let text = format!("(APP-k3x9), éAPP-k3x9漢 {literal} ZZ-0000 {token}");
     let mut looked_up = Vec::new();
 
-    let stored = store(TextForm::Block, &text, |reference| {
+    let stored = store(&Part::Body, &text, |reference| {
         looked_up.push(reference.as_str().to_owned());
         Ok::<_, Infallible>((reference.as_str() == "APP-k3x9").then_some(id))
     })
@@ -35,7 +37,7 @@ fn mentions_inside_commonmark_code_are_not_looked_up() {
     let input = format!("APP-k3x9 {code}\n\n\\`APP-k3x9\\`");
     let mut looked_up = 0;
 
-    let stored = store(TextForm::Block, &input, |_| {
+    let stored = store(&Part::Body, &input, |_| {
         looked_up += 1;
         Ok::<_, Infallible>(Some(id))
     })
@@ -54,7 +56,10 @@ fn a_title_has_code_spans_but_never_code_blocks() {
         ("    `APP-k3x9` APP-k3x9", format!("    `APP-k3x9` {token}")),
         ("```APP-k3x9", format!("```{token}")),
     ] {
-        let stored = store(TextForm::Inline, title, |_| Ok::<_, Infallible>(Some(id))).unwrap();
+        let stored = store(&Part::Field(fields::TITLE), title, |_| {
+            Ok::<_, Infallible>(Some(id))
+        })
+        .unwrap();
         assert_eq!(stored, expected);
     }
 }
@@ -69,7 +74,7 @@ fn showing_a_citation_keeps_code_and_unavailable_targets_as_written() {
     let stored = format!("See{token}, {other}, {literal}");
     let mut looked_up = Vec::new();
 
-    let shown = show(TextForm::Block, &stored, |target| {
+    let shown = show(&Part::Body, &stored, |target| {
         looked_up.push(target);
         Ok::<_, Infallible>((target == id).then(|| "APP-k3x9".to_owned()))
     })
@@ -98,12 +103,12 @@ fn stored_text_round_trips_through_display_when_the_key_stays_the_same(tc: TestC
     let lookup = |reference: &trail_keys::TaskRef| {
         Ok::<_, Infallible>((reference.as_str() == key).then_some(id))
     };
-    let stored = store(TextForm::Block, &source, lookup).unwrap();
-    let shown = show(TextForm::Block, &stored, |target| {
+    let stored = store(&Part::Body, &source, lookup).unwrap();
+    let shown = show(&Part::Body, &stored, |target| {
         Ok::<_, Infallible>((id == target).then(|| key.to_owned()))
     })
     .unwrap();
-    let written_back = store(TextForm::Block, &shown, lookup).unwrap();
+    let written_back = store(&Part::Body, &shown, lookup).unwrap();
 
     assert_eq!(written_back, stored);
 }

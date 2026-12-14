@@ -1,9 +1,6 @@
-use std::{
-    borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
-use trail_citation::{show, task_form};
+use trail_citation::show;
 use trail_entity::Task;
 use trail_id::EntityId;
 use trail_payload::Part;
@@ -38,7 +35,7 @@ pub(crate) fn task_summary_with_key(
         kind: labels.kind,
         parent: labels.parent,
         divergent: labels.divergent,
-        title: show_task_part(
+        title: show(
             &Part::Field(fields::TITLE),
             task.title.as_str(),
             &mut citation_key,
@@ -49,7 +46,7 @@ pub(crate) fn task_summary_with_key(
         resolution: task.resolution.clone(),
         assignee: identity(task.assignee),
         reporter: identity(task.reporter),
-        body: show_task_part(&Part::Body, &task.body, citation_key)?.into_owned(),
+        body: show(&Part::Body, &task.body, citation_key)?.into_owned(),
         relations: task
             .relations
             .iter()
@@ -58,17 +55,6 @@ pub(crate) fn task_summary_with_key(
         created_at: task.created_at,
         updated_at: task.updated_at,
     })
-}
-
-pub(crate) fn show_task_part<'text>(
-    part: &Part,
-    text: &'text str,
-    key: impl FnMut(EntityId) -> Result<Option<String>, Error>,
-) -> Result<Cow<'text, str>, Error> {
-    match task_form(part) {
-        Some(form) => show(form, text, key),
-        None => Ok(Cow::Borrowed(text)),
-    }
 }
 
 /// The label of each of `ids`, in the order of what they show.

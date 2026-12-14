@@ -1,9 +1,10 @@
 use std::borrow::Cow;
 
+use trail_citation::show;
 use trail_payload::Part;
 
 use super::PinnedBoard;
-use crate::{Error, render::show_task_part};
+use crate::Error;
 
 impl PinnedBoard<'_> {
     pub fn show_citations<'text>(
@@ -11,6 +12,6 @@ impl PinnedBoard<'_> {
         part: &Part,
         text: &'text str,
     ) -> Result<Cow<'text, str>, Error> {
-        show_task_part(part, text, |id| self.task_key(id))
+        show(part, text, |id| self.task_key(id))
     }
 }

@@ -9,13 +9,13 @@ use trail_payload::Part;
 use trail_schema::fields;
 
 #[derive(Clone, Copy)]
-pub enum TextForm {
+enum TextForm {
     Inline,
     Block,
 }
 
 /// The Markdown form of a stored task text part.
-pub fn task_form(part: &Part) -> Option<TextForm> {
+fn task_form(part: &Part) -> Option<TextForm> {
     match part {
         Part::Field(name) if *name == fields::TITLE => Some(TextForm::Inline),
         Part::Body => Some(TextForm::Block),
@@ -25,30 +25,33 @@ pub fn task_form(part: &Part) -> Option<TextForm> {
 
 const TOKEN_PREFIX: &str = "<trail:task:";
 
-pub fn store<E>(
-    form: TextForm,
-    text: &str,
+pub fn store<'text, E>(
+    part: &Part,
+    text: &'text str,
     mut lookup: impl FnMut(&TaskRef) -> Result<Option<EntityId>, E>,
-) -> Result<Cow<'_, str>, E> {
-    rewrite(form, text, mentions(text), |reference| {
+) -> Result<Cow<'text, str>, E> {
+    rewrite(part, text, mentions(text), |reference| {
         Ok(lookup(&reference)?.map(|id| format!("{TOKEN_PREFIX}{id}>")))
     })
 }
 
-pub fn show<E>(
-    form: TextForm,
-    text: &str,
+pub fn show<'text, E>(
+    part: &Part,
+    text: &'text str,
     key: impl FnMut(EntityId) -> Result<Option<String>, E>,
-) -> Result<Cow<'_, str>, E> {
-    rewrite(form, text, tokens(text), key)
+) -> Result<Cow<'text, str>, E> {
+    rewrite(part, text, tokens(text), key)
 }
 
-fn rewrite<T, E>(
-    form: TextForm,
-    text: &str,
+fn rewrite<'text, T, E>(
+    part: &Part,
+    text: &'text str,
     candidates: impl Iterator<Item = (Range<usize>, T)>,
     mut replace: impl FnMut(T) -> Result<Option<String>, E>,
-) -> Result<Cow<'_, str>, E> {
+) -> Result<Cow<'text, str>, E> {
+    let Some(form) = task_form(part) else {
+        return Ok(Cow::Borrowed(text));
+    };
     let mut candidates = candidates.peekable();
     if candidates.peek().is_none() {
         return Ok(Cow::Borrowed(text));
