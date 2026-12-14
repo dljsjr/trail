@@ -1,9 +1,10 @@
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
+use trail_cache::Cache;
 use trail_id::EntityId;
 use trail_op::EntityType;
 
-use super::PinnedBoard;
+use super::{PinnedBoard, lookup::read_task};
 use crate::Error;
 
 /// The tasks in a cycle, excluding tasks whose parent chain just reaches it.
@@ -110,11 +111,18 @@ impl PinnedBoard<'_> {
             if let Some(&parent) = rows.get(&id) {
                 return Ok(Hop::Task(parent));
             }
-            match self.parent_type(id) {
-                Some(EntityType::Project) => Ok(Hop::Project),
-                Some(EntityType::Task) => Ok(Hop::Task(self.require_task(id)?.parent)),
-                _ => Ok(Hop::Missing),
-            }
+            cache_hop(&self.cache, id)
         })
+    }
+}
+
+pub(super) fn cache_hop(cache: &Cache<'_>, id: EntityId) -> Result<Hop, Error> {
+    match cache.entity_type(id) {
+        Some(EntityType::Project) => Ok(Hop::Project),
+        Some(EntityType::Task) => {
+            let row = read_task(cache, id)?.ok_or(trail_cache::Doubt)?;
+            Ok(Hop::Task(row.parent))
+        }
+        _ => Ok(Hop::Missing),
     }
 }

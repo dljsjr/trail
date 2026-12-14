@@ -85,11 +85,13 @@ mod list;
 mod lookup;
 mod parents;
 mod staged;
+mod sync_divergence;
 mod views;
 pub use list::{Scanned, sort_oldest_first};
 pub use lookup::IdentityRows;
 pub use parents::ParentCycle;
 pub use staged::StagedBoard;
+pub use sync_divergence::newly_divergent;
 
 #[cfg(test)]
 mod tests;

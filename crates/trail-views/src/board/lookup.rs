@@ -1,4 +1,4 @@
-use trail_cache::{EdgeKind, IdPrefix, ProjectRow, RowData, TaskRow};
+use trail_cache::{Cache, Doubt, EdgeKind, IdPrefix, ProjectRow, RowData, TaskRow};
 use trail_entity::{Identity, Task};
 use trail_id::EntityId;
 use trail_identity_labels::{Identities, IdentityNames};
@@ -44,16 +44,20 @@ impl IdentityRows {
     }
 }
 
+pub(super) fn read_task(cache: &Cache<'_>, id: EntityId) -> Result<Option<TaskRow>, Doubt> {
+    Ok(cache.row(id)?.and_then(|row| match row.data {
+        RowData::Task(task) => Some(*task),
+        _ => None,
+    }))
+}
+
 impl PinnedBoard<'_> {
     pub fn contains(&self, kind: EntityType, id: EntityId) -> bool {
         self.cache.contains(kind, id)
     }
 
     pub fn task(&self, id: EntityId) -> Result<Option<TaskRow>, Error> {
-        Ok(self.cache.row(id)?.and_then(|row| match row.data {
-            RowData::Task(task) => Some(*task),
-            _ => None,
-        }))
+        Ok(read_task(&self.cache, id)?)
     }
 
     pub fn require_task(&self, id: EntityId) -> Result<TaskRow, Error> {

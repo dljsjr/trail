@@ -232,3 +232,42 @@ fn a_parent_cycle_is_shown_separately_from_rule_conflicts_until_a_move_breaks_it
     assert_eq!(child["rule_conflicts"][0]["kind"], "nested_subtask");
     assert_cache_matches_rebuild(&right);
 }
+
+#[test]
+fn sync_warns_once_about_newly_divergent_tasks_without_changing_its_json() {
+    let left = projects();
+    let alpha = create(&left, "Alpha", &[]);
+    let beta = create(&left, "Beta", &[]);
+    create(&left, "Descendant", &["--parent", id(&alpha)]);
+    let remote = publish(&left);
+    let right = demote_concurrently(&left, &remote, id(&alpha), id(&beta));
+
+    let run = right.run(&["-f", "json", "sync"]);
+    let warning = "Warning: This sync left 3 tasks without a project: their parents form a cycle.\nHint: Run `trail task list` to see them.\n";
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, warning);
+    assert_eq!(
+        serde_json::from_str::<Value>(&run.stdout).unwrap(),
+        json!({"fetched": ["origin"], "integrated": 1, "joined": false, "pushed": 0})
+    );
+    assert_eq!(
+        right.json(&["sync", "--push"]),
+        json!({"fetched": ["origin"], "integrated": 0, "joined": false, "pushed": 1, "pushed_to": "origin"})
+    );
+    right.ok(&["sync"]);
+
+    for trail in [&connected(&remote), &left] {
+        let run = trail.run(&["sync"]);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert_eq!(run.stderr, warning);
+    }
+
+    left.ok(&["task", "update", id(&alpha), "--title", "Revised title"]);
+    left.ok(&["sync", "--push"]);
+    std::fs::remove_dir_all(right.dir.join(".git/trail/cache")).unwrap();
+    assert_eq!(right.json(&["sync"])["integrated"], 1);
+    assert_eq!(
+        right.json(&["task", "show", id(&alpha)])["title"],
+        "Revised title"
+    );
+}

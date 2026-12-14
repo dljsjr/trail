@@ -1,10 +1,13 @@
-use trail_cache::{Cache, Projected};
+use std::{collections::BTreeSet, num::NonZeroUsize};
+
+use trail_cache::{Cache, Projected, RowData};
 use trail_config::PushPermit;
 use trail_integration::SyncSource;
 use trail_layout::RemoteName;
 use trail_store::MergeAuthor;
+use trail_views::{newly_divergent, retry_on_doubt, warn_once};
 
-use crate::{Error, IdentityConfig, Session, now};
+use crate::{DivergenceWarning, Error, IdentityConfig, Session, now};
 
 #[derive(Debug)]
 pub struct SyncReport {
@@ -74,6 +77,9 @@ impl<C: IdentityConfig> Session<C> {
                 push: None,
             });
         }
+        let before = (adopted.is_none() && may_integrate)
+            .then(|| lock.head())
+            .transpose()?;
         let (changed_refs, hints) = trail_integration::integrate(&lock, sources, schema, || {
             merge_author(&self.clone_config)
         })?;
@@ -82,15 +88,35 @@ impl<C: IdentityConfig> Session<C> {
             None => None,
         };
         if adopted.is_some() || changed_refs != 0 || push.is_some() {
-            Cache::refresh(
+            let changed: BTreeSet<_> = adopted
+                .iter()
+                .flatten()
+                .chain(&hints)
+                .filter_map(|hint| {
+                    let row = hint.row();
+                    matches!(row.data, RowData::Task(_)).then_some(row.id)
+                })
+                .collect();
+            let warn = warn_once(|warning: &trail_cache::Warning| diagnostics.warn(warning));
+            let (_, mut cache) = Cache::refresh(
                 &lock,
                 schema,
                 adopted.into_iter().flatten().chain(hints),
-                |warning| {
-                    diagnostics.warn(warning);
-                },
+                &warn,
             )
             .map_err(trail_views::Error::from)?;
+            let count = retry_on_doubt(
+                |rebuild| {
+                    if rebuild {
+                        (_, cache) = Cache::rebuild(&lock, schema, &warn)?;
+                    }
+                    newly_divergent(before.as_ref(), &cache, &changed)
+                },
+                |error| matches!(error, trail_views::Error::CacheDoubt(_)),
+            )?;
+            if let Some(count) = NonZeroUsize::new(count) {
+                diagnostics.warn(&DivergenceWarning::Synced(count));
+            }
         }
         Ok(Integrated { changed_refs, push })
     }

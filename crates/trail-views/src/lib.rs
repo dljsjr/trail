@@ -10,7 +10,7 @@ mod rule_conflict;
 mod view;
 
 pub use board::{
-    IdentityRows, ParentCycle, PinnedBoard, Scanned, StagedBoard, retry_on_doubt,
+    IdentityRows, ParentCycle, PinnedBoard, Scanned, StagedBoard, newly_divergent, retry_on_doubt,
     sort_oldest_first, warn_once,
 };
 pub use conflicts::{ConflictSides, ConflictView, ParentLabel};
