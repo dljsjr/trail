@@ -4,7 +4,7 @@ use trail_cache::{Cache, Projected, RowData};
 use trail_config::PushPermit;
 use trail_integration::SyncSource;
 use trail_layout::RemoteName;
-use trail_store::MergeAuthor;
+use trail_store::{Head, Locked, MergeAuthor};
 use trail_views::{newly_divergent, retry_on_doubt, warn_once};
 
 use crate::{DivergenceWarning, Error, IdentityConfig, Session, now};
@@ -88,37 +88,51 @@ impl<C: IdentityConfig> Session<C> {
             None => None,
         };
         if adopted.is_some() || changed_refs != 0 || push.is_some() {
-            let changed: BTreeSet<_> = adopted
-                .iter()
-                .flatten()
-                .chain(&hints)
-                .filter_map(|hint| {
-                    let row = hint.row();
-                    matches!(row.data, RowData::Task(_)).then_some(row.id)
-                })
-                .collect();
-            let warn = warn_once(|warning: &trail_cache::Warning| diagnostics.warn(warning));
-            let (_, mut cache) = Cache::refresh(
-                &lock,
-                schema,
-                adopted.into_iter().flatten().chain(hints),
-                &warn,
-            )
-            .map_err(trail_views::Error::from)?;
-            let count = retry_on_doubt(
-                |rebuild| {
-                    if rebuild {
-                        (_, cache) = Cache::rebuild(&lock, schema, &warn)?;
-                    }
-                    newly_divergent(before.as_ref(), &cache, &changed)
-                },
-                |error| matches!(error, trail_views::Error::CacheDoubt(_)),
-            )?;
-            if let Some(count) = NonZeroUsize::new(count) {
-                diagnostics.warn(&DivergenceWarning::Synced(count));
-            }
+            self.refresh_and_report(&lock, before.as_ref(), adopted, hints)?;
         }
         Ok(Integrated { changed_refs, push })
+    }
+
+    fn refresh_and_report(
+        &self,
+        lock: &Locked<'_>,
+        before: Option<&Head<'_>>,
+        adopted: Option<Vec<Projected>>,
+        hints: Vec<Projected>,
+    ) -> Result<(), Error> {
+        // Each changed log is checked before it is adopted or integrated, so
+        // its task is in the hints even when a merge combined both sides.
+        let changed: BTreeSet<_> = adopted
+            .iter()
+            .flatten()
+            .chain(&hints)
+            .filter_map(|hint| {
+                let row = hint.row();
+                matches!(row.data, RowData::Task(_)).then_some(row.id)
+            })
+            .collect();
+        let schema = &self.schema;
+        let warn = warn_once(|warning: &trail_cache::Warning| self.diagnostics.warn(warning));
+        let (_, mut cache) = Cache::refresh(
+            lock,
+            schema,
+            adopted.into_iter().flatten().chain(hints),
+            &warn,
+        )
+        .map_err(trail_views::Error::from)?;
+        let count = retry_on_doubt(
+            |rebuild| {
+                if rebuild {
+                    (_, cache) = Cache::rebuild(lock, schema, &warn)?;
+                }
+                newly_divergent(before, &cache, &changed)
+            },
+            |error| matches!(error, trail_views::Error::CacheDoubt(_)),
+        )?;
+        if let Some(count) = NonZeroUsize::new(count) {
+            self.diagnostics.warn(&DivergenceWarning::Synced(count));
+        }
+        Ok(())
     }
 }
 

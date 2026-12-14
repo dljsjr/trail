@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use trail_cache::{Cache, EdgeKind};
 use trail_id::EntityId;
 use trail_op::EntityType;
+use trail_schema::Schema;
 use trail_store::Head;
 
 use super::parents::{Hop, Location, cache_hop, locate};
@@ -33,33 +34,38 @@ pub fn newly_divergent(
                 continue;
             }
             descendants.extend(after.edges_in(id, EdgeKind::Parent));
-            let was_divergent = if let Some(before) = before {
-                matches!(
-                    locate(id, |id| {
-                        let parent = match old_parents.entry(id) {
-                            Entry::Occupied(entry) => *entry.get(),
-                            Entry::Vacant(entry) => {
-                                *entry.insert(read_old_parent(before, after.schema(), id)?)
-                            }
-                        };
-                        // Only the cycle matters here. A project and a missing
-                        // reference both end a chain.
-                        Ok::<_, Error>(parent.map_or(Hop::Missing, Hop::Task))
-                    })?,
-                    Location::Divergent(_)
-                )
-            } else {
-                false
-            };
-            count += usize::from(!was_divergent);
+            if let Some(before) = before
+                && was_divergent(before, after.schema(), id, &mut old_parents)?
+            {
+                continue;
+            }
+            count += 1;
         }
     }
     Ok(count)
 }
 
+fn was_divergent(
+    before: &Head<'_>,
+    schema: &Schema,
+    task: EntityId,
+    old_parents: &mut BTreeMap<EntityId, Option<EntityId>>,
+) -> Result<bool, Error> {
+    let location = locate(task, |id| {
+        let parent = match old_parents.entry(id) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => *entry.insert(read_old_parent(before, schema, id)?),
+        };
+        // Only the cycle matters here. A project and a missing reference
+        // both end a chain.
+        Ok::<_, Error>(parent.map_or(Hop::Missing, Hop::Task))
+    })?;
+    Ok(matches!(location, Location::Divergent(_)))
+}
+
 fn read_old_parent(
     head: &Head<'_>,
-    schema: &trail_schema::Schema,
+    schema: &Schema,
     id: EntityId,
 ) -> Result<Option<EntityId>, Error> {
     let Some(log) = head.log_location(EntityType::Task, id)? else {
