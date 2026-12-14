@@ -15,6 +15,12 @@ cargo install --locked --path crates/trail-cli
 trail --help
 ```
 
+Or install straight from the repository without a checkout. It is public over HTTPS and needs no account. Add `--rev <commit>` to install a specific revision:
+
+```sh
+cargo install --locked --git https://git.dougstephen.dev/git/trail/trail trail-cli
+```
+
 By default, Cargo puts `trail` in `~/.cargo/bin`. If `trail --help` does not show `-C, --directory` and `skill`, use `command -v trail` to find which executable your shell picked. Make sure the directory that holds the new binary comes first on `PATH`.
 
 ## Install the agent skill
