@@ -216,10 +216,13 @@ fn a_parent_cycle_is_shown_separately_from_rule_conflicts_until_a_move_breaks_it
     assert_eq!(filtered.code, 0, "{}", filtered.stderr);
     let rows: Value = serde_json::from_str(&filtered.stdout).unwrap();
     assert_eq!(rows, json!([unrelated]));
-    assert_eq!(
-        filtered.stderr,
-        "Warning: 3 tasks have no project because their parents form a cycle.\nHint: Run `trail task list` to see them.\n"
-    );
+    let warning = "Warning: 3 tasks have no project because their parents form a cycle.\nHint: Run `trail task list` to see them.\n";
+    assert_eq!(filtered.stderr, warning);
+    let text = right.run(&["task", "list", "-p", "APP"]);
+    assert_eq!(text.code, 0, "{}", text.stderr);
+    assert_eq!(text.stderr, warning);
+    assert!(text.stdout.contains("Unrelated"), "{}", text.stdout);
+    assert!(!text.stdout.contains("(divergent)"), "{}", text.stdout);
     assert_cache_matches_rebuild(&right);
 
     right.ok(&["task", "move", id(&alpha), "--project", "WEB"]);
@@ -270,4 +273,271 @@ fn sync_warns_once_about_newly_divergent_tasks_without_changing_its_json() {
         right.json(&["task", "show", id(&alpha)])["title"],
         "Revised title"
     );
+}
+
+#[test]
+fn concurrent_creates_and_moves_leave_children_with_their_final_parents() {
+    let left = projects();
+    let alpha = create(&left, "Old parent", &[]);
+    let beta = create(&left, "New parent", &[]);
+    let stayed = create(&left, "Stayed", &["--parent", id(&alpha)]);
+    let reparented = create(&left, "Reparented", &["--parent", id(&alpha)]);
+    let promoted = create(&left, "Promoted", &["--parent", id(&alpha)]);
+    let stayed_log = task_log(&left, &stayed);
+    let remote = publish(&left);
+    let right = join(&remote);
+    for parent in [&alpha, &beta] {
+        left.ok(&["task", "move", id(parent), "--project", "WEB"]);
+    }
+    let added = create(&right, "New child", &["--parent", id(&alpha)]);
+    right.ok(&["task", "move", id(&reparented), "--parent", id(&beta)]);
+    right.ok(&["task", "move", id(&promoted), "--project", "APP"]);
+    left.ok(&["sync", "--push"]);
+
+    right.ok(&["sync"]);
+
+    let web = right.json(&["task", "list", "-p", "WEB"]);
+    for (child, parent) in [(&stayed, &alpha), (&added, &alpha), (&reparented, &beta)] {
+        let shown = right.json(&["task", "show", id(child)]);
+        let shown_parent = right.json(&["task", "show", id(parent)]);
+        assert_eq!(shown["parent"], shown_parent["key"]);
+        assert_eq!(shown["project"], "WEB");
+        assert_eq!(shown["kind"], "SUBTASK");
+        assert_eq!(shown["conflicts"], json!([]));
+        assert_eq!(shown["rule_conflicts"], json!([]));
+        assert!(
+            web.as_array()
+                .unwrap()
+                .iter()
+                .any(|task| task["id"] == shown["id"])
+        );
+    }
+    assert_eq!(task_log(&right, &stayed), stayed_log);
+    let app = right.json(&["task", "list", "-p", "APP"]);
+    assert_eq!(app.as_array().unwrap().len(), 1);
+    assert_eq!(app[0]["id"], promoted["id"]);
+    let promoted = right.json(&["task", "show", id(&promoted)]);
+    assert_eq!(promoted["project"], "APP");
+    assert_eq!(promoted["kind"], "TASK");
+    assert!(promoted.get("parent").is_none());
+    assert_eq!(promoted["conflicts"], json!([]));
+    assert_eq!(promoted["rule_conflicts"], json!([]));
+    assert_cache_matches_rebuild(&right);
+}
+
+#[test]
+fn completing_a_parent_concurrently_with_adding_open_subtasks_reports_each_edge() {
+    let left = projects();
+    let parent = create(&left, "Parent", &[]);
+    let moved = create(&left, "Open task to move", &[]);
+    let remote = publish(&left);
+    let right = join(&remote);
+    left.ok(&["task", "complete", id(&parent), "--resolution", "DONE"]);
+    right.ok(&["task", "move", id(&moved), "--parent", id(&parent)]);
+    let created = create(&right, "New open child", &["--parent", id(&parent)]);
+    left.ok(&["sync", "--push"]);
+
+    right.ok(&["sync"]);
+
+    let shown_parent = right.json(&["task", "show", id(&parent)]);
+    assert_eq!(shown_parent["status"], "COMPLETE");
+    assert_eq!(shown_parent["conflicts"], json!([]));
+    assert!(shown_parent.get("divergent").is_none());
+    let rules = shown_parent["rule_conflicts"].as_array().unwrap();
+    assert_eq!(rules.len(), 2);
+    for child in [&created, &moved] {
+        let shown = right.json(&["task", "show", id(child)]);
+        let expected =
+            json!({"kind": "open_subtask", "parent": shown_parent["key"], "subtask": shown["key"]});
+        assert_eq!(shown["status"], "NOT STARTED");
+        assert_eq!(shown["conflicts"], json!([]));
+        assert_eq!(shown["rule_conflicts"], json!([expected]));
+        assert!(shown.get("divergent").is_none());
+        assert!(rules.contains(&expected), "{rules:?}");
+    }
+    assert_cache_matches_rebuild(&right);
+}
+
+#[test]
+fn a_concurrently_nested_subtask_keeps_its_project_and_reports_the_rule_on_both_ends() {
+    let left = projects();
+    let parent = create(&left, "Parent", &[]);
+    let outer = left.json(&["task", "create", "-p", "WEB", "-t", "Outer"]);
+    let remote = publish(&left);
+    let right = join(&remote);
+    left.ok(&["task", "move", id(&parent), "--parent", id(&outer)]);
+    let child = create(&right, "Child", &["--parent", id(&parent)]);
+    left.ok(&["sync", "--push"]);
+
+    right.ok(&["sync"]);
+
+    let parent = right.json(&["task", "show", id(&parent)]);
+    let child = right.json(&["task", "show", id(&child)]);
+    let rule =
+        json!([{"kind": "nested_subtask", "parent": parent["key"], "subtask": child["key"]}]);
+    for task in [&parent, &child] {
+        assert_eq!(task["project"], "WEB");
+        assert_eq!(task["rule_conflicts"], rule);
+        assert!(task.get("divergent").is_none());
+    }
+    assert_eq!(child["parent"], parent["key"]);
+    assert_cache_matches_rebuild(&right);
+}
+
+#[test]
+fn three_clones_can_close_a_cycle_and_one_move_breaks_it_for_the_descendant_too() {
+    let left = projects();
+    let alpha = create(&left, "Alpha", &[]);
+    let beta = create(&left, "Beta", &[]);
+    let gamma = create(&left, "Gamma", &[]);
+    let remote = publish(&left);
+    let middle = join(&remote);
+    let right = join(&remote);
+    left.ok(&["task", "move", id(&alpha), "--parent", id(&beta)]);
+    middle.ok(&["task", "move", id(&beta), "--parent", id(&gamma)]);
+    right.ok(&["task", "move", id(&gamma), "--parent", id(&alpha)]);
+    let child = create(&right, "Descendant", &["--parent", id(&alpha)]);
+    left.ok(&["sync", "--push"]);
+    middle.ok(&["sync", "--push"]);
+
+    let run = right.run(&["sync"]);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stderr,
+        "Warning: This sync left 4 tasks without a project: their parents form a cycle.\nHint: Run `trail task list` to see them.\n"
+    );
+    let mut ids = [id(&alpha), id(&beta), id(&gamma)];
+    ids.sort_unstable();
+    let [a, b, c] = ids;
+    let explanation =
+        format!("This task has no project: its parents form a cycle through {a}, {b}, and {c}.");
+    let tasks = [&alpha, &beta, &gamma, &child];
+    let list = right.ok(&["task", "list"]);
+    for task in tasks.map(id) {
+        assert_divergent(&right, task, &ids);
+        let shown = right.ok(&["task", "show", task]);
+        assert!(
+            shown.contains(&format!("\nDivergent:\n  {explanation}\n")),
+            "{shown}"
+        );
+        let markdown = right.ok(&["md", "show", task]);
+        assert!(
+            markdown.contains(&format!("\n# Divergent (generated):\n# {explanation}\n")),
+            "{markdown}"
+        );
+        assert!(!markdown.contains("\nproject:"), "{markdown}");
+        assert!(
+            list.lines()
+                .any(|line| line.contains(task) && line.ends_with("(divergent)")),
+            "{list}"
+        );
+    }
+    assert_cache_matches_rebuild(&right);
+
+    right.ok(&["task", "move", id(&alpha), "--project", "WEB"]);
+    for task in tasks.map(id) {
+        let shown = right.json(&["task", "show", task]);
+        assert_eq!(shown["project"], "WEB");
+        assert!(shown.get("divergent").is_none());
+    }
+}
+
+#[test]
+fn when_two_moves_conflict_on_a_parent_the_unchanged_child_follows_the_shown_project() {
+    let left = projects();
+    left.ok(&["project", "create", "OPS", "--name", "Operations"]);
+    let parent = create(&left, "Parent", &[]);
+    let child = create(&left, "Child", &["--parent", id(&parent)]);
+    let child_log = task_log(&left, &child);
+    let remote = publish(&left);
+    let right = join(&remote);
+    left.ok(&["task", "move", id(&parent), "--project", "WEB"]);
+    right.ok(&["task", "move", id(&parent), "--project", "OPS"]);
+    left.ok(&["sync", "--push"]);
+
+    right.ok(&["sync"]);
+
+    let parent = right.json(&["task", "show", id(&parent)]);
+    let conflicts = parent["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["part"], "parent");
+    let sides = conflicts[0]["sides"].as_array().unwrap();
+    assert_eq!(sides.len(), 2);
+    for project in ["WEB", "OPS"] {
+        assert!(sides.contains(&json!({"value": {"project": project}})));
+    }
+    let project = parent["project"].as_str().unwrap();
+    assert!(["WEB", "OPS"].contains(&project));
+    let shown = right.json(&["task", "show", id(&child)]);
+    assert_eq!(shown["project"], project);
+    assert_eq!(shown["parent"], parent["key"]);
+    assert_eq!(shown["conflicts"], json!([]));
+    assert_eq!(shown["rule_conflicts"], json!([]));
+    let markdown = right.ok(&["md", "show", id(&child)]);
+    assert!(
+        markdown.contains(&format!("\nproject: {project}\n")),
+        "{markdown}"
+    );
+    let listed = right.json(&["task", "list", "-p", project]);
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|task| task["id"] == child["id"])
+    );
+    assert_eq!(task_log(&right, &child), child_log);
+    assert_cache_matches_rebuild(&right);
+}
+
+#[test]
+fn concurrent_reparents_show_one_parent_and_an_explicit_move_resolves_the_conflict() {
+    let left = projects();
+    let original = create(&left, "Original parent", &[]);
+    let alpha = create(&left, "Alpha", &[]);
+    let beta = create(&left, "Beta", &[]);
+    let child = create(&left, "Child", &["--parent", id(&original)]);
+    let remote = publish(&left);
+    let right = join(&remote);
+    left.ok(&["task", "move", id(&child), "--parent", id(&alpha)]);
+    right.ok(&["task", "move", id(&child), "--parent", id(&beta)]);
+    left.ok(&["sync", "--push"]);
+    right.ok(&["sync"]);
+
+    let shown = right.json(&["task", "show", id(&child)]);
+    let selected = shown["parent"].as_str().unwrap();
+    let conflicts = shown["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["part"], "parent");
+    let sides = conflicts[0]["sides"].as_array().unwrap();
+    assert_eq!(sides.len(), 2);
+    let mut listings = 0;
+    for parent in [&alpha, &beta] {
+        let key = right.json(&["task", "show", id(parent)])["key"].clone();
+        assert!(sides.contains(&json!({"value": {"parent": key}})));
+        let rows = right.json(&["task", "list", "--parent", id(parent)]);
+        let rows = rows.as_array().unwrap();
+        if key == selected {
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["id"], child["id"]);
+        } else {
+            assert!(rows.is_empty());
+        }
+        listings += rows.len();
+    }
+    assert_eq!(listings, 1);
+
+    right.ok(&["task", "move", id(&child), "--parent", selected]);
+
+    let resolved = right.json(&["task", "show", id(&child)]);
+    assert_eq!(resolved["parent"], selected);
+    assert_eq!(resolved["conflicts"], json!([]));
+    let history = right.json(&["task", "history", id(&child)]);
+    let last = history.as_array().unwrap().last().unwrap();
+    assert_eq!(last["op"], "move");
+    assert_eq!(last["source"], "command");
+    assert_eq!(last["set"], json!({"parent": selected}));
+    assert_eq!(last["resolves"], conflicts[0]["ids"]);
+    assert_cache_matches_rebuild(&right);
 }
