@@ -1,6 +1,5 @@
 /target
 .hegel/
 
-# Shipped agent guidance; a local AGENTS.override.md stays private.
+# Shipped agent guidance.
 !AGENTS.md
-AGENTS.override.md

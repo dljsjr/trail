@@ -20,6 +20,9 @@ Trail is a task tracker that keeps its tasks in Git, written in Rust as a worksp
 - Work test-first: a failing test that fails for the right reason, then the code, then the refactor. Every behavior has a test that fails without it.
 - Write no code for a feature that doesn't exist yet: no reader, option, or extension point without a writer or a user in the same change.
 - Prefer deleting and narrowing to adding and generalizing. Keep each crate to one job and its public interface small.
+- Maintainability is the most valuable outcome of a cleanup, ahead of bug fixes and performance: code that is easy to read and reason about is easier to make correct, debug, and optimize. Never rank a refactor low because its payoff is "only" maintainability.
+- Design decisions stay revisable. Record each with its reasons and what would make us reverse it. When a decision starts to need machinery out of proportion to its value, propose reversing it instead of building around it. A past sign-off is never a reason to keep a decision.
+- A number in a design document (a budget, a size, a threshold) names its source. Mark a number that an agent proposed as a proposal until the maintainer confirms it.
 
 ## Version control
 
